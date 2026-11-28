@@ -10,6 +10,9 @@
 //! na entrada e, quando a conta da aba não é a do login global — ou mudou
 //! desde o último aviso nesta conversa —, devolve o aviso como contexto
 //! adicional. Sem `--gancho`, imprime a linha (para quem perguntar à mão).
+//! Num aviso automático (tarefa em segundo plano, mensagem de outra sessão)
+//! só fala quando a conta mudou: eram 7.681 linhas por semana, quase todas
+//! repetidas (28/11/2026).
 //!
 //! O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e o que
 //! aconteceu nas outras abas desde a mensagem anterior: já instalado nos dois
@@ -91,6 +94,13 @@ pub fn deve_avisar(dono: &str, global: Option<&str>, ultimo: Option<&str>) -> bo
     global != Some(dono) || ultimo.is_some_and(|u| u != dono)
 }
 
+/// O que o Claude Code entrega como mensagem sem ser da pessoa: aviso de tarefa em segundo plano, mensagem de outra
+/// sessão, saída de comando. O texto colado por ela vem entre `<pasted_content>`.
+pub fn automatico(prompt: &str) -> bool {
+    let p = prompt.trim_start();
+    (p.starts_with('<') && !p.starts_with("<pasted_content")) || p.starts_with("Another Claude session sent a message")
+}
+
 fn arquivo_do_ultimo(sessao: &str) -> Option<PathBuf> {
     let limpo: String = sessao.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
     (!limpo.is_empty()).then(|| caminhos::estado().join("avisos-de-conta").join(limpo))
@@ -104,13 +114,12 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let mut entrada = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut entrada);
-    let sessao = serde_json::from_slice::<Value>(&entrada)
-        .ok()
-        .and_then(|v| v.get("session_id").and_then(Value::as_str).map(String::from))
-        .unwrap_or_default();
+    let evento = serde_json::from_slice::<Value>(&entrada).unwrap_or_default();
+    let campo = |nome: &str| evento.get(nome).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (sessao, automatico) = (campo("session_id"), automatico(&campo("prompt")));
     // O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e as novidades das outras abas.
     let ws = std::env::var("KEEP_WORKSPACE").unwrap_or_default();
-    let partes: Vec<String> = [aviso_do_gancho(&sessao), crate::geral::contexto(&ws, &sessao)].into_iter().flatten().collect();
+    let partes: Vec<String> = [aviso_do_gancho(&sessao, automatico), crate::geral::contexto(&ws, &sessao, automatico)].into_iter().flatten().collect();
     if partes.is_empty() {
         return 0;
     }
@@ -137,15 +146,16 @@ fn linha_da_aba() -> String {
     }
 }
 
-/// O aviso da conta no gancho: quando a conta da aba não é a do login global, ou mudou desde o último aviso nesta
-/// conversa.
-fn aviso_do_gancho(sessao: &str) -> Option<String> {
+/// O aviso da conta no gancho: quando a conta da aba não é a do login global (nas mensagens da pessoa), ou mudou desde
+/// o último aviso nesta conversa.
+fn aviso_do_gancho(sessao: &str, automatico: bool) -> Option<String> {
     let pasta = std::env::var_os(VAR).filter(|v| !v.is_empty()).map(PathBuf::from)?;
     let conta = da_pasta(&pasta)?;
     let global = dono_global();
     let guardado = arquivo_do_ultimo(sessao);
     let ultimo = guardado.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
-    if !deve_avisar(&conta.dono, global.as_deref(), ultimo.as_deref().map(str::trim)) {
+    let ultimo = ultimo.as_deref().map(str::trim);
+    if !deve_avisar(&conta.dono, global.as_deref(), ultimo) || (automatico && ultimo == Some(conta.dono.as_str())) {
         return None;
     }
     if let Some(p) = &guardado {
@@ -173,6 +183,14 @@ mod testes {
         assert!(!deve_avisar("u-1", Some("u-1"), Some("u-1")));
         // De volta à global depois de um aviso de outra: avisa a volta.
         assert!(deve_avisar("u-1", Some("u-1"), Some("u-2")));
+    }
+
+    #[test]
+    fn o_aviso_automatico_nao_e_mensagem_da_pessoa() {
+        assert!(automatico("<task-notification>\n<task-id>b1</task-id>"));
+        assert!(automatico("Another Claude session sent a message:\n<cross-session-message from=\"x\">"));
+        assert!(!automatico("faça X") && !automatico("<pasted_content id=\"1\">x</pasted_content>"));
+        assert!(!automatico("[Keep] Pedem sua ação: aba 3 terminou"));
     }
 
     #[test]

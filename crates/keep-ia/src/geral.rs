@@ -199,12 +199,13 @@ fn arquivo_lido(estado: &Path, sessao: &str) -> Option<PathBuf> {
     (!limpo.is_empty()).then(|| estado.join("geral-lido").join(limpo))
 }
 
-/// O que a aba geral do workspace `ws` recebe na mensagem da conversa `sessao`; `None` em qualquer outra aba.
-pub fn contexto(ws: &str, sessao: &str) -> Option<String> {
-    contexto_em(&caminhos::restauro(), &caminhos::estado(), ws, sessao)
+/// O que a aba geral do workspace `ws` recebe na mensagem da conversa `sessao`; `None` em qualquer outra aba. Num aviso
+/// automático (tarefa em segundo plano, mensagem de outra sessão) vão só as novidades, sem o lembrete.
+pub fn contexto(ws: &str, sessao: &str, automatico: bool) -> Option<String> {
+    contexto_em(&caminhos::restauro(), &caminhos::estado(), ws, sessao, automatico)
 }
 
-fn contexto_em(pasta: &Path, estado: &Path, ws: &str, sessao: &str) -> Option<String> {
+fn contexto_em(pasta: &Path, estado: &Path, ws: &str, sessao: &str, automatico: bool) -> Option<String> {
     if ws.is_empty() || sessao.is_empty() {
         return None;
     }
@@ -217,12 +218,14 @@ fn contexto_em(pasta: &Path, estado: &Path, ws: &str, sessao: &str) -> Option<St
         let _ = std::fs::create_dir_all(d);
     }
     let _ = std::fs::write(&marca, novas.last().map_or(lido.unwrap_or(agora), |e| e.quando_ms).to_string());
-    let mut texto = if lido.is_none() { papel(ws, &g.nome) } else { lembrete(ws, &g.nome) };
-    if !novas.is_empty() {
-        texto.push_str("\nNas outras abas, desde a sua última mensagem:\n");
-        texto.push_str(&novidades(&novas));
-    }
-    Some(texto)
+    let papel = match lido {
+        None => Some(papel(ws, &g.nome)),
+        Some(_) if automatico => None,
+        Some(_) => Some(lembrete(ws, &g.nome)),
+    };
+    let novas = (!novas.is_empty()).then(|| format!("Nas outras abas, desde a sua última mensagem:\n{}", novidades(&novas)));
+    let partes: Vec<String> = [papel, novas].into_iter().flatten().collect();
+    (!partes.is_empty()).then(|| partes.join("\n"))
 }
 
 #[cfg(test)]
@@ -237,7 +240,7 @@ mod testes {
     fn a_aba_geral_recebe_o_papel_uma_vez_e_depois_so_as_novidades() {
         let d = tempfile::tempdir().unwrap();
         let (r, ia) = (d.path().join("r"), d.path().join("ia"));
-        let contexto = |ws: &str, s: &str| contexto_em(&r, &ia, ws, s);
+        let contexto = |ws: &str, s: &str| contexto_em(&r, &ia, ws, s, false);
         let anotar = |e: &[Evento]| anotar_em(&r, e);
         std::fs::create_dir_all(&r).unwrap();
         std::fs::write(
@@ -270,6 +273,11 @@ mod testes {
         // e que a memória é limitada, e "na fila" é esperar
         assert!(primeira.contains("A memória do computador é limitada") && primeira.contains("\"Na fila\" é esperar"), "{primeira}");
         assert!(segunda.contains("A memória é limitada") && segunda.contains("não pedir de novo"), "{segunda}");
+        // no aviso automático, sem novidade, nada; com novidade, só ela
+        assert_eq!(contexto_em(&r, &ia, "W", "c-1", true), None);
+        anotar(&[ev(agora_ms() + 5, "W", "fim", "pronto Z")]);
+        let automatica = contexto_em(&r, &ia, "W", "c-1", true).unwrap();
+        assert!(automatica.starts_with("Nas outras abas") && automatica.contains("pronto Z"), "{automatica}");
         anotar(&[ev(agora_ms() + 10, "W", "pedido", "agora Y")]);
         let terceira = contexto("W", "c-1").unwrap();
         assert!(terceira.contains("agora Y") && !terceira.contains("faça X"), "{terceira}");
