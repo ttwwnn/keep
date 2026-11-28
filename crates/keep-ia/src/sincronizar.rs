@@ -3,7 +3,8 @@
 //! tela de limite) vai para a primeira conta do Claude disponível da fila (o
 //! GPT nunca entra sozinho: só escolhido no menu da aba) — quando está
 //! livre. E a que está numa conta mais abaixo na fila que a primeira
-//! disponível sobe para ela, depois de dois minutos sem uso.
+//! disponível sobe para ela, depois de dois minutos sem uso e com o cache da
+//! conversa já vencido (`sobe`).
 //!
 //! Com o Claude aberto num armazém de aba (`quente.rs`), a troca é a quente:
 //! nada é digitado e a conversa segue no mesmo processo — por isso ela vale
@@ -38,6 +39,8 @@ use crate::{caminhos, daemon, historico, processos, quente, sessoes, uso};
 
 const POR_RODADA: usize = 3;
 const OCIOSA_MS: u64 = 120_000;
+/// Quanto o cache de uma conversa dura na conta em que ela está (ms).
+const CACHE_MS: u64 = 3600 * 1000;
 /// Quanto tempo uma parada que já culpou uma conta é lembrada (s).
 const CULPAS_POR: f64 = 12.0 * 3600.0;
 /// Quanto tempo o aviso de uma troca sem pedido fica no rodapé (s).
@@ -173,6 +176,15 @@ fn sem_pedido(de: &str, para: &str, teto: Option<f64>, subiu: bool, mudanca: Opt
         format!("a fila de prioridade foi reordenada ({}) e a {para} ficou à frente da {de}", quando(v)),
         format!("suba a {de} de volta pelas setas do rodapé; as abas voltam sozinhas para ela em até 2 min"),
     ))
+}
+
+/// A aba que pode trabalhar na conta em que está sobe na fila? Parada há dois minutos (`ociosa`) e com o cache da
+/// conversa vencido: ele é de cada conta, e subir antes relê a conversa inteira sem cache (28/11/2026: até US$ 7 por
+/// subida). A fila reordenada há menos que isso vale já: foi a pessoa que pediu. `fala_ms`: a última fala da conversa
+/// (`None`: sem conversa, nada a reler).
+fn sobe(ociosa: bool, fala_ms: Option<u64>, reordenada_ms: Option<u64>, agora_ms: u64) -> bool {
+    let ha_pouco = |quando: Option<u64>| quando.is_some_and(|q| agora_ms.saturating_sub(q) < CACHE_MS);
+    ociosa && (!ha_pouco(fala_ms) || ha_pouco(reordenada_ms))
 }
 
 /// O aviso de uma rodada: as abas que trocaram sem pedido, por conta de origem e destino.
@@ -352,7 +364,12 @@ pub fn rodada() -> Value {
             (Some(a), Some(b)) => a > b,
             _ => true,
         };
-        if atual_livre && !(abaixo && s.ociosa) {
+        let fala = || {
+            let caminho = sessoes::transcrito_claude(i.conversa.as_deref()?)?;
+            sessoes::ultima_fala(&caminho).map(|f| sessoes::carimbo_ms(&f))
+        };
+        let agora_ms = crate::contas::donos::agora_ms();
+        if atual_livre && !(abaixo && sobe(s.ociosa, fala(), mudanca.as_ref().map(|v| v.mudou_ms), agora_ms)) {
             continue;
         }
         // Com o Claude aberto no login global, nunca: trocar a conta dele
@@ -492,6 +509,22 @@ mod testes {
             texto_do_aviso(&[t("IA·1"), t("IA·1"), t("IA·2")]),
             "2 abas saíram da IA·1 para a IA·3 sem pedido seu: m. Para desfazer: d. 1 aba saiu da IA·2 para a IA·3 sem pedido seu: m. Para desfazer: d."
         );
+    }
+
+    #[test]
+    fn a_aba_so_sobe_na_fila_com_o_cache_vencido_ou_a_fila_recem_reordenada() {
+        let agora = 10 * CACHE_MS;
+        let ha = |ms: u64| Some(agora - ms);
+        // A conversa falou há pouco: fica, até o cache vencer.
+        assert!(!sobe(true, ha(10 * 60_000), None, agora));
+        assert!(sobe(true, ha(CACHE_MS), None, agora));
+        // Sem conversa, nada a reler.
+        assert!(sobe(true, None, None, agora));
+        // A pessoa reordenou a fila há pouco: vale já; a reordenação velha não explica mais nada.
+        assert!(sobe(true, ha(10 * 60_000), ha(5 * 60_000), agora));
+        assert!(!sobe(true, ha(10 * 60_000), ha(CACHE_MS), agora));
+        // Em uso, nunca.
+        assert!(!sobe(false, ha(2 * CACHE_MS), ha(60_000), agora) && !sobe(false, None, None, agora));
     }
 
     #[test]

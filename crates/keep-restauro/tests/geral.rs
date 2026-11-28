@@ -157,14 +157,14 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     assert_eq!((r["eventos"].as_u64(), r["avisadas"].as_array().map(Vec::len)), (Some(0), Some(0)), "{r:#}");
 
     // ---- o gancho: o papel e as novidades só na aba geral
-    let ctx = keep_ia::geral::contexto("A", &conversa_g).expect("a aba geral recebe");
+    let ctx = keep_ia::geral::contexto("A", &conversa_g, false).expect("a aba geral recebe");
     assert!(ctx.starts_with("Você é a aba geral do workspace «Projeto A» (no Keep, \"A\")"), "{ctx}");
     assert!(ctx.contains("keep geral fechar --workspace \"A\""), "os comandos com o nome do Keep: {ctx}");
     assert!(ctx.contains("«Trabalho», a pessoa pediu: faca o relatorio"), "{ctx}");
     assert!(ctx.contains("terminou: Feito: faca o relatorio"), "{ctx}");
     assert!(ctx.contains("a pessoa pediu: outra coisa"), "a antiga também entra nas novidades: {ctx}");
     let outra = gerais(&restauro); // a conversa da nova não é a geral
-    assert!(keep_ia::geral::contexto("A", "outra-conversa").is_none() && outra.len() == 1);
+    assert!(keep_ia::geral::contexto("A", "outra-conversa", false).is_none() && outra.len() == 1);
 
     // ---- a aba geral que ainda não falou não hiberna: o Claude de verdade só grava o transcrito na 1ª mensagem
     let transcrito = keep_ia::sessoes::transcrito_claude(&conversa_g).unwrap();
@@ -200,7 +200,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     let r = geral::rodada(false).unwrap();
     assert_eq!(r["avisadas"], serde_json::json!([{ "workspace": "A", "abas": [antiga] }]), "{r:#}");
     assert!(tela_tem("A", g, "parou com erro (retome-a)", 10));
-    let ctx = keep_ia::geral::contexto("A", &conversa_g).unwrap();
+    let ctx = keep_ia::geral::contexto("A", &conversa_g, false).unwrap();
     assert!(ctx.contains("parou com erro (retome-a): You've hit your limit"), "{ctx}");
     std::fs::write(&sessao, &idle).unwrap();
 
@@ -210,7 +210,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     let r = geral::rodada(false).unwrap();
     assert_eq!(r["avisadas"], serde_json::json!([{ "workspace": "A", "abas": [antiga] }]), "{r:#}");
     assert!(tela_tem("A", g, "pergunta (responda se souber", 10));
-    let ctx = keep_ia::geral::contexto("A", &conversa_g).unwrap();
+    let ctx = keep_ia::geral::contexto("A", &conversa_g, false).unwrap();
     assert!(ctx.contains("pergunta à pessoa") && ctx.contains("You've hit your limit"), "a tela da aba vai junto: {ctx}");
     geral::responder("A", antiga, Some(1), None).unwrap();
     if !tela_tem("A", antiga, "Feito: 1", 10) {

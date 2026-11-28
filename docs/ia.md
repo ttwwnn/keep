@@ -591,8 +591,10 @@ GPT nunca entra sozinho: só quando a pessoa o escolhe no menu da aba. Sem nenhu
 disponível, a aba fica onde está e aparece como pendente (`todas-no-limite`). `sincronizar` (o app chama a cada 30 s): a aba que segue a ordem e está numa conta que não pode
 trabalhar (no limite, login recusado, parada na tela de limite) vai para a primeira do Claude disponível da
 fila — com o Claude aberto num armazém de aba, a quente e mesmo trabalhando; sem ele, quando está livre;
-com o Claude aberto no login global, nunca (`claude-global`) —; a que está numa conta abaixo dela sobe
-para ela depois de 2 min sem uso. Com o kit, a sincronização não faz nada, e a renovação leva as abas
+com o Claude aberto no login global, nunca (`claude-global`) —; a que está numa conta abaixo dela, e que ainda
+trabalha, sobe para ela depois de 2 min sem uso e com o cache da conversa vencido (última fala há 1 h: o cache é de cada
+conta, e subir antes relê a conversa inteira sem ele, até US$ 7 numa conversa grande; medido em 28/11/2026). Com a fila
+reordenada há menos de 1 h, só os 2 min: foi a pessoa que pediu. Com o kit, a sincronização não faz nada, e a renovação leva as abas
 de armazém próprio que seguem a ordem para a conta da `.ativa`. No máximo 3 abas por rodada; uma aba que recusou espera 30 s (5 min se for trabalho em
 segundo plano). Uma janela cheia cujo recomeço já passou não conta.
 
@@ -798,7 +800,8 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   armazém da aba (`CLAUDE_SECURESTORAGE_CONFIG_DIR`), não do `~/.claude.json` — esse é o login global e
   não acompanha a troca a quente. Com `--gancho` é o `UserPromptSubmit` do Claude Code
   (`~/.claude/settings.json`): devolve o aviso como `additionalContext` quando a conta da aba não é a
-  global, ou quando mudou desde o último aviso na conversa (`<estado>/avisos-de-conta/<sessão>`).
+  global, ou quando mudou desde o último aviso na conversa (`<estado>/avisos-de-conta/<sessão>`). Num aviso
+  automático (tarefa em segundo plano, mensagem de outra sessão), só quando mudou.
 - `trocar` → `{"feito": texto}` (a quente: "passou para a IA-2 sem sair do Claude"). Recusas:
   `ocupada` (o app pergunta "Interromper e trocar agora" e repete com `--interromper`),
   `precisa-login` (com `ws_login` e `aba_login`: a aba do login, aberta pelo Keep; a troca acontece

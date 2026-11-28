@@ -446,6 +446,7 @@ arquivos e o que o gancho entrega).
   que ela terminou (parada há 10 min, sem a pessoa voltar a ela) vão a `geral-eventos.jsonl`. O gancho
   `UserPromptSubmit` do Keep (`keep ia conta-da-aba --gancho`, já instalado nos dois sistemas) entrega à aba geral, a
   cada mensagem, o que chegou desde a anterior, e na primeira mensagem da conversa o papel dela, com os comandos.
+  Num aviso automático (tarefa em segundo plano, mensagem de outra sessão) vão só as novidades, sem o lembrete.
 - **Fechar as resolvidas**: a aba aberta depois da aba geral, ao terminar, vai à aba geral: a rodada digita na caixa
   dela, parada e vazia, com a pessoa há 20 s sem teclado nem mouse, "[Keep] Terminaram e esperam sua conferência: aba N «nome»…" (adormecida, ela é acordada
   antes). A aba geral confere e fecha a que ficou sem pendências; a que só espera terceiro fica ou hiberna. As abas
