@@ -452,7 +452,8 @@ arquivos e o que o gancho entrega).
   antes). A aba geral confere e fecha a que ficou sem pendências; a que só espera terceiro fica ou hiberna. As abas
   que já existiam quando a aba geral chegou só entram nas novidades.
 - **Perguntas pela aba geral**: a aba que espera a pessoa (uma pergunta, uma permissão: a sessão do Claude diz
-  `waiting`) tem a pergunta da tela levada às novidades e avisada à aba geral na hora; ela a repete à pessoa, que
+  `waiting`) tem a pergunta da tela levada às novidades e avisada à aba geral na hora, uma vez por pedido (a contagem
+  regressiva do Claude Code não conta como pergunta nova); ela a repete à pessoa, que
   trabalha com os workspaces recolhidos, e responde na aba (`keep geral responder`).
 - **Erros**: a aba parada num erro da API (rede, servidor, limite, o que for) que o `keep continuar` não curou em
   2 min vai à aba geral, que a retoma.

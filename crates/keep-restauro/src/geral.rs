@@ -88,13 +88,25 @@ struct Vista {
     /// Aberta depois da aba geral do workspace: ao terminar, vai a ela para conferir.
     #[serde(default)]
     nova: bool,
-    /// A pergunta à pessoa que já foi levada à aba geral (o texto da tela), e o erro (uuid da fala).
+    /// A pergunta à pessoa que já foi levada à aba geral (o texto da tela, `sem_contagem`), e o erro (uuid da fala).
     #[serde(default)]
     pergunta: String,
     #[serde(default)]
     erro: String,
     #[serde(default)]
     visto_ms: u64,
+}
+
+impl Vista {
+    /// Guarda a pergunta da tela e diz se a aba geral ainda não a recebeu.
+    fn pergunta_nova(&mut self, tela: &str) -> bool {
+        let pergunta = sem_contagem(tela);
+        if pergunta.is_empty() || pergunta == self.pergunta {
+            return false;
+        }
+        self.pergunta = pergunta;
+        true
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -179,6 +191,19 @@ fn pergunta_da_tela(linhas: &[String]) -> String {
     let texto = cheias[cheias.len().saturating_sub(25)..].join("\n");
     let total = texto.chars().count();
     if total <= PERGUNTA_MAX { texto } else { texto.chars().skip(total - PERGUNTA_MAX).collect() }
+}
+
+/// A pergunta sem a contagem regressiva do Claude Code ("will automatically block this request in 1:36", 2.1.332) e sem
+/// as quebras de linha da largura da tela: o que muda a cada leitura do mesmo pedido. A última da tela é a do pedido.
+fn sem_contagem(pergunta: &str) -> String {
+    const ANTES: &str = "automatically block this request in ";
+    let texto = uma_linha(pergunta);
+    match texto.rsplit_once(ANTES) {
+        Some((antes, depois)) => {
+            format!("{antes}{ANTES}{}", depois.trim_start_matches(|c: char| c.is_ascii_digit() || c == ':'))
+        }
+        None => texto,
+    }
 }
 
 /// A conversa parou num erro da API: a última fala é a de erro que o Claude Code grava. (marca, quando, texto).
@@ -477,9 +502,8 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         // (pedido de 24/11/2026: trabalhar com os workspaces recolhidos).
         if status == "waiting" {
             let tela = continuar::tela_da_aba(&c.ws, c.tab).map(|t| pergunta_da_tela(&t.linhas)).unwrap_or_default();
-            if !tela.is_empty() && tela != x.pergunta {
-                eventos.push(evento("pergunta", agora, tela.clone()));
-                x.pergunta = tela;
+            if x.pergunta_nova(&tela) {
+                eventos.push(evento("pergunta", agora, tela));
                 x.visto_ms = agora;
                 avisa("pergunta");
             }
@@ -866,6 +890,33 @@ mod testes {
         std::fs::write(f.path(), [fala("assistant", "a1", "antes"), fala("user", "p2", "e agora?")].join("\n") + "\n").unwrap();
         let (p, r) = ultimas(f.path());
         assert_eq!((p.map(|p| p.0), r), (Some("p2".into()), None));
+    }
+
+    #[test]
+    fn o_pedido_com_contagem_regressiva_vai_uma_vez_so() {
+        // A tela de um pedido de permissão do Claude Code 2.1.332 numa sessão sem ninguém.
+        let pedido = |comando: &str, falta: &str| {
+            format!(
+                "│ {comando}\n⚠ Claude Code will automatically block this request in {falta}, to avoid holding up an \
+                 unattended session\nDo you want to proceed?\n❯ 1. Yes\n2. No\nEsc to cancel · Tab to amend"
+            )
+        };
+        let mut x = Vista::default();
+        assert!(x.pergunta_nova(&pedido("rm a", "1:53")));
+        for falta in ["1:38", "0:54", "0:08", "0:00"] {
+            assert!(!x.pergunta_nova(&pedido("rm a", falta)), "{falta}");
+        }
+        // A aba mais estreita quebra a linha no meio da contagem.
+        assert!(!x.pergunta_nova(&pedido("rm a", "0:05").replace("request in ", "request in\n")));
+        // Outro pedido vai, e o que o Claude escreveu sobre a contagem acima dele não se confunde com a dele.
+        assert!(x.pergunta_nova(&pedido("rm b", "1:53")));
+        let antes = "⏺ Vi o aviso: will automatically block this request in 1:36.\n";
+        assert!(x.pergunta_nova(&format!("{antes}{}", pedido("rm b", "1:53"))));
+        assert!(!x.pergunta_nova(&format!("{antes}{}", pedido("rm b", "1:40"))));
+        assert!(!x.pergunta_nova(""), "sem a tela, nada");
+        // Uma pergunta sem contagem segue como era: outra opção escrita é outra pergunta.
+        assert!(x.pergunta_nova("Qual hora?\n❯ 1. 1:36\n2. 1:40"));
+        assert!(x.pergunta_nova("Qual hora?\n❯ 1. 1:37\n2. 1:40"));
     }
 
     #[test]
