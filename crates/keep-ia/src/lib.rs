@@ -29,6 +29,7 @@ pub mod ptax;
 pub mod programas;
 pub mod quente;
 pub mod rede;
+pub mod remote_control;
 pub mod renovar;
 pub mod rodar;
 pub mod sessoes;

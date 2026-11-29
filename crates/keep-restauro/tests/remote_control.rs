@@ -1,0 +1,282 @@
+//! Uma conta que nunca abre o Remote Control, num daemon do próprio teste, com a IA falsa do keep-ia (`cargo build -p
+//! keep-ia --examples`) como `claude`: o Claude que sobe nela leva a trava na linha; o que subiu noutra conta só entra
+//! nela reaberto, na mesma conversa, com a aba parada; a aba hibernada acorda com a trava; e a conversa parada no limite
+//! segue para o `keep continuar` depois de reaberta, como seguiria na troca a quente.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use keep_ia::trocar::{Pedido, trocar};
+use keep_ia::{daemon, quente, remote_control};
+use keep_restauro::{adormecer, continuar};
+
+const TRAVA: &str = r#""--settings", "{\"disableRemoteControl\":true}""#;
+
+fn do_lado(nome: &str) -> Option<PathBuf> {
+    let p = std::env::current_exe().ok()?.parent()?.parent()?.join(nome);
+    p.is_file().then_some(p)
+}
+
+fn falsa() -> Option<PathBuf> {
+    do_lado("examples/ia_falsa")
+}
+
+fn sem_espaco(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn tela_tem(tab: u32, texto: &str, segundos: u64) -> bool {
+    let alvo = sem_espaco(texto);
+    daemon::espera(Duration::from_secs(segundos), Duration::from_millis(100), || {
+        daemon::tela("A", tab).ok().filter(|t| sem_espaco(t).contains(&alvo)).map(|_| ())
+    })
+    .is_some()
+}
+
+/// A linha com que o Claude falso da aba subiu por último ("FALSO claude args=[…] escolha=…").
+fn ultima_subida(tab: u32) -> String {
+    let t = sem_espaco(&daemon::tela("A", tab).unwrap_or_default());
+    t.rsplit("FALSOclaude").next().unwrap_or_default().split("●").next().unwrap_or_default().to_string()
+}
+
+fn subidas(tab: u32) -> usize {
+    sem_espaco(&daemon::tela("A", tab).unwrap_or_default()).matches("FALSOclaude").count()
+}
+
+/// A conversa da aba e a conta em que o armazém dela está.
+fn aba(tab: u32) -> (String, String) {
+    daemon::espera(Duration::from_secs(10), Duration::from_millis(200), || {
+        let (_, ia) = keep_ia::abas::ler().ok()?;
+        let i = ia.into_iter().find(|i| i.aba == tab)?;
+        let conta = quente::registro_do_processo(i.pid)?.1.conta;
+        Some((i.conversa?, conta))
+    })
+    .expect("a conversa e o armazém da aba")
+}
+
+fn pede(tab: u32, para: &str) -> Result<String, keep_ia::trocar::Recusa> {
+    trocar(&Pedido { ws: "A".into(), aba: tab, para: para.into(), por: "teste".into(), ..Default::default() })
+}
+
+fn digita(tab: u32, texto: &str) {
+    assert!(keep_ia::trocar::digita("A", tab, texto, true).unwrap(), "{texto}");
+}
+
+/// Uma conta com login próprio: o dono dela vem do `keep.json` (o servidor de perfil não responde).
+fn conta(casa: &Path, apelido: &str, uuid: &str, token: &str) {
+    let pasta = casa.join(".claude/contas/fixas").join(format!("k-{apelido}"));
+    std::fs::create_dir_all(&pasta).unwrap();
+    let vence = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 3_600_000 * 5;
+    let login = serde_json::json!({"claudeAiOauth": {"accessToken": token, "refreshToken": "r", "expiresAt": vence,
+        "subscriptionType": "max", "scopes": ["user:inference"]}});
+    std::fs::write(pasta.join(".credentials.json"), login.to_string()).unwrap();
+    let meta = serde_json::json!({"versao": 1, "apelido": apelido, "email": format!("{apelido}@x.com"), "uuid": uuid, "criadaEm": 1});
+    std::fs::write(pasta.join("keep.json"), meta.to_string()).unwrap();
+}
+
+#[test]
+fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
+    let Some(falsa) = falsa() else {
+        eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let raiz = dir.path().canonicalize().unwrap();
+    let (casa, bin) = (raiz.join("casa"), raiz.join("bin"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::copy(&falsa, bin.join("claude")).unwrap();
+    conta(&casa, "ana", "u-1", "G");
+    conta(&casa, "bia", "u-2", "F");
+    std::fs::write(casa.join(".claude/contas/.ordem"), "claude:ana\nclaude:bia\n").unwrap();
+    // SAFETY: o único teste deste arquivo; nada mais lê o ambiente ao mesmo tempo.
+    unsafe {
+        std::env::set_var("KEEP_IA_TESTE_ARMAZEM", "arquivo");
+        std::env::set_var("KEEP_IA_SECURITY", "/nao/existe");
+        for v in ["KEEP_IA_TOKEN_URL", "KEEP_IA_PERFIL_URL", "KEEP_IA_CLAUDE_URL", "KEEP_IA_CODEX_URL"] {
+            std::env::set_var(v, "http://127.0.0.1:9/nada");
+        }
+        std::env::set_var("KEEP_IA_HOME", &casa);
+        std::env::set_var("KEEP_IA_ESTADO", raiz.join("ia"));
+        std::env::set_var("KEEP_RESTAURO_ESTADO", raiz.join("restauro"));
+        std::env::set_var("KEEP_STATE_DIR", raiz.join("app"));
+        std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+        let memoria = raiz.join("memoria.json");
+        std::fs::write(&memoria, r#"{"totalMb":16384,"disponivelMb":12000}"#).unwrap();
+        std::env::set_var("KEEP_MEMORIA_TESTE", &memoria);
+        std::env::set_var("SHELL", "/bin/sh");
+        std::env::set_var("PS1", "$ ");
+        for v in ["CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "KEEP_IA_ESCOLHA", "CLAUDE_KIT_CONTA", "CODEX_HOME"] {
+            std::env::remove_var(v);
+        }
+    }
+    let sock = raiz.join("k.sock");
+    let server = std::sync::Arc::new(keepd::Server::bind(&sock).expect("bind"));
+    let run = std::sync::Arc::clone(&server);
+    std::thread::spawn(move || {
+        let _ = run.run();
+    });
+    std::mem::forget(server);
+    unsafe { std::env::set_var("KEEP_SOCKET", &sock) };
+    let abre = |para: &str| {
+        let t = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 160, 48).unwrap();
+        assert!(tela_tem(t, "$", 15), "o prompt");
+        pede(t, para).unwrap();
+        assert!(tela_tem(t, "Pronto.", 15));
+        t
+    };
+
+    // ---- sem lista, nada muda: sobe sem a trava e troca a quente
+    let t = abre("claude:ana");
+    assert!(!ultima_subida(t).contains("settings"), "{}", ultima_subida(t));
+    let (id, c) = aba(t);
+    assert_eq!(c, "claude:ana");
+    assert!(pede(t, "claude:bia").unwrap().contains("sem sair do Claude"));
+    assert!(pede(t, "claude:ana").unwrap().contains("sem sair do Claude"));
+    assert_eq!(subidas(t), 1);
+
+    // ---- a bia protegida: quem subiu na ana, sem a trava, não entra nela com a aba ocupada
+    remote_control::mudar("claude:bia", true).unwrap();
+    digita(t, "/trabalhar");
+    assert!(tela_tem(t, "esc to interrupt", 10));
+    assert_eq!(pede(t, "claude:bia").unwrap_err().motivo, "ocupada", "num turno");
+    assert_eq!(aba(t), (id.clone(), "claude:ana".into()), "fica na conta em que está");
+    keep_ia::trocar::tecla("A", t, b"\x1b").unwrap();
+    assert!(tela_tem(t, "Interrompido", 10));
+    digita(t, "/fundo");
+    assert!(tela_tem(t, "1 shell", 10));
+    assert_eq!(pede(t, "claude:bia").unwrap_err().motivo, "ocupada", "com trabalho em segundo plano");
+    assert_eq!(aba(t).1, "claude:ana");
+    // O shell de segundo plano acabou (a IA falsa volta a ociosa ao sair de um turno).
+    digita(t, "/limpar");
+    digita(t, "/trabalhar");
+    assert!(tela_tem(t, "esc to interrupt", 10));
+    keep_ia::trocar::tecla("A", t, b"\x1b").unwrap();
+    assert!(tela_tem(t, "Interrompido", 10));
+    digita(t, "/limpar");
+    digita(t, "segue");
+    assert!(tela_tem(t, "Feito: segue, conta=G", 10));
+    keep_ia::trocar::tecla("A", t, b"rascunho").unwrap();
+    assert!(tela_tem(t, "rascunho", 5));
+    assert_eq!(pede(t, "claude:bia").unwrap_err().motivo, "tela-inesperada", "com um rascunho na caixa");
+    assert_eq!(aba(t).1, "claude:ana");
+    digita(t, "");
+    assert!(tela_tem(t, "Feito: rascunho", 10));
+    assert_eq!(subidas(t), 0, "nada saiu da aba (a tela foi limpa antes)");
+
+    // ---- parada, ela sai e volta na mesma conversa, com a trava e na conta
+    let feito = pede(t, "claude:bia").unwrap();
+    assert!(feito.starts_with("retomou a conversa"), "{feito}");
+    assert!(tela_tem(t, "Pronto.", 15));
+    let s = ultima_subida(t);
+    assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "--resume", "{id}"]"#))), "{s}");
+    assert!(s.contains("conta=F"), "{s}");
+    assert_eq!(aba(t), (id.clone(), "claude:bia".into()));
+    // Com a trava, daí em diante é a quente, para sair e para voltar.
+    let antes = subidas(t);
+    for para in ["claude:ana", "claude:bia"] {
+        assert!(pede(t, para).unwrap().contains("sem sair do Claude"), "{para}");
+        assert_eq!(aba(t).1, para);
+    }
+    assert_eq!(subidas(t), antes);
+
+    // ---- os parâmetros da aba voltam com ela, o que a pessoa passa no --settings também
+    let p = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 160, 48).unwrap();
+    assert!(tela_tem(p, "$", 15));
+    let shell = keep_ia::vinculo::vincular(&daemon::listar().unwrap())[&("A".to_string(), p)].shell;
+    let armazem = quente::preparar("A", shell, Some("claude:ana"), None, "teste").unwrap();
+    assert!(!armazem.trava);
+    let linha = format!(
+        "{}={} {} --effort max --model opus --settings '{{\"a\":1}}'",
+        quente::VAR,
+        armazem.pasta.display(),
+        bin.join("claude").display()
+    );
+    digita(p, &linha);
+    assert!(tela_tem(p, "Pronto.", 15));
+    let (id_p, _) = aba(p);
+    pede(p, "claude:bia").unwrap();
+    assert!(tela_tem(p, "--resume", 15) && tela_tem(p, "Pronto.", 15));
+    let s = ultima_subida(p);
+    let junto = r#""--settings", "{\"a\":1,\"disableRemoteControl\":true}", "--effort", "max", "--model", "opus", "--resume""#;
+    assert!(s.contains(&sem_espaco(&format!(r#"args=[{junto}, "{id_p}"]"#))), "{s}");
+
+    // ---- a conversa parada no limite, reaberta, ainda é desta abertura para o continuar; a de antes dela, não
+    let l = abre("claude:ana");
+    let (id_l, _) = aba(l);
+    digita(l, "/limite 4102444800 You've hit your session limit · resets 5:10pm");
+    assert!(tela_tem(l, "hit your session limit", 10));
+    let transcrito = casa.join(".claude/projects/-falso").join(format!("{id_l}.jsonl"));
+    assert!(continuar::avaliar(&transcrito, 0).is_ok());
+    pede(l, "claude:bia").unwrap();
+    assert!(tela_tem(l, "--resume", 15) && tela_tem(l, "Pronto.", 15));
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    assert!(continuar::avaliar(&transcrito, agora).is_err(), "a parada é de antes deste processo");
+    let desde = remote_control::aberta_desde(&id_l, agora);
+    assert!(continuar::avaliar(&transcrito, desde).is_ok(), "mas o Keep reabriu a conversa: o continue vai, como iria a quente");
+    assert_eq!(remote_control::aberta_desde(&id_l, agora + 3_600_000), agora + 3_600_000, "reaberta pela pessoa depois, não");
+
+    // ---- hibernada na conta, acorda com a trava; noutra conta, sem ela
+    let dorme_e_acorda = |tab: u32| {
+        let r = adormecer::adormecer_agora("A", Some(tab), &Default::default()).unwrap();
+        assert_eq!(r["adormecidas"], 1, "{r:#}");
+        assert!(tela_tem(tab, "Resume this session", 10));
+        digita(tab, "clear");
+        assert_eq!(adormecer::acordar("A", tab).unwrap()["acordadas"], 1);
+        assert!(tela_tem(tab, "Pronto.", 15));
+        ultima_subida(tab)
+    };
+    let s = dorme_e_acorda(t);
+    assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "--resume", "{id}"]"#))) && s.contains("conta=F"), "{s}");
+    let n = abre("claude:ana");
+    let s = dorme_e_acorda(n);
+    assert!(!s.contains("settings") && s.contains("conta=G"), "{s}");
+    // Travada e trocada a quente para a ana, ela acorda na ana sem a trava.
+    pede(t, "claude:ana").unwrap();
+    let s = dorme_e_acorda(t);
+    assert!(!s.contains("settings") && s.contains("conta=G"), "{s}");
+
+    // ---- pela função do shell (`keep ia rodar`): a conta da aba, o servidor do Remote Control e o --settings torto
+    if let Some(keep) = do_lado("keep") {
+        let r = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 160, 48).unwrap();
+        assert!(tela_tem(r, "$", 15));
+        let claude = bin.join("claude").display().to_string();
+        let roda = |resto: &str| format!("{} ia rodar -- {claude} {resto}", keep.display());
+        digita(r, &format!("KEEP_IA_ESCOLHA=claude:ana {}", roda("--effort max")));
+        assert!(tela_tem(r, "Pronto.", 15));
+        assert!(!ultima_subida(r).contains("settings") && ultima_subida(r).contains("conta=G"), "{}", ultima_subida(r));
+        digita(r, "/exit");
+        assert!(tela_tem(r, "Resume this session", 10));
+        digita(r, "clear");
+        digita(r, &format!("KEEP_IA_ESCOLHA=claude:bia {}", roda("--effort max")));
+        assert!(tela_tem(r, "Pronto.", 15));
+        let s = ultima_subida(r);
+        assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "--effort", "max"]"#))) && s.contains("conta=F"), "{s}");
+        digita(r, "/exit");
+        assert!(tela_tem(r, "Resume this session", 10));
+        digita(r, "clear");
+        digita(r, &roda("--settings /nao/existe.json"));
+        assert!(tela_tem(r, "não sobe nesta conta sem a trava", 15));
+        assert_eq!(subidas(r), 0);
+        digita(r, "clear");
+        // Fora de uma aba do Keep, pelo armazém posto: o mesmo.
+        let pasta = casa.join(".claude/contas/fixas/k-bia").display().to_string();
+        digita(r, &format!("{}={pasta} {}", quente::VAR, roda("rc")));
+        assert!(tela_tem(r, "não abre o Remote Control", 15));
+        digita(r, &format!("KEEP_WORKSPACE= {}={pasta} {}", quente::VAR, roda("-p oi")));
+        assert!(tela_tem(r, "Pronto.", 15));
+        let s = ultima_subida(r);
+        assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "-p", "oi"]"#))), "{s}");
+        digita(r, "/exit");
+    } else {
+        eprintln!("sem o keep (cargo build -p keep): a subida pelo `keep ia rodar` ficou de fora");
+    }
+
+    // ---- a lista que não se lê: quem não tem a trava não troca de conta, e quem sobe leva a trava
+    std::fs::write(raiz.join("ia/contas-sem-remote-control.json"), "torto").unwrap();
+    assert_eq!(pede(n, "claude:bia").unwrap_err().motivo, "erro");
+    assert_eq!(aba(n).1, "claude:ana");
+    let z = abre("claude:ana");
+    assert!(ultima_subida(z).contains(&sem_espaco(TRAVA)), "{}", ultima_subida(z));
+    assert!(pede(z, "claude:bia").unwrap().contains("sem sair do Claude"), "com a trava, troca");
+}

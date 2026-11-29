@@ -73,25 +73,56 @@ pub fn cli(args: &[String]) -> i32 {
         return 2;
     };
     let ws = std::env::var("KEEP_WORKSPACE").unwrap_or_default();
-    let modo = if ws.is_empty() { Modo::Direto } else { modo(programa, resto) };
-    if modo == Modo::Direto {
-        let erro = std::process::Command::new(programa).args(resto).exec();
-        eprintln!("Keep: não foi possível rodar {programa}: {erro}");
-        return 127;
+    let modo = modo(programa, resto);
+    let armazem = std::env::var_os("CLAUDE_SECURESTORAGE_CONFIG_DIR").filter(|v| !v.is_empty());
+    // Uma conta sem Remote Control não abre o servidor dele, e o Claude dela que abre conversa leva a trava.
+    if e_o_remote_control(programa, resto) && crate::remote_control::do_login(armazem.as_deref().map(Path::new)) {
+        eprintln!("Keep: esta conta não abre o Remote Control (keep ia remote-control).");
+        return 1;
     }
+    let mut args = args.clone();
     if modo == Modo::Completo {
-        let shell = std::os::unix::process::parent_id();
-        confiar_em_segundo_plano(shell);
-        if std::env::var_os("CLAUDE_SECURESTORAGE_CONFIG_DIR").is_none_or(|v| v.is_empty()) {
-            let escolha = std::env::var("KEEP_IA_ESCOLHA").ok().filter(|e| !e.is_empty());
-            match crate::quente::preparar(&ws, shell, escolha.as_deref(), None, "subida do Claude na aba (keep ia rodar)") {
-                // SAFETY: um só fio; o processo vira o programa logo adiante.
-                Ok(p) => unsafe { std::env::set_var("CLAUDE_SECURESTORAGE_CONFIG_DIR", &p.pasta) },
-                Err(r) => eprintln!("Keep: não deu para preparar o login desta aba ({}); o Claude sobe como antes.", r.motivo),
+        let mut trava = None;
+        if !ws.is_empty() {
+            let shell = std::os::unix::process::parent_id();
+            confiar_em_segundo_plano(shell);
+            if armazem.is_none() {
+                let escolha = std::env::var("KEEP_IA_ESCOLHA").ok().filter(|e| !e.is_empty());
+                match crate::quente::preparar(&ws, shell, escolha.as_deref(), None, "subida do Claude na aba (keep ia rodar)") {
+                    Ok(p) => {
+                        // SAFETY: um só fio; o processo vira o programa logo adiante.
+                        unsafe { std::env::set_var("CLAUDE_SECURESTORAGE_CONFIG_DIR", &p.pasta) };
+                        trava = Some(p.trava);
+                    }
+                    Err(r) => eprintln!("Keep: não deu para preparar o login desta aba ({}); o Claude sobe como antes.", r.motivo),
+                }
+            }
+        }
+        if trava.unwrap_or_else(|| crate::remote_control::do_login(armazem.as_deref().map(Path::new))) {
+            match crate::remote_control::travar(resto) {
+                Ok(travados) => {
+                    args.truncate(1);
+                    args.extend(travados);
+                }
+                Err(e) => {
+                    eprintln!("Keep: o Claude não sobe nesta conta sem a trava do Remote Control: {e}.");
+                    return 1;
+                }
             }
         }
     }
+    if ws.is_empty() || modo == Modo::Direto {
+        let erro = std::process::Command::new(&args[0]).args(&args[1..]).exec();
+        eprintln!("Keep: não foi possível rodar {}: {erro}", args[0]);
+        return 127;
+    }
     crate::confinar::cli(&args)
+}
+
+/// `claude remote-control` (ou `rc`): o servidor do Remote Control.
+#[cfg(unix)]
+fn e_o_remote_control(programa: &str, args: &[String]) -> bool {
+    nome(programa) == "claude" && matches!(args.first().map(String::as_str), Some("rc" | "remote-control"))
 }
 
 #[cfg(windows)]

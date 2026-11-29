@@ -270,14 +270,15 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
 /// A linha que retoma a conversa, como o `keep ia trocar` a monta: o programa
 /// pelo caminho, os parâmetros da aba, a conta dela e a pasta presa do
 /// workspace (confinar).
-pub fn subida(ws: &str, ia: &Ia, programa: String, conversa: &str, contas: &[keep_ia::contas::Conta]) -> Subida {
+/// `trava`: a conta nunca abre o Remote Control (`keep_ia::remote_control`), e sem como pôr a trava o Claude não sobe.
+pub fn subida(ws: &str, ia: &Ia, programa: String, conversa: &str, contas: &[keep_ia::contas::Conta], trava: bool) -> Result<Subida, String> {
     let mut args = Vec::new();
     if ia.agente == "codex" {
         args.push("resume".to_string());
         args.push(conversa.to_string());
         args.extend(ia.parametros.iter().cloned());
     } else {
-        args.extend(ia.parametros.iter().cloned());
+        args.extend(if trava { keep_ia::remote_control::travar(&ia.parametros)? } else { ia.parametros.clone() });
         args.push("--resume".into());
         args.push(conversa.to_string());
     }
@@ -291,7 +292,7 @@ pub fn subida(ws: &str, ia: &Ia, programa: String, conversa: &str, contas: &[kee
         definir.push(("KEEP_IA_ESCOLHA".to_string(), ia.conta.clone()));
     }
     let (programa, args) = keep_ia::confinar::envolve(ws, programa, args);
-    Subida {
+    Ok(Subida {
         programa,
         args,
         definir,
@@ -300,7 +301,7 @@ pub fn subida(ws: &str, ia: &Ia, programa: String, conversa: &str, contas: &[kee
             .map(|s| s.to_string())
             .collect(),
         pasta: None,
-    }
+    })
 }
 
 /// A conversa `ia` volta na aba `ws`#`tab`. `por`: a rotina que a traz, para o registro da escolha da aba.
@@ -322,15 +323,22 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[keep_ia::contas::Con
         (p, id)
     };
     let shell = espera_shell(ws, tab).ok_or("a aba não mostrou o prompt")?;
-    let mut s = subida(ws, ia, programa.to_string_lossy().into_owned(), &conversa, contas);
     // O Claude volta no armazém de login da aba (`keep_ia::quente`): só o
     // acesso da conta dela, e a conta troca depois sem sair do Claude. Sem
     // como prepará-lo, volta como antes.
-    if ia.agente != "codex" {
-        if let Some(pasta) = armazem_da_aba(ws, tab, &ia.conta, por) {
-            s.definir.retain(|(n, _)| n != keep_ia::quente::VAR);
-            s.definir.insert(0, (keep_ia::quente::VAR.into(), pasta));
-        }
+    let armazem = (ia.agente != "codex").then(|| armazem_da_aba(ws, tab, &ia.conta, por)).flatten();
+    let trava = match &armazem {
+        Some(p) => p.trava,
+        None if ia.agente == "codex" => false,
+        None => match keep_ia::contas::achar(contas, &ia.conta) {
+            Some(c) => keep_ia::remote_control::protegida(c),
+            None => keep_ia::remote_control::do_login(None),
+        },
+    };
+    let mut s = subida(ws, ia, programa.to_string_lossy().into_owned(), &conversa, contas, trava)?;
+    if let Some(p) = armazem {
+        s.definir.retain(|(n, _)| n != keep_ia::quente::VAR);
+        s.definir.insert(0, (keep_ia::quente::VAR.into(), p.pasta.to_string_lossy().into_owned()));
     }
     let texto = linha::linha(linha::sintaxe(&shell), &s);
     match keep_ia::trocar::digita(ws, tab, &texto, true) {
@@ -359,11 +367,11 @@ fn escolha_ao_subir(escolha: &str, contas: &[keep_ia::contas::Conta], livres: &[
 
 /// O armazém de login da aba `ws`#`tab` para o Claude que volta nela, com a
 /// escolha que ela tinha (seguir a ordem, ou uma conta do Claude).
-fn armazem_da_aba(ws: &str, tab: u32, conta: &str, por: &str) -> Option<String> {
+fn armazem_da_aba(ws: &str, tab: u32, conta: &str, por: &str) -> Option<keep_ia::quente::Preparada> {
     let r = daemon::listar().ok()?;
     let shell = keep_ia::vinculo::vincular(&r).get(&(ws.to_string(), tab))?.shell;
     let escolha = conta.starts_with("claude:").then_some(conta);
-    keep_ia::quente::preparar(ws, shell, escolha, None, por).ok().map(|p| p.pasta.to_string_lossy().into_owned())
+    keep_ia::quente::preparar(ws, shell, escolha, None, por).ok()
 }
 
 /// O shell da aba parou no prompt (algo na tela, nada rodando, duas leituras iguais). Devolve o nome dele.
@@ -475,10 +483,15 @@ mod testes {
     #[test]
     fn subida_do_claude_e_do_codex() {
         let ia = Ia { agente: "claude".into(), conversa: "c1".into(), conta: String::new(), parametros: vec!["--effort".into(), "max".into()] };
-        let s = subida("W", &ia, "/bin/claude".into(), "c2", &[]);
+        let s = subida("W", &ia, "/bin/claude".into(), "c2", &[], false).unwrap();
         assert_eq!(s.args, vec!["--effort", "max", "--resume", "c2"]);
+        let s = subida("W", &ia, "/bin/claude".into(), "c2", &[], true).unwrap();
+        assert_eq!(s.args, vec!["--settings", r#"{"disableRemoteControl":true}"#, "--effort", "max", "--resume", "c2"]);
+        let torta = Ia { parametros: vec!["--settings".into(), "/nao/existe.json".into()], ..ia.clone() };
+        assert!(subida("W", &torta, "/bin/claude".into(), "c2", &[], true).is_err(), "sem a trava, a conversa não volta");
+        assert!(subida("W", &torta, "/bin/claude".into(), "c2", &[], false).is_ok());
         let cx = Ia { agente: "codex".into(), conversa: "t1".into(), conta: "gpt:principal".into(), parametros: vec!["-m".into(), "x".into()] };
-        let s = subida("W", &cx, "/bin/codex".into(), "t1", &[]);
+        let s = subida("W", &cx, "/bin/codex".into(), "t1", &[], false).unwrap();
         assert_eq!(s.args, vec!["resume", "t1", "-m", "x"]);
         assert!(s.definir.contains(&("KEEP_IA_ESCOLHA".to_string(), "gpt:principal".to_string())));
     }

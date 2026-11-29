@@ -19,18 +19,32 @@ impl Filho {
     /// O mesmo, com o nome `claude`: para quem procura os Claude que rodam
     /// num armazém, ele é um.
     fn claude(c: &Casa, vars: &[(&str, &str)]) -> Filho {
+        Filho::de(Filho::programa(c), vars)
+    }
+
+    fn programa(c: &Casa) -> PathBuf {
         let bin = c.raiz.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let exe = bin.join("claude");
         if !exe.exists() {
             std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
         }
-        Filho::de(exe, vars)
+        exe
+    }
+
+    /// Um Claude que subiu com a trava do Remote Control na linha (o `--skip` do teste leva o `--settings` como valor).
+    fn travado(c: &Casa, vars: &[(&str, &str)]) -> Filho {
+        Filho::com(Filho::programa(c), &["--skip", "--settings", r#"{"disableRemoteControl":true}"#], vars)
     }
 
     fn de(exe: PathBuf, vars: &[(&str, &str)]) -> Filho {
+        Filho::com(exe, &[], vars)
+    }
+
+    fn com(exe: PathBuf, args: &[&str], vars: &[(&str, &str)]) -> Filho {
         let mut cmd = std::process::Command::new(exe);
         cmd.args(["--exact", "quente::testes::dorme", "--ignored", "--test-threads=1", "-q"])
+            .args(args)
             .env("KEEP_IA_TESTE_DORME", "1")
             .env_remove(VAR)
             .stdout(std::process::Stdio::null())
@@ -782,4 +796,80 @@ fn o_armazem_gravado_logo_antes_de_o_claude_abrir_nao_e_troca_a_quente() {
     assert_eq!(vale_desde(2_000 + FOLGA_DO_INICIO_MS, 2_000), 2_000);
     // Gravado com ele aberto (a troca a quente): a conta só vale depois do cache de login.
     assert_eq!(vale_desde(60_000, 2_000), 60_000 + CACHE_LOGIN_MS);
+}
+
+/// A lista das contas que nunca abrem o Remote Control, como a pessoa a deixou.
+fn sem_remote_control(texto: &str) {
+    std::fs::create_dir_all(caminhos::estado()).unwrap();
+    std::fs::write(caminhos::estado().join("contas-sem-remote-control.json"), texto).unwrap();
+}
+
+#[test]
+fn a_subida_diz_se_a_conta_leva_a_trava_do_remote_control() {
+    let c = casa("quente-trava-subida");
+    duas_contas(&c);
+    let trava = |escolha: &str| {
+        let shell = Filho::novo(&[]);
+        preparar("T", shell.pid(), Some(escolha), None, "teste").unwrap().trava
+    };
+    assert!(!trava("claude:ana") && !trava("claude:bia"), "sem lista, nenhuma");
+    sem_remote_control(r#"["u-2"]"#);
+    assert!(trava("claude:bia") && !trava("claude:ana") && !trava(SEGUIR_ORDEM), "só a da lista");
+    sem_remote_control(r#"["claude:ana"]"#);
+    assert!(trava(SEGUIR_ORDEM), "seguindo a ordem, a conta em que ela cai");
+    sem_remote_control("torto");
+    assert!(trava("claude:ana") && trava("claude:bia"), "a lista que não se lê põe a trava em todas");
+}
+
+#[test]
+fn a_conta_sem_remote_control_so_entra_a_quente_num_claude_com_a_trava() {
+    nos_dois("trava-quente", |c| {
+        duas_contas(c);
+        let shell = Filho::novo(&[]);
+        let p = preparar("T", shell.pid(), Some("claude:ana"), None, "teste").unwrap();
+        let pasta = p.pasta.to_string_lossy().into_owned();
+        let (solto, travado) = (Filho::claude(c, &[(VAR, &pasta)]), Filho::travado(c, &[(VAR, &pasta)]));
+        let lista = contas::listar(true);
+        let t = |pid: u32, para: &str| trocar_processo(pid, shell.pid(), "T", 1, para, None, &lista, "teste");
+        sem_remote_control(r#"["u-2"]"#);
+        let antes = std::fs::read(arquivo_estado()).unwrap();
+        assert_eq!(t(solto.pid(), "claude:bia").unwrap_err().motivo, REABRIR);
+        assert_eq!(acesso(&p.pasta), "G", "nada mudou no armazém");
+        assert_eq!(std::fs::read(arquivo_estado()).unwrap(), antes, "nem no estado");
+        assert_eq!(t(travado.pid(), "claude:bia").unwrap(), Feito::Trocou("claude:bia".into()));
+        assert_eq!(acesso(&p.pasta), "F");
+        // A trava acompanha o processo: sai dela e volta a quente. Para uma conta comum, com ou sem a trava.
+        assert_eq!(t(travado.pid(), "claude:ana").unwrap(), Feito::Trocou("claude:ana".into()));
+        assert_eq!(t(travado.pid(), "claude:bia").unwrap(), Feito::Trocou("claude:bia".into()));
+        assert_eq!(t(solto.pid(), "claude:ana").unwrap(), Feito::Trocou("claude:ana".into()));
+        // A lista que não se lê: quem não tem a trava não troca de conta nenhuma.
+        sem_remote_control("torto");
+        assert_eq!(t(solto.pid(), "claude:bia").unwrap_err().motivo, "erro");
+        assert_eq!(acesso(&p.pasta), "G");
+        assert_eq!(t(travado.pid(), "claude:bia").unwrap(), Feito::Trocou("claude:bia".into()));
+    });
+}
+
+#[test]
+fn com_o_kit_a_ordem_nao_leva_para_a_conta_sem_remote_control_um_claude_sem_a_trava() {
+    let c = casa("quente-trava-kit");
+    duas_contas(&c);
+    unsafe { std::env::set_var("KEEP_IA_GERENTE_EXTERNO", "1") };
+    std::fs::create_dir_all(c.raiz.join(".claude/contas")).unwrap();
+    std::fs::write(caminhos::ordem(), "claude:bia\nclaude:ana\n").unwrap();
+    let shell = Filho::novo(&[]);
+    let lista = contas::listar(true);
+    let ana = contas::achar(&lista, "claude:ana").cloned().unwrap();
+    let p = preparar("T", shell.pid(), Some(SEGUIR_ORDEM), Some(&ana), "teste").unwrap();
+    let pasta = p.pasta.to_string_lossy().into_owned();
+    sem_remote_control(r#"["u-2"]"#);
+    let mut solto = Filho::claude(&c, &[(VAR, &pasta)]);
+    let e = espalhar(&lista);
+    assert!(e.trocadas.is_empty() && e.falhas.len() == 1 && e.falhas[0].1.contains("Remote Control"), "{e:?}");
+    assert_eq!(acesso(&p.pasta), "G");
+    solto.mata();
+    let _travado = Filho::travado(&c, &[(VAR, &pasta)]);
+    let e = espalhar(&lista);
+    assert_eq!(e.trocadas, vec![(p.chave.clone(), "claude:bia".to_string())], "{e:?}");
+    assert_eq!(acesso(&p.pasta), "F");
 }

@@ -296,6 +296,14 @@ pub fn parametros(agente: &str, argv: &[String]) -> Vec<String> {
                 }
                 continue;
             }
+            // Nem a trava do Remote Control da conta em que ele subiu: a próxima pode ser outra.
+            if let Some(v) = valor {
+                if !junto {
+                    i += 1;
+                }
+                saida.extend(crate::remote_control::sem_a_trava(v).into_iter().flat_map(|v| ["--settings".to_string(), v]));
+                continue;
+            }
         }
         if let Some(&(_, leva)) = fora.iter().find(|(n, _)| *n == nome) {
             // As de valor opcional (`--resume [id]`) levam o seguinte junto
@@ -344,6 +352,12 @@ mod testes {
         assert_eq!(parametros("claude", &v(&["claude", "--settings", nosso, "--effort", "max"])), v(&["--effort", "max"]));
         assert_eq!(parametros("claude", &v(&["claude", &format!("--settings={nosso}"), "--model", "opus"])), v(&["--model", "opus"]));
         assert_eq!(parametros("claude", &v(&["claude", "--settings", "/k/confine/claude-sem-bash.json"])), Vec::<String>::new());
+        // A trava do Remote Control, da conta em que ele subiu, também não; o que a pessoa passava junto, sim.
+        let trava = r#"{"disableRemoteControl":true}"#;
+        assert_eq!(parametros("claude", &v(&["claude", "--settings", trava, "--effort", "max"])), v(&["--effort", "max"]));
+        assert_eq!(parametros("claude", &v(&["claude", &format!("--settings={trava}"), "-v"])), Vec::<String>::new());
+        let junto = r#"{"a":1,"disableRemoteControl":true}"#;
+        assert_eq!(parametros("claude", &v(&["claude", "--settings", junto])), v(&["--settings", r#"{"a":1}"#]));
         // A da pessoa continua.
         assert_eq!(
             parametros("claude", &v(&["claude", "--settings", "meu.json", "--effort", "max"])),

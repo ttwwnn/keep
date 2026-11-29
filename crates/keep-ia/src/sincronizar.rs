@@ -16,6 +16,9 @@
 //! gerente externo (o kit), quem faz isso é ele, e aqui nada acontece (a
 //! renovação leva as abas de armazém próprio para a conta que ele escolhe).
 //!
+//! Uma conta sem Remote Control (`remote_control`) não recebe a aba a quente: a aba livre sai do Claude e volta na
+//! mesma conversa, com a trava; a que já está numa delas sem a trava é reaberta aqui, parada e com o cache vencido.
+//!
 //! Nunca sem consentimento (pedido de 25/11/2026):
 //! - com o Chaveiro trancado, ou o `securityd` fora do ar, o login não se lê e
 //!   a conta parece sem acesso; nenhuma aba sai da conta em que está: a
@@ -35,7 +38,7 @@ use crate::abas::{self, SEGUIR_ORDEM};
 use crate::contas::{self, Conta};
 use crate::tela::{self, Estado};
 use crate::trocar::{self, Pedido};
-use crate::{caminhos, daemon, historico, processos, quente, sessoes, uso};
+use crate::{caminhos, daemon, historico, processos, quente, remote_control, sessoes, uso};
 
 const POR_RODADA: usize = 3;
 const OCIOSA_MS: u64 = 120_000;
@@ -47,6 +50,8 @@ const CULPAS_POR: f64 = 12.0 * 3600.0;
 const AVISO_POR: f64 = 3600.0;
 /// Uma fila reordenada há menos que isto explica uma aba que sobe para a primeira conta (ms).
 const REORDENADA_HA_MS: u64 = 24 * 3600 * 1000;
+/// O alvo da espera de uma aba reaberta para ganhar a trava do Remote Control.
+const REABERTURA: &str = "reabertura";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Bloqueio {
@@ -259,6 +264,14 @@ pub fn rodada() -> Value {
         armazem_proprio: bool,
     }
     let mut seguidoras = Vec::new();
+    // As que estão numa conta sem Remote Control, num Claude que subiu podendo abri-lo.
+    let destravada = |i: &abas::IaAba| {
+        i.agente == "claude"
+            && i.atual.as_deref().and_then(|k| contas::achar(&contas, k)).is_some_and(remote_control::protegida)
+            && quente::registro_do_processo(i.pid).is_some()
+            && !remote_control::travado(i.pid)
+    };
+    let destravadas: Vec<abas::IaAba> = ia.iter().filter(|i| destravada(i)).cloned().collect();
     // E as presas numa conta desligada: desligar a conta vale para todas as conversas (elas passam a seguir a ordem).
     let presa_desligada = |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| c.off);
     for i in ia.into_iter().filter(|i| i.conta == SEGUIR_ORDEM || presa_desligada(i)) {
@@ -418,7 +431,7 @@ pub fn rodada() -> Value {
             aba: i.aba,
             para: SEGUIR_ORDEM.into(),
             conta: Some(alvo.order_key.clone()),
-            cancelar_limite: s.limite && !s.armazem_proprio,
+            cancelar_limite: s.limite,
             interromper: false,
             por: "sincronização da ordem de prioridade".into(),
         };
@@ -452,6 +465,51 @@ pub fn rodada() -> Value {
                 pendentes.push(refe(&e.motivo, &e.detalhe));
             }
         }
+    }
+    // Uma por rodada, a aba geral por último: cada uma sai do Claude e volta na mesma conversa.
+    let gerais = crate::geral::gerais();
+    let e_geral = |i: &abas::IaAba| gerais.iter().any(|g| g.workspace == i.workspace && g.aba == i.aba);
+    let adiada = |i: &abas::IaAba| anterior.esperas.get(&historico::chave(&r, &i.workspace, i.aba)).filter(|e| e.alvo == REABERTURA && e.ate > t);
+    let so_gerais = destravadas.iter().all(|i| e_geral(i));
+    let mut reabriu = false;
+    for i in destravadas.iter().filter(|i| so_gerais || !e_geral(i)) {
+        let chave_aba = historico::chave(&r, &i.workspace, i.aba);
+        if let Some(e) = adiada(i) {
+            esperas.insert(chave_aba, e.clone());
+            continue;
+        }
+        let Some(a) = r.aba(&i.workspace, i.aba) else { continue };
+        let agora_ms = crate::contas::donos::agora_ms();
+        let fala = i.conversa.as_deref().and_then(sessoes::transcrito_claude).and_then(|c| sessoes::ultima_fala(&c));
+        let ociosa = a.info.last_active != 0 && agora_ms.saturating_sub(a.info.last_active) >= OCIOSA_MS;
+        if reabriu || alteradas.iter().any(|x| x["ws"] == json!(i.workspace) && x["aba"] == json!(i.aba)) {
+            continue;
+        }
+        if !sobe(ociosa, fala.as_ref().map(sessoes::carimbo_ms), None, agora_ms) {
+            continue;
+        }
+        let p = Pedido {
+            ws: i.workspace.clone(),
+            aba: i.aba,
+            para: i.conta.clone(),
+            conta: i.atual.clone(),
+            por: "reabertura sem o Remote Control".into(),
+            ..Default::default()
+        };
+        reabriu = true;
+        // Reaberta ou recusada, não de novo por uma hora (`CACHE_MS`): uma que não ganhasse a trava não fica saindo e
+        // voltando.
+        let (motivo, detalhe) = match trocar::trocar(&p) {
+            Ok(feito) => {
+                alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));
+                (String::new(), String::new())
+            }
+            Err(e) => {
+                pendentes.push(json!({ "ws": i.workspace, "aba": i.aba, "motivo": e.motivo, "detalhe": e.detalhe }));
+                (e.motivo, e.detalhe)
+            }
+        };
+        esperas.insert(chave_aba, Espera { alvo: REABERTURA.into(), ate: t + CACHE_MS as f64 / 1000.0, motivo, detalhe });
     }
     let aviso = if sem_pedir.is_empty() {
         anterior.aviso.clone().filter(|a| a.ate > t)

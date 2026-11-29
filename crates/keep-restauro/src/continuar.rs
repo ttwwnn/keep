@@ -573,6 +573,8 @@ pub fn conversas(lista: &daemon::Retrato) -> (Vec<Conversa>, Vec<(String, String
             sid = bsid.to_string();
             inicio = bg.get("startedAt").and_then(Value::as_u64).unwrap_or(0);
         }
+        // A conversa que o Keep reabriu (`keep_ia::remote_control`) está aberta desde antes disso.
+        let inicio = keep_ia::remote_control::aberta_desde(&sid, inicio);
         let fixa = keep_ia::processos::variavel(ia.pid, "CLAUDE_SECURESTORAGE_CONFIG_DIR").filter(|v| !v.is_empty());
         validas.push(Conversa { ws: ia.workspace, tab: ia.aba, pid: ia.pid, sid, inicio_ms: inicio, fixa, rotulo });
     }

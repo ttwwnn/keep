@@ -49,10 +49,14 @@ use crate::contas::credencial::{self, Lido, Local, Oauth};
 use crate::contas::{self, Armazem, Conta, Metadados, Motor, donos};
 use crate::renovar::{TRAVA_GRAVAR, TRAVA_RENOVAR, TravaDoCli};
 use crate::trocar::{Recusa, rotulo_em};
-use crate::{caminhos, daemon, processos, uso, vinculo};
+use crate::{caminhos, daemon, processos, remote_control, uso, vinculo};
 
 /// A variável que diz ao Claude Code onde está o login.
 pub const VAR: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
+
+/// A recusa da troca a quente para uma conta sem Remote Control, num Claude que subiu podendo abri-lo: a conversa é
+/// reaberta com a trava (`remote_control`).
+pub const REABRIR: &str = "reabrir";
 
 // ------------------------------------------------------------------ estado
 
@@ -607,6 +611,8 @@ pub struct Preparada {
     pub pasta: PathBuf,
     pub conta: String,
     pub escolha: String,
+    /// A conta nunca abre o Remote Control: o Claude sobe com a trava (`remote_control::travar`).
+    pub trava: bool,
 }
 
 /// Cria (ou atualiza) o armazém da aba do shell `shell` e põe nele o acesso
@@ -648,7 +654,8 @@ pub fn preparar(ws: &str, shell: u32, escolha: Option<&str>, conta: Option<&Cont
             }
             Ok(None) => {}
             Err(_) => {
-                return Ok(Preparada { chave, pasta, conta: r.conta.clone(), escolha: r.escolha.clone() });
+                let trava = remote_control::do_login(Some(&pasta));
+                return Ok(Preparada { chave, pasta, conta: r.conta.clone(), escolha: r.escolha.clone(), trava });
             }
         }
     }
@@ -713,7 +720,7 @@ pub fn preparar(ws: &str, shell: u32, escolha: Option<&str>, conta: Option<&Cont
         },
     );
     grava_estado(&estado).map_err(|e| Recusa::nova("erro", e))?;
-    Ok(Preparada { chave, pasta, conta: alvo.order_key.clone(), escolha })
+    Ok(Preparada { chave, pasta, conta: alvo.order_key.clone(), escolha, trava: remote_control::protegida(alvo) })
 }
 
 /// `keep ia preparar --ws=<W> --shell=<pid> [--escolha=<chave>]`: o armazém
@@ -731,6 +738,7 @@ pub fn cli_preparar(a: &crate::cli::Args) -> i32 {
             "pasta": p.pasta.to_string_lossy(),
             "conta": p.conta,
             "escolha": p.escolha,
+            "semRemoteControl": p.trava,
         })),
         Err(r) => crate::cli::responde(r.json()),
     }
@@ -850,6 +858,19 @@ pub fn trocar_processo(
             Recusa::nova("sem-conta", "Essa conta não está no Keep. Entre nela pelo + do rodapé.")
         }
     })?;
+    let sem_remote_control = remote_control::conferir(alvo);
+    if sem_remote_control != Ok(false) && !remote_control::travado(pid) {
+        return Err(match sem_remote_control {
+            Err(e) => Recusa::nova("erro", format!("Não dá para saber se essa conta abre o Remote Control: {e}. A aba não trocou de conta.")),
+            Ok(_) => Recusa::nova(
+                REABRIR,
+                format!(
+                    "A {} não abre o Remote Control, e o Claude desta aba subiu podendo abri-lo: a conversa só entra nela reaberta.",
+                    rotulo_em(lista, &alvo.order_key)
+                ),
+            ),
+        });
+    }
     let f = fonte_renovando(alvo).ok_or_else(|| {
         Recusa::nova(
             "precisa-login",
@@ -1113,9 +1134,15 @@ fn espalha_um(r: &mut Registro, lista: &[Conta]) -> Result<Passo, String> {
             "a conta da aba não está mais no Keep".to_string()
         }
     })?;
+    let trocou = alvo.key != r.dono;
+    if trocou && remote_control::protegida(alvo) {
+        let abertos = usos().remove(&normal(&r.pasta)).unwrap_or_default();
+        if abertos.iter().any(|pid| !remote_control::travado(*pid)) {
+            return Err(format!("a {} não abre o Remote Control: a conversa só entra nela reaberta", rotulo_em(lista, &alvo.order_key)));
+        }
+    }
     let f = fonte(alvo).ok_or_else(|| format!("a conta {} está sem login em dia", rotulo_em(lista, &alvo.order_key)))?;
     let gravou = grava_travado(&t, &r.pasta, &so_acesso(&f.oauth))?;
-    let trocou = alvo.key != r.dono;
     if trocou {
         r.chrome_pendente_desde = Some(agora());
     }

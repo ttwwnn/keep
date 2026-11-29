@@ -23,7 +23,7 @@ use crate::historico::{self, Origem};
 use crate::linha::{self, Subida};
 use crate::sessoes::{self, SessaoClaude};
 use crate::tela::{self, Estado, Programa};
-use crate::{caminhos, codex_daemon, contexto, processos, programas, quente, uso};
+use crate::{caminhos, codex_daemon, contexto, processos, programas, quente, remote_control, uso};
 
 /// Por que não trocou: o motivo (para o app decidir) e o que dizer.
 #[derive(Clone, Debug, PartialEq)]
@@ -501,11 +501,15 @@ fn home_codex(contas: &[Conta], chave: Option<&str>) -> PathBuf {
 }
 
 /// A linha que sobe a IA do destino.
-fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], contexto: Option<&Path>) -> Subida {
+fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], contexto: Option<&Path>) -> Result<Subida, Recusa> {
     let mut args = Vec::new();
     let programa = match d.motor() {
         Motor::Claude => {
-            args.extend(parametros.iter().cloned());
+            args.extend(if remote_control::protegida(&d.conta) {
+                remote_control::travar(parametros).map_err(erro)?
+            } else {
+                parametros.to_vec()
+            });
             if let Some(id) = ident {
                 args.push("--resume".into());
                 args.push(id.into());
@@ -526,7 +530,7 @@ fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], con
     // Workspace com pasta permitida: a IA sobe presa a ela (confinar.rs).
     let (programa, args) = crate::confinar::envolve(ws, programa, args);
     let (programa, args) = contexto::envolve(programa, args, contexto);
-    Subida {
+    Ok(Subida {
         programa,
         args,
         definir,
@@ -535,7 +539,7 @@ fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], con
             .map(|s| s.to_string())
             .collect(),
         pasta: None,
-    }
+    })
 }
 
 /// Onde subir a IA quando a pasta da aba sumiu (uma worktree apagada): a
@@ -591,7 +595,7 @@ fn devolve_ao_codex(
     let Some(conta) = conta else { return false };
     let Ok(ambiente) = contas::ambiente(conta) else { return false };
     let d = Destino { escolha: escolha.into(), conta: conta.clone(), ambiente };
-    let s = subida(ws, &d, Some(tid), parametros, None);
+    let Ok(s) = subida(ws, &d, Some(tid), parametros, None) else { return false };
     matches!(digita(ws, tab, &linha::linha(sintaxe, &s), true), Ok(true)) && subiu(ws, tab, "codex", 10)
 }
 
@@ -712,8 +716,13 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     // De uma conta do Claude para outra com o Claude aberto: a quente, sem
     // sair dele e sem digitar nada na aba (pedido de 12/10/2026: "pra trocar
     // entre contas do claude não é pra colocar exit, é só trocar").
+    let mut reabrir = false;
     if prog == Programa::Claude && p.para.starts_with("claude:") {
-        return troca_a_quente(p, &r, &contas);
+        match troca_a_quente(p, &r, &contas) {
+            // A conta não abre o Remote Control, e este Claude subiu podendo abri-lo: a conversa sai e volta com a trava.
+            Err(e) if e.motivo == quente::REABRIR => reabrir = true,
+            outro => return outro,
+        }
     }
     // Aba hibernada: a conversa dela está guardada para voltar com `--resume`. Abrir o Claude aqui abriria uma
     // conversa nova e a aba perderia a dela (25/11/2026): só a escolha muda, e vale quando a conversa voltar.
@@ -741,7 +750,8 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
         }
         _ => (None, None),
     };
-    if prog.agente() == Some(agente_alvo)
+    if !reabrir
+        && prog.agente() == Some(agente_alvo)
         && escolha_agora.as_deref() == Some(destino.escolha.as_str())
         && atual_agora.as_deref() == Some(destino.conta.order_key.as_str())
     {
@@ -807,6 +817,17 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
         (Some(ag), Some(f)) => processos::argv(anexo.as_ref().map(|j| j.pid).unwrap_or(f)).map(|argv| linha::parametros(ag, &argv)),
         _ => None,
     };
+    let do_mesmo = || (prog.agente() == Some(agente_alvo)).then(|| parametros_agora.clone().unwrap_or_default());
+    let parametros = if reabrir {
+        // A mesma conversa, com os parâmetros de agora.
+        parametros_agora.clone().ok_or_else(|| Recusa::nova("tela-inesperada", "Não deu para ler como o Claude desta aba subiu; ela não foi reaberta."))?
+    } else {
+        hist.parametros.get(agente_alvo).cloned().or_else(do_mesmo).unwrap_or_default()
+    };
+    // Sem como pôr a trava do Remote Control, a aba não sai do que roda nela.
+    if remote_control::protegida(&destino.conta) {
+        remote_control::travar(&parametros).map_err(erro)?;
+    }
     let homes_de = |motor: &str, conta: Option<&str>| -> Vec<PathBuf> {
         if motor == "claude" { vec![caminhos::claude()] } else { vec![home_codex(&contas, conta)] }
     };
@@ -898,6 +919,13 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                     preparado = Some(prepara("claude", id, conta_agora.as_deref())?);
                 }
             }
+            if reabrir {
+                // Sem saber a conversa, nada muda: reaberta, a aba perderia a dela.
+                let id = sid.as_deref().filter(|id| sessoes::conversa_claude_existe(id)).ok_or_else(|| {
+                    Recusa::nova("tela-inesperada", "Não deu para saber a conversa desta aba; ela não foi reaberta.")
+                })?;
+                remote_control::anotar_reabertura(id, frente.and_then(processos::inicio_ms).unwrap_or(u64::MAX));
+            }
             sai_do_claude(&p.ws, p.aba, p.interromper, sintaxe)?;
             let na_tela = tela::id_na_tela(&tela_de(&p.ws, p.aba).0, "claude");
             anterior_claude = na_tela.or(sid);
@@ -969,7 +997,6 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
         // Só agora: se a aba não tivesse saído, a conversa seguiria onde estava.
         encerra_job(j)?;
     }
-    let parametros_guardados = hist.parametros.clone();
     historico::anota(&chave_hist, |e| {
         e.claude = anterior_claude.clone();
         e.codex_por_conta = por_conta.clone();
@@ -1009,12 +1036,7 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
             ident = None;
         }
     }
-    let parametros = parametros_guardados
-        .get(agente_alvo)
-        .cloned()
-        .or_else(|| (prog.agente() == Some(agente_alvo)).then(|| parametros_agora.clone().unwrap_or_default()))
-        .unwrap_or_default();
-    let mut s = subida(&p.ws, &destino, ident.as_deref(), &parametros, contexto_arq.as_deref());
+    let mut s = subida(&p.ws, &destino, ident.as_deref(), &parametros, contexto_arq.as_deref())?;
     s.pasta = pasta_de_partida(&a, anterior_claude.as_deref());
     // O Claude sobe no armazém da aba (só o acesso da conta): a próxima troca
     // de conta nele é a quente. Sem como prepará-lo, sobe como antes.
