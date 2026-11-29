@@ -226,7 +226,9 @@ máquina (`disableRemoteControl`), e as abas de várias contas dividem a máquin
   que não se lê vale como todas as contas na lista: na dúvida, sem ponte.
 - A trava é `--settings '{"disableRemoteControl":true}'` na linha de cada Claude que sobe numa conta da lista: pela
   função do shell (`rodar`, também fora de uma aba do Keep, pelo dono do login global), pela troca que sobe o Claude e
-  pela restauração e o acordar. Um `--settings` que a pessoa já passava entra junto; um que não se lê impede a subida.
+  pela restauração e o acordar. O `claude agents` a leva para as sessões que despacha. Um token que o Keep ainda não
+  conhece é perguntado ao servidor (`do_login`); um login que ninguém sabe de quem é leva a trava. Um `--settings` que a
+  pessoa já passava entra junto; um que não se lê impede a subida.
   `claude remote-control` (ou `rc`) é recusado. A trava não segue nos parâmetros da aba: a próxima subida pode ser
   noutra conta.
 - Provado no Claude 2.1.332: com a trava, o `/remote-control` digitado é recusado e nada se conecta sozinho; o conteúdo
