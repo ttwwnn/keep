@@ -216,6 +216,34 @@ assim que o cache de login venceu e a aba ficou livre.
 - Quem desligar o app por mais de umas 8 h deixa as abas sem acesso válido: a primeira rodada da
   renovação ao abrir renova os donos e espalha, e cada aba volta no pedido seguinte.
 
+### Contas sem Remote Control (`remote_control.rs`)
+
+Pedido de 28/11/2026: uma conta que nunca abre o Remote Control, sem mexer nas outras. O Claude Code só o desliga por
+máquina (`disableRemoteControl`), e as abas de várias contas dividem a máquina e o `settings.json`.
+
+- A lista é da pessoa, fora do código: `<estado>/contas-sem-remote-control.json` (`keep ia remote-control` mostra,
+  `keep ia remote-control desligar|ligar <chave>` muda; guarda as chaves, o dono e o e-mail de cada conta). Um arquivo
+  que não se lê vale como todas as contas na lista: na dúvida, sem ponte.
+- A trava é `--settings '{"disableRemoteControl":true}'` na linha de cada Claude que sobe numa conta da lista: pela
+  função do shell (`rodar`, também fora de uma aba do Keep, pelo dono do login global), pela troca que sobe o Claude e
+  pela restauração e o acordar. Um `--settings` que a pessoa já passava entra junto; um que não se lê impede a subida.
+  `claude remote-control` (ou `rc`) é recusado. A trava não segue nos parâmetros da aba: a próxima subida pode ser
+  noutra conta.
+- Provado no Claude 2.1.332: com a trava, o `/remote-control` digitado é recusado e nada se conecta sozinho; o conteúdo
+  do `--settings` é o da subida (regravar o arquivo, com ou sem mudança no `settings.json`, não muda nada num Claude
+  aberto); e a chave não derruba uma ponte já aberta. Por isso a troca a quente para uma conta da lista só vale para
+  um Claude que subiu com a trava (`remote_control::travado`, pela linha do processo). Nos outros a troca reabre a
+  conversa: sai pelo `/exit` e volta com `--resume`, os mesmos parâmetros e a trava, só com a aba parada (sem turno,
+  pergunta, rascunho ou trabalho em segundo plano); enquanto não dá, ela fica na conta em que está. Com a lista
+  ilegível, um Claude sem a trava não troca de conta.
+- Um Claude com a trava troca a quente para qualquer conta, e fica sem o Remote Control até ser reaberto.
+- A conversa reaberta conta, para o `keep continuar`, desde a abertura de antes (`aberta_desde`): a parada no limite
+  recebe o "continue" como receberia na troca a quente.
+- O que está numa conta da lista sem a trava (subiu antes de a conta entrar nela, ou ganhou a conta por um `/login`) é
+  reaberto pela `sincronizar`, uma aba por rodada, parada há 2 min e com o cache da conversa vencido; a aba geral por
+  último. Reaberta ou recusada, ela não é tentada de novo por 1 h.
+- No Windows o comando recusa: a linha do PowerShell de cada aba não passa pela trava.
+
 ### Quem sobe o Claude no armazém da aba: a função `claude` do shell
 
 O armazém só vale para o Claude que sobe com `CLAUDE_SECURESTORAGE_CONFIG_DIR` apontando para ele, e

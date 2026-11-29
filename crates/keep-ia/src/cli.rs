@@ -124,6 +124,7 @@ pub fn ia(args: &[String]) -> i32 {
         },
         "uso" => crate::uso::cli(&a),
         "jev" => crate::jev::cli(&a),
+        "remote-control" => crate::remote_control::cli(&a),
         "automacao" => crate::automacao::cli(&a),
         "abas" => match crate::abas::ler() {
             Ok((r, ia)) => responde(json!({
@@ -144,7 +145,7 @@ pub fn ia(args: &[String]) -> i32 {
         "pode-confiar" => crate::confiar::cli_pode(&a),
         "reconectar-chrome" => responde(json!({ "ok": true, "reconectadas": crate::quente::reconectar_chrome() })),
         _ => uso_errado(
-            "keep ia contas | uso | jev | automacao | ordem [mover] | abas | trocar | preparar | entrar | login | sincronizar | renovar | rodar | aba | confinar | statusline | confiar | pode-confiar | ajustar-claude",
+            "keep ia contas | uso | jev | automacao | ordem [mover] | remote-control | abas | trocar | preparar | entrar | login | sincronizar | renovar | rodar | aba | confinar | statusline | confiar | pode-confiar | ajustar-claude",
         ),
     }
 }
