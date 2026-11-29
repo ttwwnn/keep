@@ -268,6 +268,36 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
         let s = ultima_subida(r);
         assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "-p", "oi"]"#))), "{s}");
         digita(r, "/exit");
+        assert!(tela_tem(r, "Resume this session", 10));
+        digita(r, "clear");
+        // A visão de agentes leva a trava depois do nome dela, e só na conta protegida.
+        digita(r, &format!("KEEP_WORKSPACE= {}={pasta} {}", quente::VAR, roda("agents --effort max")));
+        assert!(tela_tem(r, "Pronto.", 15));
+        let s = ultima_subida(r);
+        assert!(s.contains(&sem_espaco(&format!(r#"args=["agents", {TRAVA}, "--effort", "max"]"#))), "{s}");
+        digita(r, "/exit");
+        assert!(tela_tem(r, "Resume this session", 10));
+        digita(r, "clear");
+        // Fora de uma aba, num login global que ninguém sabe de quem é (aqui não há nenhum): com a trava.
+        for (linha, args) in [
+            ("--effort max", format!(r#"args=[{TRAVA}, "--effort", "max"]"#)),
+            ("agents -x", format!(r#"args=["agents", {TRAVA}, "-x"]"#)),
+        ] {
+            digita(r, &format!("KEEP_WORKSPACE= {}", roda(linha)));
+            assert!(tela_tem(r, "Pronto.", 15));
+            let s = ultima_subida(r);
+            assert!(s.contains(&sem_espaco(&args)), "{linha}: {s}");
+            digita(r, "/exit");
+            assert!(tela_tem(r, "Resume this session", 10));
+            digita(r, "clear");
+        }
+        // Sem conta na lista, como veio.
+        remote_control::mudar("claude:bia", false).unwrap();
+        digita(r, &format!("KEEP_WORKSPACE= {}", roda("agents -x")));
+        assert!(tela_tem(r, "Pronto.", 15));
+        assert!(ultima_subida(r).contains(r#"args=["agents","-x"]"#), "{}", ultima_subida(r));
+        remote_control::mudar("claude:bia", true).unwrap();
+        digita(r, "/exit");
     } else {
         eprintln!("sem o keep (cargo build -p keep): a subida pelo `keep ia rodar` ficou de fora");
     }

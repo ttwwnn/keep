@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::contas::credencial::{self, Lido, Oauth};
 use crate::contas::{self, Conta, Motor, donos};
 use crate::{caminhos, processos, quente};
 
@@ -61,23 +62,24 @@ pub fn protegida(conta: &Conta) -> bool {
 }
 
 /// Se o login que um Claude usaria com este ambiente é de uma conta protegida: o armazém posto na variável, ou o login
-/// global da máquina. Um login que o Keep não sabe de quem é só é protegido com a lista ilegível.
+/// global da máquina. Um token que o Keep ainda não conhece é perguntado ao servidor; um login que ninguém sabe de quem
+/// é conta como protegido: na dúvida, sem ponte.
 pub fn do_login(pasta: Option<&Path>) -> bool {
     if !cfg!(unix) || ler().is_ok_and(|l| l.is_empty()) {
         return false;
     }
-    let lista = contas::listar(false);
-    let conta = match pasta {
-        None => lista.iter().find(|c| c.global()),
-        Some(p) => {
-            let dono = quente::registro_da_pasta(p)
-                .map(|(_, r)| r.dono)
-                .or_else(|| contas::ler_metadados(p).map(|m| m.uuid))
-                .unwrap_or_default();
-            lista.iter().find(|c| c.engine == Motor::Claude && c.key == dono)
-        }
-    };
-    conta.map_or_else(|| ler().is_err(), protegida)
+    let anotado = pasta.and_then(|p| {
+        quente::registro_da_pasta(p).map(|(_, r)| r.dono).or_else(|| contas::ler_metadados(p).map(|m| m.uuid))
+    });
+    let dono = anotado.filter(|d| !d.is_empty()).or_else(|| {
+        let Lido::Ok(login) = pasta.map_or_else(credencial::global, credencial::fixa) else { return None };
+        donos::dono(&Oauth::de(&login)?.acesso?, true).map(|d| d.uuid)
+    });
+    let Some(dono) = dono else { return true };
+    contas::listar(false)
+        .iter()
+        .find(|c| c.engine == Motor::Claude && c.key == dono)
+        .map_or_else(|| ler().map_or(true, |l| l.contains(&dono)), protegida)
 }
 
 /// Protege a conta `chave` (`desligar`) ou deixa de protegê-la. Devolve os nomes da lista depois da mudança.
@@ -249,6 +251,33 @@ mod testes {
         c.fixa("k-2", Some(("F", "rF")), Some(("bia", "bia@y.com", "u-2")));
         let lista = contas::listar(true);
         (c, lista)
+    }
+
+    /// O token do login global renovado por outro programa, que o Keep ainda não viu.
+    #[test]
+    fn o_login_global_que_o_keep_nao_conhece_e_perguntado_e_na_duvida_protegido() {
+        let c = casa("rc-global");
+        perfis(&[("G", "u-1", "ana@x.com"), ("N", "u-1", "ana@x.com"), ("O", "u-9", "eva@z.com")]);
+        c.fixa("k-1", Some(("F", "rF")), Some(("ana", "ana@x.com", "u-1")));
+        c.fixa("k-2", Some(("F2", "rF2")), Some(("bia", "bia@y.com", "u-2")));
+        c.global("X", "rX");
+        assert!(!do_login(None), "sem lista, nem o que ninguém sabe de quem é");
+        c.global("G", "rG");
+        mudar("claude:bia", true).unwrap();
+        assert!(!do_login(None), "a Ana não é da lista");
+        mudar("claude:bia", false).unwrap();
+        mudar("claude:ana", true).unwrap();
+        c.global("N", "rN");
+        assert!(do_login(None), "a Ana, com o token novo");
+        mudar("claude:ana", false).unwrap();
+        mudar("claude:bia", true).unwrap();
+        c.global("X", "rX");
+        assert!(do_login(None), "um token que o servidor não diz de quem é");
+        // De uma conta que o Keep não tem: vale o que a lista disser do dono.
+        let fora = c.fixa("../outro-login", Some(("O", "rO")), None);
+        assert!(!do_login(Some(&fora)));
+        std::fs::write(arquivo(), r#"["u-9"]"#).unwrap();
+        assert!(do_login(Some(&fora)));
     }
 
     #[test]

@@ -75,12 +75,16 @@ pub fn cli(args: &[String]) -> i32 {
     let ws = std::env::var("KEEP_WORKSPACE").unwrap_or_default();
     let modo = modo(programa, resto);
     let armazem = std::env::var_os("CLAUDE_SECURESTORAGE_CONFIG_DIR").filter(|v| !v.is_empty());
-    // Uma conta sem Remote Control não abre o servidor dele, e o Claude dela que abre conversa leva a trava.
-    if e_o_remote_control(programa, resto) && crate::remote_control::do_login(armazem.as_deref().map(Path::new)) {
+    let do_login = || crate::remote_control::do_login(armazem.as_deref().map(Path::new));
+    // Uma conta sem Remote Control não abre o servidor dele, e o Claude dela que abre conversa leva a trava; a visão de
+    // agentes também, para as sessões que ela despacha (no login deste ambiente: ela não tem armazém de aba).
+    if e_o(programa, resto, &["rc", "remote-control"]) && do_login() {
         eprintln!("Keep: esta conta não abre o Remote Control (keep ia remote-control).");
         return 1;
     }
+    let agents = e_o(programa, resto, &["agents"]) && modo == Modo::SoConfinar;
     let mut args = args.clone();
+    let mut travar = agents && do_login();
     if modo == Modo::Completo {
         let mut trava = None;
         if !ws.is_empty() {
@@ -98,16 +102,19 @@ pub fn cli(args: &[String]) -> i32 {
                 }
             }
         }
-        if trava.unwrap_or_else(|| crate::remote_control::do_login(armazem.as_deref().map(Path::new))) {
-            match crate::remote_control::travar(resto) {
-                Ok(travados) => {
-                    args.truncate(1);
-                    args.extend(travados);
-                }
-                Err(e) => {
-                    eprintln!("Keep: o Claude não sobe nesta conta sem a trava do Remote Control: {e}.");
-                    return 1;
-                }
+        travar = trava.unwrap_or_else(do_login);
+    }
+    if travar {
+        // Os argumentos do `agents` vêm depois do nome dele.
+        let fixos = 1 + usize::from(agents);
+        match crate::remote_control::travar(&args[fixos..]) {
+            Ok(travados) => {
+                args.truncate(fixos);
+                args.extend(travados);
+            }
+            Err(e) => {
+                eprintln!("Keep: o Claude não sobe nesta conta sem a trava do Remote Control: {e}.");
+                return 1;
             }
         }
     }
@@ -119,10 +126,10 @@ pub fn cli(args: &[String]) -> i32 {
     crate::confinar::cli(&args)
 }
 
-/// `claude remote-control` (ou `rc`): o servidor do Remote Control.
+/// Se a linha é `claude <um destes subcomandos>`.
 #[cfg(unix)]
-fn e_o_remote_control(programa: &str, args: &[String]) -> bool {
-    nome(programa) == "claude" && matches!(args.first().map(String::as_str), Some("rc" | "remote-control"))
+fn e_o(programa: &str, args: &[String], subcomandos: &[&str]) -> bool {
+    nome(programa) == "claude" && args.first().is_some_and(|a| subcomandos.contains(&a.as_str()))
 }
 
 #[cfg(windows)]
