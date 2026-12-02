@@ -900,8 +900,21 @@ button {
   gap: 3px;
 }
 
-.usage-bars.stale {
+/* Only the bars: the Fable switch beside its bar is the person's, never stale. */
+.usage-bars.stale .usage-bar {
   opacity: 0.55;
+}
+
+.usage-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.usage-bar-row > .usage-bar {
+  flex: 1;
+  min-width: 0;
 }
 
 .usage-bar {
@@ -1028,7 +1041,8 @@ button {
   stroke-width: 1.9;
 }
 
-.usage-arrow.hidden {
+.usage-arrow.hidden,
+.usage-switch.hidden {
   visibility: hidden;
 }
 

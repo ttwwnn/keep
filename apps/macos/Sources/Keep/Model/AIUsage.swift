@@ -69,8 +69,12 @@ struct AIAccountSummary: Equatable, Codable {
     /// there up Keep puts no tab on it, and the rest of the week is left to
     /// whoever else uses the account. Nil: only 100% takes it out.
     var weeklyCap: Double? = nil
-    /// Turned off by its switch in the footer (`keep ia ordem desligar`): kept, measured, used by no conversation.
+    /// Turned off by its switch in the footer (`keep ia ordem desligar`): kept, measured, used by no conversation
+    /// outside Fable.
     var off: Bool? = nil
+    /// Fable turned off in it by the switch beside its Fable bar (`keep ia ordem desligar <chave> --fable`): no
+    /// conversation in Fable uses it.
+    var fableOff: Bool? = nil
 
     /// The line's stable identity: the same account keeps its place and its
     /// fold across reads.

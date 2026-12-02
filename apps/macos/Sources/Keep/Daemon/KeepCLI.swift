@@ -270,10 +270,10 @@ enum AIHelper {
 
     /// An account turned off or on by its switch in the footer: kept and measured, but no conversation uses it
     /// while off. The answer is the keys turned off.
-    static func setAccountOff(_ key: String, _ off: Bool) -> Result<[String], Problem> {
+    static func setAccountOff(_ key: String, _ off: Bool, fable: Bool = false) -> Result<[String], Problem> {
         guard isValidKey(key), key != followOrder else { return .failure(invalid(key)) }
-        return ask(["ordem", off ? "desligar" : "ligar", key, "--json"], within: 10 * timeScale)
-            .map { ($0["desligadas"] as? [String]) ?? [] }
+        return ask(["ordem", off ? "desligar" : "ligar", key] + (fable ? ["--fable"] : []) + ["--json"], within: 10 * timeScale)
+            .map { ($0[fable ? "semFable" : "desligadas"] as? [String]) ?? [] }
     }
 
     /// A new tab in `workspace` where a login to another account is made;
@@ -393,21 +393,6 @@ enum AIHelper {
                     return .failure(Problem(reason: "erro", detail: "O keep ia automacao respondeu algo que não dá para ler."))
                 }
                 return .success(answer)
-            }
-    }
-
-    /// Turns one of Claude's models on or off (`keep ia modelos`); the answer is every model, as the core has
-    /// them now.
-    static func models(set family: String, on: Bool) -> Result<[ModelSwitch], Problem> {
-        guard ["fable", "opus", "sonnet", "haiku"].contains(family) else {
-            return .failure(Problem(reason: "uso", detail: "“\(family)” não é um modelo que o keep ia conheça."))
-        }
-        return ask(["modelos", family, on ? "ligar" : "desligar", "--json"], within: 20 * timeScale)
-            .flatMap { answer in
-                guard let models = ModelSwitch.decode(answer["modelos"]) else {
-                    return .failure(Problem(reason: "erro", detail: "O keep ia modelos respondeu algo que não dá para ler."))
-                }
-                return .success(models)
             }
     }
 

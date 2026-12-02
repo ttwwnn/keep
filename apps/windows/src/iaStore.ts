@@ -131,9 +131,6 @@ async function askJev(args: string[]): Promise<void> {
 /** Switches turned and not yet answered: a look at the files does not put back what they show meanwhile. */
 let turning = 0;
 
-/** The models' switches turned and not yet answered, as `turning`. */
-let turningModels = 0;
-
 /** The switches as the core finds them, the models' with them; a failure leaves them as they were. */
 async function askAutomation(): Promise<void> {
   try {
@@ -141,7 +138,7 @@ async function askAutomation(): Promise<void> {
     const next = readAutomation(answer);
     if (next && turning === 0 && JSON.stringify(next) !== JSON.stringify(automation.value)) automation.value = next;
     const models = answer.ok === true ? readModels(answer.modelos) : undefined;
-    if (models !== undefined && turningModels === 0 && JSON.stringify(models) !== JSON.stringify(claudeModels.value)) {
+    if (models !== undefined && JSON.stringify(models) !== JSON.stringify(claudeModels.value)) {
       claudeModels.value = models;
     }
   } catch {
@@ -171,35 +168,6 @@ export function toggleAutomation(which: AutomationSwitch): void {
       signature = null;
     } finally {
       turning -= 1;
-    }
-  })();
-}
-
-/**
- * One of Claude's models, turned on or off: shown at once, written by the core into Claude Code's own list behind it.
- * What it refuses (the last one on stays on) is taken back and said.
- */
-export function toggleModel(family: string): void {
-  const now = claudeModels.value;
-  const item = now?.find((m) => m.family === family);
-  if (!now || !item) return;
-  const on = item.on;
-  claudeModels.value = now.map((m) => (m.family === family ? { ...m, on: !on } : m));
-  turningModels += 1;
-  noticeTicket += 1;
-  usageNotice.value = null;
-  void (async () => {
-    try {
-      const answer = await api.iaAsk(["ia", "modelos", family, on ? "desligar" : "ligar", "--json"]);
-      if (answer.ok !== true) throw new Error(refusal(answer, `${on ? "desligar" : "ligar"} o ${item.name}`));
-      const state = readModels(answer.modelos);
-      if (state && turningModels === 1) claudeModels.value = state;
-    } catch (error) {
-      sayInFooter(`Não deu para ${on ? "desligar" : "ligar"} o ${item.name}: ${error instanceof Error ? error.message : String(error)}`);
-      claudeModels.value = now;
-      signature = null;
-    } finally {
-      turningModels -= 1;
     }
   })();
 }
@@ -396,27 +364,36 @@ export function moveOrder(line: UsageLine, step: number): void {
 /** The account switches turned and not answered yet, by line: shown at once, the core's word after. */
 export const offPending = signal<ReadonlyMap<string, boolean>>(new Map());
 
+/** The same, for each account's Fable switch. */
+export const fableOffPending = signal<ReadonlyMap<string, boolean>>(new Map());
+
 /** Whether the account's switch shows on. */
 export const accountOn = (line: UsageLine): boolean => !(offPending.value.get(lineId(line)) ?? line.account.off === true);
 
+/** Whether the account's Fable switch shows on. */
+export const fableOn = (line: UsageLine): boolean =>
+  !(fableOffPending.value.get(lineId(line)) ?? line.account.fableOff === true);
+
 /**
- * An account's switch: off keeps it and its measuring, and no conversation uses it (the core moves the tabs off it).
- * Shown at once; what the core refuses is said.
+ * An account's switch, or (`fable`) its Fable's: off keeps it and its measuring, and no conversation outside Fable (or
+ * in Fable) uses it (the core moves the tabs off it). Shown at once; what the core refuses is said.
  */
-export async function setAccountOff(line: UsageLine, off: boolean): Promise<void> {
+export async function setAccountOff(line: UsageLine, off: boolean, fable = false): Promise<void> {
   const key = orderKeyOf(line.account);
   if (!isValidKey(key)) return;
   const id = lineId(line);
-  offPending.value = new Map([...offPending.value, [id, off]]);
+  const pending = fable ? fableOffPending : offPending;
+  pending.value = new Map([...pending.value, [id, off]]);
+  const what = fable ? "o Fable da conta" : "a conta";
   try {
-    const answer = await api.iaAsk(["ia", "ordem", off ? "desligar" : "ligar", key, "--json"]);
-    if (answer.ok !== true) throw new Error(refusal(answer, off ? "desligar a conta" : "ligar a conta"));
+    const answer = await api.iaAsk(["ia", "ordem", off ? "desligar" : "ligar", key, ...(fable ? ["--fable"] : []), "--json"]);
+    if (answer.ok !== true) throw new Error(refusal(answer, `${off ? "desligar" : "ligar"} ${what}`));
   } catch (error) {
-    sayInFooter(`Não deu para ${off ? "desligar" : "ligar"} a conta: ${error instanceof Error ? error.message : String(error)}`);
+    sayInFooter(`Não deu para ${off ? "desligar" : "ligar"} ${what}: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
-    const next = new Map(offPending.value);
+    const next = new Map(pending.value);
     next.delete(id);
-    offPending.value = next;
+    pending.value = next;
     void look(true, false);
   }
 }

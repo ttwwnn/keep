@@ -768,19 +768,23 @@ if let nucleo = ambiente["NUCLEO"], fm.isExecutableFile(atPath: nucleo) {
         confere(nova == ["claude:principal", "gpt:principal"] && texto.hasSuffix("\nclaude:principal teto7d=40\ngpt:principal\n"),
                 "núcleo de verdade: mover na ordem não perde o teto", texto)
     } else { confere(false, "núcleo de verdade: mover com teto respondeu") }
-    // As chavinhas dos modelos: o núcleo grava a lista do Claude Code na casa falsa e a tira.
-    if case .success(let modelos) = AIHelper.models(set: "fable", on: false) {
-        confere(modelos.map(\.family) == ["fable", "opus", "sonnet", "haiku"] && modelos.map(\.on) == [false, true, true, true],
-                "núcleo de verdade: o Fable desligado", "\(modelos)")
-    } else { confere(false, "núcleo de verdade: modelos desligar respondeu") }
-    let lista = (try? String(contentsOf: outra.appendingPathComponent(".claude/settings.json"), encoding: .utf8)) ?? ""
-    confere(lista.contains("\"availableModels\""), "núcleo de verdade: a lista no settings.json do Claude Code", lista)
-    if case .success(let modelos) = AIHelper.models(set: "fable", on: true) {
-        confere(modelos.allSatisfy(\.on), "núcleo de verdade: o Fable de volta", "\(modelos)")
-    } else { confere(false, "núcleo de verdade: modelos ligar respondeu") }
-    if case .failure(let p) = AIHelper.models(set: "gpt", on: false) {
-        confere(p.reason == "uso", "núcleo de verdade: só as famílias do Claude", "\(p)")
-    } else { confere(false, "núcleo de verdade: gpt não é modelo do Claude") }
+    // A chavinha do Fable da conta: o núcleo a grava e leva a lista do Claude Code na casa falsa, e a tira.
+    let ajustes = outra.appendingPathComponent(".claude/settings.json")
+    if case .success(let semFable) = AIHelper.setAccountOff("claude:principal", true, fable: true) {
+        confere(semFable == ["claude:principal"], "núcleo de verdade: o Fable da conta desligado", "\(semFable)")
+    } else { confere(false, "núcleo de verdade: ordem desligar --fable respondeu") }
+    if case .success(let r) = AIHelper.usage(.cached) {
+        let claude = r.linhas.first { $0.account.engine == .claude }
+        confere(claude?.account.fableOff == true && claude?.account.off != true,
+                "núcleo de verdade: a conta sem o Fable chega ao app, e a geral ligada", "\(String(describing: claude?.account))")
+    } else { confere(false, "núcleo de verdade: --cache com o Fable desligado") }
+    let lista = (try? String(contentsOf: ajustes, encoding: .utf8)) ?? ""
+    confere(lista.contains("\"availableModels\"") && !lista.contains("\"fable\""),
+            "núcleo de verdade: sem o Fable em conta nenhuma, ele sai da lista do Claude Code", lista)
+    if case .success(let semFable) = AIHelper.setAccountOff("claude:principal", false, fable: true) {
+        let volta = (try? String(contentsOf: ajustes, encoding: .utf8)) ?? ""
+        confere(semFable.isEmpty && !volta.contains("availableModels"), "núcleo de verdade: o Fable de volta, a lista sai", volta)
+    } else { confere(false, "núcleo de verdade: ordem ligar --fable respondeu") }
 } else {
     print("(pulado: sem NUCLEO, o keep de verdade)")
 }

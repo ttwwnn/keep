@@ -28,11 +28,9 @@
 #   - a refusal is said, and the switch goes back to what the AI has;
 #   - what is not installed has no switch, and the PR-Agent's shows when the
 #     command is installed;
-#   - the models' switches, Fable, Opus, Sonnet and Haiku, on one row, are
-#     Claude Code's `availableModels` in ~/.claude/settings.json: off, a model
-#     leaves the list (the list made of the others when there was none); all on,
-#     the list goes and the file is as it was; one turned in a terminal (`keep ia
-#     modelos`) shows; the last one on stays on, and the footer says why.
+#   - no row of switches for Claude's models: Fable's is each account's, beside
+#     its Fable bar (tools/usage-footer-test.sh), and the account's own switch
+#     is the rest's.
 #
 #   tools/automation-switch-test.sh
 #
@@ -106,7 +104,6 @@ until_true() {
 }
 plugin_in_claude() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("enabledPlugins",{}).get(sys.argv[2]))' "$FAKE/.claude/settings.json" "${1:-ponytail@ponytail}"; }
 plugin_in_codex() { grep -A1 -F '[plugins."ponytail@ponytail"]' "$FAKE/.codex/config.toml" | tail -1; }
-available_models() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("availableModels"))' "$FAKE/.claude/settings.json"; }
 skill_in() { [ -f "$FAKE/$1/skills/pr-agent/SKILL.md" ] && [ -x "$FAKE/$1/skills/pr-agent/pr-agent.sh" ] && echo yes || echo no; }
 
 if [ -z "${SKIP_BUILD:-}" ]; then
@@ -297,39 +294,8 @@ check "and the switch is back on, as Claude has it" ligado "$(until_value ponyta
 rm -f "$WORK/claude-fails"
 
 say ""
-say "the models' switches are Claude Code's own list"
-for m in fable opus sonnet haiku; do
-    check "the $m switch, on: no list yet" ligado "$(until_value model-$m ligado)"
-done
-for m in fable opus sonnet haiku; do
-    right=$("$AXPRESS" "$APP_NAME" frame "model-$m" 2>/dev/null | awk '{ print $1 + $3 }')
-    check "the $m switch inside the footer ($right <= $edge)" yes \
-        "$([ -n "$right" ] && [ -n "$edge" ] && [ "$right" -le $((edge + 2)) ] && echo yes || echo no)"
-done
-rows=$(for m in fable opus sonnet haiku; do "$AXPRESS" "$APP_NAME" frame "model-$m" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
-check "the four on one line" 1 "$rows"
-cp "$FAKE/.claude/settings.json" "$WORK/settings.json.before"
-"$AXPRESS" "$APP_NAME" press model-fable >/dev/null 2>&1
-check "Fable off: the list of the others, for Claude Code" yes \
-    "$(until_true "[ \"\$(available_models)\" = \"['opus', 'sonnet', 'haiku']\" ]")"
-check "and the switch says off" desligado "$(until_value model-fable desligado)"
-KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia modelos sonnet desligar --json >/dev/null
-check "Sonnet turned off in a terminal shows" desligado "$(until_value model-sonnet desligado)"
-KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia modelos opus desligar --json >/dev/null
-check "and Opus" desligado "$(until_value model-opus desligado)"
-"$AXPRESS" "$APP_NAME" press model-haiku >/dev/null 2>&1
-sleep 1
-"$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
-check "the last one on stays on, and the footer says why" yes \
-    "$(grep -qF "Não deu para desligar o Haiku" "$WORK/ax.txt" && echo yes || echo no)"
-check "Haiku's switch back on" ligado "$(until_value model-haiku ligado)"
-check "and the list still has it" "['haiku']" "$(available_models)"
-for m in fable opus sonnet; do
-    "$AXPRESS" "$APP_NAME" press model-$m >/dev/null 2>&1
-    until_value model-$m ligado >/dev/null
-done
-check "all on: the list is gone and the file is as it was" yes \
-    "$(until_true "cmp -s '$FAKE/.claude/settings.json' '$WORK/settings.json.before'")"
+say "no row of switches for the models: Fable's is each account's, beside its bar"
+check "no model switch below the accounts" - "$(value model-fable)"
 
 say ""
 say "what is not installed has no switch"
