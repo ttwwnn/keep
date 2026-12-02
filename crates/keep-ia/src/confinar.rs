@@ -1055,7 +1055,23 @@ pub fn cli(args: &[String]) -> i32 {
 
 #[cfg(windows)]
 pub fn cli(args: &[String]) -> i32 {
-    crate::confinar_win::executar::cli(args)
+    // No Windows o Claude da aba sobe por aqui (o `ai.ps1` do keepd), e não pelo `keep ia rodar`: o modelo de
+    // partida ligado no rodapé vem nesta porta.
+    match args.split_first() {
+        Some((traco, resto)) if traco == "--" && resto.first().is_some_and(|p| abre_conversa_do_claude(p, &resto[1..])) => {
+            let mut linha = vec![traco.clone()];
+            linha.extend(crate::modelos::linha_com_modelo_ligado(resto));
+            crate::confinar_win::executar::cli(&linha)
+        }
+        _ => crate::confinar_win::executar::cli(args),
+    }
+}
+
+/// O `claude` (`claude.exe`, `claude.cmd`) com argumentos que abrem conversa.
+#[cfg(windows)]
+fn abre_conversa_do_claude(programa: &str, resto: &[String]) -> bool {
+    let nome = Path::new(programa).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    nome == "claude" && crate::rodar::modo("claude", resto) == crate::rodar::Modo::Completo
 }
 
 #[cfg(test)]

@@ -126,6 +126,7 @@ pub fn ia(args: &[String]) -> i32 {
         "jev" => crate::jev::cli(&a),
         "remote-control" => crate::remote_control::cli(&a),
         "automacao" => crate::automacao::cli(&a),
+        "modelos" => crate::modelos::cli(&a),
         "abas" => match crate::abas::ler() {
             Ok((r, ia)) => responde(json!({
                 "ok": true,

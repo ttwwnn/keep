@@ -105,7 +105,7 @@ fn sem_bom(texto: &str) -> &str {
 }
 
 /// O objeto que o arquivo guarda; `None` para um que não é.
-fn objeto(texto: &str) -> Option<Map<String, Value>> {
+pub(crate) fn objeto(texto: &str) -> Option<Map<String, Value>> {
     match serde_json::from_str::<Value>(sem_bom(texto)) {
         Ok(Value::Object(m)) => Some(m),
         _ => None,
@@ -250,24 +250,68 @@ fn raiz(texto: &str) -> (usize, usize) {
     (inicio, fim_do_valor(b, inicio))
 }
 
-/// O valor de um membro do objeto em `obj`; `None` sem um com esse nome.
-fn membro(texto: &str, obj: (usize, usize), chave: &str) -> Option<(usize, usize)> {
+/// Um membro de um objeto no texto: onde a chave começa, onde o valor começa e acaba, e a chave.
+struct Membro {
+    chave_em: usize,
+    valor: (usize, usize),
+    chave: String,
+}
+
+/// Os membros do objeto em `obj`, em ordem.
+fn membros(texto: &str, obj: (usize, usize)) -> Vec<Membro> {
     let b = texto.as_bytes();
+    let mut saida = Vec::new();
     let mut i = espaco(b, obj.0 + 1);
     while b.get(i) == Some(&b'"') {
         let fim_chave = fim_da_string(b, i);
         let inicio = espaco(b, espaco(b, fim_chave) + 1); // depois dos dois-pontos
         let fim = fim_do_valor(b, inicio);
-        if serde_json::from_str::<String>(&texto[i..fim_chave]).ok().as_deref() == Some(chave) {
-            return Some((inicio, fim));
-        }
+        let chave = serde_json::from_str::<String>(&texto[i..fim_chave]).unwrap_or_default();
+        saida.push(Membro { chave_em: i, valor: (inicio, fim), chave });
         i = espaco(b, fim);
         if b.get(i) != Some(&b',') {
             break;
         }
         i = espaco(b, i + 1);
     }
-    None
+    saida
+}
+
+/// O valor de um membro do objeto em `obj`; `None` sem um com esse nome.
+fn membro(texto: &str, obj: (usize, usize), chave: &str) -> Option<(usize, usize)> {
+    membros(texto, obj).into_iter().find(|m| m.chave == chave).map(|m| m.valor)
+}
+
+/// O texto sem o membro `chave` do objeto em `obj`, levando a vírgula que o ligava a um vizinho e a linha dele;
+/// `None` sem um com esse nome.
+fn sem_membro(texto: &str, obj: (usize, usize), chave: &str) -> Option<String> {
+    let lista = membros(texto, obj);
+    let k = lista.iter().position(|m| m.chave == chave)?;
+    let (de, ate) = if k + 1 < lista.len() {
+        // Até a chave seguinte, que fica no lugar e no recuo dela.
+        (lista[k].chave_em, lista[k + 1].chave_em)
+    } else if k > 0 {
+        // O último: do fim do anterior, com a vírgula e a quebra de linha.
+        (lista[k - 1].valor.1, lista[k].valor.1)
+    } else {
+        // O único: o objeto fica vazio.
+        (obj.0 + 1, obj.1 - 1)
+    };
+    Some(format!("{}{}", &texto[..de], &texto[ate..]))
+}
+
+/// O texto com o valor em `onde` trocado por `novo`: em várias linhas, no recuo da linha dele, quando o que havia
+/// estava em várias; numa linha só, senão.
+fn trocado_o_valor(texto: &str, onde: (usize, usize), novo: &J) -> String {
+    let escrito = if texto[onde.0..onde.1].contains(['\r', '\n']) {
+        let (quebra, unidade) = estilo(texto);
+        let linha = texto[..onde.0].rfind('\n').map_or(0, |i| i + 1);
+        let base: String = texto[linha..onde.0].chars().take_while(|c| matches!(c, ' ' | '\t')).collect();
+        novo.bonito(&unidade, &base, quebra)
+    } else {
+        novo.junto()
+    };
+    format!("{}{escrito}{}", &texto[..onde.0], &texto[onde.1..])
 }
 
 // ---------------------------------------------------------------- acrescentar a um objeto ou lista
@@ -473,10 +517,55 @@ pub fn plano_gancho(texto: Option<&str>, evento: &'static str, comando: &str, pr
     conferido(novo, &Value::Object(esperado))
 }
 
+/// A lista dos modelos que o Claude Code deixa escolher (`modelos.rs`).
+pub const CHAVE_MODELOS: &str = "availableModels";
+
+/// O que fazer com um settings.json para a lista `availableModels` ser `lista` (`None`: sem a lista, nenhum modelo
+/// barrado): nada quando já é; senão o texto com ela acrescentada no fim, trocada onde está ou tirada, e o resto
+/// como estava.
+pub fn plano_modelos(texto: Option<&str>, lista: Option<&[String]>) -> Plano {
+    let valor = lista.map(|l| J::Lista(l.iter().map(|m| J::Texto(m.clone())).collect()));
+    let Some(texto) = texto.filter(|t| !sem_bom(t).trim().is_empty()) else {
+        return match valor {
+            None => Plano::Nosso,
+            Some(v) => Plano::Gravar(arquivo_novo(CHAVE_MODELOS, &v)),
+        };
+    };
+    let Some(settings) = objeto(texto) else {
+        return Plano::Ilegivel("não é um objeto JSON".into());
+    };
+    let atual = settings.get(CHAVE_MODELOS);
+    if atual.map(canonico) == valor.as_ref().map(|v| canonico(&v.valor())) {
+        return Plano::Nosso;
+    }
+    let mut esperado = settings.clone();
+    let novo = match (&valor, atual) {
+        (None, _) => {
+            esperado.remove(CHAVE_MODELOS);
+            match sem_membro(texto, raiz(texto), CHAVE_MODELOS) {
+                Some(t) => t,
+                None => return Plano::Ilegivel(format!("não achei {CHAVE_MODELOS} no arquivo")),
+            }
+        }
+        (Some(v), None) => {
+            esperado.insert(CHAVE_MODELOS.into(), v.valor());
+            acrescenta(texto, raiz(texto), como_membro(CHAVE_MODELOS, v, texto))
+        }
+        (Some(v), Some(_)) => {
+            esperado.insert(CHAVE_MODELOS.into(), v.valor());
+            let Some(onde) = membro(texto, raiz(texto), CHAVE_MODELOS) else {
+                return Plano::Ilegivel(format!("não achei {CHAVE_MODELOS} no arquivo"));
+            };
+            trocado_o_valor(texto, onde, v)
+        }
+    };
+    conferido(novo, &Value::Object(esperado))
+}
+
 // ---------------------------------------------------------------- o arquivo
 
 /// O texto do arquivo; `None` sem arquivo.
-fn ler(arquivo: &Path) -> Result<Option<String>, String> {
+pub(crate) fn ler(arquivo: &Path) -> Result<Option<String>, String> {
     match std::fs::metadata(arquivo) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("não li {}: {e}", arquivo.display())),
@@ -493,7 +582,7 @@ fn ler(arquivo: &Path) -> Result<Option<String>, String> {
 /// texto vai antes para um arquivo ao lado e é movido por cima, para o Claude
 /// Code nunca ler metade dele; um link é seguido, não trocado; a permissão é
 /// a que o arquivo tinha.
-fn trocar(arquivo: &Path, lido: Option<&str>, texto: &str) -> Result<bool, String> {
+pub(crate) fn trocar(arquivo: &Path, lido: Option<&str>, texto: &str) -> Result<bool, String> {
     if ler(arquivo)?.as_deref() != lido {
         return Ok(false);
     }
@@ -773,6 +862,53 @@ mod testes {
         assert_eq!(no_shell("/a b/keep").as_deref(), Some("'/a b/keep'"));
         assert_eq!(no_shell("/a'b/keep"), None);
         assert_eq!(no_shell(""), None);
+    }
+
+    fn lista(nomes: &[&str]) -> Vec<String> {
+        nomes.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn a_lista_de_modelos_entra_no_fim_e_sai_deixando_o_arquivo_como_era() {
+        let tres = lista(&["opus", "sonnet", "haiku"]);
+        let com = texto(plano_modelos(Some(DO_AUTOR), Some(&tres)));
+        let fim = DO_AUTOR.rfind("\n}").unwrap();
+        assert!(com.starts_with(&DO_AUTOR[..fim]), "o começo mudou:\n{com}");
+        assert!(
+            com.ends_with(",\n  \"availableModels\": [\n    \"opus\",\n    \"sonnet\",\n    \"haiku\"\n  ]\n}\n"),
+            "{com}"
+        );
+        assert_eq!(plano_modelos(Some(&com), Some(&tres)), Plano::Nosso);
+        // Trocada onde está, no recuo dela; e tirada, o arquivo volta byte a byte.
+        let dois = texto(plano_modelos(Some(&com), Some(&lista(&["fable", "opus"]))));
+        assert!(dois.ends_with(",\n  \"availableModels\": [\n    \"fable\",\n    \"opus\"\n  ]\n}\n"), "{dois}");
+        assert_eq!(texto(plano_modelos(Some(&dois), None)), DO_AUTOR);
+        assert_eq!(plano_modelos(Some(DO_AUTOR), None), Plano::Nosso);
+    }
+
+    #[test]
+    fn a_lista_no_meio_ou_sozinha_sai_com_a_virgula_certa() {
+        let meio = "{\n  \"model\": \"opus[1m]\",\n  \"availableModels\": [\"opus\"],\n  \"theme\": \"auto\"\n}\n";
+        assert_eq!(texto(plano_modelos(Some(meio), None)), "{\n  \"model\": \"opus[1m]\",\n  \"theme\": \"auto\"\n}\n");
+        assert_eq!(
+            texto(plano_modelos(Some(meio), Some(&lista(&["opus", "haiku"])))),
+            "{\n  \"model\": \"opus[1m]\",\n  \"availableModels\": [\"opus\",\"haiku\"],\n  \"theme\": \"auto\"\n}\n",
+            "numa linha só, como estava"
+        );
+        let junto = r#"{"availableModels":["opus"],"model":"x"}"#;
+        assert_eq!(texto(plano_modelos(Some(junto), None)), r#"{"model":"x"}"#);
+        assert_eq!(texto(plano_modelos(Some(r#"{"availableModels": ["opus"]}"#), None)), "{}");
+        assert_eq!(texto(plano_modelos(Some(r#"{"model":"x"}"#), Some(&lista(&["sonnet"])))), r#"{"model":"x","availableModels":["sonnet"]}"#);
+    }
+
+    #[test]
+    fn sem_arquivo_a_lista_cria_um_e_sem_lista_nada_muda() {
+        assert_eq!(plano_modelos(None, None), Plano::Nosso);
+        assert_eq!(
+            texto(plano_modelos(None, Some(&lista(&["opus"])))),
+            "{\n  \"availableModels\": [\n    \"opus\"\n  ]\n}\n"
+        );
+        assert!(matches!(plano_modelos(Some("[1, 2]"), None), Plano::Ilegivel(_)));
     }
 
     #[test]
