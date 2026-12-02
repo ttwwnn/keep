@@ -20,7 +20,8 @@
 //! `keep ia automacao` responde o estado dos três; `keep ia automacao
 //! jev|ponytail|pr-agent ligar|desligar` muda um e responde o estado novo. O que
 //! não está instalado vem como `instalado: false`, e o app não mostra o botão
-//! dele.
+//! dele. O estado leva também as chavinhas dos modelos do Claude (`modelos`,
+//! de `keep ia modelos`), que moram no mesmo `settings.json`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -262,6 +263,8 @@ pub fn estado() -> Value {
             "codex": codex,
         },
         "pr-agent": pr_agent_estado(),
+        // As chavinhas dos modelos do Claude moram ao lado das outras: os apps releem tudo quando o settings.json muda.
+        "modelos": crate::modelos::estado(),
     })
 }
 

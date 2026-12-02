@@ -12,7 +12,10 @@
 //!   traz o que o Claude Code executa ao abrir (um gancho, servidores MCP do
 //!   projeto), onde a pergunta fica para a pessoa;
 //! - o programa fica preso à pasta do workspace quando há uma (`keep ia
-//!   confinar`).
+//!   confinar`);
+//! - o Claude que abre conversa sobe num modelo ligado no rodapé (`keep ia
+//!   modelos`): com o de partida desligado, a linha ganha o `--model` do
+//!   substituto, aqui ou fora de uma aba.
 //!
 //! É a porta do shell: a função `claude()` (ou `codex()`) do zsh chama
 //! `keep ia rodar -- claude "$@"`, com as preferências da pessoa já na linha
@@ -83,7 +86,11 @@ pub fn cli(args: &[String]) -> i32 {
         return 1;
     }
     let agents = e_o(programa, resto, &["agents"]) && modo == Modo::SoConfinar;
-    let mut args = args.clone();
+    let mut args = if modo == Modo::Completo && nome(programa) == "claude" {
+        crate::modelos::linha_com_modelo_ligado(&args)
+    } else {
+        args.clone()
+    };
     let mut travar = agents && do_login();
     if modo == Modo::Completo {
         let mut trava = None;

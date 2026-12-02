@@ -752,6 +752,32 @@ acessibilidade lê como "Claude" ou "GPT".
   `KEEP_IA_PR_AGENT_BIN`; o `pr-agent.sh` rodado com git de verdade e `gh` falso) e
   `tools/automation-switch-test.sh` (o app, pela acessibilidade).
 
+## Chavinhas dos modelos do Claude (`keep ia modelos`)
+
+Embaixo do "Consumo de IA", na linha `✳ Fable Opus Sonnet Haiku`, uma chavinha por modelo (02/12/2026, pedido:
+"ligar e desligar o fable e o restante; na seleção de modelos, inclusive pelo Jev, permitir somente os que estiverem
+ligados"). `keep ia modelos [fable|opus|sonnet|haiku ligar|desligar]` (`crates/keep-ia/src/modelos.rs`).
+
+- A verdade é a lista `availableModels` do `settings.json` do Claude Code (o mesmo da statusLine). Ele a lê também
+  do arquivo da pessoa, a quente: o seletor do `/model` mostra só os ligados, e um `--model` ou um `model` do arquivo
+  fora dela caem no padrão (provado no Claude Code 2.1.334). Sem a lista, todos ligados. Desligar tira da lista todo
+  nome que cobre a família (`opus`, `claude-opus-5-5`; criada com os outros, se não havia); ligar põe a família pelo
+  nome dela; com os quatro ligados, só pelos nomes, a lista sai e o arquivo volta ao que era. O resto do arquivo fica
+  byte a byte, e a gravação é só por cima do texto lido, como no `ajustar-claude`. Um fica sempre ligado: lista vazia,
+  para o Claude Code, é "só o padrão". Uma lista que não é de nomes não é tocada (recusa).
+- O que a lista não alcança: o "Default (recommended)" do seletor segue o padrão do Claude Code (o Opus), ligado ou
+  não; só a política gerenciada da empresa o restringe. Por isso o Claude que abre conversa sobe com `--model` de um
+  ligado quando o de partida (`--model`, `ANTHROPIC_MODEL`, o `model` do arquivo ou o Opus) está desligado: no Mac
+  pelo `keep ia rodar`, no Windows pelo `keep ia confinar` do `ai.ps1`. O substituto é o mais perto ligado: Opus →
+  Fable, Sonnet, Haiku; Sonnet → Opus, Fable, Haiku; Fable → Opus, Sonnet, Haiku; Haiku → Sonnet, Opus, Fable; o da
+  família do `model` da pessoa vai com o nome dela (`opus[1m]`).
+- A barra do Claude no Keep oferece só os ligados. A conversa aberta num modelo que se desliga segue nele até a
+  próxima troca (a do Jev, a cada mensagem, ou a da pessoa).
+- O Jev (fora do Keep) lê a mesma lista no `settings.json` e escolhe só entre os ligados.
+- Resposta: `{"modelos": [{"familia", "nome", "ligado"}]}`, na ordem do rodapé; `null` sem a pasta do Claude Code.
+  O `keep ia automacao` traz o mesmo `modelos`, e os apps o releem quando o `settings.json` muda.
+- Teste: `cargo test -p keep-ia modelos ajustar_claude`.
+
 ## Abas para quem automatiza a IA de fora (`keep ia aba`)
 
 O Jev (que escolhe modelo e esforço a cada mensagem e os digita na aba) e qualquer outra automação leem e digitam nas
@@ -790,6 +816,7 @@ keep ia login claude|gpt [--apelido=<A>] [--depois=<W>:<N>:<chave>]     (interat
 keep ia sincronizar --json
 keep ia renovar [--agora] --json
 keep ia automacao [jev|ponytail|pr-agent ligar|desligar] --json
+keep ia modelos [fable|opus|sonnet|haiku ligar|desligar] --json
 keep ia ajustar-claude [--keep=<caminho>]      (Mac; o caminho padrão é o deste keep)
 keep ia pode-confiar --pasta=<P> --json
 keep worktrees listar [--prazo SEG] <workspace>:<root>[,<painel>…]…
@@ -879,6 +906,7 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 | setas, "+", menu da aba, fechar aba | `ordem mover`, `entrar`, `trocar`, `worktrees listar/preparar/concluir` |
 | ao abrir, e quando o Jev, os plugins ou a skill do PR-Agent mudam (vigia barato, sem rede) | `keep ia automacao --json` |
 | botões "Jev", "Ponytail" e "PR-Agent" | `keep ia automacao jev\|ponytail\|pr-agent ligar\|desligar --json` |
+| chavinhas dos modelos do Claude | `keep ia modelos fable\|opus\|sonnet\|haiku ligar\|desligar --json` |
 | ao abrir, e quando o keepd volta de uma ausência, se ele não tem abas | `keep restauro restaurar --fase=abas` (a janela espera; docs/restauro.md) |
 | logo ao abrir, e a cada 30 s | `keep restauro manter` |
 | uma vez por abertura (Mac, só o app da pessoa) | `keep links instalar` e `keep ia ajustar-claude` |
