@@ -750,26 +750,47 @@ export function readJev(value: unknown): JevLine | null {
 // ------------------------------------------------------------------ the switches
 
 /**
- * The footer's three switches, as `keep ia automacao` answers: the Jev, which
+ * The footer's switches, as `keep ia automacao` answers: the Jev, which
  * decides each message's model, effort and whether it takes the Ponytail's
- * rules; the Ponytail plugin in Claude and Codex; and the PR-Agent, the skill
- * the core writes into both, which reviews a PR through `claude -p`. Null is
- * not installed on this machine, and the footer shows no switch for it. The
- * macOS app's `Automation`; each key is the core's name for it.
+ * rules; the plugins in Claude and Codex (the Ponytail and the Impeccable);
+ * and the skills the core writes into both (the PR-Agent, which reviews a PR
+ * through `claude -p`, the Segurança and the Engenharia). Null is not
+ * installed on this machine, and the footer shows no switch for it. The macOS
+ * app's `Automation`; each key is the core's name for it.
  */
 export interface Automation {
   jev: boolean | null;
   ponytail: boolean | null;
   "pr-agent": boolean | null;
+  impeccable: boolean | null;
+  seguranca: boolean | null;
+  engenharia: boolean | null;
 }
 export type AutomationSwitch = keyof Automation;
 
-/** How the footer names each switch. */
+/** How the footer names each switch, in the footer's order. */
 export const AUTOMATION_TITLES: Record<AutomationSwitch, string> = {
   jev: "Jev",
   ponytail: "Ponytail",
   "pr-agent": "PR Agent",
+  impeccable: "Impeccable",
+  seguranca: "Segurança",
+  engenharia: "Engenharia",
 };
+
+/** How a sentence names each switch: "o Jev", "a Segurança". */
+export function automationNamed(which: AutomationSwitch): string {
+  return (which === "seguranca" || which === "engenharia" ? "a " : "o ") + AUTOMATION_TITLES[which];
+}
+
+/**
+ * The footer's row of each switch: the first holds who works for the AIs on
+ * every message (the Jev, the Ponytail) and the PR-Agent beside them; the
+ * second, the skills for design, security and engineering.
+ */
+export function automationRow(which: AutomationSwitch): 1 | 2 {
+  return which === "impeccable" || which === "seguranca" || which === "engenharia" ? 2 : 1;
+}
 
 export function readAutomation(answer: unknown): Automation | null {
   if (typeof answer !== "object" || answer === null) return null;
@@ -780,7 +801,8 @@ export function readAutomation(answer: unknown): Automation | null {
     if (typeof item !== "object" || item === null || item.instalado !== true) return null;
     return item.ligado === true;
   };
-  return { jev: state("jev"), ponytail: state("ponytail"), "pr-agent": state("pr-agent") };
+  const keys = Object.keys(AUTOMATION_TITLES) as AutomationSwitch[];
+  return Object.fromEntries(keys.map((k) => [k, state(k)])) as unknown as Automation;
 }
 
 /**

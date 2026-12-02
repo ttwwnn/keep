@@ -705,12 +705,15 @@ min seguidos (a carência recomeça se a conversa voltar). Registro cuja pasta j
 pode estar desmontado fica). Depois de renomear a pasta dos projetos (mesmo só na caixa), o `indexar`
 refaz as chaves das decisões pelo caminho canônico, e nenhuma decisão se perde.
 
-## Botões do Jev, do Ponytail e do PR-Agent
+## Botões do Jev, do Ponytail, do PR-Agent e das skills
 
 Embaixo do "Consumo de IA", um botão de liga e desliga para cada um (14/10/2026, pedido: "Deve ter um botão de
 liga e desliga do Jev e um botão de liga desliga do ponytail no keep"; 06/11/2026, o do PR-Agent: "coloque essa
-skill dentro do keep com uma chave como o jev e o ponytail"): `keep ia automacao [jev|ponytail|pr-agent
-ligar|desligar]`. Os botões ficam numa linha quando cabem na lateral; senão, quebram. O do Jev fica no bloco
+skill dentro do keep com uma chave como o jev e o ponytail"; 02/12/2026, os do Impeccable, da Segurança e da
+Engenharia, depois da avaliação de quatro skills: security-audit-skill, Hallmark, Impeccable e mattpocock/skills):
+`keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]`. São duas linhas, cada
+uma sempre numa linha só, os nomes encolhendo juntos numa lateral estreita: Jev, Ponytail e PR Agent na primeira;
+Impeccable, Segurança e Engenharia na segunda. O do Jev fica no bloco
 "Jev · OpenRouter", à direita do valor, na coluna das chavinhas das contas, com o mesmo tamanho, aberto e dobrado
 (27/11/2026); sem a chave do OpenRouter não há bloco do Jev, e o botão dele volta para a linha dos outros. Cada conta
 do rodapé tem o símbolo do serviço antes do nome: o `✳` do Claude e o `◆` do Codex, nas cores das abas, que a
@@ -741,12 +744,30 @@ acessibilidade lê como "Claude" ou "GPT".
   `keep ia automacao pr-agent` no `SKILL.md`: uma `pr-agent` da pessoa não é tocada, e ligar com ela numa IA é
   recusado sem gravar em nenhuma. A cópia que outra versão do Keep gravou é regravada na leitura do estado, só
   quando difere.
+- Impeccable: o plugin `impeccable@impeccable` (github.com/pbakaus/impeccable, Apache-2.0; instalado por
+  `/plugin marketplace add pbakaus/impeccable` e `claude plugin install impeccable@impeccable`), ligado e desligado
+  como o Ponytail, nas IAs que o têm. Ele sucede o `frontend-design` da Anthropic: 24 comandos de design
+  (`critique`, `audit`, `polish`, `harden`…) e um gancho que confere cada arquivo de tela editado por 62 regras, sem
+  IA. Blade entra por `detector.extensions` na configuração do projeto. O Hallmark (github.com/nutlope/hallmark) ficou
+  de fora: é para página nova (temas e fotos), proíbe-se em tela existente e disputaria o pedido com o Impeccable.
+- Segurança: a skill `security-audit` (github.com/cloudflare/security-audit-skill, MIT, commit c1c8a8c, sem os testes
+  dos validadores), em `crates/keep-ia/skills/security-audit`. Por padrão só orienta; a auditoria completa (6 fases,
+  agentes que caçam e outros que tentam derrubar cada achado, `findings.json` validado pelo Node) só roda quando a
+  pessoa pede, e executa código do projeto só num sandbox do sistema.
+- Engenharia: as skills `diagnosing-bugs` e `tdd` (github.com/mattpocock/skills, MIT, commit fe3b143), em
+  `crates/keep-ia/skills/`. O `tdd` foi adaptado: a IA escolhe as costuras e as escreve antes dos testes, sem pedir
+  confirmação, e as referências às skills que não vieram saíram. O resto do repositório ficou de fora: depende de
+  fluxo de issues e de entrevistas (`grill-me`, `to-spec`, `triage`) ou repete o que já há (`/code-review`, PR-Agent).
+- Segurança e Engenharia são pacotes como o do PR-Agent (`Pacote` em `automacao.rs`): sem programa a instalar,
+  aparecem onde houver o Claude Code ou o Codex. Cada `SKILL.md` leva a marca `keep ia automacao <botão>`; uma skill
+  da pessoa com o mesmo nome barra o ligar do pacote inteiro e fica. Ligado = alguma skill do pacote numa IA; na
+  leitura do estado, a que falta no pacote ligado é gravada, e a de outra versão é regravada.
 - O que não está instalado vem com `"instalado": false` e não ganha botão. Os apps vigiam esses arquivos no
-  olhar de 2 s (o "desligado" do Jev, o `settings.json`, o `config.toml`, o `SKILL.md` da skill em cada IA e o
-  `~/.local/bin/pr-agent`): um botão mudado no terminal aparece em segundos. Recusa (o `claude` que não mudou o
+  olhar de 2 s (o "desligado" do Jev, o `settings.json`, o `config.toml`, o `SKILL.md` de cada skill do Keep em
+  cada IA e o `~/.local/bin/pr-agent`): um botão mudado no terminal aparece em segundos. Recusa (o `claude` que não mudou o
   arquivo, por exemplo) aparece no rodapé, e o botão volta ao que a IA tem.
 - Resposta: `{"jev": {"instalado", "ligado"}, "ponytail": {"instalado", "ligado", "claude": bool|null,
-  "codex": bool|null}, "pr-agent": {"instalado", "ligado", "claude": bool|null, "codex": bool|null}}`
+  "codex": bool|null}, "pr-agent" | "impeccable" | "seguranca" | "engenharia": {o mesmo}}`
   (`null` = a IA nunca rodou aqui).
 - Teste: `cargo test -p keep-ia automacao` (casa falsa, `claude` e `pr-agent` falsos por `KEEP_IA_CLAUDE_BIN` e
   `KEEP_IA_PR_AGENT_BIN`; o `pr-agent.sh` rodado com git de verdade e `gh` falso) e

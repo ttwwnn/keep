@@ -3,6 +3,8 @@
 // worktrees — the macOS app's rules, which these mirror.
 import { describe, expect, it } from "vitest";
 import {
+  automationNamed,
+  automationRow,
   AUTOMATION_TITLES,
   FOLLOW_ORDER,
   accountHelp,
@@ -517,8 +519,18 @@ describe("the footer's switches", () => {
       jev: { instalado: true, ligado: false },
       ponytail: { instalado: true, ligado: true, claude: true, codex: null },
       "pr-agent": { instalado: true, ligado: true, claude: true, codex: true },
+      impeccable: { instalado: true, ligado: false, claude: false, codex: null },
+      seguranca: { instalado: true, ligado: true, claude: true, codex: false },
+      engenharia: { instalado: true, ligado: false, claude: false, codex: false },
     };
-    expect(readAutomation(all)).toEqual({ jev: false, ponytail: true, "pr-agent": true });
+    expect(readAutomation(all)).toEqual({
+      jev: false,
+      ponytail: true,
+      "pr-agent": true,
+      impeccable: false,
+      seguranca: true,
+      engenharia: false,
+    });
     expect(
       readAutomation({
         ok: true,
@@ -526,10 +538,22 @@ describe("the footer's switches", () => {
         ponytail: { instalado: false },
         "pr-agent": { instalado: false, ligado: false, claude: false, codex: null },
       }),
-    ).toEqual({ jev: null, ponytail: null, "pr-agent": null });
-    // A core from before the PR-Agent: no switch for it.
-    expect(readAutomation({ ok: true, jev: { instalado: true } })).toEqual({ jev: false, ponytail: null, "pr-agent": null });
+    ).toEqual({ jev: null, ponytail: null, "pr-agent": null, impeccable: null, seguranca: null, engenharia: null });
+    // A core from before the PR-Agent and the skills: no switch for them.
+    expect(readAutomation({ ok: true, jev: { instalado: true } })).toEqual({
+      jev: false,
+      ponytail: null,
+      "pr-agent": null,
+      impeccable: null,
+      seguranca: null,
+      engenharia: null,
+    });
     expect(AUTOMATION_TITLES["pr-agent"]).toBe("PR Agent");
+    expect(Object.values(AUTOMATION_TITLES)).toEqual(["Jev", "Ponytail", "PR Agent", "Impeccable", "Segurança", "Engenharia"]);
+    expect(automationNamed("seguranca")).toBe("a Segurança");
+    expect(automationNamed("impeccable")).toBe("o Impeccable");
+    expect((["jev", "ponytail", "pr-agent"] as const).map(automationRow)).toEqual([1, 1, 1]);
+    expect((["impeccable", "seguranca", "engenharia"] as const).map(automationRow)).toEqual([2, 2, 2]);
     expect(readAutomation({ ok: false, motivo: "automacao", detalhe: "x" })).toBeNull();
     expect(readAutomation(null)).toBeNull();
   });

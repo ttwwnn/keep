@@ -13,7 +13,7 @@ import { computed, signal } from "@preact/signals";
 import * as api from "./api";
 import type { CoreAnswer, TabInfo } from "./api";
 import {
-  AUTOMATION_TITLES,
+  automationNamed,
   FOLLOW_ORDER,
   adopt,
   fresh,
@@ -158,15 +158,15 @@ export function toggleAutomation(which: AutomationSwitch): void {
   turning += 1;
   noticeTicket += 1;
   usageNotice.value = null;
-  const name = AUTOMATION_TITLES[which];
+  const name = automationNamed(which);
   void (async () => {
     try {
       const answer = await api.iaAsk(["ia", "automacao", which, on ? "desligar" : "ligar", "--json"]);
-      if (answer.ok !== true) throw new Error(refusal(answer, `${on ? "desligar" : "ligar"} o ${name}`));
+      if (answer.ok !== true) throw new Error(refusal(answer, `${on ? "desligar" : "ligar"} ${name}`));
       const state = readAutomation(answer);
       if (state && turning === 1) automation.value = state;
     } catch (error) {
-      sayInFooter(`Não deu para ${on ? "desligar" : "ligar"} o ${name}: ${error instanceof Error ? error.message : String(error)}`);
+      sayInFooter(`Não deu para ${on ? "desligar" : "ligar"} ${name}: ${error instanceof Error ? error.message : String(error)}`);
       automation.value = now;
       signature = null;
     } finally {

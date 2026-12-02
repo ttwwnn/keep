@@ -1,27 +1,41 @@
-//! Os três botões de liga e desliga do rodapé: o Jev, o Ponytail e o PR-Agent.
+//! Os botões de liga e desliga do rodapé: o Jev, os plugins (Ponytail e
+//! Impeccable) e as skills que o próprio Keep grava (PR-Agent, Segurança e
+//! Engenharia).
 //!
 //! O Jev é a skill que decide, a cada mensagem do Claude e do Codex, o modelo,
 //! o esforço e se o pedido leva as regras do Ponytail; os ganchos dele nada
 //! fazem enquanto existir `~/.claude/jev/desligado` (o mesmo de
-//! `jev auto desligar`). O Ponytail é o plugin `ponytail@ponytail`
-//! (github.com/DietrichGebert/ponytail), instalado no Claude e no Codex:
-//! desligado, nenhuma das IAs o tem, e o Jev nem pergunta por ele. O que diz
-//! se está ligado é a própria IA — `enabledPlugins` no `~/.claude/settings.json`
-//! e `[plugins."ponytail@ponytail"] enabled` no `~/.codex/config.toml` —, para
-//! o botão nunca discordar do que ela carrega.
+//! `jev auto desligar`).
 //!
-//! O PR-Agent é a skill `pr-agent` que o próprio Keep grava no Claude e no Codex
-//! (`skills/pr-agent` de cada um, a partir de `skills/pr-agent` deste crate):
-//! ela revisa um PR pelo PR-Agent (github.com/ttwwnn/pr-agent-claude, o
-//! `pr-agent` do `uv tool install`), que chama o modelo por `claude -p`, na
-//! assinatura de quem roda. Ligado = a skill está lá; desligado, nenhuma das
-//! IAs a tem. Uma skill `pr-agent` da pessoa, sem a marca do Keep, não é tocada.
+//! Plugin é o que a pessoa instalou no Claude ou no Codex, e o botão só o liga
+//! e desliga: o Ponytail (`ponytail@ponytail`, github.com/DietrichGebert/ponytail)
+//! e o Impeccable (`impeccable@impeccable`, github.com/pbakaus/impeccable, o
+//! sucessor do `frontend-design` da Anthropic). Desligado, nenhuma das IAs o
+//! tem, e o Jev nem pergunta pelo Ponytail. O que diz se está ligado é a
+//! própria IA — `enabledPlugins` no `~/.claude/settings.json` e
+//! `[plugins."<plugin>"] enabled` no `~/.codex/config.toml` —, para o botão
+//! nunca discordar do que ela carrega.
 //!
-//! `keep ia automacao` responde o estado dos três; `keep ia automacao
-//! jev|ponytail|pr-agent ligar|desligar` muda um e responde o estado novo. O que
-//! não está instalado vem como `instalado: false`, e o app não mostra o botão
-//! dele. O estado leva também as chavinhas dos modelos do Claude (`modelos`,
-//! de `keep ia modelos`), que moram no mesmo `settings.json`.
+//! Pacote é um conjunto de skills que o próprio Keep grava no Claude e no
+//! Codex (`skills/<skill>` de cada um, a partir de `skills/` deste crate), e
+//! ligado = elas estão lá; desligado, nenhuma das IAs as tem. Uma skill com o
+//! mesmo nome, sem a marca do Keep, é da pessoa e não é tocada.
+//! - PR-Agent (`pr-agent`): revisa um PR pelo PR-Agent (github.com/ttwwnn/pr-agent-claude,
+//!   o `pr-agent` do `uv tool install`), que chama o modelo por `claude -p`, na
+//!   assinatura de quem roda. Só aparece com o PR-Agent instalado.
+//! - Segurança (`security-audit`, github.com/cloudflare/security-audit-skill):
+//!   orienta em segurança e, só quando pedida, faz a auditoria completa, com
+//!   agentes que caçam e outros que tentam derrubar cada achado.
+//! - Engenharia (`diagnosing-bugs` e `tdd`, de github.com/mattpocock/skills):
+//!   o diagnóstico que exige um teste vermelho antes da hipótese, e o TDD sem
+//!   teste tautológico; o `tdd` adaptado para a IA escolher as costuras sem
+//!   pedir confirmação.
+//!
+//! `keep ia automacao` responde o estado de todos; `keep ia automacao <botão>
+//! ligar|desligar` muda um e responde o estado novo. O que não está instalado
+//! vem como `instalado: false`, e o app não mostra o botão dele. O estado leva
+//! também as chavinhas dos modelos do Claude (`modelos`, de `keep ia modelos`),
+//! que moram no mesmo `settings.json`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -32,17 +46,71 @@ use crate::caminhos;
 use crate::cli::{Args, recusa, responde, uso_errado};
 
 pub const PONYTAIL: &str = "ponytail@ponytail";
+pub const IMPECCABLE: &str = "impeccable@impeccable";
 pub const PR_AGENT: &str = "pr-agent";
+pub const SEGURANCA: &str = "seguranca";
+pub const ENGENHARIA: &str = "engenharia";
 
-/// Os arquivos da skill do PR-Agent, na ordem em que são gravados: o script
-/// antes do `SKILL.md`, que é o que faz a IA ver a skill.
-const SKILL: [(&str, &str); 2] = [
-    ("pr-agent.sh", include_str!("../skills/pr-agent/pr-agent.sh")),
-    ("SKILL.md", include_str!("../skills/pr-agent/SKILL.md")),
-];
-/// O que diz, no `SKILL.md`, que a skill é a do Keep.
-const MARCA: &str = "keep ia automacao pr-agent";
 const INSTALAR: &str = "uv tool install --python 3.12 'pr-agent @ git+https://github.com/ttwwnn/pr-agent-claude@main'";
+
+/// Uma skill que o Keep grava: a pasta e os arquivos, na ordem em que são
+/// gravados, o `SKILL.md` por último, porque é ele que faz a IA ver a skill.
+struct SkillDoKeep {
+    nome: &'static str,
+    arquivos: &'static [(&'static str, &'static str)],
+}
+
+/// Os arquivos de `skills/<pasta>/` deste crate, embutidos no `keep`.
+macro_rules! skill {
+    ($pasta:literal: $($nome:literal),+ $(,)?) => {
+        SkillDoKeep {
+            nome: $pasta,
+            arquivos: &[$(($nome, include_str!(concat!("../skills/", $pasta, "/", $nome)))),+],
+        }
+    };
+}
+
+/// As skills de um botão, ligadas e desligadas juntas. A marca do Keep, no
+/// `SKILL.md` de cada uma, é `keep ia automacao <id>`.
+struct Pacote {
+    id: &'static str,
+    skills: &'static [SkillDoKeep],
+}
+
+const PACOTE_PR_AGENT: Pacote = Pacote { id: PR_AGENT, skills: &[skill!("pr-agent": "pr-agent.sh", "SKILL.md")] };
+
+const PACOTE_SEGURANCA: Pacote = Pacote {
+    id: SEGURANCA,
+    skills: &[skill!("security-audit":
+        "LICENSE",
+        "report-schema.json",
+        "validate-findings.cjs",
+        "validate-coverage-ledger.cjs",
+        "RECONNAISSANCE.md",
+        "HUNTING.md",
+        "ATTACK-CLASSES.md",
+        "VALIDATION-AND-REPORTING.md",
+        "AI-AND-LLM.md",
+        "CLIENT-SIDE.md",
+        "CLOUD-AND-DEPLOYMENT.md",
+        "DATA-ISOLATION-AND-LIFECYCLE.md",
+        "DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+        "MEMORY-SAFETY-AND-BINARY.md",
+        "PROTOCOLS-RPC-AND-MESSAGING.md",
+        "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+        "SUPPLY-CHAIN-AND-RELEASE.md",
+        "WEB-PROTOCOL-AND-AUTH.md",
+        "SKILL.md",
+    )],
+};
+
+const PACOTE_ENGENHARIA: Pacote = Pacote {
+    id: ENGENHARIA,
+    skills: &[
+        skill!("diagnosing-bugs": "LICENSE", "agents/openai.yaml", "scripts/hitl-loop.template.sh", "SKILL.md"),
+        skill!("tdd": "LICENSE", "agents/openai.yaml", "tests.md", "mocking.md", "SKILL.md"),
+    ],
+};
 
 fn pasta_do_jev() -> PathBuf {
     caminhos::claude().join("jev")
@@ -65,16 +133,16 @@ fn config_do_codex() -> PathBuf {
 }
 
 /// No Claude: `None` sem o plugin, senão se está ligado.
-fn ponytail_no_claude() -> Option<bool> {
+fn plugin_no_claude(plugin: &str) -> Option<bool> {
     let texto = std::fs::read_to_string(settings_do_claude()).ok()?;
     let v: Value = serde_json::from_str(&texto).ok()?;
-    v.get("enabledPlugins")?.get(PONYTAIL)?.as_bool()
+    v.get("enabledPlugins")?.get(plugin)?.as_bool()
 }
 
 /// A seção do plugin no `config.toml`: as linhas do cabeçalho até antes da
 /// próxima seção.
-fn secao(linhas: &[&str]) -> Option<(usize, usize)> {
-    let cabecalho = format!("[plugins.\"{PONYTAIL}\"]");
+fn secao(linhas: &[&str], plugin: &str) -> Option<(usize, usize)> {
+    let cabecalho = format!("[plugins.\"{plugin}\"]");
     let inicio = linhas.iter().position(|l| l.trim() == cabecalho)?;
     let fim = linhas[inicio + 1..]
         .iter()
@@ -97,21 +165,21 @@ fn chave_enabled(linha: &str) -> Option<bool> {
 
 /// No Codex: `None` sem o plugin; a seção sem `enabled` vale ligado, como o
 /// Codex a lê.
-fn ponytail_no_codex() -> Option<bool> {
+fn plugin_no_codex(plugin: &str) -> Option<bool> {
     let texto = std::fs::read_to_string(config_do_codex()).ok()?;
     let linhas: Vec<&str> = texto.lines().collect();
-    let (inicio, fim) = secao(&linhas)?;
+    let (inicio, fim) = secao(&linhas, plugin)?;
     Some(linhas[inicio + 1..fim].iter().find_map(|l| chave_enabled(l)).unwrap_or(true))
 }
 
 /// Liga ou desliga o plugin no `config.toml` do Codex, mexendo só na linha
 /// `enabled` da seção dele.
-fn grava_no_codex(ligar: bool) -> Result<(), String> {
+fn grava_no_codex(plugin: &str, ligar: bool) -> Result<(), String> {
     let arquivo = config_do_codex();
     let texto = std::fs::read_to_string(&arquivo).map_err(|e| format!("não li {}: {e}", arquivo.display()))?;
     let mut linhas: Vec<String> = texto.lines().map(str::to_string).collect();
     let vistas: Vec<&str> = texto.lines().collect();
-    let Some((inicio, fim)) = secao(&vistas) else {
+    let Some((inicio, fim)) = secao(&vistas, plugin) else {
         return Ok(());
     };
     let nova = format!("enabled = {ligar}");
@@ -130,15 +198,15 @@ fn grava_no_codex(ligar: bool) -> Result<(), String> {
 
 /// O próprio Claude Code muda o `settings.json` (`claude plugin enable|disable`):
 /// é ele quem conhece o arquivo, e o resto dele fica como estava.
-fn grava_no_claude(ligar: bool) -> Result<(), String> {
+fn grava_no_claude(plugin: &str, ligar: bool) -> Result<(), String> {
     let claude = crate::programas::claude().ok_or("não achei o Claude Code para ligar o plugin")?;
     let acao = if ligar { "enable" } else { "disable" };
     let saida = Command::new(&claude)
-        .args(["plugin", acao, PONYTAIL])
+        .args(["plugin", acao, plugin])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("o Claude Code não abriu: {e}"))?;
-    if ponytail_no_claude() == Some(ligar) {
+    if plugin_no_claude(plugin) == Some(ligar) {
         return Ok(());
     }
     let erro = String::from_utf8_lossy(&saida.stderr);
@@ -147,17 +215,43 @@ fn grava_no_claude(ligar: bool) -> Result<(), String> {
     Err(format!("claude plugin {acao} não mudou o plugin: {disse}"))
 }
 
+fn plugin_estado(plugin: &str) -> Value {
+    let (claude, codex) = (plugin_no_claude(plugin), plugin_no_codex(plugin));
+    json!({
+        "instalado": claude.is_some() || codex.is_some(),
+        "ligado": claude.or(codex).unwrap_or(false),
+        "claude": claude,
+        "codex": codex,
+    })
+}
+
+/// Muda o plugin nas duas IAs juntas, nas que o têm.
+fn ligar_plugin(plugin: &str, nome: &str, ligar: bool) -> Result<(), String> {
+    let (claude, codex) = (plugin_no_claude(plugin), plugin_no_codex(plugin));
+    if claude.is_none() && codex.is_none() {
+        return Err(format!("o {nome} não está instalado no Claude nem no Codex"));
+    }
+    let mut erros = Vec::new();
+    if claude.is_some_and(|c| c != ligar) {
+        erros.extend(grava_no_claude(plugin, ligar).err());
+    }
+    if codex.is_some_and(|c| c != ligar) {
+        erros.extend(grava_no_codex(plugin, ligar).err());
+    }
+    if erros.is_empty() { Ok(()) } else { Err(erros.join("; ")) }
+}
+
 /// Um arquivo da skill como vai para o disco: sempre com `\n`, mesmo vindo de
 /// um checkout do Windows (o `sh` não lê `\r\n`).
 fn conteudo(texto: &str) -> String {
     texto.replace("\r\n", "\n")
 }
 
-fn pasta_da_skill(ia: &Path) -> PathBuf {
-    ia.join("skills").join(PR_AGENT)
+fn pasta_da_skill(ia: &Path, skill: &SkillDoKeep) -> PathBuf {
+    ia.join("skills").join(skill.nome)
 }
 
-/// As IAs que recebem a skill: as contas extras do GPT ligam a `skills` do
+/// As IAs que recebem as skills: as contas extras do GPT ligam a `skills` do
 /// `~/.codex` (`login.rs`), e a do Claude é uma só para todas as abas.
 fn ias() -> [(&'static str, PathBuf); 2] {
     [("Claude", caminhos::claude()), ("Codex", caminhos::codex())]
@@ -168,35 +262,45 @@ enum Skill {
     Nenhuma,
     /// A do Keep; `atual` quando é a deste `keep`, arquivo por arquivo.
     DoKeep { atual: bool },
-    /// Uma `pr-agent` sem a marca do Keep: é da pessoa.
+    /// Uma skill com o mesmo nome, sem a marca do Keep: é da pessoa.
     DaPessoa,
 }
 
-/// A skill numa IA; `None` quando a IA nunca rodou aqui (sem a pasta dela).
-fn skill_em(ia: &Path) -> Option<Skill> {
-    if !ia.is_dir() {
-        return None;
-    }
-    let pasta = pasta_da_skill(ia);
+fn skill_em(ia: &Path, pacote: &Pacote, skill: &SkillDoKeep) -> Skill {
+    let pasta = pasta_da_skill(ia, skill);
     let Ok(md) = std::fs::read_to_string(pasta.join("SKILL.md")) else {
-        return Some(Skill::Nenhuma);
+        return Skill::Nenhuma;
     };
-    if !md.contains(MARCA) {
-        return Some(Skill::DaPessoa);
+    if !md.contains(&format!("keep ia automacao {}", pacote.id)) {
+        return Skill::DaPessoa;
     }
-    let atual = SKILL
+    let atual = skill
+        .arquivos
         .iter()
         .all(|(nome, texto)| std::fs::read_to_string(pasta.join(nome)).is_ok_and(|t| t == conteudo(texto)));
-    Some(Skill::DoKeep { atual })
+    Skill::DoKeep { atual }
 }
 
-/// Grava a skill (cada arquivo inteiro, por um temporário), o script executável.
-fn grava_skill(ia: &Path) -> Result<(), String> {
-    let pasta = pasta_da_skill(ia);
-    std::fs::create_dir_all(&pasta).map_err(|e| format!("não criei {}: {e}", pasta.display()))?;
-    for (nome, texto) in SKILL {
+/// O pacote numa IA, skill por skill; `None` quando a IA nunca rodou aqui (sem
+/// a pasta dela).
+fn pacote_em(ia: &Path, pacote: &Pacote) -> Option<Vec<Skill>> {
+    ia.is_dir().then(|| pacote.skills.iter().map(|s| skill_em(ia, pacote, s)).collect())
+}
+
+fn tem_do_keep(skills: &[Skill]) -> bool {
+    skills.iter().any(|s| matches!(s, Skill::DoKeep { .. }))
+}
+
+/// Grava a skill (cada arquivo inteiro, por um temporário), os scripts `.sh`
+/// executáveis.
+fn grava_skill(ia: &Path, skill: &SkillDoKeep) -> Result<(), String> {
+    let pasta = pasta_da_skill(ia, skill);
+    for (nome, texto) in skill.arquivos {
         let arquivo = pasta.join(nome);
-        let tmp = pasta.join(format!(".{nome}.keep-tmp"));
+        let dentro = arquivo.parent().unwrap_or(&pasta);
+        std::fs::create_dir_all(dentro).map_err(|e| format!("não criei {}: {e}", dentro.display()))?;
+        let base = arquivo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let tmp = dentro.join(format!(".{base}.keep-tmp"));
         std::fs::write(&tmp, conteudo(texto)).map_err(|e| format!("não gravei {}: {e}", tmp.display()))?;
         #[cfg(unix)]
         if nome.ends_with(".sh") {
@@ -209,10 +313,10 @@ fn grava_skill(ia: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Apaga a skill do Keep, o `SKILL.md` primeiro; a pasta só sai vazia.
-fn apaga_skill(ia: &Path) -> Result<(), String> {
-    let pasta = pasta_da_skill(ia);
-    for (nome, _) in SKILL.iter().rev() {
+/// Apaga a skill do Keep, o `SKILL.md` primeiro; as pastas só saem vazias.
+fn apaga_skill(ia: &Path, skill: &SkillDoKeep) -> Result<(), String> {
+    let pasta = pasta_da_skill(ia, skill);
+    for (nome, _) in skill.arquivos.iter().rev() {
         let arquivo = pasta.join(nome);
         match std::fs::remove_file(&arquivo) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -220,49 +324,99 @@ fn apaga_skill(ia: &Path) -> Result<(), String> {
             }
             _ => {}
         }
+        if let Some(dentro) = arquivo.parent().filter(|d| *d != pasta) {
+            let _ = std::fs::remove_dir(dentro);
+        }
     }
     let _ = std::fs::remove_dir(&pasta);
     Ok(())
 }
 
-/// A skill ligada acompanha o Keep: a cópia que outra versão dele gravou é
-/// regravada com a deste. Só a do Keep e só quando difere, e por isso ler de
-/// novo não grava nada.
-fn renova_pr_agent() {
+/// O pacote ligado acompanha o Keep: a cópia que outra versão dele gravou é
+/// regravada com a deste, e a skill que entrou no pacote depois é gravada. Só
+/// as do Keep e só quando diferem, e por isso ler de novo não grava nada.
+fn renova(pacote: &Pacote) {
     for (_, ia) in ias() {
-        if skill_em(&ia) == Some(Skill::DoKeep { atual: false }) {
-            let _ = grava_skill(&ia);
+        let Some(skills) = pacote_em(&ia, pacote) else { continue };
+        if !tem_do_keep(&skills) {
+            continue;
+        }
+        for (skill, estado) in pacote.skills.iter().zip(&skills) {
+            if matches!(estado, Skill::Nenhuma | Skill::DoKeep { atual: false }) {
+                let _ = grava_skill(&ia, skill);
+            }
         }
     }
 }
 
-/// Instalado = há o PR-Agent para a skill rodar, ou a skill está em alguma IA.
-/// Ligado = a do Keep em alguma delas: o botão desliga o que estiver lá.
-fn pr_agent_estado() -> Value {
-    renova_pr_agent();
-    let lado = |ia: &Path| skill_em(ia).map(|s| matches!(s, Skill::DoKeep { .. }));
+/// Instalado = há o que o pacote precisa para rodar, ou ele está em alguma IA.
+/// Ligado = o do Keep em alguma delas: o botão desliga o que estiver lá.
+fn pacote_estado(pacote: &Pacote, pode: bool) -> Value {
+    renova(pacote);
+    let lado = |ia: &Path| pacote_em(ia, pacote).map(|s| tem_do_keep(&s));
     let (claude, codex) = (lado(&caminhos::claude()), lado(&caminhos::codex()));
     let ligado = claude == Some(true) || codex == Some(true);
     json!({
-        "instalado": crate::programas::pr_agent().is_some() || ligado,
+        "instalado": pode || ligado,
         "ligado": ligado,
         "claude": claude,
         "codex": codex,
     })
 }
 
+/// Um pacote que não precisa de programa nenhum pode ligar onde houver o
+/// Claude Code ou o Codex.
+fn alguma_ia() -> bool {
+    ias().iter().any(|(_, ia)| ia.is_dir())
+}
+
+/// Liga: grava as skills no Claude e no Codex, os que já rodaram aqui; tudo ou
+/// nada, e por isso uma skill da pessoa com o mesmo nome recusa o ligar sem
+/// gravar em nenhuma. Desliga: tira as do Keep de cada uma; as da pessoa ficam.
+fn ligar_pacote(pacote: &Pacote, ligar: bool) -> Result<(), String> {
+    let ias: Vec<_> = ias().into_iter().filter_map(|(nome, ia)| pacote_em(&ia, pacote).map(|s| (nome, ia, s))).collect();
+    if ligar {
+        if ias.is_empty() {
+            return Err("nem o Claude Code nem o Codex rodaram nesta máquina".into());
+        }
+        let delas: Vec<String> = ias
+            .iter()
+            .flat_map(|(nome, ia, estados)| {
+                pacote.skills.iter().zip(estados).filter(|(_, e)| **e == Skill::DaPessoa).map(move |(s, _)| {
+                    format!(
+                        "o {nome} já tem uma skill {} que não é a do Keep ({})",
+                        s.nome,
+                        pasta_da_skill(ia, s).display()
+                    )
+                })
+            })
+            .collect();
+        if !delas.is_empty() {
+            return Err(delas.join("; "));
+        }
+    }
+    let mut erros = Vec::new();
+    for (_, ia, estados) in &ias {
+        for (skill, estado) in pacote.skills.iter().zip(estados) {
+            let feito = match (estado, ligar) {
+                (_, true) => grava_skill(ia, skill),
+                (Skill::DoKeep { .. }, false) => apaga_skill(ia, skill),
+                (_, false) => Ok(()),
+            };
+            erros.extend(feito.err());
+        }
+    }
+    if erros.is_empty() { Ok(()) } else { Err(erros.join("; ")) }
+}
+
 pub fn estado() -> Value {
-    let claude = ponytail_no_claude();
-    let codex = ponytail_no_codex();
     json!({
         "jev": { "instalado": jev_instalado(), "ligado": jev_instalado() && !jev_desligado().exists() },
-        "ponytail": {
-            "instalado": claude.is_some() || codex.is_some(),
-            "ligado": claude.or(codex).unwrap_or(false),
-            "claude": claude,
-            "codex": codex,
-        },
-        "pr-agent": pr_agent_estado(),
+        "ponytail": plugin_estado(PONYTAIL),
+        "pr-agent": pacote_estado(&PACOTE_PR_AGENT, crate::programas::pr_agent().is_some()),
+        "impeccable": plugin_estado(IMPECCABLE),
+        "seguranca": pacote_estado(&PACOTE_SEGURANCA, alguma_ia()),
+        "engenharia": pacote_estado(&PACOTE_ENGENHARIA, alguma_ia()),
         // As chavinhas dos modelos do Claude moram ao lado das outras: os apps releem tudo quando o settings.json muda.
         "modelos": crate::modelos::estado(),
     })
@@ -285,58 +439,23 @@ pub fn ligar_jev(ligar: bool) -> Result<(), String> {
 }
 
 pub fn ligar_ponytail(ligar: bool) -> Result<(), String> {
-    let (claude, codex) = (ponytail_no_claude(), ponytail_no_codex());
-    if claude.is_none() && codex.is_none() {
-        return Err("o Ponytail não está instalado no Claude nem no Codex".into());
-    }
-    let mut erros = Vec::new();
-    if claude.is_some_and(|c| c != ligar) {
-        erros.extend(grava_no_claude(ligar).err());
-    }
-    if codex.is_some_and(|c| c != ligar) {
-        erros.extend(grava_no_codex(ligar).err());
-    }
-    if erros.is_empty() { Ok(()) } else { Err(erros.join("; ")) }
+    ligar_plugin(PONYTAIL, "Ponytail", ligar)
 }
 
-/// Liga: grava a skill no Claude e no Codex, os que já rodaram aqui; tudo ou
-/// nada, e por isso a skill da pessoa numa delas recusa o ligar sem gravar em
-/// nenhuma. Desliga: tira a do Keep de cada uma; a da pessoa fica.
+pub fn ligar_impeccable(ligar: bool) -> Result<(), String> {
+    ligar_plugin(IMPECCABLE, "Impeccable", ligar)
+}
+
 pub fn ligar_pr_agent(ligar: bool) -> Result<(), String> {
     if ligar && crate::programas::pr_agent().is_none() {
         return Err(format!("o PR-Agent não está instalado nesta máquina: {INSTALAR}"));
     }
-    let ias: Vec<_> = ias().into_iter().filter_map(|(nome, ia)| skill_em(&ia).map(|s| (nome, ia, s))).collect();
-    if ligar {
-        if ias.is_empty() {
-            return Err("nem o Claude Code nem o Codex rodaram nesta máquina".into());
-        }
-        let delas: Vec<String> = ias
-            .iter()
-            .filter(|(_, _, s)| *s == Skill::DaPessoa)
-            .map(|(nome, ia, _)| {
-                format!("o {nome} já tem uma skill pr-agent que não é a do Keep ({})", pasta_da_skill(ia).display())
-            })
-            .collect();
-        if !delas.is_empty() {
-            return Err(delas.join("; "));
-        }
-    }
-    let mut erros = Vec::new();
-    for (_, ia, skill) in ias {
-        let feito = match (skill, ligar) {
-            (_, true) => grava_skill(&ia),
-            (Skill::DoKeep { .. }, false) => apaga_skill(&ia),
-            (_, false) => Ok(()),
-        };
-        erros.extend(feito.err());
-    }
-    if erros.is_empty() { Ok(()) } else { Err(erros.join("; ")) }
+    ligar_pacote(&PACOTE_PR_AGENT, ligar)
 }
 
-const USO: &str = "keep ia automacao [jev|ponytail|pr-agent ligar|desligar]";
+const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]";
 
-/// `keep ia automacao [jev|ponytail|pr-agent ligar|desligar]`.
+/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]`.
 pub fn cli(a: &Args) -> i32 {
     let alvo = a.posicoes.get(1).map(String::as_str);
     let acao = a.posicoes.get(2).map(String::as_str);
@@ -351,6 +470,9 @@ pub fn cli(a: &Args) -> i32 {
         (Some("jev"), Some(l)) => ligar_jev(l),
         (Some("ponytail"), Some(l)) => ligar_ponytail(l),
         (Some(PR_AGENT), Some(l)) => ligar_pr_agent(l),
+        (Some("impeccable"), Some(l)) => ligar_impeccable(l),
+        (Some(SEGURANCA), Some(l)) => ligar_pacote(&PACOTE_SEGURANCA, l),
+        (Some(ENGENHARIA), Some(l)) => ligar_pacote(&PACOTE_ENGENHARIA, l),
         _ => return uso_errado(USO),
     };
     match feito {
@@ -396,10 +518,10 @@ mod testes {
             c,
             "#!/bin/sh\necho \"$@\" >> \"$KEEP_IA_HOME/claude.log\"\nF=\"$KEEP_IA_HOME/.claude/settings.json\"\n\
              [ \"$2\" = enable ] && V=true || V=false\n\
-             sed -i.bak \"s/\\\"ponytail@ponytail\\\": *[a-z]*/\\\"ponytail@ponytail\\\": $V/\" \"$F\"\n",
+             sed -i.bak \"s/\\\"$3\\\": *[a-z]*/\\\"$3\\\": $V/\" \"$F\"\n",
             "@echo off\n>>\"%KEEP_IA_HOME%\\claude.log\" echo %*\n\
              if \"%2\"==\"enable\" (set V=true) else (set V=false)\n\
-             >\"%KEEP_IA_HOME%\\.claude\\settings.json\" echo {\"model\": \"opus[1m]\", \"enabledPlugins\": {\"ponytail@ponytail\": %V%}}\n",
+             >\"%KEEP_IA_HOME%\\.claude\\settings.json\" echo {\"model\": \"opus[1m]\", \"enabledPlugins\": {\"%3\": %V%}}\n",
         );
     }
 
@@ -421,7 +543,11 @@ mod testes {
         assert_eq!(e["jev"]["instalado"], false);
         assert_eq!(e["ponytail"]["instalado"], false);
         assert_eq!(e["pr-agent"]["instalado"], false);
+        assert_eq!(e["impeccable"]["instalado"], false);
+        assert_eq!(e["seguranca"], json!({ "instalado": true, "ligado": false, "claude": false, "codex": null }), "basta o Claude");
+        assert_eq!(e["engenharia"]["instalado"], true);
         assert!(ligar_ponytail(true).is_err());
+        assert_eq!(ligar_impeccable(true).unwrap_err(), "o Impeccable não está instalado no Claude nem no Codex");
         assert!(ligar_jev(false).is_err());
         let e = ligar_pr_agent(true).unwrap_err();
         assert!(e.contains("uv tool install"), "diz como instalar: {e}");
@@ -441,8 +567,12 @@ mod testes {
         bin
     }
 
+    fn pasta_pr(ia: &Path) -> PathBuf {
+        pasta_da_skill(ia, &PACOTE_PR_AGENT.skills[0])
+    }
+
     fn arquivos_da_skill(ia: &Path) -> Vec<(String, String)> {
-        let pasta = pasta_da_skill(ia);
+        let pasta = pasta_pr(ia);
         let mut v: Vec<_> = std::fs::read_dir(&pasta)
             .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
             .unwrap_or_default();
@@ -460,7 +590,7 @@ mod testes {
         assert_eq!(estado()["pr-agent"], json!({ "instalado": true, "ligado": true, "claude": true, "codex": true }));
         for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
             let esperado: Vec<(String, String)> = {
-                let mut v: Vec<_> = SKILL.iter().map(|(n, t)| (n.to_string(), conteudo(t))).collect();
+                let mut v: Vec<_> = PACOTE_PR_AGENT.skills[0].arquivos.iter().map(|(n, t)| (n.to_string(), conteudo(t))).collect();
                 v.sort();
                 v
             };
@@ -468,17 +598,17 @@ mod testes {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let modo = std::fs::metadata(pasta_da_skill(&ia).join("pr-agent.sh")).unwrap().permissions().mode();
+                let modo = std::fs::metadata(pasta_pr(&ia).join("pr-agent.sh")).unwrap().permissions().mode();
                 assert_eq!(modo & 0o777, 0o755);
             }
         }
-        let md = std::fs::read_to_string(pasta_da_skill(&c.raiz.join(".claude")).join("SKILL.md")).unwrap();
+        let md = std::fs::read_to_string(pasta_pr(&c.raiz.join(".claude")).join("SKILL.md")).unwrap();
         assert!(md.starts_with("---\nname: pr-agent\ndescription: "), "o cabeçalho que o Claude e o Codex leem");
         ligar_pr_agent(true).unwrap();
         ligar_pr_agent(false).unwrap();
         assert_eq!(estado()["pr-agent"], json!({ "instalado": true, "ligado": false, "claude": false, "codex": false }));
-        assert!(!pasta_da_skill(&c.raiz.join(".claude")).exists(), "a pasta da skill sai junto");
-        assert!(!pasta_da_skill(&c.raiz.join(".codex")).exists());
+        assert!(!pasta_pr(&c.raiz.join(".claude")).exists(), "a pasta da skill sai junto");
+        assert!(!pasta_pr(&c.raiz.join(".codex")).exists());
         assert!(c.raiz.join(".claude/skills").is_dir(), "a pasta das skills fica");
         ligar_pr_agent(false).unwrap();
     }
@@ -488,15 +618,15 @@ mod testes {
         let c = casa("automacao-pr-agent-pessoa");
         std::fs::create_dir_all(c.raiz.join(".codex")).unwrap();
         pr_agent_falso(&c);
-        let dela = pasta_da_skill(&c.raiz.join(".claude"));
+        let dela = pasta_pr(&c.raiz.join(".claude"));
         std::fs::create_dir_all(&dela).unwrap();
         std::fs::write(dela.join("SKILL.md"), "---\nname: pr-agent\ndescription: a minha\n---\n").unwrap();
         assert_eq!(estado()["pr-agent"]["ligado"], false, "não é a do Keep");
         let e = ligar_pr_agent(true).unwrap_err();
         assert!(e.contains("o Claude já tem uma skill pr-agent que não é a do Keep"), "{e}");
-        assert!(!pasta_da_skill(&c.raiz.join(".codex")).exists(), "tudo ou nada: nem o Codex a recebe");
+        assert!(!pasta_pr(&c.raiz.join(".codex")).exists(), "tudo ou nada: nem o Codex a recebe");
         ligar_pr_agent(false).unwrap();
-        renova_pr_agent();
+        renova(&PACOTE_PR_AGENT);
         assert_eq!(std::fs::read_to_string(dela.join("SKILL.md")).unwrap(), "---\nname: pr-agent\ndescription: a minha\n---\n");
         assert_eq!(arquivos_da_skill(&c.raiz.join(".claude")).len(), 1, "nada gravado ao lado dela");
     }
@@ -506,11 +636,11 @@ mod testes {
         let c = casa("automacao-pr-agent-renova");
         pr_agent_falso(&c);
         ligar_pr_agent(true).unwrap();
-        let pasta = pasta_da_skill(&c.raiz.join(".claude"));
+        let pasta = pasta_pr(&c.raiz.join(".claude"));
         std::fs::write(pasta.join("pr-agent.sh"), "#!/bin/sh\necho velho\n").unwrap();
-        assert_eq!(skill_em(&c.raiz.join(".claude")), Some(Skill::DoKeep { atual: false }));
+        assert_eq!(skill_em(&c.raiz.join(".claude"), &PACOTE_PR_AGENT, &PACOTE_PR_AGENT.skills[0]), Skill::DoKeep { atual: false });
         assert_eq!(estado()["pr-agent"]["ligado"], true);
-        assert_eq!(std::fs::read_to_string(pasta.join("pr-agent.sh")).unwrap(), conteudo(SKILL[0].1));
+        assert_eq!(std::fs::read_to_string(pasta.join("pr-agent.sh")).unwrap(), conteudo(PACOTE_PR_AGENT.skills[0].arquivos[0].1));
         let antes = std::fs::metadata(pasta.join("SKILL.md")).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         estado();
@@ -611,6 +741,131 @@ mod testes {
         assert_eq!(estado()["ponytail"]["claude"], true);
         assert_eq!(estado()["ponytail"]["codex"], false, "o Codex desliga mesmo assim");
     }
+    /// Cada `SKILL.md` embutido abre com o nome da pasta, que é o que o Claude e
+    /// o Codex leem, e leva a marca do botão, sem a qual o Keep o tomaria pelo
+    /// da pessoa e nunca o apagaria.
+    #[test]
+    fn cada_skill_embutida_tem_nome_e_marca() {
+        for pacote in [&PACOTE_PR_AGENT, &PACOTE_SEGURANCA, &PACOTE_ENGENHARIA] {
+            for skill in pacote.skills {
+                let (ultimo, md) = skill.arquivos.last().unwrap();
+                assert_eq!(*ultimo, "SKILL.md", "o SKILL.md por último: {}", skill.nome);
+                assert!(conteudo(md).starts_with(&format!("---\nname: {}\n", skill.nome)), "{}", skill.nome);
+                assert!(md.contains(&format!("keep ia automacao {}", pacote.id)), "marca em {}", skill.nome);
+            }
+        }
+    }
+
+    fn args(v: &[&str]) -> Args {
+        Args::de(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    fn arquivos_de(pasta: &Path) -> Vec<String> {
+        fn anda(raiz: &Path, d: &Path, v: &mut Vec<String>) {
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    anda(raiz, &p, v);
+                } else {
+                    v.push(p.strip_prefix(raiz).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let mut v = Vec::new();
+        anda(pasta, pasta, &mut v);
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_engenharia_grava_as_duas_skills_com_subpastas_e_apaga_tudo() {
+        let c = casa("automacao-engenharia");
+        std::fs::create_dir_all(c.raiz.join(".codex")).unwrap();
+        assert_eq!(cli(&args(&["automacao", ENGENHARIA, "ligar"])), 0);
+        assert_eq!(estado()["engenharia"], json!({ "instalado": true, "ligado": true, "claude": true, "codex": true }));
+        for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
+            for skill in PACOTE_ENGENHARIA.skills {
+                let mut esperado: Vec<String> = skill.arquivos.iter().map(|(n, _)| n.to_string()).collect();
+                esperado.sort();
+                assert_eq!(arquivos_de(&pasta_da_skill(&ia, skill)), esperado, "sem temporário: {}", skill.nome);
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let s = ia.join("skills/diagnosing-bugs/scripts/hitl-loop.template.sh");
+                assert_eq!(std::fs::metadata(s).unwrap().permissions().mode() & 0o777, 0o755);
+            }
+        }
+        let md = std::fs::read_to_string(c.raiz.join(".claude/skills/tdd/SKILL.md")).unwrap();
+        assert!(!md.contains("confirm them with the user"), "o tdd do Keep escolhe as costuras sozinho");
+        ligar_pacote(&PACOTE_ENGENHARIA, false).unwrap();
+        assert_eq!(estado()["engenharia"]["ligado"], false);
+        for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
+            for skill in PACOTE_ENGENHARIA.skills {
+                assert!(!pasta_da_skill(&ia, skill).exists(), "nem as subpastas ficam: {}", skill.nome);
+            }
+            assert!(ia.join("skills").is_dir(), "a pasta das skills fica");
+        }
+    }
+
+    #[test]
+    fn a_skill_que_falta_no_pacote_ligado_volta_ao_ler() {
+        let c = casa("automacao-engenharia-falta");
+        ligar_pacote(&PACOTE_ENGENHARIA, true).unwrap();
+        let tdd = c.raiz.join(".claude/skills/tdd");
+        std::fs::remove_dir_all(&tdd).unwrap();
+        assert_eq!(estado()["engenharia"]["ligado"], true, "uma basta para estar ligado");
+        assert_eq!(skill_em(&c.raiz.join(".claude"), &PACOTE_ENGENHARIA, &PACOTE_ENGENHARIA.skills[1]), Skill::DoKeep { atual: true });
+        ligar_pacote(&PACOTE_ENGENHARIA, false).unwrap();
+        std::fs::create_dir_all(&tdd).unwrap();
+        estado();
+        assert_eq!(arquivos_de(&c.raiz.join(".claude/skills")), Vec::<String>::new(), "desligado, ler não grava nada");
+    }
+
+    #[test]
+    fn a_tdd_da_pessoa_barra_o_pacote_inteiro_e_fica() {
+        let c = casa("automacao-engenharia-pessoa");
+        let dela = c.raiz.join(".claude/skills/tdd");
+        std::fs::create_dir_all(&dela).unwrap();
+        std::fs::write(dela.join("SKILL.md"), "---\nname: tdd\ndescription: a minha\n---\n").unwrap();
+        let e = ligar_pacote(&PACOTE_ENGENHARIA, true).unwrap_err();
+        assert!(e.contains("o Claude já tem uma skill tdd que não é a do Keep"), "{e}");
+        assert!(!c.raiz.join(".claude/skills/diagnosing-bugs").exists(), "tudo ou nada");
+        ligar_pacote(&PACOTE_ENGENHARIA, false).unwrap();
+        assert_eq!(arquivos_de(&dela), vec!["SKILL.md".to_string()]);
+    }
+
+    #[test]
+    fn a_seguranca_liga_so_no_claude_sem_o_codex() {
+        let c = casa("automacao-seguranca");
+        ligar_pacote(&PACOTE_SEGURANCA, true).unwrap();
+        assert_eq!(estado()["seguranca"], json!({ "instalado": true, "ligado": true, "claude": true, "codex": null }));
+        let md = std::fs::read_to_string(c.raiz.join(".claude/skills/security-audit/SKILL.md")).unwrap();
+        assert!(md.starts_with("---\nname: security-audit\n"));
+        assert!(c.raiz.join(".claude/skills/security-audit/validate-findings.cjs").is_file());
+        ligar_pacote(&PACOTE_SEGURANCA, false).unwrap();
+        assert!(!c.raiz.join(".claude/skills/security-audit").exists());
+    }
+
+    #[test]
+    fn o_impeccable_liga_e_desliga_como_o_ponytail_e_nao_toca_nele() {
+        let c = casa("automacao-impeccable");
+        com_ponytail(&c);
+        std::fs::write(
+            c.raiz.join(".claude/settings.json"),
+            "{\n  \"enabledPlugins\": {\n    \"ponytail@ponytail\": true,\n    \"impeccable@impeccable\": true\n  }\n}\n",
+        )
+        .unwrap();
+        assert_eq!(estado()["impeccable"], json!({ "instalado": true, "ligado": true, "claude": true, "codex": null }));
+        assert_eq!(cli(&args(&["automacao", "impeccable", "desligar"])), 0);
+        assert_eq!(estado()["impeccable"]["ligado"], false);
+        let log = std::fs::read_to_string(c.raiz.join("claude.log")).unwrap();
+        assert_eq!(log.trim_end(), "plugin disable impeccable@impeccable");
+        if cfg!(unix) {
+            assert_eq!(estado()["ponytail"]["claude"], true, "o outro plugin fica");
+        }
+        assert_eq!(std::fs::read_to_string(c.raiz.join(".codex/config.toml")).unwrap(), CONFIG, "sem seção dele, o Codex fica");
+    }
 }
 
 /// O `pr-agent.sh` da skill, rodado pelo `sh` com o PR-Agent, o `gh` e a
@@ -618,7 +873,7 @@ mod testes {
 /// teste. Nada aqui mexe no ambiente do processo, e cada teste tem a sua pasta.
 #[cfg(all(test, unix))]
 mod script {
-    use super::{SKILL, conteudo};
+    use super::{PACOTE_PR_AGENT, conteudo};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
 
@@ -715,7 +970,7 @@ fi
             log: raiz.join("pr-agent.log"),
             raiz,
         };
-        std::fs::write(&l.script, conteudo(SKILL[0].1)).unwrap();
+        std::fs::write(&l.script, conteudo(PACOTE_PR_AGENT.skills[0].arquivos[0].1)).unwrap();
         executavel(&l.bin.join("pr-agent"), PR_AGENT_FALSO);
         git(&l, &["init", "-q", "-b", "main"]);
         std::fs::write(l.repo.join("a.txt"), "um\n").unwrap();

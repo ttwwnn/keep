@@ -132,11 +132,13 @@ enum AIAccounts {
         // for: the core adds what OpenRouter has not counted yet.
         parts.append("jev livro " + stamp(home.appendingPathComponent(".claude/jev/chamadas.jsonl")))
         // The footer's switches: the Jev's "off" file, where each AI keeps its
-        // plugins on and off, the PR-Agent's skill in each and the PR-Agent
-        // itself, which `uv tool install` puts in ~/.local/bin
+        // plugins on and off, the skills the core writes in each, and the
+        // PR-Agent itself, which `uv tool install` puts in ~/.local/bin
         // (`keep ia automacao`).
-        for file in [".claude/jev/desligado", ".claude/settings.json", ".codex/config.toml",
-                     ".claude/skills/pr-agent/SKILL.md", ".codex/skills/pr-agent/SKILL.md", ".local/bin/pr-agent"] {
+        let skills = ["pr-agent", "security-audit", "diagnosing-bugs", "tdd"].flatMap { skill in
+            [".claude", ".codex"].map { "\($0)/skills/\(skill)/SKILL.md" }
+        }
+        for file in [".claude/jev/desligado", ".claude/settings.json", ".codex/config.toml", ".local/bin/pr-agent"] + skills {
             parts.append("auto \(file) " + stamp(home.appendingPathComponent(file)))
         }
         let extras = home.appendingPathComponent(".codex-contas")
@@ -380,15 +382,14 @@ struct JevAnswer: Decodable {
     }
 }
 
-/// The footer's three switches, as `keep ia automacao` answers: the Jev, which
+/// The footer's switches, as `keep ia automacao` answers: the Jev, which
 /// decides each message's model, effort and whether it takes the Ponytail's
-/// rules; the Ponytail plugin in Claude and Codex; and the PR-Agent, the skill
-/// the core writes into both, which reviews a PR through `claude -p`. Nil is
-/// not installed on this Mac, and the footer shows no switch for it.
+/// rules; the plugins in Claude and Codex (the Ponytail and the Impeccable);
+/// and the skills the core writes into both (the PR-Agent, which reviews a PR
+/// through `claude -p`, the Segurança and the Engenharia). Nil is not
+/// installed on this Mac, and the footer shows no switch for it.
 struct Automation: Equatable {
-    var jev: Bool?
-    var ponytail: Bool?
-    var prAgent: Bool?
+    private var states: [Switch: Bool] = [:]
     /// The Claude models' switches (`keep ia modelos`), in the footer's order; nil when Claude Code never ran here.
     var models: [ModelSwitch]? = nil
 
@@ -396,6 +397,9 @@ struct Automation: Equatable {
         case jev
         case ponytail
         case prAgent = "pr-agent"
+        case impeccable
+        case seguranca
+        case engenharia
 
         /// How the footer names it.
         var title: String {
@@ -403,38 +407,47 @@ struct Automation: Equatable {
             case .jev: return "Jev"
             case .ponytail: return "Ponytail"
             case .prAgent: return "PR Agent"
+            case .impeccable: return "Impeccable"
+            case .seguranca: return "Segurança"
+            case .engenharia: return "Engenharia"
+            }
+        }
+
+        /// How a sentence names it: "o Jev", "a Segurança".
+        var named: String {
+            switch self {
+            case .seguranca, .engenharia: return "a " + title
+            default: return "o " + title
+            }
+        }
+
+        /// The footer's row: the first holds who works for the AIs on every
+        /// message (the Jev, the Ponytail) and the PR-Agent beside them; the
+        /// second, the skills for design, security and engineering.
+        var row: Int {
+            switch self {
+            case .impeccable, .seguranca, .engenharia: return 2
+            default: return 1
             }
         }
     }
 
     static func decode(_ data: Data) -> Automation? {
         guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        func state(_ which: Switch) -> Bool? {
-            guard let item = answer[which.rawValue] as? [String: Any], item["instalado"] as? Bool == true else { return nil }
-            return item["ligado"] as? Bool ?? false
+        var automation = Automation()
+        for which in Switch.allCases {
+            guard let item = answer[which.rawValue] as? [String: Any], item["instalado"] as? Bool == true else { continue }
+            automation.states[which] = item["ligado"] as? Bool ?? false
         }
-        return Automation(
-            jev: state(.jev), ponytail: state(.ponytail), prAgent: state(.prAgent),
-            models: ModelSwitch.decode(answer["modelos"]))
+        automation.models = ModelSwitch.decode(answer["modelos"])
+        return automation
     }
 
-    var isEmpty: Bool { jev == nil && ponytail == nil && prAgent == nil && (models ?? []).isEmpty }
+    var isEmpty: Bool { states.isEmpty && (models ?? []).isEmpty }
 
     subscript(_ which: Switch) -> Bool? {
-        get {
-            switch which {
-            case .jev: return jev
-            case .ponytail: return ponytail
-            case .prAgent: return prAgent
-            }
-        }
-        set {
-            switch which {
-            case .jev: jev = newValue
-            case .ponytail: ponytail = newValue
-            case .prAgent: prAgent = newValue
-            }
-        }
+        get { states[which] }
+        set { states[which] = newValue }
     }
 }
 

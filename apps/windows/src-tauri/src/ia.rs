@@ -297,8 +297,10 @@ pub fn signature() -> String {
     files.push(claude.join("jev").join("desligado"));
     files.push(claude.join("settings.json"));
     files.push(home.join(".codex").join("config.toml"));
-    files.push(claude.join("skills").join("pr-agent").join("SKILL.md"));
-    files.push(home.join(".codex").join("skills").join("pr-agent").join("SKILL.md"));
+    for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd"] {
+        files.push(claude.join("skills").join(skill).join("SKILL.md"));
+        files.push(home.join(".codex").join("skills").join(skill).join("SKILL.md"));
+    }
     files.push(home.join(".local").join("bin").join("pr-agent.exe"));
     let mut out = String::new();
     for file in files {
