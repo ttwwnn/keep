@@ -50,8 +50,8 @@ const CLAUDE_LEVELS = ["low", "medium", "high", "xhigh", "max"];
  */
 export function claudePickerLabel(id: string): string | null {
   switch (id) {
-    case "claude-fable-5-1":
-      return "Fable 5.1";
+    case "claude-fable-5-2":
+      return "Fable 5.2";
     case "claude-opus-5-5":
       return "Opus 5.5";
     case "claude-sonnet-5-5":

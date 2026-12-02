@@ -76,7 +76,7 @@ const LEVELS = ["low", "medium", "high", "xhigh", "max"];
 const LIST = [
   ["Default (recommended)", null],
   ["Opus 5.5", ["claude-opus-5-5", "Opus 5.5"]],
-  ["Fable 5.1", ["claude-fable-5-1", "Fable 5.1"]],
+  ["Fable 5.2", ["claude-fable-5-2", "Fable 5.2"]],
   ["Sonnet 5.5", ["claude-sonnet-5-5", "Sonnet 5.5"]],
   ["Haiku 5.5", ["claude-haiku-5-5", "Haiku 5.5"]],
 ];

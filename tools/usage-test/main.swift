@@ -668,6 +668,24 @@ if case .failure(let p) = AIHelper.moveOrder("claude:reserva", up: true) {
     confere(p.reason == "sem-ajudante", "sem keep: nada roda")
 } else { confere(false, "sem keep") }
 
+// --- as chavinhas dos modelos do Claude (`keep ia modelos`, também no `automacao`)
+let comModelos = Automation.decode(Data("""
+{"versao":1,"ok":true,"jev":{"instalado":false},"ponytail":{"instalado":false},"pr-agent":{"instalado":false},
+ "modelos":[{"familia":"fable","nome":"Fable","ligado":false},{"familia":"opus","nome":"Opus","ligado":true},
+            {"familia":"sonnet","nome":"Sonnet"},{"nome":"sem família"}]}
+""".utf8))
+let modelosLidos = comModelos?.models
+confere(modelosLidos == [ModelSwitch(family: "fable", name: "Fable", on: false), ModelSwitch(family: "opus", name: "Opus", on: true),
+                         ModelSwitch(family: "sonnet", name: "Sonnet", on: true)],
+        "modelos: lidos na ordem do núcleo, sem o que não tem família", "\(String(describing: modelosLidos))")
+confere(comModelos?.isEmpty == false, "modelos: só com eles, as chavinhas não estão vazias")
+confere(Automation.decode(Data(#"{"versao":1,"ok":true,"modelos":null}"#.utf8))?.models == nil,
+        "modelos: sem o Claude Code, nenhuma chavinha")
+confere(!ModelSwitch.allows("claude-fable-5-2", in: modelosLidos), "modelos: o Fable desligado sai do menu da barra")
+confere(ModelSwitch.allows("claude-opus-5-5[1m]", in: modelosLidos), "modelos: o Opus 1M segue o Opus")
+confere(ModelSwitch.allows("claude-haiku-5-5", in: modelosLidos), "modelos: o que o núcleo não lista fica")
+confere(ModelSwitch.allows("claude-fable-5-2", in: nil), "modelos: sem chavinhas, todos")
+
 // --- o núcleo de verdade (crates/keep-ia), o que o app vai mesmo ler
 if let nucleo = ambiente["NUCLEO"], fm.isExecutableFile(atPath: nucleo) {
     setenv("KEEP_IA_BIN", nucleo, 1)
@@ -750,6 +768,19 @@ if let nucleo = ambiente["NUCLEO"], fm.isExecutableFile(atPath: nucleo) {
         confere(nova == ["claude:principal", "gpt:principal"] && texto.hasSuffix("\nclaude:principal teto7d=40\ngpt:principal\n"),
                 "núcleo de verdade: mover na ordem não perde o teto", texto)
     } else { confere(false, "núcleo de verdade: mover com teto respondeu") }
+    // As chavinhas dos modelos: o núcleo grava a lista do Claude Code na casa falsa e a tira.
+    if case .success(let modelos) = AIHelper.models(set: "fable", on: false) {
+        confere(modelos.map(\.family) == ["fable", "opus", "sonnet", "haiku"] && modelos.map(\.on) == [false, true, true, true],
+                "núcleo de verdade: o Fable desligado", "\(modelos)")
+    } else { confere(false, "núcleo de verdade: modelos desligar respondeu") }
+    let lista = (try? String(contentsOf: outra.appendingPathComponent(".claude/settings.json"), encoding: .utf8)) ?? ""
+    confere(lista.contains("\"availableModels\""), "núcleo de verdade: a lista no settings.json do Claude Code", lista)
+    if case .success(let modelos) = AIHelper.models(set: "fable", on: true) {
+        confere(modelos.allSatisfy(\.on), "núcleo de verdade: o Fable de volta", "\(modelos)")
+    } else { confere(false, "núcleo de verdade: modelos ligar respondeu") }
+    if case .failure(let p) = AIHelper.models(set: "gpt", on: false) {
+        confere(p.reason == "uso", "núcleo de verdade: só as famílias do Claude", "\(p)")
+    } else { confere(false, "núcleo de verdade: gpt não é modelo do Claude") }
 } else {
     print("(pulado: sem NUCLEO, o keep de verdade)")
 }

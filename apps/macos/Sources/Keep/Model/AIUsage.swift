@@ -389,6 +389,8 @@ struct Automation: Equatable {
     var jev: Bool?
     var ponytail: Bool?
     var prAgent: Bool?
+    /// The Claude models' switches (`keep ia modelos`), in the footer's order; nil when Claude Code never ran here.
+    var models: [ModelSwitch]? = nil
 
     enum Switch: String, CaseIterable {
         case jev
@@ -411,10 +413,12 @@ struct Automation: Equatable {
             guard let item = answer[which.rawValue] as? [String: Any], item["instalado"] as? Bool == true else { return nil }
             return item["ligado"] as? Bool ?? false
         }
-        return Automation(jev: state(.jev), ponytail: state(.ponytail), prAgent: state(.prAgent))
+        return Automation(
+            jev: state(.jev), ponytail: state(.ponytail), prAgent: state(.prAgent),
+            models: ModelSwitch.decode(answer["modelos"]))
     }
 
-    var isEmpty: Bool { jev == nil && ponytail == nil && prAgent == nil }
+    var isEmpty: Bool { jev == nil && ponytail == nil && prAgent == nil && (models ?? []).isEmpty }
 
     subscript(_ which: Switch) -> Bool? {
         get {
@@ -431,6 +435,38 @@ struct Automation: Equatable {
             case .prAgent: prAgent = newValue
             }
         }
+    }
+}
+
+/// A Claude model the conversations may use, on or off in the footer (pedido de 02/12/2026): its family, as the core
+/// and Claude Code's `availableModels` name it, and the name the footer shows. Off, neither the bar's menu, nor
+/// Claude Code's `/model`, nor the Jev chooses it.
+struct ModelSwitch: Equatable, Hashable {
+    let family: String
+    let name: String
+    var on: Bool
+
+    /// The core's `modelos`, in its order; nil when it has none.
+    static func decode(_ value: Any?) -> [ModelSwitch]? {
+        guard let items = value as? [[String: Any]] else { return nil }
+        return items.compactMap { item in
+            guard let family = item["familia"] as? String, let name = item["nome"] as? String else { return nil }
+            return ModelSwitch(family: family, name: name, on: item["ligado"] as? Bool ?? true)
+        }
+    }
+
+    /// The family of a model's id or name (`claude-opus-5-5[1m]`, `Opus 5.5` → `opus`), as the core reads it.
+    static func family(of model: String) -> String? {
+        let lowered = model.lowercased()
+        return ["fable", "opus", "sonnet", "haiku"].first { lowered.contains($0) }
+    }
+
+    /// Whether `models` lets a conversation use `model`: yes when the core has no switches, or the model is of no
+    /// family it knows.
+    static func allows(_ model: String, in models: [ModelSwitch]?) -> Bool {
+        guard let models, let family = family(of: model),
+              let item = models.first(where: { $0.family == family }) else { return true }
+        return item.on
     }
 }
 

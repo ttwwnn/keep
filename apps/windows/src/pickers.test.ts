@@ -86,7 +86,7 @@ describe("Claude Code's /model list (2.1.296)", () => {
   });
 
   it("the items the bar's models are", () => {
-    expect(claudePickerLabel("claude-fable-5-1")).toBe("Fable 5.1");
+    expect(claudePickerLabel("claude-fable-5-2")).toBe("Fable 5.2");
     expect(claudePickerLabel("claude-opus-5-5")).toBe("Opus 5.5");
     expect(claudePickerLabel("claude-sonnet-5-5")).toBe("Sonnet 5.5");
     expect(claudePickerLabel("claude-haiku-5-5")).toBe("Haiku 5.5");

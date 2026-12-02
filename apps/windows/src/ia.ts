@@ -782,3 +782,38 @@ export function readAutomation(answer: unknown): Automation | null {
   };
   return { jev: state("jev"), ponytail: state("ponytail"), "pr-agent": state("pr-agent") };
 }
+
+/**
+ * One of Claude's models, on or off in the footer (`keep ia modelos`, pedido de 02/12/2026): its family, as the core
+ * and Claude Code's `availableModels` name it, and the name the footer shows. Off, neither the bar's menu, nor Claude
+ * Code's `/model`, nor the Jev chooses it. The macOS app's `ModelSwitch`.
+ */
+export interface ModelSwitch {
+  family: string;
+  name: string;
+  on: boolean;
+}
+
+/** The core's `modelos`, in its order; null when it has none (Claude Code never ran here). */
+export function readModels(value: unknown): ModelSwitch[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((item: unknown) => {
+    if (typeof item !== "object" || item === null) return [];
+    const m = item as Record<string, unknown>;
+    if (typeof m.familia !== "string" || typeof m.nome !== "string") return [];
+    return [{ family: m.familia, name: m.nome, on: m.ligado !== false }];
+  });
+}
+
+/** The family of a model's id or name (`claude-opus-5-5[1m]`, `Opus 5.5` → `opus`), as the core reads it. */
+export function modelFamily(model: string): string | null {
+  const lowered = model.toLowerCase();
+  return ["fable", "opus", "sonnet", "haiku"].find((f) => lowered.includes(f)) ?? null;
+}
+
+/** Whether the switches let a conversation use `model`: yes without them, or for a model of no family they know. */
+export function modelAllowed(model: string, switches: readonly ModelSwitch[] | null): boolean {
+  const family = modelFamily(model);
+  const item = family === null ? undefined : switches?.find((s) => s.family === family);
+  return item === undefined || item.on;
+}

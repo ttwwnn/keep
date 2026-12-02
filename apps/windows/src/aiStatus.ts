@@ -20,6 +20,7 @@
 // A pick in the bar walks the program's own picker (pickers.ts).
 
 import type { ClaudeActivity } from "./claude";
+import { modelAllowed, type ModelSwitch } from "./ia";
 import { claudePickerLabel, type CodexModel } from "./pickers";
 
 export type { CodexModel } from "./pickers";
@@ -186,7 +187,7 @@ export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 
 /** The models offered for `/model`: what to show, what to type. */
 export const CLAUDE_MODELS: readonly { name: string; id: string }[] = [
-  { name: "Fable 5.1", id: "claude-fable-5-1" },
+  { name: "Fable 5.2", id: "claude-fable-5-2" },
   { name: "Opus 5.5", id: "claude-opus-5-5" },
   { name: "Opus 5.5 (1M)", id: "claude-opus-5-5[1m]" },
   { name: "Sonnet 5.5", id: "claude-sonnet-5-5" },
@@ -407,7 +408,11 @@ export function effortChoices(status: AiStatus, models: readonly CodexModel[] = 
  * default it saves put back. Codex's, the ones its cache lists, through its
  * picker; with no cache, its picker opened for the person to choose in.
  */
-export function modelChoices(status: AiStatus, models: readonly CodexModel[] = []): Choice[] {
+export function modelChoices(
+  status: AiStatus,
+  models: readonly CodexModel[] = [],
+  switches: readonly ModelSwitch[] | null = null,
+): Choice[] {
   if (status.program === "codex") {
     if (models.length === 0) {
       return [
@@ -424,7 +429,8 @@ export function modelChoices(status: AiStatus, models: readonly CodexModel[] = [
       action: { kind: "codex", model, effort: codexEffortFor(model, status.effort) },
     }));
   }
-  return CLAUDE_MODELS.map((m) => {
+  // Claude's models that are on in the footer (`keep ia modelos`).
+  return CLAUDE_MODELS.filter((m) => modelAllowed(m.id, switches)).map((m) => {
     const label = claudePickerLabel(m.id);
     const action: BarAction = label
       ? { kind: "claudeModel", label }

@@ -84,7 +84,7 @@ tty.setraw(0)
 out = sys.stdout
 LEVELS = ["low", "medium", "high", "xhigh", "max"]
 MODELS = [("Default (recommended)", None), ("Opus 5.5", ("claude-opus-5-5", "Opus 5.5")),
-          ("Fable 5.1", ("claude-fable-5-1", "Fable 5.1")), ("Sonnet 5.5", ("claude-sonnet-5-5", "Sonnet 5.5")),
+          ("Fable 5.2", ("claude-fable-5-2", "Fable 5.2")), ("Sonnet 5.5", ("claude-sonnet-5-5", "Sonnet 5.5")),
           ("Haiku 5.5", ("claude-haiku-5-5", "Haiku 5.5"))]
 effort = os.environ.get("BAR_EFFORT", "xhigh")
 model = ("claude-opus-5-5[1m]", "Opus 5.5 (1M context)")
@@ -290,7 +290,7 @@ for _ in 1 2 3; do
     ITEMS=$("$AXPRESS" "$APP_NAME" items 2>/dev/null | cut -f3 | tr '\n' '|')
     [ -n "$ITEMS" ] && break
 done
-check "it offers the models" "Fable 5.1|Opus 5.5|Opus 5.5 (1M)|Sonnet 5.5|Haiku 5.5|" "$ITEMS"
+check "it offers the models" "Fable 5.2|Opus 5.5|Opus 5.5 (1M)|Sonnet 5.5|Haiku 5.5|" "$ITEMS"
 : > "$WORK/bytes"
 "$AXPRESS" "$APP_NAME" pick "Sonnet 5.5" >/dev/null 2>&1
 for _ in $(seq 20); do [ "$(bar claude-model title)" = "Sonnet 5.5 ▾" ] && break; sleep 1; done

@@ -396,6 +396,21 @@ enum AIHelper {
             }
     }
 
+    /// Turns one of Claude's models on or off (`keep ia modelos`); the answer is every model, as the core has
+    /// them now.
+    static func models(set family: String, on: Bool) -> Result<[ModelSwitch], Problem> {
+        guard ["fable", "opus", "sonnet", "haiku"].contains(family) else {
+            return .failure(Problem(reason: "uso", detail: "“\(family)” não é um modelo que o keep ia conheça."))
+        }
+        return ask(["modelos", family, on ? "ligar" : "desligar", "--json"], within: 20 * timeScale)
+            .flatMap { answer in
+                guard let models = ModelSwitch.decode(answer["modelos"]) else {
+                    return .failure(Problem(reason: "erro", detail: "O keep ia modelos respondeu algo que não dá para ler."))
+                }
+                return .success(models)
+            }
+    }
+
     /// Which AI and which account each tab runs on (`keep ia abas`), as
     /// printed: `AITabAccounts` reads it, and checks it is about the daemon
     /// the app is using.

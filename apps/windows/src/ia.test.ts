@@ -31,6 +31,9 @@ import {
   tabAccountLabel,
   readAutomation,
   readJev,
+  readModels,
+  modelAllowed,
+  modelFamily,
   readStoredLines,
   readSwitch,
   refusalText,
@@ -529,5 +532,30 @@ describe("the footer's switches", () => {
     expect(AUTOMATION_TITLES["pr-agent"]).toBe("PR Agent");
     expect(readAutomation({ ok: false, motivo: "automacao", detalhe: "x" })).toBeNull();
     expect(readAutomation(null)).toBeNull();
+  });
+
+  it("reads Claude's models, each on or off, from keep ia modelos and keep ia automacao", () => {
+    const answer = [
+      { familia: "fable", nome: "Fable", ligado: false },
+      { familia: "opus", nome: "Opus", ligado: true },
+      { familia: "sonnet", nome: "Sonnet" },
+      { nome: "sem família" },
+    ];
+    expect(readModels(answer)).toEqual([
+      { family: "fable", name: "Fable", on: false },
+      { family: "opus", name: "Opus", on: true },
+      { family: "sonnet", name: "Sonnet", on: true },
+    ]);
+    // `null`: Claude Code never ran here; a core from before the switches says nothing.
+    expect(readModels(null)).toBeNull();
+    expect(readModels(undefined)).toBeNull();
+    expect(modelFamily("claude-opus-5-5[1m]")).toBe("opus");
+    expect(modelFamily("Fable 5.2")).toBe("fable");
+    expect(modelFamily("default")).toBeNull();
+    const switches = readModels(answer);
+    expect(modelAllowed("claude-fable-5-2", switches)).toBe(false);
+    expect(modelAllowed("claude-opus-5-5[1m]", switches)).toBe(true);
+    expect(modelAllowed("claude-haiku-5-5", switches)).toBe(true);
+    expect(modelAllowed("claude-fable-5-2", null)).toBe(true);
   });
 });

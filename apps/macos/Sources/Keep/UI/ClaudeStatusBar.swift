@@ -209,9 +209,12 @@ final class ClaudeStatusBar: NSView {
         return model.map(\.efforts).flatMap { $0.isEmpty ? nil : $0 } ?? CodexStatusReader.efforts
     }
 
-    /// The models to offer: Claude Code's, or the ones Codex lists.
+    /// The models to offer: Claude Code's that are on in the footer (`keep ia modelos`), or the ones Codex lists.
     private func models(for status: ClaudeStatus) -> [(name: String, id: String)] {
-        guard status.program == "codex" else { return ClaudeStatusReader.models }
+        guard status.program == "codex" else {
+            let switches = UsageMonitor.shared.automation?.models
+            return ClaudeStatusReader.models.filter { ModelSwitch.allows($0.id, in: switches) }
+        }
         return CodexModelsCache.shared.models().map { ($0.name, $0.slug) }
     }
 
