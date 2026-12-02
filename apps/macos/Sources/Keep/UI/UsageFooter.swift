@@ -45,6 +45,8 @@ final class UsageMonitor: ObservableObject {
     @Published private(set) var automation: Automation?
     /// The switches turned and not answered yet, by line: shown at once, the core's word after.
     @Published private(set) var offPending: [String: Bool] = [:]
+    /// The same, for each account's Fable switch.
+    @Published private(set) var fableOffPending: [String: Bool] = [:]
 
     private var timer: Timer?
     private var glance: Timer?
@@ -400,21 +402,21 @@ final class UsageMonitor: ObservableObject {
     /// put back what they show meanwhile.
     private var switching = 0
 
-    /// An account's switch: off keeps it and its measuring, and no conversation uses it (the core moves the tabs
-    /// off it). Shown at once; what the core refuses is taken back and said.
-    func setOff(_ line: AccountUsage, _ off: Bool) {
+    /// An account's switch, or (`fable`) its Fable's: off keeps it and its measuring, and no conversation outside
+    /// Fable (or in Fable) uses it (the core moves the tabs off it). Shown at once; what the core refuses is said.
+    func setOff(_ line: AccountUsage, _ off: Bool, fable: Bool = false) {
         guard helperAvailable else { return }
         let key = line.account.order
-        offPending[line.id] = off
-        Trace.log("ia", "conta: \(key) \(off ? "desligar" : "ligar")")
+        if fable { fableOffPending[line.id] = off } else { offPending[line.id] = off }
+        Trace.log("ia", "conta: \(key) \(fable ? "fable " : "")\(off ? "desligar" : "ligar")")
         orderQueue.async { [weak self] in
-            let answer = AIHelper.setAccountOff(key, off)
+            let answer = AIHelper.setAccountOff(key, off, fable: fable)
             DispatchQueue.main.async {
                 guard let self else { return }
                 if case .failure(let problem) = answer {
-                    self.say("Não deu para \(off ? "desligar" : "ligar") a conta: \(problem.detail)")
+                    self.say("Não deu para \(off ? "desligar" : "ligar") \(fable ? "o Fable da" : "a") conta: \(problem.detail)")
                 }
-                self.offPending[line.id] = nil
+                if fable { self.fableOffPending[line.id] = nil } else { self.offPending[line.id] = nil }
                 self.look(force: true)
             }
         }
@@ -422,6 +424,9 @@ final class UsageMonitor: ObservableObject {
 
     /// Whether the account's switch shows on.
     func isOn(_ line: AccountUsage) -> Bool { !(offPending[line.id] ?? (line.account.off == true)) }
+
+    /// Whether the account's Fable switch shows on.
+    func isFableOn(_ line: AccountUsage) -> Bool { !(fableOffPending[line.id] ?? (line.account.fableOff == true)) }
 
     /// One switch of the footer, turned: shown at once, written by the core
     /// behind it. What the core refuses is taken back and said.
@@ -443,39 +448,6 @@ final class UsageMonitor: ObservableObject {
                 case .failure(let problem):
                     Trace.log("ia", "automacao: \(which.rawValue) recusado: \(problem.detail)")
                     self.say("Não deu para \(on ? "desligar" : "ligar") \(which.named): \(problem.detail)")
-                    self.look(force: true)
-                }
-            }
-        }
-    }
-
-    /// One of Claude's models, turned on or off: shown at once, written by the core into Claude Code's own list
-    /// behind it. What the core refuses (the last one on stays on) is taken back and said.
-    func toggleModel(_ family: String) {
-        guard helperAvailable, var next = automation, var models = next.models,
-              let index = models.firstIndex(where: { $0.family == family }) else { return }
-        let on = models[index].on
-        let name = models[index].name
-        models[index].on = !on
-        next.models = models
-        automation = next
-        switching += 1
-        quiet()
-        Trace.log("ia", "modelos: \(family) \(on ? "desligar" : "ligar")")
-        orderQueue.async { [weak self] in
-            let answer = AIHelper.models(set: family, on: !on)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.switching -= 1
-                switch answer {
-                case .success(let models):
-                    if self.switching == 0, var state = self.automation {
-                        state.models = models
-                        self.automation = state
-                    }
-                case .failure(let problem):
-                    Trace.log("ia", "modelos: \(family) recusado: \(problem.detail)")
-                    self.say("Não deu para \(on ? "desligar" : "ligar") o \(name): \(problem.detail)")
                     self.look(force: true)
                 }
             }
@@ -639,9 +611,6 @@ struct UsageFooter: View {
                         jevBlock(jev, now: now)
                     }
                 }
-                if monitor.helperAvailable, let models = monitor.automation?.models, !models.isEmpty {
-                    modelSwitches(models)
-                }
                 if monitor.helperAvailable, let automation = monitor.automation {
                     ForEach([1, 2], id: \.self) { row in
                         if !inRow(automation, row: row).isEmpty { switches(automation, row: row) }
@@ -785,11 +754,25 @@ struct UsageFooter: View {
             }
 
             if let reading = line.reading {
-                ForEach(Array(UsageText.barOrder(reading.windows).enumerated()), id: \.offset) { index, window in
-                    bar(window, of: line, now: now)
-                        .keptWhole("account \(line.account.order) bar \(index)")
+                // A Claude account's Fable switch stands beside its Fable bar, in the column of the account's own
+                // switch (pedido de 02/12/2026); the other bars keep that column empty, so the bars stay one length.
+                let fableColumn = monitor.helperAvailable && line.account.engine == .claude
+                    && reading.windows.contains { $0.label == "Fable" }
+                ForEach(Array(UsageText.barOrder(reading.windows).enumerated()), id: \.offset) { n, window in
+                    HStack(spacing: 5) {
+                        bar(window, of: line, now: now)
+                            .opacity(stale ? 0.55 : 1)
+                        if fableColumn {
+                            if window.label == "Fable" {
+                                fableSwitch(line, at: index)
+                            } else {
+                                Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
+                            }
+                            Color.clear.frame(width: 24 * scale + 1, height: 1).accessibilityHidden(true)
+                        }
+                    }
+                    .keptWhole("account \(line.account.order) bar \(n)")
                 }
-                .opacity(stale ? 0.55 : 1)
             }
 
             if let note = note(line, now: now) {
@@ -817,9 +800,10 @@ struct UsageFooter: View {
                 .toggleStyle(BlueSwitch())
                 .scaleEffect(0.75)
                 .frame(width: 28, height: 13)
+                // A Claude account's is for the models other than Fable, which has its own beside its bar.
                 .help(monitor.isOn(line)
-                    ? "Ligada: as conversas a usam. Desligar mantém a conta e a medição, e nenhuma conversa a usa"
-                    : "Desligada: nenhuma conversa a usa; o consumo segue medido. Ligar a devolve à fila")
+                    ? "Ligada: as conversas\(outsideFable(line)) a usam. Desligar mantém a conta e a medição, e nenhuma conversa\(outsideFable(line)) a usa"
+                    : "Desligada: nenhuma conversa\(outsideFable(line)) a usa; o consumo segue medido. Ligar a devolve à fila")
                 .accessibilityLabel("Conta \(title(line)) \(index + 1)")
                 .accessibilityValue(monitor.isOn(line) ? "ligada" : "desligada")
                 .accessibilityIdentifier("usage-switch-\(line.account.order)")
@@ -828,6 +812,24 @@ struct UsageFooter: View {
                 arrow(line, up: false, shown: index < monitor.lines.count - 1)
             }
         }
+    }
+
+    private func outsideFable(_ line: AccountUsage) -> String { line.account.engine == .claude ? " fora do Fable" : "" }
+
+    /// The account's Fable switch: off, no conversation in Fable uses the account, and its use is still measured.
+    private func fableSwitch(_ line: AccountUsage, at index: Int) -> some View {
+        let on = monitor.isFableOn(line)
+        return Toggle("", isOn: Binding(get: { monitor.isFableOn(line) }, set: { monitor.setOff(line, !$0, fable: true) }))
+            .labelsHidden()
+            .toggleStyle(BlueSwitch())
+            .scaleEffect(0.75)
+            .frame(width: 28, height: 13)
+            .help(on
+                ? "Fable ligado nesta conta: as conversas no Fable a usam. Desligar mantém a medição, e nenhuma conversa no Fable a usa"
+                : "Fable desligado nesta conta: nenhuma conversa no Fable a usa; o consumo segue medido. Ligar o devolve à fila")
+            .accessibilityLabel("Fable da conta \(title(line)) \(index + 1)")
+            .accessibilityValue(on ? "ligado" : "desligado")
+            .accessibilityIdentifier("usage-fable-switch-\(line.account.order)")
     }
 
     private func arrow(_ line: AccountUsage, up: Bool, shown: Bool) -> some View {
@@ -892,6 +894,7 @@ struct UsageFooter: View {
         .accessibilityLabel(
             "\(numbered(line)) \(window.label) \(UsageText.percent(window.percent))"
                 + (until.map { " reinicia em \($0)" } ?? ""))
+        .accessibilityIdentifier("usage-bar-\(line.account.order)-\(window.label)")
     }
 
     /// Folded: the account — by its address, which is what tells two logins
@@ -1028,57 +1031,6 @@ struct UsageFooter: View {
         .accessibilityLabel(which.title)
         .accessibilityValue(on ? "ligado" : "desligado")
         .accessibilityIdentifier("automation-\(which.rawValue)")
-    }
-
-    // MARK: - the models
-
-    /// "✳ Fable ⏻ Opus ⏻ Sonnet ⏻ Haiku ⏻": the Claude models the conversations may use, each on or off (pedido de
-    /// 02/12/2026). One row, as the switches below it, the names shrinking together in a narrow sidebar; folded or
-    /// not, the same.
-    private func modelSwitches(_ models: [ModelSwitch]) -> some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach([1.0, 0.9, 0.8, 0.7, 0.6], id: \.self) { escala in
-                HStack(spacing: 8) {
-                    claudeMark
-                    ForEach(models, id: \.family) { model in modelButton(model, escala: escala) }
-                    Spacer(minLength: 0)
-                }
-            }
-            HStack(spacing: 6) {
-                claudeMark
-                ForEach(models, id: \.family) { model in modelButton(model, escala: 0.6, cabe: false) }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.top, folded ? 2 : 0)
-    }
-
-    /// Claude's `✳`, as its accounts have it: whose models the row turns.
-    private var claudeMark: some View {
-        Text(BusyMark.glyph(of: "claude"))
-            .font(numbers)
-            .foregroundStyle(BusyMark.ink(of: "claude"))
-            .help("Modelos do Claude")
-            .accessibilityHidden(true)
-    }
-
-    private func modelButton(_ model: ModelSwitch, escala: Double, cabe: Bool = true) -> some View {
-        let fonte = GhosttyApp.shared.tabNameFont
-        return Toggle(isOn: Binding(get: { model.on }, set: { _ in monitor.toggleModel(model.family) })) {
-            Text(model.name)
-                .font(Font(fonte.withSize(fonte.pointSize * escala)))
-                .lineLimit(1)
-                .minimumScaleFactor(cabe ? 1 : 0.6)
-                .foregroundStyle(model.on ? UsageInk.inkResting : UsageInk.inkFaint)
-        }
-        .toggleStyle(BlueSwitch())
-        .fixedSize(horizontal: cabe, vertical: true)
-        .help(model.on
-            ? "\(model.name) ligado: a barra do Claude, o /model e o Jev podem escolhê-lo"
-            : "\(model.name) desligado: nem a barra do Claude, nem o /model, nem o Jev o escolhem")
-        .accessibilityLabel("Modelo \(model.name)")
-        .accessibilityValue(model.on ? "ligado" : "desligado")
-        .accessibilityIdentifier("model-\(model.family)")
     }
 
     // MARK: - the Jev's credit

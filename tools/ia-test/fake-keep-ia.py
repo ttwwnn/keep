@@ -9,6 +9,8 @@ for not. Out of a home and a directory of the test's own, never the real ones:
 
   ordem --json
   ordem mover <key> cima|baixo --json
+  ordem ligar|desligar <key> [--fable] --json
+      handed to the real core (FAKE_IA_CORE), inside the made-up home
       the order in <home>/.claude/contas/.ordem, with every account the home
       holds that it does not list yet put at its end, the key moved one
       place, written back whole (a new file, as the core writes it)
@@ -219,6 +221,10 @@ def daemon_info():
 
 
 def ordem(argv):
+    # An account's switch, or its Fable's (`--fable`): the real core keeps it, inside the made-up home.
+    if argv[1:2] in (["ligar"], ["desligar"]):
+        to_core(argv)
+        answer({"desligadas": []})
     if argv[1:2] == ["mover"]:
         if len(argv) < 4 or not KEY.match(argv[2]) or argv[3] not in ("cima", "baixo"):
             sys.exit(2)

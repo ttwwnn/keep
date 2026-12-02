@@ -239,6 +239,9 @@ pub fn rodada() -> Value {
         return json!({ "ok": true, "estado": "sem-keepd", "alteradas": [], "pendentes": [], "aviso": aviso_vigente });
     };
     let contas = contas::listar(true);
+    // O availableModels do Claude Code segue as chavinhas das contas, também quando uma conta entra ou sai. Uma lista
+    // que não se lê fica como está: o Claude Code a toma por vazia, e o estado dos modelos o diz.
+    let _ = crate::modelos::ajustar(&contas);
     let linhas = uso::medir(false, None);
     // Depois da medição: um bloqueio criado nesta rodada não pode ser mais velho que a medição que ela acabou de fazer
     // (uma medição mais nova que o bloqueio o desfaz).
@@ -262,6 +265,8 @@ pub fn rodada() -> Value {
         claude_aberto: bool,
         /// O Claude roda num armazém de aba: troca a quente.
         armazem_proprio: bool,
+        /// A conversa está no Fable: vale a chavinha do Fable de cada conta, e não a geral.
+        fable: bool,
     }
     let mut seguidoras = Vec::new();
     // As que estão numa conta sem Remote Control, num Claude que subiu podendo abri-lo.
@@ -272,9 +277,16 @@ pub fn rodada() -> Value {
             && !remote_control::travado(i.pid)
     };
     let destravadas: Vec<abas::IaAba> = ia.iter().filter(|i| destravada(i)).cloned().collect();
-    // E as presas numa conta desligada: desligar a conta vale para todas as conversas (elas passam a seguir a ordem).
-    let presa_desligada = |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| c.off);
-    for i in ia.into_iter().filter(|i| i.conta == SEGUIR_ORDEM || presa_desligada(i)) {
+    // E as presas numa conta desligada para o modelo delas: a chavinha geral vale para todas as conversas fora do Fable,
+    // a do Fable para as no Fable (elas passam a seguir a ordem).
+    let presa_desligada =
+        |i: &abas::IaAba, fable: bool| contas::achar(&contas, &i.conta).is_some_and(|c| if fable { c.fable_off } else { c.off });
+    let no_fable = |i: &abas::IaAba| i.agente == "claude" && abas::no_fable(i.pid);
+    let com_modelo = ia.into_iter().map(|i| {
+        let fable = no_fable(&i);
+        (i, fable)
+    });
+    for (i, fable) in com_modelo.filter(|(i, fable)| i.conta == SEGUIR_ORDEM || presa_desligada(i, *fable)) {
         let Some(a) = r.aba(&i.workspace, i.aba) else { continue };
         let prog = tela::programa(&a.info.command);
         let (linhas_tela, limpas) = trocar::tela_de(&i.workspace, i.aba);
@@ -327,28 +339,35 @@ pub fn rodada() -> Value {
         let ociosa = a.info.last_active != 0
             && crate::contas::donos::agora_ms().saturating_sub(a.info.last_active) >= OCIOSA_MS;
         let armazem_proprio = vale_em.is_some();
-        seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio });
+        seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio, fable });
     }
 
-    let livre = |c: &Conta| -> bool {
+    // Para uma conversa no Fable (`fable`) ou fora dele: cada uma pela sua chavinha da conta.
+    let livre = |c: &Conta, fable: bool| -> bool {
         let medida = linhas.iter().find(|l| l.account.key == c.key);
         let bloqueada = bloqueios.get(&c.key).is_some_and(|b| {
             b.ate > t && medida.and_then(|l| l.measured_at).is_none_or(|m| m <= b.em)
         });
-        c.roda && !bloqueada && medida.is_none_or(|l| l.disponivel_em(t)) && contas::ambiente(c).is_ok()
+        let desligada = if fable { c.fable_off } else { c.off };
+        c.roda && !desligada && !bloqueada && medida.is_none_or(|l| l.disponivel_para(t, fable)) && contas::ambiente(c).is_ok()
     };
     let posicao = |chave: &str| contas.iter().position(|c| c.e(chave));
     // Só contas do Claude: a aba que segue a ordem nunca vai sozinha para o
     // GPT; sem nenhuma do Claude livre, ela espera ("todas-no-limite").
-    let alvo: Option<&Conta> = contas.iter().find(|c| c.engine == contas::Motor::Claude && livre(c));
+    let alvo_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && livre(c, fable));
+    let alvo: Option<&Conta> = alvo_de(false);
     // Sem nenhuma livre, a aba numa conta acima do teto da semanal não espera
     // nela: vai para a primeira do Claude que roda sem passar do teto (no
     // limite, a aba espera ali), e o fim da semana fica com quem divide a conta.
-    let reservada =
-        |c: &Conta| linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_em(t));
-    let refugio: Option<&Conta> = contas
-        .iter()
-        .find(|c| c.engine == contas::Motor::Claude && c.roda && !reservada(c) && contas::ambiente(c).is_ok());
+    let reservada = |c: &Conta, fable: bool| {
+        (if fable { c.fable_off } else { c.off })
+            || linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_para(t, fable))
+    };
+    let refugio = |fable: bool| {
+        contas
+            .iter()
+            .find(|c| c.engine == contas::Motor::Claude && c.roda && !reservada(c, fable) && contas::ambiente(c).is_ok())
+    };
 
     let mut alteradas = Vec::new();
     let mut pendentes = Vec::new();
@@ -362,8 +381,8 @@ pub fn rodada() -> Value {
         let i = &s.ia;
         let refe = |motivo: &str, detalhe: &str| json!({ "ws": i.workspace, "aba": i.aba, "motivo": motivo, "detalhe": detalhe });
         let atual = i.atual.as_deref().and_then(|k| contas::achar(&contas, k));
-        let atual_livre = atual.is_some_and(|c| livre(c)) && !s.limite_da_atual;
-        let Some(alvo) = alvo.or(refugio.filter(|_| atual.is_some_and(|c| reservada(c)))) else {
+        let atual_livre = atual.is_some_and(|c| livre(c, s.fable)) && !s.limite_da_atual;
+        let Some(alvo) = alvo_de(s.fable).or(refugio(s.fable).filter(|_| atual.is_some_and(|c| reservada(c, s.fable)))) else {
             if !atual_livre {
                 pendentes.push(refe("todas-no-limite", ""));
             }
@@ -439,7 +458,9 @@ pub fn rodada() -> Value {
             Ok(feito) => {
                 alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));
                 if let Some(de) = atual {
-                    let teto = de.weekly_cap.filter(|_| reservada(de));
+                    // O teto só quando foi ele: a chavinha desligada foi pedido da pessoa, sem aviso.
+                    let desligada = if s.fable { de.fable_off } else { de.off };
+                    let teto = de.weekly_cap.filter(|_| !desligada && reservada(de, s.fable));
                     let (rotulo_de, rotulo_para) = (trocar::rotulo_em(&contas, &de.order_key), trocar::rotulo_em(&contas, &alvo.order_key));
                     if let Some((motivo, desfazer)) = sem_pedido(&rotulo_de, &rotulo_para, teto, atual_livre && abaixo, mudanca.as_ref()) {
                         novidades.push(crate::geral::Evento {

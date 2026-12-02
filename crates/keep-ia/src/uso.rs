@@ -94,8 +94,14 @@ impl Linha {
     /// resto da semana fica para quem divide a conta, e para o Keep ela
     /// está cheia. Como nos 100%, a medição de antes do recomeço não vale.
     pub fn reservada_em(&self, agora: f64) -> bool {
+        self.reservada_para(agora, false)
+    }
+
+    /// O mesmo para uma conversa no Fable (`fable`) ou fora dele: para cada uma vale a sua chavinha da conta, a do
+    /// Fable ou a geral (pedido de 02/12/2026).
+    pub fn reservada_para(&self, agora: f64, fable: bool) -> bool {
         // Desligada pela chavinha: cheia para o Keep, medida como sempre.
-        if self.account.off {
+        if if fable { self.account.fable_off } else { self.account.off } {
             return true;
         }
         let (Some(teto), Some(l)) = (self.account.weekly_cap, &self.reading) else { return false };
@@ -106,7 +112,12 @@ impl Linha {
     /// conta mais (a medição é de antes dele), e o "no limite" de uma leitura
     /// com mais de 20 min também não.
     pub fn disponivel_em(&self, agora: f64) -> bool {
-        if self.account.warning.is_some() || self.reservada_em(agora) {
+        self.disponivel_para(agora, false)
+    }
+
+    /// O mesmo para uma conversa no Fable (`fable`) ou fora dele (`reservada_para`).
+    pub fn disponivel_para(&self, agora: f64, fable: bool) -> bool {
+        if self.account.warning.is_some() || self.reservada_para(agora, fable) {
             return false;
         }
         let Some(l) = &self.reading else { return true };
@@ -789,10 +800,16 @@ pub(crate) mod testes {
         l.reading.as_mut().unwrap().windows[0].percent = 5.0;
         assert!(l.disponivel_em(t) && !l.reservada_em(t), "ligada, com folga: livre");
         l.account.off = true;
-        assert!(!l.disponivel_em(t) && l.reservada_em(t), "desligada: nenhuma conversa a usa");
+        assert!(!l.disponivel_em(t) && l.reservada_em(t), "desligada: nenhuma conversa fora do Fable a usa");
+        assert!(l.disponivel_para(t, true) && !l.reservada_para(t, true), "a conversa no Fable segue a chavinha dele");
+        l.account.fable_off = true;
+        assert!(!l.disponivel_para(t, true) && l.reservada_para(t, true), "as duas desligadas: nenhuma conversa");
+        l.account.off = false;
+        assert!(l.disponivel_em(t) && !l.disponivel_para(t, true), "só o Fable desligado: as outras a usam");
+        l.account.off = true;
         assert!(l.reading.is_some(), "a medição continua");
         l.reading = None;
-        assert!(!l.disponivel_em(t), "nem sem medição");
+        assert!(!l.disponivel_em(t) && !l.disponivel_para(t, true), "nem sem medição");
     }
 
     #[test]

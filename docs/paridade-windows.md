@@ -353,6 +353,11 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   (o do PR-Agent é o `pr-agent.exe` de `~/.local/bin`, e o `SKILL.md` de cada skill do Keep em cada IA); cada
   linha encolhe os nomes na lateral estreita. Testado no vitest (`readAutomation`) e, no Mac, pelo
   `tools/automation-switch-test.sh`; no Windows só compilado. O `pr-agent.sh` da skill roda no Git Bash.
+- [~] 0.3.102: a chavinha do Fable de cada conta do Claude ao lado da barra do Fable, na coluna da chavinha da conta
+  (`FableColumn` em `UsageFooter.tsx`; as outras barras do bloco guardam a coluna vazia), com `keep ia ordem
+  ligar|desligar <chave> --fable`; a chavinha da conta passa a valer para o resto, e a linha "✳ Fable Opus Sonnet
+  Haiku" sai (docs/ia.md, "Fable de cada conta"). Testado no Mac pelo `tools/usage-footer-test.sh`; no Windows só
+  compilado.
 
 ## Fatia `confine`
 

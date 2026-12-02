@@ -37,8 +37,10 @@ export interface Account {
    * else uses the account. Absent or null: only 100% takes it out.
    */
   weeklyCap?: number | null;
-  /** Turned off by its switch in the footer (`keep ia ordem desligar`): kept, measured, used by no conversation. */
+  /** Turned off by its switch in the footer (`keep ia ordem desligar`): kept, measured, used by no conversation outside Fable. */
   off?: boolean;
+  /** Fable turned off in it by the switch beside its Fable bar (`keep ia ordem desligar <chave> --fable`): no conversation in Fable uses it. */
+  fableOff?: boolean;
 }
 
 /** One allowance window: a bar in the footer. */

@@ -102,9 +102,12 @@ pub struct Conta {
     /// para cima o Keep não põe aba nela, e o resto da semana fica para quem
     /// divide a conta. Sem teto, só os 100% a tiram da fila.
     pub weekly_cap: Option<f64>,
-    /// Desligada pela chavinha do rodapé (`keep ia ordem desligar`): fica com o login, a configuração e a
-    /// medição, mas nenhuma conversa a usa (para o Keep ela está cheia), até ser ligada de novo.
+    /// Desligada pela chavinha geral do rodapé (`keep ia ordem desligar`): fica com o login, a configuração e a
+    /// medição, mas nenhuma conversa fora do Fable a usa (para elas o Keep a tem por cheia), até ser ligada de novo.
     pub off: bool,
+    /// O Fable desligado nela pela chavinha ao lado da barra dele (`keep ia ordem desligar <chave> --fable`, pedido
+    /// de 02/12/2026): nenhuma conversa no Fable a usa. Com as duas desligadas, nenhuma conversa.
+    pub fable_off: bool,
 }
 
 impl Conta {
@@ -581,6 +584,7 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
             roda,
             weekly_cap: None,
             off: false,
+            fable_off: false,
         });
     }
     contas
@@ -676,43 +680,51 @@ pub fn listar(perguntar: bool) -> Vec<Conta> {
     let chaves: Vec<String> = fila.iter().map(|(k, _)| k.clone()).collect();
     let mut contas = ordenar(juntar(achados, ativa.as_deref()), &chaves);
     aplicar_tetos(&mut contas, &fila);
-    let desligadas = desligadas();
+    let (desligadas, sem_fable) = (desligadas(false), desligadas(true));
     for c in &mut contas {
         c.off = c.chaves().iter().any(|k| desligadas.contains(k));
+        c.fable_off = c.chaves().iter().any(|k| sem_fable.contains(k));
     }
     contas
 }
 
-fn arquivo_das_desligadas() -> std::path::PathBuf {
-    caminhos::estado().join("contas-desligadas.json")
+/// O arquivo das contas desligadas pela chavinha geral, ou (`fable`) das com o Fable desligado.
+pub fn arquivo_das_desligadas(fable: bool) -> std::path::PathBuf {
+    caminhos::estado().join(if fable { "contas-sem-fable.json" } else { "contas-desligadas.json" })
 }
 
-/// As chaves das contas desligadas pela chavinha do rodapé.
-pub fn desligadas() -> BTreeSet<String> {
-    std::fs::read(arquivo_das_desligadas())
+/// As chaves das contas desligadas pela chavinha geral do rodapé, ou (`fable`) pela do Fable.
+pub fn desligadas(fable: bool) -> BTreeSet<String> {
+    std::fs::read(arquivo_das_desligadas(fable))
         .ok()
         .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok())
         .map(|v| v.into_iter().collect())
         .unwrap_or_default()
 }
 
-/// Liga ou desliga a conta `chave` (`claude:x`, `gpt:x`). Devolve as desligadas depois da mudança.
-pub fn desligar(chave: &str, off: bool) -> Result<BTreeSet<String>, String> {
+/// Liga ou desliga a conta `chave` (`claude:x`, `gpt:x`), ou (`fable`) o Fable nela. Devolve as desligadas (ou as
+/// sem o Fable) depois da mudança.
+pub fn desligar(chave: &str, off: bool, fable: bool) -> Result<BTreeSet<String>, String> {
     let lista = listar(false);
     let conta = achar(&lista, chave).ok_or_else(|| format!("não há conta {chave}"))?;
-    let mut d = desligadas();
+    let mut d = desligadas(fable);
     for k in conta.chaves() {
         d.remove(&k);
     }
     if off {
         d.insert(conta.order_key.clone());
     }
-    let caminho = arquivo_das_desligadas();
+    gravar_desligadas(fable, &d)?;
+    Ok(d)
+}
+
+/// Grava a lista das desligadas (ou das sem o Fable), privada.
+pub fn gravar_desligadas(fable: bool, d: &BTreeSet<String>) -> Result<(), String> {
+    let caminho = arquivo_das_desligadas(fable);
     if let Some(dir) = caminho.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    caminhos::grava_privado(&caminho, &serde_json::to_vec(&d).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    Ok(d)
+    caminhos::grava_privado(&caminho, &serde_json::to_vec(d).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// A conta que uma chave nomeia. Duas com a mesma chave (um login sem dono

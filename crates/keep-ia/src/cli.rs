@@ -111,16 +111,24 @@ pub fn ia(args: &[String]) -> i32 {
                     Err(detalhe) => responde(recusa("sem-conta", &detalhe)),
                 }
             }
+            // A chavinha geral da conta, ou (`--fable`) a do Fable nela; o availableModels do Claude Code segue as duas.
             Some(acao @ ("ligar" | "desligar")) => {
                 let Some(chave) = a.posicoes.get(2) else {
-                    return uso_errado("keep ia ordem ligar|desligar <chave>");
+                    return uso_errado("keep ia ordem ligar|desligar <chave> [--fable]");
                 };
-                match contas::desligar(chave, acao == "desligar") {
-                    Ok(d) => responde(json!({ "ok": true, "desligadas": d })),
+                let fable = a.tem("fable");
+                match contas::desligar(chave, acao == "desligar", fable) {
+                    Ok(d) => match crate::modelos::ajustar(&contas::listar(false)) {
+                        Ok(()) => responde(json!({ "ok": true, if fable { "semFable" } else { "desligadas" }: d })),
+                        Err(e) => responde(recusa(
+                            "modelos",
+                            &format!("a chavinha mudou, mas o availableModels do settings.json do Claude Code não: {e}"),
+                        )),
+                    },
                     Err(detalhe) => responde(recusa("sem-conta", &detalhe)),
                 }
             }
-            Some(_) => uso_errado("keep ia ordem [mover <chave> cima|baixo | ligar|desligar <chave>]"),
+            Some(_) => uso_errado("keep ia ordem [mover <chave> cima|baixo | ligar|desligar <chave> [--fable]]"),
         },
         "uso" => crate::uso::cli(&a),
         "jev" => crate::jev::cli(&a),

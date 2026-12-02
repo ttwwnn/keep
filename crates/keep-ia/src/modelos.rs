@@ -1,23 +1,29 @@
-//! `keep ia modelos`: os modelos do Claude que as conversas podem usar, cada um ligado ou desligado no rodapé.
+//! `keep ia modelos`: os modelos do Claude que as conversas podem usar, pelas chavinhas das contas no rodapé.
+//!
+//! Cada conta do Claude tem duas (pedido de 02/12/2026: "os botões dos modelos devem ser só 2, um do fable o outro
+//! do resto"): a do Fable, ao lado da barra do Fable, e a geral, que vale para o resto (Opus, Sonnet, Haiku). A
+//! sincronização leva cada conversa a uma conta com a chavinha do modelo dela ligada (`sincronizar`); aqui fica o
+//! que vale para a máquina inteira: um modelo que nenhuma conta deixa usar sai das escolhas.
 //!
 //! A verdade é a do próprio Claude Code: a lista `availableModels` do `settings.json` dele, a mesma pasta da
 //! statusLine. O seletor do `/model`, o `--model` e o `model` do arquivo a respeitam, e ela vale a quente nas
-//! conversas abertas (Claude Code 2.1.334). Sem a lista, todos ligados. Desligar um modelo é tirá-lo da lista
-//! (criada com os outros, quando não havia); ligar é pô-lo de volta, e com os quatro ligados a lista sai. O Jev lê
-//! a mesma lista para escolher o modelo de cada mensagem, e a barra do Claude no Keep só oferece os ligados.
+//! conversas abertas (Claude Code 2.1.334). Sem a lista, todos ligados. `ajustar` grava nela o Fable quando alguma
+//! conta do Claude o tem ligado, e o resto quando alguma tem a geral ligada; com tudo ligado, ou nada, a lista sai.
+//! O Jev lê a mesma lista para escolher o modelo de cada mensagem, e a barra do Claude no Keep só oferece os ligados.
 //!
 //! O que a lista não alcança é o "Default (recommended)" do seletor, o padrão do Claude Code (o Opus): fora da
 //! política gerenciada, ele fica de pé mesmo desligado. Por isso o Claude que abre conversa sobe com o `--model`
 //! de um ligado quando o modelo de partida está desligado (`linha_com_modelo_ligado`).
 //!
-//! Um fica sempre ligado: a lista vazia, para o Claude Code, é "só o padrão".
+//! A lista nunca fica vazia: para o Claude Code ela seria "só o padrão".
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
 use crate::ajustar_claude::{self, CHAVE_MODELOS, Plano};
-use crate::cli::{Args, recusa, responde, uso_errado};
+use crate::cli::{Args, responde, uso_errado};
+use crate::contas::{self, Conta, Motor};
 
 /// As famílias, na ordem do rodapé, com o nome que ele mostra.
 pub const FAMILIAS: [(&str, &str); 4] = [("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
@@ -41,10 +47,6 @@ fn pasta() -> PathBuf {
 pub fn familia(modelo: &str) -> Option<&'static str> {
     let m = modelo.to_lowercase();
     FAMILIAS.iter().map(|(f, _)| *f).find(|f| m.contains(f))
-}
-
-fn nome(familia: &str) -> &str {
-    FAMILIAS.iter().find(|(f, _)| *f == familia).map_or(familia, |(_, n)| n)
 }
 
 /// A lista do arquivo: `None` sem ela (todos ligados); erro para uma que não é uma lista de nomes.
@@ -103,37 +105,40 @@ pub fn estado() -> Value {
     )
 }
 
-/// A lista depois de ligar ou desligar `familia` (`None`: sem lista, todos ligados). Desligar tira todo nome que a
-/// cobre, e o último ligado não sai; ligar põe a família pelo nome dela, e as quatro, cada uma só pelo nome, são o
-/// mesmo que nenhuma lista. Os nomes da pessoa que não são de família alguma ficam.
-pub fn lista_nova(atual: Option<&[String]>, familia: &str, ligar: bool) -> Result<Option<Vec<String>>, String> {
-    let todas: Vec<String> = FAMILIAS.iter().map(|(f, _)| f.to_string()).collect();
-    if ligar {
-        let Some(atual) = atual else { return Ok(None) };
-        let mut nova = atual.to_vec();
-        if !nova.iter().any(|m| m.to_lowercase().contains(familia)) {
-            nova.push(familia.to_string());
-        }
-        let mut ordem = nova.clone();
-        ordem.sort();
-        let mut quatro = todas;
-        quatro.sort();
-        return Ok(if ordem == quatro { None } else { Some(nova) });
+/// A lista que as chavinhas das contas pedem: o Fable quando `fable` (alguma conta do Claude com ele ligado), o resto
+/// quando `resto` (alguma com a geral ligada), e os nomes da pessoa que não são de família alguma. Tudo ligado sem
+/// nome dela, ou nada ligado (o Keep não barra o que não roda em conta nenhuma): sem lista.
+pub fn lista_derivada(atual: Option<&[String]>, fable: bool, resto: bool) -> Option<Vec<String>> {
+    let dela: Vec<String> = atual.unwrap_or_default().iter().filter(|m| familia(m).is_none()).cloned().collect();
+    if !fable && !resto || fable && resto && dela.is_empty() {
+        return None;
     }
-    let nova: Vec<String> =
-        atual.map_or(todas, <[String]>::to_vec).into_iter().filter(|m| !m.to_lowercase().contains(familia)).collect();
-    if ligadas(Some(&nova)).is_empty() {
-        return Err(format!("o {} é o último modelo ligado, e um fica sempre ligado", nome(familia)));
-    }
-    Ok(Some(nova))
+    let mut nova: Vec<String> =
+        FAMILIAS.iter().map(|(f, _)| *f).filter(|f| if *f == "fable" { fable } else { resto }).map(String::from).collect();
+    nova.extend(dela);
+    Some(nova)
 }
 
-/// Liga ou desliga `familia` no settings.json do Claude Code, só por cima do texto que leu: mudou nesse
-/// meio-tempo (o próprio Claude Code grava nele), lê de novo.
-pub fn ligar(familia: &str, ligar: bool) -> Result<(), String> {
+/// Na primeira vez (sem o arquivo das contas sem o Fable), quem vinha da chavinha global do Fable (a 0.3.100) com ele
+/// desligado o tem desligado em todas as contas do Claude. Devolve se o Fable ficou ligado; `None` sem nada a migrar.
+fn migrar_fable(claude: &[&Conta], atual: Option<&[String]>) -> Result<Option<bool>, String> {
+    if contas::arquivo_das_desligadas(true).exists() {
+        return Ok(None);
+    }
+    let ligado = ligadas(atual).contains(&"fable");
+    let d = if ligado { Default::default() } else { claude.iter().map(|c| c.order_key.clone()).collect() };
+    contas::gravar_desligadas(true, &d)?;
+    Ok(Some(ligado))
+}
+
+/// Grava no settings.json do Claude Code a lista que as chavinhas das `contas` pedem (`lista_derivada`), só por cima
+/// do texto que leu: mudou nesse meio-tempo (o próprio Claude Code grava nele), lê de novo. Sem o Claude Code, ou
+/// sem conta do Claude no Keep, nada: a lista é da pessoa. Uma lista que não se lê fica como está.
+pub fn ajustar(contas: &[Conta]) -> Result<(), String> {
     let pasta = pasta();
-    if !pasta.is_dir() {
-        return Err(format!("sem {}: o Claude Code ainda não rodou aqui", pasta.display()));
+    let claude: Vec<&Conta> = contas.iter().filter(|c| c.engine == Motor::Claude).collect();
+    if !pasta.is_dir() || claude.is_empty() {
+        return Ok(());
     }
     let arquivo = pasta.join("settings.json");
     for _ in 0..3 {
@@ -142,7 +147,15 @@ pub fn ligar(familia: &str, ligar: bool) -> Result<(), String> {
             Some(t) => ajustar_claude::objeto(t).ok_or("o settings.json do Claude Code não é um objeto JSON")?,
             None => Map::new(),
         };
-        let nova = lista_nova(lista(&settings)?.as_deref(), familia, ligar)?;
+        let atual = lista(&settings)?;
+        let fable = match migrar_fable(&claude, atual.as_deref())? {
+            Some(ligado) => ligado,
+            None => claude.iter().any(|c| !c.fable_off),
+        };
+        let nova = lista_derivada(atual.as_deref(), fable, claude.iter().any(|c| !c.off));
+        if ligadas(nova.as_deref()) == ligadas(atual.as_deref()) {
+            return Ok(());
+        }
         match ajustar_claude::plano_modelos(lido.as_deref(), nova.as_deref()) {
             Plano::Nosso => return Ok(()),
             Plano::Gravar(texto) => {
@@ -211,21 +224,12 @@ pub fn linha_com_modelo_ligado(args: &[String]) -> Vec<String> {
     linha_com_modelo(args, lista.as_deref(), modelo.as_deref(), ambiente.as_deref())
 }
 
-const USO: &str = "keep ia modelos [fable|opus|sonnet|haiku ligar|desligar]";
-
-/// `keep ia modelos [<família> ligar|desligar]`: o estado, ou muda um e responde o estado novo.
+/// `keep ia modelos`: o estado. As chavinhas são as das contas (`keep ia ordem ligar|desligar <chave> [--fable]`).
 pub fn cli(a: &Args) -> i32 {
-    let alvo = a.posicoes.get(1).map(String::as_str);
-    let acao = a.posicoes.get(2).map(String::as_str);
-    let feito = match (alvo, acao) {
-        (None, None) => Ok(()),
-        (Some(f), Some(acao @ ("ligar" | "desligar"))) if FAMILIAS.iter().any(|(x, _)| *x == f) => ligar(f, acao == "ligar"),
-        _ => return uso_errado(USO),
-    };
-    match feito {
-        Ok(()) => responde(json!({ "ok": true, "modelos": estado() })),
-        Err(e) => responde(recusa("modelos", &e)),
+    if a.posicoes.len() > 1 {
+        return uso_errado("keep ia modelos (as chavinhas: keep ia ordem ligar|desligar <chave> [--fable])");
     }
+    responde(json!({ "ok": true, "modelos": estado() }))
 }
 
 #[cfg(test)]
@@ -251,20 +255,15 @@ mod testes {
     }
 
     #[test]
-    fn desligar_cria_a_lista_com_os_outros_e_ligar_tudo_a_tira() {
-        let sem_fable = lista_nova(None, "fable", false).unwrap();
-        assert_eq!(sem_fable, Some(nomes(&["opus", "sonnet", "haiku"])));
-        let so_fable = lista_nova(Some(&nomes(&["fable"])), "fable", false);
-        assert!(so_fable.unwrap_err().contains("último"), "o último ligado não sai");
-        assert_eq!(lista_nova(sem_fable.as_deref(), "fable", true).unwrap(), None, "os quatro de volta = sem lista");
-        assert_eq!(lista_nova(None, "opus", true).unwrap(), None, "sem lista, já está ligado");
-        // Os nomes da pessoa ficam; o que cobre a família desligada sai inteiro.
-        let dela = nomes(&["claude-opus-5-5", "sonnet", "meu-modelo"]);
-        assert_eq!(lista_nova(Some(&dela), "opus", false).unwrap(), Some(nomes(&["sonnet", "meu-modelo"])));
-        assert_eq!(
-            lista_nova(Some(&dela), "fable", true).unwrap(),
-            Some(nomes(&["claude-opus-5-5", "sonnet", "meu-modelo", "fable"]))
-        );
+    fn a_lista_sai_das_chavinhas_das_contas() {
+        assert_eq!(lista_derivada(None, true, true), None, "tudo ligado: sem lista");
+        assert_eq!(lista_derivada(None, false, true), Some(nomes(&["opus", "sonnet", "haiku"])));
+        assert_eq!(lista_derivada(None, true, false), Some(nomes(&["fable"])));
+        assert_eq!(lista_derivada(Some(&nomes(&["fable"])), false, false), None, "nada ligado: nunca a lista vazia");
+        // Os nomes da pessoa que não são de família alguma ficam; os de família seguem as chavinhas.
+        let dela = nomes(&["claude-opus-5-5", "meu-modelo"]);
+        assert_eq!(lista_derivada(Some(&dela), false, true), Some(nomes(&["opus", "sonnet", "haiku", "meu-modelo"])));
+        assert_eq!(lista_derivada(Some(&dela), true, true), Some(nomes(&["fable", "opus", "sonnet", "haiku", "meu-modelo"])));
     }
 
     #[test]
@@ -309,48 +308,72 @@ mod testes {
 
     const ARQUIVO: &str = "{\n  \"model\": \"opus[1m]\",\n  \"theme\": \"auto\"\n}\n";
 
+    fn conta(ordem: &str, motor: Motor, off: bool, fable_off: bool) -> Conta {
+        let mut c = crate::abas::testes::linha(motor, ordem, &[]).account;
+        c.off = off;
+        c.fable_off = fable_off;
+        c
+    }
+
     #[test]
-    fn ligar_e_desligar_gravam_a_lista_e_voltam_o_arquivo_byte_a_byte() {
-        let c = casa("modelos-ligar");
+    fn ajustar_grava_a_lista_e_volta_o_arquivo_byte_a_byte() {
+        let c = casa("modelos-ajustar");
         let arquivo = c.raiz.join(".claude/settings.json");
         std::fs::write(&arquivo, ARQUIVO).unwrap();
-        assert_eq!(permitidas(), None);
-        let todos = estado();
-        assert_eq!(todos.as_array().unwrap().len(), 4);
-        assert!(todos.as_array().unwrap().iter().all(|m| m["ligado"] == true));
+        // O arquivo das contas sem o Fable já existe: nada a migrar.
+        contas::gravar_desligadas(true, &Default::default()).unwrap();
+        let gpt = conta("gpt:a", Motor::Codex, false, true);
 
-        ligar("fable", false).unwrap();
+        ajustar(&[conta("claude:a", Motor::Claude, false, true), conta("claude:b", Motor::Claude, false, false), gpt.clone()]).unwrap();
+        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), ARQUIVO, "o Fable ligado numa conta: tudo segue");
+        assert_eq!(permitidas(), None);
+
+        ajustar(&[conta("claude:a", Motor::Claude, false, true), conta("claude:b", Motor::Claude, false, true), gpt.clone()]).unwrap();
         let texto = std::fs::read_to_string(&arquivo).unwrap();
         assert!(texto.starts_with("{\n  \"model\": \"opus[1m]\",\n  \"theme\": \"auto\",\n"), "{texto}");
-        assert_eq!(permitidas(), Some(vec!["opus", "sonnet", "haiku"]));
+        assert_eq!(permitidas(), Some(vec!["opus", "sonnet", "haiku"]), "o Fable desligado em todas: sai da máquina");
         assert_eq!(estado()[0], json!({ "familia": "fable", "nome": "Fable", "ligado": false }));
 
-        ligar("opus", false).unwrap();
-        ligar("sonnet", false).unwrap();
-        assert!(ligar("haiku", false).is_err(), "o último ligado não sai");
-        assert_eq!(permitidas(), Some(vec!["haiku"]));
-        for f in ["fable", "opus", "sonnet"] {
-            ligar(f, true).unwrap();
-        }
-        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), ARQUIVO, "todos ligados: o arquivo como era");
+        ajustar(&[conta("claude:a", Motor::Claude, true, false), conta("claude:b", Motor::Claude, true, true)]).unwrap();
+        assert_eq!(permitidas(), Some(vec!["fable"]), "a geral desligada em todas: só o Fable");
+
+        ajustar(&[conta("claude:a", Motor::Claude, false, false)]).unwrap();
+        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), ARQUIVO, "tudo ligado de novo: o arquivo como era");
+
+        ajustar(&[gpt]).unwrap();
+        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), ARQUIVO, "sem conta do Claude, a lista é da pessoa");
+    }
+
+    #[test]
+    fn a_chavinha_global_do_fable_desligada_vira_a_de_cada_conta() {
+        let c = casa("modelos-migrar");
+        std::fs::write(c.raiz.join(".claude/settings.json"), "{\"availableModels\": [\"opus\", \"haiku\", \"sonnet\"]}").unwrap();
+        let contas = [conta("claude:a", Motor::Claude, false, false), conta("claude:b", Motor::Claude, false, false)];
+        ajustar(&contas).unwrap();
+        assert_eq!(contas::desligadas(true), ["claude:a", "claude:b"].map(String::from).into(), "desligado em todas");
+        assert_eq!(permitidas(), Some(vec!["opus", "sonnet", "haiku"]), "e a lista como estava");
+        // Só na primeira vez: depois valem as chavinhas.
+        ajustar(&[conta("claude:a", Motor::Claude, false, false)]).unwrap();
         assert_eq!(permitidas(), None);
     }
 
     #[test]
     fn sem_o_claude_code_nao_ha_modelos_e_lista_estranha_nao_e_tocada() {
         let c = casa("modelos-sem-claude");
+        let so_claude = [conta("claude:a", Motor::Claude, false, true)];
         std::fs::remove_dir_all(c.raiz.join(".claude")).unwrap();
         assert_eq!(estado(), Value::Null);
-        assert!(ligar("fable", false).is_err());
+        assert_eq!(ajustar(&so_claude), Ok(()), "sem o Claude Code, nada a gravar");
         std::fs::create_dir_all(c.raiz.join(".claude")).unwrap();
         let estranho = "{\"availableModels\": \"opus\"}";
         std::fs::write(c.raiz.join(".claude/settings.json"), estranho).unwrap();
-        assert!(ligar("fable", false).unwrap_err().contains("não é uma lista"));
+        assert!(ajustar(&so_claude).unwrap_err().contains("não é uma lista"));
         assert_eq!(std::fs::read_to_string(c.raiz.join(".claude/settings.json")).unwrap(), estranho);
         assert_eq!(permitidas(), Some(Vec::new()), "o Claude Code a toma por vazia");
-        // Sem arquivo, desligar cria um só com a lista.
+        // Sem arquivo, o ajuste cria um só com a lista.
         std::fs::remove_file(c.raiz.join(".claude/settings.json")).unwrap();
-        ligar("fable", false).unwrap();
+        contas::gravar_desligadas(true, &Default::default()).unwrap();
+        ajustar(&so_claude).unwrap();
         assert_eq!(permitidas(), Some(vec!["opus", "sonnet", "haiku"]));
     }
 }

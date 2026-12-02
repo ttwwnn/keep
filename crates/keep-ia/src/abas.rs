@@ -156,14 +156,7 @@ pub fn conta_dos_limites(limites: &serde_json::Value, linhas: &[Linha]) -> Optio
 /// login e o Claude não respondeu desde então, os limites são os de antes da
 /// troca e nada se afirma: a próxima fala já sai na conta nova.
 fn conta_provada(pid: u32, linhas: &[Linha], atual: Option<&str>) -> Option<String> {
-    let shell = statusline::shell_da_aba(pid)?;
-    let arquivo = statusline::pasta().join(format!("{shell}.json"));
-    let gravado = std::fs::metadata(&arquivo).ok()?.modified().ok()?;
-    let gravado_ms = gravado.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-    if processos::inicio_ms(pid).is_none_or(|nasceu| gravado_ms < nasceu) {
-        return None;
-    }
-    let entrada: serde_json::Value = serde_json::from_slice(&std::fs::read(&arquivo).ok()?).ok()?;
+    let entrada = statusline_do_processo(pid)?;
     let conta = conta_dos_limites(entrada.get("rate_limits")?, linhas)?;
     if atual.is_some_and(|a| a != conta) {
         let valida_desde = crate::quente::registro_do_processo(pid)?.1.em + crate::quente::CACHE_LOGIN_MS;
@@ -173,6 +166,25 @@ fn conta_provada(pid: u32, linhas: &[Linha], atual: Option<&str>) -> Option<Stri
         }
     }
     Some(conta)
+}
+
+/// A statusLine da aba do Claude `pid`, gravada depois que ele nasceu (a de um Claude anterior na mesma aba não vale).
+fn statusline_do_processo(pid: u32) -> Option<serde_json::Value> {
+    let shell = statusline::shell_da_aba(pid)?;
+    let arquivo = statusline::pasta().join(format!("{shell}.json"));
+    let gravado = std::fs::metadata(&arquivo).ok()?.modified().ok()?;
+    let gravado_ms = gravado.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+    if processos::inicio_ms(pid).is_none_or(|nasceu| gravado_ms < nasceu) {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(&arquivo).ok()?).ok()
+}
+
+/// Se a conversa do Claude `pid` está no Fable, pelo modelo da statusLine dela. Sem statusLine, não.
+pub fn no_fable(pid: u32) -> bool {
+    statusline_do_processo(pid)
+        .and_then(|e| e.get("model")?.get("id")?.as_str().map(String::from))
+        .is_some_and(|m| crate::modelos::familia(&m) == Some("fable"))
 }
 
 /// Se o transcrito tem fala do Claude depois de `desde_ms` (lê só o fim).
@@ -348,6 +360,7 @@ pub(crate) mod testes {
                 roda: true,
                 weekly_cap: None,
                 off: false,
+                fable_off: false,
             },
             reading: Some(crate::uso::Leitura {
                 windows: janelas

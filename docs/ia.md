@@ -75,7 +75,15 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   `<estado>/contas-desligadas.json`, fora da fila) desliga a conta só para as conversas: ela fica com o login, a
   configuração e a medição em tempo real, mas conta como cheia e reservada para toda escolha de conta (aba nova, troca
   no limite, restauração, fila). As abas nela saem para a primeira livre da fila, inclusive as presas nela, que passam
-  a seguir a ordem. O núcleo diz `off` na conta; o rodapé, "desligada: nenhuma conversa a usa".
+  a seguir a ordem. O núcleo diz `off` na conta; o rodapé, "desligada: nenhuma conversa a usa". Numa conta do Claude
+  ela vale para as conversas fora do Fable: o Fable tem a chavinha dele (abaixo).
+- Fable de cada conta (02/12/2026, pedido: "os botões dos modelos devem ser só 2, um do fable o outro do resto, ao
+  lado da barra de limite de cada conta"): a chavinha ao lado da barra do Fable de cada conta do Claude (`keep ia
+  ordem desligar|ligar <chave> --fable`, guardada em `<estado>/contas-sem-fable.json`) faz o mesmo para as conversas
+  no Fable: a conta segue medida, e nenhuma conversa no Fable a usa. A geral desligada e a do Fable ligada: a conta só
+  recebe conversas no Fable. O modelo de cada aba é o da statusLine dela (`model.id`); a sincronização leva a aba no
+  Fable para a primeira conta livre com o Fable ligado, e as outras para a primeira com a geral ligada. O núcleo diz
+  `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não mostra a chavinha.
 - Teto da semanal: depois da chave, na mesma linha, `teto7d=<0 a 100>` (ex.: `claude:x teto7d=80`).
   Com a janela 7d no teto ou acima (e antes do recomeço dela), a conta conta como cheia: aba nova,
   aba aberta que segue a ordem, troca no limite e restauração vão para a próxima da fila, e o
@@ -773,31 +781,36 @@ acessibilidade lê como "Claude" ou "GPT".
   `KEEP_IA_PR_AGENT_BIN`; o `pr-agent.sh` rodado com git de verdade e `gh` falso) e
   `tools/automation-switch-test.sh` (o app, pela acessibilidade).
 
-## Chavinhas dos modelos do Claude (`keep ia modelos`)
+## Modelos do Claude que a máquina deixa usar (`keep ia modelos`)
 
-Embaixo do "Consumo de IA", na linha `✳ Fable Opus Sonnet Haiku`, uma chavinha por modelo (02/12/2026, pedido:
-"ligar e desligar o fable e o restante; na seleção de modelos, inclusive pelo Jev, permitir somente os que estiverem
-ligados"). `keep ia modelos [fable|opus|sonnet|haiku ligar|desligar]` (`crates/keep-ia/src/modelos.rs`).
+Sem chavinha própria desde 02/12/2026: saem das chavinhas das contas (a do Fable de cada conta e a geral, que vale
+para o resto). `keep ia modelos` só diz o estado (`crates/keep-ia/src/modelos.rs`).
 
 - A verdade é a lista `availableModels` do `settings.json` do Claude Code (o mesmo da statusLine). Ele a lê também
   do arquivo da pessoa, a quente: o seletor do `/model` mostra só os ligados, e um `--model` ou um `model` do arquivo
-  fora dela caem no padrão (provado no Claude Code 2.1.334). Sem a lista, todos ligados. Desligar tira da lista todo
-  nome que cobre a família (`opus`, `claude-opus-5-5`; criada com os outros, se não havia); ligar põe a família pelo
-  nome dela; com os quatro ligados, só pelos nomes, a lista sai e o arquivo volta ao que era. O resto do arquivo fica
-  byte a byte, e a gravação é só por cima do texto lido, como no `ajustar-claude`. Um fica sempre ligado: lista vazia,
-  para o Claude Code, é "só o padrão". Uma lista que não é de nomes não é tocada (recusa).
+  fora dela caem no padrão (provado no Claude Code 2.1.334). Sem a lista, todos ligados.
+- `modelos::ajustar` grava nela o Fable quando alguma conta do Claude o tem ligado, e Opus, Sonnet e Haiku quando
+  alguma tem a geral ligada; com tudo ligado, ou nada (o Keep não barra o que não roda em conta nenhuma), a lista sai.
+  Os nomes da pessoa que não são de família alguma ficam. Roda a cada chavinha de conta mudada (`keep ia ordem
+  ligar|desligar`) e a cada `keep ia sincronizar` (uma conta que entra ou sai). O resto do arquivo fica byte a byte,
+  e a gravação é só por cima do texto lido, como no `ajustar-claude`. Uma lista que não é de nomes não é tocada. Sem
+  conta do Claude no Keep, a lista é da pessoa.
+- Da 0.3.100 (as quatro chavinhas globais) para cá: na primeira vez, sem `<estado>/contas-sem-fable.json`, o Fable
+  fora da lista vira o Fable desligado em todas as contas do Claude.
 - O que a lista não alcança: o "Default (recommended)" do seletor segue o padrão do Claude Code (o Opus), ligado ou
   não; só a política gerenciada da empresa o restringe. Por isso o Claude que abre conversa sobe com `--model` de um
   ligado quando o de partida (`--model`, `ANTHROPIC_MODEL`, o `model` do arquivo ou o Opus) está desligado: no Mac
   pelo `keep ia rodar`, no Windows pelo `keep ia confinar` do `ai.ps1`. O substituto é o mais perto ligado: Opus →
   Fable, Sonnet, Haiku; Sonnet → Opus, Fable, Haiku; Fable → Opus, Sonnet, Haiku; Haiku → Sonnet, Opus, Fable; o da
   família do `model` da pessoa vai com o nome dela (`opus[1m]`).
-- A barra do Claude no Keep oferece só os ligados. A conversa aberta num modelo que se desliga segue nele até a
+- A barra do Claude no Keep oferece só os ligados. A conversa aberta num modelo que sai da lista segue nele até a
   próxima troca (a do Jev, a cada mensagem, ou a da pessoa).
 - O Jev (fora do Keep) lê a mesma lista no `settings.json` e escolhe só entre os ligados.
-- Resposta: `{"modelos": [{"familia", "nome", "ligado"}]}`, na ordem do rodapé; `null` sem a pasta do Claude Code.
-  O `keep ia automacao` traz o mesmo `modelos`, e os apps o releem quando o `settings.json` muda.
-- Teste: `cargo test -p keep-ia modelos ajustar_claude`.
+- Resposta: `{"modelos": [{"familia", "nome", "ligado"}]}`, na ordem de antes (Fable, Opus, Sonnet, Haiku); `null` sem
+  a pasta do Claude Code. O `keep ia automacao` traz o mesmo `modelos`, e os apps o releem quando o `settings.json`
+  muda.
+- Teste: `cargo test -p keep-ia modelos ajustar_claude uso` e `tools/usage-footer-test.sh` (a chavinha do Fable ao
+  lado da barra, pela acessibilidade, com o núcleo de verdade numa casa falsa).
 
 ## Abas para quem automatiza a IA de fora (`keep ia aba`)
 
@@ -823,7 +836,7 @@ Nunca sobe daemon: sem o Keep no ar, `sem-keepd`. Aba que não existe ou acabou:
 ```
 keep ia contas --json
 keep ia uso [--agora] [--conta=<chave>] --json
-keep ia ordem [mover <chave> cima|baixo [--por=setas|menu]] --json
+keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable]] --json
 keep ia abas --json
 keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho] --json
 keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>] --json
@@ -837,7 +850,7 @@ keep ia login claude|gpt [--apelido=<A>] [--depois=<W>:<N>:<chave>]     (interat
 keep ia sincronizar --json
 keep ia renovar [--agora] --json
 keep ia automacao [jev|ponytail|pr-agent ligar|desligar] --json
-keep ia modelos [fable|opus|sonnet|haiku ligar|desligar] --json
+keep ia modelos --json
 keep ia ajustar-claude [--keep=<caminho>]      (Mac; o caminho padrão é o deste keep)
 keep ia pode-confiar --pasta=<P> --json
 keep worktrees listar [--prazo SEG] <workspace>:<root>[,<painel>…]…
@@ -866,6 +879,7 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   `disponivel: false`. `--cache` responde sem rede; `--agora` é o "Medir agora"; `--conta=<chave>`
   mede só essa.
 - `ordem [mover …]` → `{"ordem": [chave]}`.
+- `ordem ligar|desligar <chave>` → `{"desligadas": [chave]}`; com `--fable`, `{"semFable": [chave]}`.
 - `abas` → `{"keepd": {"pid", "inicioMs"}, "ia": [{"workspace", "aba", "agente"
   (`claude`|`codex`), "conta" (a escolha: `claude:ordem` ou a chave da conta), "atual" (a chave da
   conta em que ela roda agora, ou `null`), "vinculo" (`exato`), "pid", "conversa" (id ou `null`),
@@ -927,7 +941,7 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 | setas, "+", menu da aba, fechar aba | `ordem mover`, `entrar`, `trocar`, `worktrees listar/preparar/concluir` |
 | ao abrir, e quando o Jev, os plugins ou a skill do PR-Agent mudam (vigia barato, sem rede) | `keep ia automacao --json` |
 | botões "Jev", "Ponytail" e "PR-Agent" | `keep ia automacao jev\|ponytail\|pr-agent ligar\|desligar --json` |
-| chavinhas dos modelos do Claude | `keep ia modelos fable\|opus\|sonnet\|haiku ligar\|desligar --json` |
+| chavinha de cada conta, e a do Fable ao lado da barra dele | `keep ia ordem ligar\|desligar <chave> [--fable] --json` |
 | ao abrir, e quando o keepd volta de uma ausência, se ele não tem abas | `keep restauro restaurar --fase=abas` (a janela espera; docs/restauro.md) |
 | logo ao abrir, e a cada 30 s | `keep restauro manter` |
 | uma vez por abertura (Mac, só o app da pessoa) | `keep links instalar` e `keep ia ajustar-claude` |

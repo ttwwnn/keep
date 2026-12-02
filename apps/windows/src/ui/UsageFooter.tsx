@@ -37,7 +37,6 @@ import {
 } from "../ia";
 import {
   automation,
-  claudeModels,
   footerFolded,
   iaAvailable,
   jev,
@@ -45,11 +44,11 @@ import {
   measuring,
   moveOrder,
   accountOn,
+  fableOn,
   setAccountOff,
   selectedAccount,
   toggleAutomation,
   toggleFooter,
-  toggleModel,
   usageClock,
   usageLines,
   usageNotice,
@@ -95,9 +94,10 @@ function Arrows(props: { line: UsageLine; index: number; count: number }) {
         aria-checked={on}
         aria-label={`Conta ${name}`}
         title={
+          // A Claude account's is for the models other than Fable, which has its own beside its bar.
           on
-            ? "Ligada: as conversas a usam. Desligar mantém a conta e a medição, e nenhuma conversa a usa"
-            : "Desligada: nenhuma conversa a usa; o consumo segue medido. Ligar a devolve à fila"
+            ? `Ligada: as conversas${outsideFable(line)} a usam. Desligar mantém a conta e a medição, e nenhuma conversa${outsideFable(line)} a usa`
+            : `Desligada: nenhuma conversa${outsideFable(line)} a usa; o consumo segue medido. Ligar a devolve à fila`
         }
         onClick={() => void setAccountOff(line, on)}
       >
@@ -107,6 +107,43 @@ function Arrows(props: { line: UsageLine; index: number; count: number }) {
       </button>
       {arrow(true, index > 0)}
       {arrow(false, index < count - 1)}
+    </span>
+  );
+}
+
+const outsideFable = (line: UsageLine): string => (line.account.engine === "claude" ? " fora do Fable" : "");
+
+/**
+ * A Claude account's Fable switch, beside its Fable bar in the column of the account's own switch (pedido de
+ * 02/12/2026): off, no conversation in Fable uses the account, and its use is still measured. The other bars keep the
+ * column empty (`shown` false), so the bars stay one length.
+ */
+function FableColumn(props: { line: UsageLine; index: number; shown: boolean }) {
+  const { line, index, shown } = props;
+  const on = fableOn(line);
+  return (
+    <span class="usage-arrows">
+      <button
+        class={`usage-switch usage-account-switch ${on ? "on" : ""} ${shown ? "" : "hidden"}`}
+        role="switch"
+        aria-checked={on}
+        aria-label={`Fable da conta ${numberedName(index + 1, line.account)}`}
+        aria-hidden={!shown}
+        tabIndex={shown ? 0 : -1}
+        data-switch={`fable-${orderKeyOf(line.account)}`}
+        title={
+          on
+            ? "Fable ligado nesta conta: as conversas no Fable a usam. Desligar mantém a medição, e nenhuma conversa no Fable a usa"
+            : "Fable desligado nesta conta: nenhuma conversa no Fable a usa; o consumo segue medido. Ligar o devolve à fila"
+        }
+        onClick={() => shown && void setAccountOff(line, on, true)}
+      >
+        <span class="usage-switch-track">
+          <span class="usage-switch-knob" />
+        </span>
+      </button>
+      <span class="usage-arrow hidden" aria-hidden="true" />
+      <span class="usage-arrow hidden" aria-hidden="true" />
     </span>
   );
 }
@@ -174,6 +211,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
   const note = noteText(line, nowMs);
   const name = engineTitle(line.account.engine);
   const numbered = numberedName(index + 1, line.account);
+  const fableColumn = line.account.engine === "claude" && (line.reading?.windows ?? []).some((w) => w.label === "Fable");
   return (
     <div class="usage-block" data-account={orderKeyOf(line.account)}>
       <div class="usage-title-row">
@@ -193,7 +231,10 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
       {line.reading && line.reading.windows.length > 0 && (
         <div class={`usage-bars ${stale ? "stale" : ""}`}>
           {fableBeforeTotal(line.reading.windows).map((w, i) => (
-            <Bar key={`${w.label}${i}`} window={w} name={numbered} nowMs={nowMs} />
+            <div class="usage-bar-row" key={`${w.label}${i}`}>
+              <Bar window={w} name={numbered} nowMs={nowMs} />
+              {fableColumn && <FableColumn line={line} index={index} shown={w.label === "Fable"} />}
+            </div>
           ))}
         </div>
       )}
@@ -432,35 +473,6 @@ function automationSwitch(which: AutomationSwitch): { id: string; onToggle: () =
   return { id: which, onToggle: () => toggleAutomation(which) };
 }
 
-/**
- * "✳ Fable ⏻ Opus ⏻ Sonnet ⏻ Haiku ⏻": the Claude models the conversations may use, each on or off (pedido de
- * 02/12/2026) — the macOS footer's `modelSwitches`. Off, neither the bar's menu, nor Claude Code's `/model`, nor the
- * Jev chooses it; one stays on. One row, as the switches below it, folded or not.
- */
-function ModelSwitches() {
-  const models = claudeModels.value;
-  if (!models || models.length === 0) return null;
-  return (
-    <div class="usage-switches" role="group" aria-label="Modelos do Claude">
-      <EngineMark engine="claude" />
-      {models.map((m) => (
-        <Switch
-          key={m.family}
-          id={`model-${m.family}`}
-          title={m.name}
-          on={m.on}
-          help={
-            m.on
-              ? `${m.name} ligado: a barra do Claude, o /model e o Jev podem escolhê-lo`
-              : `${m.name} desligado: nem a barra do Claude, nem o /model, nem o Jev o escolhem`
-          }
-          onToggle={() => toggleModel(m.family)}
-        />
-      ))}
-    </div>
-  );
-}
-
 export function UsageFooter() {
   if (!iaAvailable.value) return null;
   const lines = usageLines.value;
@@ -514,7 +526,6 @@ export function UsageFooter() {
         )}
         {jev.value &&
           (folded ? <JevCompact line={jev.value} nowMs={nowMs} /> : <JevBlock line={jev.value} nowMs={nowMs} />)}
-        <ModelSwitches />
         <Switches row={1} />
         <Switches row={2} />
       </div>

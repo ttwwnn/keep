@@ -394,6 +394,36 @@ check "on the Jev's line, above its counters" yes \
 check "and not in a row of its own under the Jev" no "$(has "Ponytail")"
 
 say ""
+say "each Claude account's Fable switch, beside its Fable bar"
+fable_value() { "$AXPRESS" "$APP_NAME" value usage-fable-switch-claude:principal 2>/dev/null; }
+until_fable() {  # until_fable <ligado|desligado>: the switch's word, once it says it (8 s at most)
+    local waited=0 want=1
+    [ "$1" = desligado ] && want=0
+    while [ "$(fable_value)" != "$want" ] && [ "$(fable_value)" != "$1" ] && [ "$waited" -lt 32 ]; do
+        sleep 0.25; waited=$((waited + 1))
+    done
+    case "$(fable_value)" in 1|ligado) echo ligado ;; 0|desligado) echo desligado ;; *) echo "?" ;; esac
+}
+sem_fable() { cat "$FAKE/.keep-ia-estado/contas-sem-fable.json" 2>/dev/null; }
+check "the Claude account's Fable switch, on" ligado "$(until_fable ligado)"
+check "in the column of the account's own switch" yes \
+    "$(near "$(mid_x usage-fable-switch-claude:principal)" "$(mid_x usage-switch-claude:principal)")"
+check "the same size as it" yes "$(near "$(width usage-fable-switch-claude:principal)" "$(width usage-switch-claude:principal)")"
+check "on the Fable bar's line" yes \
+    "$(near "$(mid_y usage-fable-switch-claude:principal)" "$(mid_y usage-bar-claude:principal-Fable)")"
+check "the bars still one length" yes \
+    "$(near "$(width usage-bar-claude:principal-Fable)" "$(width usage-bar-claude:principal-5h)")"
+check "the Codex account has none" no "$(shown usage-fable-switch-gpt:principal)"
+"$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
+check "pressed, it says off" desligado "$(until_fable desligado)"
+check "and the core keeps the account without Fable" '["claude:principal"]' "$(sem_fable)"
+check "the account's own switch stays on" yes \
+    "$(case "$("$AXPRESS" "$APP_NAME" value usage-switch-claude:principal 2>/dev/null)" in 1|ligada) echo yes ;; *) echo no ;; esac)"
+"$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
+check "pressed again, it says on" ligado "$(until_fable ligado)"
+check "and the core has it back" '[]' "$(sem_fable)"
+
+say ""
 say "the order of priority, with the kit's helper"
 line_of() { grep -nF -- "$1" "$WORK/ax.txt" | head -1 | cut -d: -f1; }
 first_of() {  # first_of <a> <b>: whichever of the two lines comes first
