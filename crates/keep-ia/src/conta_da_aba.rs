@@ -54,6 +54,14 @@ pub fn da_pasta(pasta: &Path) -> Option<DaAba> {
     })
 }
 
+/// O dono da conta em que o Claude desta aba roda: a do armazém dela, senão a do login global.
+pub fn dono_da_aba() -> Option<String> {
+    match std::env::var_os(VAR).filter(|v| !v.is_empty()) {
+        Some(pasta) => da_pasta(Path::new(&pasta)).map(|c| c.dono),
+        None => dono_global(),
+    }
+}
+
 /// O dono do login global: o `oauthAccount` do `~/.claude.json`.
 fn dono_global() -> Option<String> {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);

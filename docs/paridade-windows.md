@@ -358,6 +358,9 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   ligar|desligar <chave> --fable`; a chavinha da conta passa a valer para o resto, e a linha "✳ Fable Opus Sonnet
   Haiku" sai (docs/ia.md, "Fable de cada conta"). Testado no Mac pelo `tools/usage-footer-test.sh`; no Windows só
   compilado.
+- [~] 0.3.103: no rodapé aberto, a chavinha da conta vai da linha do nome para a da barra semanal de todos os modelos
+  (`SwitchColumn` e `switchBar` em `UsageFooter.tsx`; sem barra, e dobrado, segue ao lado do nome). `keep ia modelos
+  --aba` é do núcleo comum. Testado no Mac pelo `tools/usage-footer-test.sh`; no Windows só compilado.
 
 ## Fatia `confine`
 

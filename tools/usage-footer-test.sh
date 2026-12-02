@@ -414,6 +414,12 @@ check "on the Fable bar's line" yes \
 check "the bars still one length" yes \
     "$(near "$(width usage-bar-claude:principal-Fable)" "$(width usage-bar-claude:principal-5h)")"
 check "the Codex account has none" no "$(shown usage-fable-switch-gpt:principal)"
+check "the account's own switch on the line of the bar of all its models" yes \
+    "$(near "$(mid_y usage-switch-claude:principal)" "$(mid_y usage-bar-claude:principal-7d)")"
+check "the Codex account's too" yes \
+    "$(near "$(mid_y usage-switch-gpt:principal)" "$(mid_y usage-bar-gpt:principal-7d)")"
+check "the bars of every account one length" yes \
+    "$(near "$(width usage-bar-gpt:principal-7d)" "$(width usage-bar-claude:principal-7d)")"
 "$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
 check "pressed, it says off" desligado "$(until_fable desligado)"
 check "and the core keeps the account without Fable" '["claude:principal"]' "$(sem_fable)"
