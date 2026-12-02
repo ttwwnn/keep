@@ -9,6 +9,7 @@
 
 import {
   AUTOMATION_TITLES,
+  automationRow,
   STALE_AFTER_S,
   accountHelp,
   available,
@@ -364,46 +365,64 @@ function Switch(props: { id: string; title: string; on: boolean; help: string; o
   );
 }
 
+/** What each switch does, on and off: the hover text. */
+function automationHelp(which: AutomationSwitch, on: boolean): string {
+  switch (which) {
+    case "jev":
+      return JEV_HELP(on);
+    case "ponytail":
+      return on
+        ? "Ponytail ligado no Claude e no Codex: entra quando o Jev decide ou quando a própria IA o chama"
+        : "Ponytail desligado: nem o Jev nem as IAs o usam";
+    case "pr-agent":
+      return on
+        ? "PR Agent ligado no Claude e no Codex: revisa o PR antes do merge, pela assinatura do Claude"
+        : "PR Agent desligado: as IAs não revisam com ele";
+    case "impeccable":
+      return on
+        ? "Impeccable ligado: critica, audita e acerta as telas que a IA faz, e confere cada arquivo de tela editado"
+        : "Impeccable desligado: a IA faz as telas sem ele";
+    case "seguranca":
+      return on
+        ? "Segurança ligada no Claude e no Codex: orienta em segurança; a auditoria completa só roda quando você pede"
+        : "Segurança desligada: as IAs não têm a skill de auditoria";
+    case "engenharia":
+      return on
+        ? "Engenharia ligada no Claude e no Codex: diagnóstico com teste vermelho antes da hipótese, e TDD sem teste que passa sempre"
+        : "Engenharia desligada: as IAs não têm as skills de diagnóstico e TDD";
+  }
+}
+
 /**
- * "Jev ⏻  Ponytail ⏻  PR Agent ⏻": who works for the AIs, each on or off —
- * the macOS footer's `switches`. The Jev chooses each message's model, effort
- * and whether it takes the Ponytail's rules, and answers the AIs' questions;
- * the Ponytail is the plugin in Claude and Codex, there for the Jev and the
- * AIs; the PR Agent is the skill that reviews a PR before the merge. Always one
- * row: in a narrow sidebar the names shrink (06/11/2026).
+ * One row of switches, each on or off — the macOS footer's `switches`. The
+ * first, "Jev ⏻  Ponytail ⏻  PR Agent ⏻": who works for the AIs. The Jev
+ * chooses each message's model, effort and whether it takes the Ponytail's
+ * rules, and answers the AIs' questions; the Ponytail is the plugin in Claude
+ * and Codex, there for the Jev and the AIs; the PR Agent is the skill that
+ * reviews a PR before the merge. The second, "Impeccable ⏻  Segurança ⏻
+ * Engenharia ⏻" (02/12/2026): the skills the AIs call on by themselves for a
+ * screen, a security question or a bug and its tests. Each row always one
+ * line: in a narrow sidebar the names shrink (06/11/2026).
  */
-function Switches() {
+function Switches(props: { row: 1 | 2 }) {
   const state = automation.value;
+  if (!state) return null;
   // The Jev's switch is beside its figure (`JevSwitch`) when it has one: without its key there is no Jev block.
-  const jevHere = state !== null && state.jev !== null && jev.value === null;
-  if (!state || (!jevHere && state.ponytail === null && state["pr-agent"] === null)) return null;
+  const shown = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter(
+    (which) => automationRow(which) === props.row && state[which] !== null && (which !== "jev" || jev.value === null),
+  );
+  if (shown.length === 0) return null;
   return (
     <div class="usage-switches">
-      {jevHere && <Switch {...automationSwitch("jev")} title="Jev" on={state.jev!} help={JEV_HELP(state.jev!)} />}
-      {state.ponytail !== null && (
+      {shown.map((which) => (
         <Switch
-          {...automationSwitch("ponytail")}
-          title="Ponytail"
-          on={state.ponytail}
-          help={
-            state.ponytail
-              ? "Ponytail ligado no Claude e no Codex: entra quando o Jev decide ou quando a própria IA o chama"
-              : "Ponytail desligado: nem o Jev nem as IAs o usam"
-          }
+          key={which}
+          {...automationSwitch(which)}
+          title={AUTOMATION_TITLES[which]}
+          on={state[which]!}
+          help={automationHelp(which, state[which]!)}
         />
-      )}
-      {state["pr-agent"] !== null && (
-        <Switch
-          {...automationSwitch("pr-agent")}
-          title={AUTOMATION_TITLES["pr-agent"]}
-          on={state["pr-agent"]}
-          help={
-            state["pr-agent"]
-              ? "PR Agent ligado no Claude e no Codex: revisa o PR antes do merge, pela assinatura do Claude"
-              : "PR Agent desligado: as IAs não revisam com ele"
-          }
-        />
-      )}
+      ))}
     </div>
   );
 }
@@ -496,7 +515,8 @@ export function UsageFooter() {
         {jev.value &&
           (folded ? <JevCompact line={jev.value} nowMs={nowMs} /> : <JevBlock line={jev.value} nowMs={nowMs} />)}
         <ModelSwitches />
-        <Switches />
+        <Switches row={1} />
+        <Switches row={2} />
       </div>
     </section>
   );

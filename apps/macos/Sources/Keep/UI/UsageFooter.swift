@@ -442,7 +442,7 @@ final class UsageMonitor: ObservableObject {
                     if self.switching == 0 { self.automation = state }
                 case .failure(let problem):
                     Trace.log("ia", "automacao: \(which.rawValue) recusado: \(problem.detail)")
-                    self.say("Não deu para \(on ? "desligar" : "ligar") o \(which.title): \(problem.detail)")
+                    self.say("Não deu para \(on ? "desligar" : "ligar") \(which.named): \(problem.detail)")
                     self.look(force: true)
                 }
             }
@@ -642,8 +642,10 @@ struct UsageFooter: View {
                 if monitor.helperAvailable, let models = monitor.automation?.models, !models.isEmpty {
                     modelSwitches(models)
                 }
-                if monitor.helperAvailable, let automation = monitor.automation, !inRow(automation).isEmpty {
-                    switches(automation)
+                if monitor.helperAvailable, let automation = monitor.automation {
+                    ForEach([1, 2], id: \.self) { row in
+                        if !inRow(automation, row: row).isEmpty { switches(automation, row: row) }
+                    }
                 }
             }
             .padding(.horizontal, 17)
@@ -943,18 +945,21 @@ struct UsageFooter: View {
 
     // MARK: - the switches
 
-    /// "Ponytail ⏻  PR Agent ⏻" (and "Jev ⏻" first, when the Jev has no block
-    /// of its own to hold its switch): who works for the AIs, each on or
-    /// off. The Jev chooses each message's model, effort and whether it takes
-    /// the Ponytail's rules, and answers the AIs' questions; the Ponytail is the
-    /// plugin in Claude and Codex, there for the Jev and the AIs to call on;
-    /// the PR-Agent is the skill that reviews a PR before the merge. Folded or
-    /// not, the same switches: they are what the person turns, not a figure.
-    /// Always one row (pedido de 06/11/2026): in a narrow sidebar (200 to 320
-    /// points, the font growing with the zoom) the three names shrink
-    /// together, to the first size at which the row fits.
-    private func switches(_ automation: Automation) -> some View {
-        let shown = inRow(automation)
+    /// One row of switches, each on or off. The first, "Ponytail ⏻  PR Agent ⏻"
+    /// (and "Jev ⏻" first, when the Jev has no block of its own to hold its
+    /// switch): who works for the AIs. The Jev chooses each message's model,
+    /// effort and whether it takes the Ponytail's rules, and answers the AIs'
+    /// questions; the Ponytail is the plugin in Claude and Codex, there for the
+    /// Jev and the AIs to call on; the PR-Agent is the skill that reviews a PR
+    /// before the merge. The second, "Impeccable ⏻  Segurança ⏻  Engenharia ⏻"
+    /// (02/12/2026): the skills the AIs call on by themselves when the work is
+    /// a screen, a security question or a bug and its tests. Folded or not, the
+    /// same switches: they are what the person turns, not a figure. Each row
+    /// always one line (pedido de 06/11/2026): in a narrow sidebar (200 to 320
+    /// points, the font growing with the zoom) its names shrink together, to
+    /// the first size at which the row fits.
+    private func switches(_ automation: Automation, row: Int) -> some View {
+        let shown = inRow(automation, row: row)
         return ViewThatFits(in: .horizontal) {
             ForEach([1.0, 0.9, 0.8, 0.7, 0.6], id: \.self) { escala in
                 HStack(spacing: 8) {
@@ -971,11 +976,11 @@ struct UsageFooter: View {
         .padding(.top, folded ? 2 : 0)
     }
 
-    /// The switches of the row, each with whether it is on. The Jev's is beside its figure (`jevSwitch`) when it has
+    /// The switches of a row, each with whether it is on. The Jev's is beside its figure (`jevSwitch`) when it has
     /// one: without its key there is no Jev block, and the switch stays here.
-    private func inRow(_ automation: Automation) -> [(Automation.Switch, Bool)] {
+    private func inRow(_ automation: Automation, row: Int) -> [(Automation.Switch, Bool)] {
         Automation.Switch.allCases
-            .filter { $0 != .jev || monitor.jev == nil }
+            .filter { $0.row == row && ($0 != .jev || monitor.jev == nil) }
             .compactMap { which in automation[which].map { (which, $0) } }
     }
 
@@ -993,6 +998,18 @@ struct UsageFooter: View {
             return on
                 ? "PR Agent ligado no Claude e no Codex: revisa o PR antes do merge, pela assinatura do Claude"
                 : "PR Agent desligado: as IAs não revisam com ele"
+        case .impeccable:
+            return on
+                ? "Impeccable ligado: critica, audita e acerta as telas que a IA faz, e confere cada arquivo de tela editado"
+                : "Impeccable desligado: a IA faz as telas sem ele"
+        case .seguranca:
+            return on
+                ? "Segurança ligada no Claude e no Codex: orienta em segurança; a auditoria completa só roda quando você pede"
+                : "Segurança desligada: as IAs não têm a skill de auditoria"
+        case .engenharia:
+            return on
+                ? "Engenharia ligada no Claude e no Codex: diagnóstico com teste vermelho antes da hipótese, e TDD sem teste que passa sempre"
+                : "Engenharia desligada: as IAs não têm as skills de diagnóstico e TDD"
         }
     }
 

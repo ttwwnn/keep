@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# The footer's three switches, the Jev, the Ponytail and the PR-Agent, from
-# outside the app.
+# The footer's switches, from outside the app: the Jev, the Ponytail and the
+# PR-Agent on the first row; the Impeccable, the Segurança and the Engenharia
+# on the second.
 #
 # The Jev decides each message's model, effort and whether it takes the
 # Ponytail's rules; its hooks do nothing while ~/.claude/jev/desligado is
@@ -10,12 +11,18 @@
 # enable|disable`) and in Codex (`[plugins."ponytail@ponytail"] enabled` in
 # ~/.codex/config.toml). The PR-Agent is the skill `pr-agent` the core writes
 # into ~/.claude/skills and ~/.codex/skills, where the `pr-agent` command is
-# installed. What this checks:
-#   - the three switches are under the footer, each saying whether it is on;
+# installed. The Impeccable is a plugin like the Ponytail; the Segurança and
+# the Engenharia are skills the core writes like the PR-Agent's (security-audit;
+# diagnosing-bugs and tdd), with nothing to install. What this checks:
+#   - the switches are under the footer, each saying whether it is on, three
+#     on the first row and three on the second, each row on one line;
 #   - the Jev's switch writes and removes the Jev's "off" file;
 #   - the Ponytail's switch turns the plugin off and on in both AIs, through
 #     Claude Code itself and the one line of Codex's file;
 #   - the PR-Agent's switch writes the skill into both AIs and takes it out;
+#   - the Impeccable's turns its plugin off and on, and leaves the Ponytail;
+#   - the Segurança's and the Engenharia's write their skills into both AIs
+#     and take them out;
 #   - a switch turned in a terminal (`jev auto desligar`, `keep ia automacao
 #     pr-agent ligar`) shows in the footer within seconds;
 #   - a refusal is said, and the switch goes back to what the AI has;
@@ -97,7 +104,7 @@ until_true() {
     while ! eval "$1" && [ "$waited" -lt 32 ]; do sleep 0.25; waited=$((waited + 1)); done
     eval "$1" && echo yes || echo no
 }
-plugin_in_claude() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("enabledPlugins",{}).get("ponytail@ponytail"))' "$FAKE/.claude/settings.json"; }
+plugin_in_claude() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("enabledPlugins",{}).get(sys.argv[2]))' "$FAKE/.claude/settings.json" "${1:-ponytail@ponytail}"; }
 plugin_in_codex() { grep -A1 -F '[plugins."ponytail@ponytail"]' "$FAKE/.codex/config.toml" | tail -1; }
 available_models() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("availableModels"))' "$FAKE/.claude/settings.json"; }
 skill_in() { [ -f "$FAKE/$1/skills/pr-agent/SKILL.md" ] && [ -x "$FAKE/$1/skills/pr-agent/pr-agent.sh" ] && echo yes || echo no; }
@@ -116,7 +123,8 @@ cat >"$FAKE/.claude/settings.json" <<'JSON'
 {
   "model": "opus[1m]",
   "enabledPlugins": {
-    "ponytail@ponytail": true
+    "ponytail@ponytail": true,
+    "impeccable@impeccable": true
   }
 }
 JSON
@@ -137,7 +145,7 @@ cat >"$WORK/claude" <<SH
 echo "\$@" >> "$WORK/claude.log"
 [ -f "$WORK/claude-fails" ] && { echo "sem rede para o marketplace" >&2; exit 1; }
 [ "\$2" = enable ] && V=true || V=false
-sed -i '' "s/\"ponytail@ponytail\": *[a-z]*/\"ponytail@ponytail\": \$V/" "$FAKE/.claude/settings.json"
+sed -i '' "s/\"\$3\": *[a-z]*/\"\$3\": \$V/" "$FAKE/.claude/settings.json"
 SH
 chmod +x "$WORK/claude"
 # The PR-Agent command, where `uv tool install` puts it (the core only looks
@@ -174,7 +182,7 @@ done
 place_on_screen
 
 say ""
-say "the three switches, each saying whether it is on"
+say "the switches, each saying whether it is on"
 check "the Jev's switch, on" ligado "$(until_value jev ligado)"
 check "the Ponytail's switch, on" ligado "$(until_value ponytail ligado)"
 check "the PR-Agent's switch, off: the skill is in no AI yet" desligado "$(until_value pr-agent desligado)"
@@ -191,6 +199,19 @@ for s in jev ponytail pr-agent; do
 done
 rows=$(for s in jev ponytail pr-agent; do "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
 check "the three switches on one line" 1 "$rows"
+check "the Impeccable's switch, on" ligado "$(until_value impeccable ligado)"
+check "the Segurança's switch, off: nothing to install" desligado "$(until_value seguranca desligado)"
+check "the Engenharia's switch, off" desligado "$(until_value engenharia desligado)"
+for s in impeccable seguranca engenharia; do
+    right=$("$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print $1 + $3 }')
+    check "the $s switch inside the footer ($right <= $edge)" yes \
+        "$([ -n "$right" ] && [ -n "$edge" ] && [ "$right" -le $((edge + 2)) ] && echo yes || echo no)"
+done
+rows2=$(for s in impeccable seguranca engenharia; do "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
+check "the second row on one line" 1 "$rows2"
+top1=$("$AXPRESS" "$APP_NAME" frame automation-ponytail 2>/dev/null | awk '{ print $2 }')
+top2=$("$AXPRESS" "$APP_NAME" frame automation-seguranca 2>/dev/null | awk '{ print $2 }')
+check "the second row under the first ($top2 > $top1)" yes "$([ -n "$top1" ] && [ -n "$top2" ] && [ "$top2" -gt "$top1" ] && echo yes || echo no)"
 
 say ""
 say "the Jev's switch is the Jev's off file"
@@ -223,6 +244,34 @@ check "the switch says on" ligado "$(until_value pr-agent ligado)"
 check "pressed again, it is gone from Claude" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/pr-agent' ]")"
 check "and from Codex" yes "$([ ! -e "$FAKE/.codex/skills/pr-agent" ] && echo yes || echo no)"
 check "the switch says off" desligado "$(until_value pr-agent desligado)"
+
+say ""
+say "the Impeccable's switch is its plugin, and the Ponytail stays"
+: >"$WORK/claude.log"
+"$AXPRESS" "$APP_NAME" press automation-impeccable >/dev/null 2>&1
+check "off in Claude, by Claude Code itself" yes "$(until_true "[ \"\$(plugin_in_claude impeccable@impeccable)\" = False ]")"
+check "Claude Code was asked for it alone" "plugin disable impeccable@impeccable" "$(cat "$WORK/claude.log" 2>/dev/null)"
+check "the Ponytail still on" True "$(plugin_in_claude)"
+check "the switch says off" desligado "$(until_value impeccable desligado)"
+"$AXPRESS" "$APP_NAME" press automation-impeccable >/dev/null 2>&1
+check "on again" ligado "$(until_value impeccable ligado)"
+
+say ""
+say "the Segurança's and the Engenharia's switches are their skills in both AIs"
+"$AXPRESS" "$APP_NAME" press automation-seguranca >/dev/null 2>&1
+check "pressed, security-audit is in Claude" yes "$(until_true "[ -f '$FAKE/.claude/skills/security-audit/SKILL.md' ]")"
+check "and in Codex" yes "$(until_true "[ -f '$FAKE/.codex/skills/security-audit/SKILL.md' ]")"
+check "the switch says on" ligado "$(until_value seguranca ligado)"
+"$AXPRESS" "$APP_NAME" press automation-seguranca >/dev/null 2>&1
+check "pressed again, it is gone from both" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/security-audit' ] && [ ! -e '$FAKE/.codex/skills/security-audit' ]")"
+check "the switch says off" desligado "$(until_value seguranca desligado)"
+"$AXPRESS" "$APP_NAME" press automation-engenharia >/dev/null 2>&1
+check "pressed, diagnosing-bugs and tdd are in Claude" yes "$(until_true "[ -f '$FAKE/.claude/skills/diagnosing-bugs/SKILL.md' ] && [ -f '$FAKE/.claude/skills/tdd/SKILL.md' ]")"
+check "and in Codex" yes "$(until_true "[ -f '$FAKE/.codex/skills/diagnosing-bugs/SKILL.md' ] && [ -f '$FAKE/.codex/skills/tdd/SKILL.md' ]")"
+check "the switch says on" ligado "$(until_value engenharia ligado)"
+"$AXPRESS" "$APP_NAME" press automation-engenharia >/dev/null 2>&1
+check "pressed again, both are gone" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/tdd' ] && [ ! -e '$FAKE/.codex/skills/diagnosing-bugs' ]")"
+check "the switch says off" desligado "$(until_value engenharia desligado)"
 
 say ""
 say "a switch turned in a terminal shows"
@@ -286,6 +335,7 @@ say ""
 say "what is not installed has no switch"
 printf '{\n  "model": "opus[1m]"\n}\n' >"$FAKE/.claude/settings.json"
 check "the Ponytail gone from both AIs, its switch goes" - "$(until_value ponytail -)"
+check "and the Impeccable's" - "$(until_value impeccable -)"
 check "the Jev's stays" ligado "$(value jev)"
 mv "$PR_AGENT" "$WORK/pr-agent.fora"
 check "the PR-Agent uninstalled, its switch goes" - "$(until_value pr-agent -)"

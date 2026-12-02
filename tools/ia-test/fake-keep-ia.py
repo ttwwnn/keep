@@ -397,7 +397,8 @@ def automacao(argv):
         sys.exit(2)
     to_core(argv)
     answer({"jev": {"instalado": False, "ligado": False}, "ponytail": {"instalado": False, "ligado": False},
-            "pr-agent": {"instalado": False, "ligado": False}})
+            "pr-agent": {"instalado": False, "ligado": False}, "impeccable": {"instalado": False, "ligado": False},
+            "seguranca": {"instalado": False, "ligado": False}, "engenharia": {"instalado": False, "ligado": False}})
 
 
 def main():
