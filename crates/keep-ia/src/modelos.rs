@@ -224,12 +224,34 @@ pub fn linha_com_modelo_ligado(args: &[String]) -> Vec<String> {
     linha_com_modelo(args, lista.as_deref(), modelo.as_deref(), ambiente.as_deref())
 }
 
-/// `keep ia modelos`: o estado. As chavinhas são as das contas (`keep ia ordem ligar|desligar <chave> [--fable]`).
+/// `keep ia modelos [--aba]`: o estado, da máquina ou (`--aba`) da conversa desta aba. As chavinhas são as das contas
+/// (`keep ia ordem ligar|desligar <chave> [--fable]`).
 pub fn cli(a: &Args) -> i32 {
     if a.posicoes.len() > 1 {
-        return uso_errado("keep ia modelos (as chavinhas: keep ia ordem ligar|desligar <chave> [--fable])");
+        return uso_errado("keep ia modelos [--aba] (as chavinhas: keep ia ordem ligar|desligar <chave> [--fable])");
     }
-    responde(json!({ "ok": true, "modelos": estado() }))
+    responde(json!({ "ok": true, "modelos": if a.tem("aba") { da_aba(estado()) } else { estado() } }))
+}
+
+/// O estado para a conversa desta aba: o da máquina com as chavinhas da conta em que ela roda (pedido de 02/12/2026:
+/// o Jev pôs o Opus numa aba cuja conta só tinha o Fable ligado, porque a lista da máquina vale para todas as contas).
+/// Fora de uma conta do Claude que o Keep conheça, o da máquina.
+fn da_aba(estado: Value) -> Value {
+    let Some(dono) = crate::conta_da_aba::dono_da_aba() else { return estado };
+    match contas::listar(false).iter().find(|c| c.engine == Motor::Claude && c.key == dono) {
+        Some(c) => com_a_conta(estado, c),
+        None => estado,
+    }
+}
+
+/// O estado com as chavinhas da conta `c`: o Fable pela dele, o resto pela geral.
+fn com_a_conta(mut estado: Value, c: &Conta) -> Value {
+    for m in estado.as_array_mut().into_iter().flatten() {
+        if if m["familia"] == "fable" { c.fable_off } else { c.off } {
+            m["ligado"] = json!(false);
+        }
+    }
+    estado
 }
 
 #[cfg(test)]
@@ -252,6 +274,19 @@ mod testes {
         assert_eq!(familia("claude-fable-5-2"), Some("fable"));
         assert_eq!(familia("Sonnet 5.5"), Some("sonnet"));
         assert_eq!(familia("default"), None);
+    }
+
+    #[test]
+    fn a_aba_so_tem_os_modelos_que_a_conta_dela_deixa() {
+        let c = casa("modelos-da-aba");
+        std::fs::write(c.raiz.join(".claude/settings.json"), "{}").unwrap();
+        let ligados = |v: Value| -> Vec<String> {
+            v.as_array().unwrap().iter().filter(|m| m["ligado"] == true).map(|m| m["familia"].as_str().unwrap().into()).collect()
+        };
+        assert_eq!(ligados(com_a_conta(estado(), &conta("claude:a", Motor::Claude, true, false))), ["fable"], "só o Fable");
+        assert_eq!(ligados(com_a_conta(estado(), &conta("claude:a", Motor::Claude, false, true))), ["opus", "sonnet", "haiku"]);
+        std::fs::write(c.raiz.join(".claude/settings.json"), "{\"availableModels\": [\"opus\"]}").unwrap();
+        assert_eq!(ligados(com_a_conta(estado(), &conta("claude:a", Motor::Claude, false, false))), ["opus"], "e a lista da máquina vale");
     }
 
     #[test]

@@ -738,7 +738,7 @@ struct UsageFooter: View {
                     Spacer(minLength: 0)
                 }
                 .help(accountHelp(line, now: now))
-                arrows(line, at: index)
+                arrows(line, at: index, switchHere: switchBar(line) == nil)
             }
             .keptWhole("account \(line.account.order)")
 
@@ -754,16 +754,18 @@ struct UsageFooter: View {
             }
 
             if let reading = line.reading {
-                // A Claude account's Fable switch stands beside its Fable bar, in the column of the account's own
-                // switch (pedido de 02/12/2026); the other bars keep that column empty, so the bars stay one length.
-                let fableColumn = monitor.helperAvailable && line.account.engine == .claude
-                    && reading.windows.contains { $0.label == "Fable" }
+                // The account's switch stands beside the bar of all its models, and a Claude account's Fable switch
+                // beside its Fable bar, both in the switches' column (pedido de 02/12/2026); the other bars keep that
+                // column empty, so the bars stay one length.
+                let accountBar = switchBar(line)
                 ForEach(Array(UsageText.barOrder(reading.windows).enumerated()), id: \.offset) { n, window in
                     HStack(spacing: 5) {
                         bar(window, of: line, now: now)
                             .opacity(stale ? 0.55 : 1)
-                        if fableColumn {
-                            if window.label == "Fable" {
+                        if accountBar != nil {
+                            if window.label == accountBar {
+                                accountSwitch(line, at: index)
+                            } else if window.label == "Fable" && line.account.engine == .claude {
                                 fableSwitch(line, at: index)
                             } else {
                                 Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
@@ -792,9 +794,31 @@ struct UsageFooter: View {
     /// Beside the line rather than part of it: the folded line is one element
     /// to the accessibility tree, and anything inside it could not be pressed.
     @ViewBuilder
-    private func arrows(_ line: AccountUsage, at index: Int) -> some View {
+    private func arrows(_ line: AccountUsage, at index: Int, switchHere: Bool = true) -> some View {
         if monitor.helperAvailable {
-            // The account's switch, as the Jev's: off, no conversation uses it, and its use is still measured.
+            if switchHere {
+                accountSwitch(line, at: index)
+            } else {
+                // Its place kept, so the arrows stand in their column.
+                Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
+            }
+            HStack(spacing: 1) {
+                arrow(line, up: true, shown: index > 0)
+                arrow(line, up: false, shown: index < monitor.lines.count - 1)
+            }
+        }
+    }
+
+    /// The bar the account's switch stands beside, unfolded: the weekly one of all its models ("7d"), else the
+    /// first that is not Fable's; nil without one (the switch stays by the name) or without the core.
+    private func switchBar(_ line: AccountUsage) -> String? {
+        guard monitor.helperAvailable else { return nil }
+        let bars = (line.reading?.windows ?? []).map(\.label).filter { $0 != "Fable" }
+        return bars.contains("7d") ? "7d" : bars.first
+    }
+
+    /// The account's switch, as the Jev's: off, no conversation uses it, and its use is still measured.
+    private func accountSwitch(_ line: AccountUsage, at index: Int) -> some View {
             Toggle("", isOn: Binding(get: { monitor.isOn(line) }, set: { monitor.setOff(line, !$0) }))
                 .labelsHidden()
                 .toggleStyle(BlueSwitch())
@@ -807,11 +831,6 @@ struct UsageFooter: View {
                 .accessibilityLabel("Conta \(title(line)) \(index + 1)")
                 .accessibilityValue(monitor.isOn(line) ? "ligada" : "desligada")
                 .accessibilityIdentifier("usage-switch-\(line.account.order)")
-            HStack(spacing: 1) {
-                arrow(line, up: true, shown: index > 0)
-                arrow(line, up: false, shown: index < monitor.lines.count - 1)
-            }
-        }
     }
 
     private func outsideFable(_ line: AccountUsage) -> String { line.account.engine == .claude ? " fora do Fable" : "" }

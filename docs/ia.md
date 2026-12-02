@@ -84,6 +84,10 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   recebe conversas no Fable. O modelo de cada aba é o da statusLine dela (`model.id`); a sincronização leva a aba no
   Fable para a primeira conta livre com o Fable ligado, e as outras para a primeira com a geral ligada. O núcleo diz
   `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não mostra a chavinha.
+- Onde ficam (0.3.103, pedido: "a chave de ligar todos os modelos deve estar alinhada com o consumo de todos os
+  modelos e não no nome da conta"): no rodapé aberto, a chavinha geral fica na linha da barra semanal de todos os
+  modelos (a `7d`; sem ela, a primeira que não é a do Fable), e a do Fable na da barra do Fable, na mesma coluna; as
+  setas de ordem seguem na linha do nome. Sem barra, e no rodapé dobrado, a geral fica ao lado do nome.
 - Teto da semanal: depois da chave, na mesma linha, `teto7d=<0 a 100>` (ex.: `claude:x teto7d=80`).
   Com a janela 7d no teto ou acima (e antes do recomeço dela), a conta conta como cheia: aba nova,
   aba aberta que segue a ordem, troca no limite e restauração vão para a próxima da fila, e o
@@ -797,6 +801,11 @@ para o resto). `keep ia modelos` só diz o estado (`crates/keep-ia/src/modelos.r
   conta do Claude no Keep, a lista é da pessoa.
 - Da 0.3.100 (as quatro chavinhas globais) para cá: na primeira vez, sem `<estado>/contas-sem-fable.json`, o Fable
   fora da lista vira o Fable desligado em todas as contas do Claude.
+- `keep ia modelos --aba` dá o estado para a conversa da aba em que roda: a lista com as chavinhas da conta dela (a
+  do armazém da aba, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, ou a do login global). A lista vale para a máquina inteira, e
+  com uma conta só com o Fable ligado e outra com a geral ligada ela tem os quatro: em 02/12/2026 o Jev pôs o Opus
+  numa aba cuja conta só tinha o Fable. O Jev e o gancho `sem-fable` do kit escolhem por ele; um keep sem o `--aba`
+  devolve o da máquina.
 - O que a lista não alcança: o "Default (recommended)" do seletor segue o padrão do Claude Code (o Opus), ligado ou
   não; só a política gerenciada da empresa o restringe. Por isso o Claude que abre conversa sobe com `--model` de um
   ligado quando o de partida (`--model`, `ANTHROPIC_MODEL`, o `model` do arquivo ou o Opus) está desligado: no Mac
@@ -850,7 +859,7 @@ keep ia login claude|gpt [--apelido=<A>] [--depois=<W>:<N>:<chave>]     (interat
 keep ia sincronizar --json
 keep ia renovar [--agora] --json
 keep ia automacao [jev|ponytail|pr-agent ligar|desligar] --json
-keep ia modelos --json
+keep ia modelos [--aba] --json
 keep ia ajustar-claude [--keep=<caminho>]      (Mac; o caminho padrão é o deste keep)
 keep ia pode-confiar --pasta=<P> --json
 keep worktrees listar [--prazo SEG] <workspace>:<root>[,<painel>…]…

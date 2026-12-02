@@ -69,8 +69,8 @@ function fableBeforeTotal<T extends { label: string }>(w: T[]): T[] {
 }
 
 /** ▲ and ▼: one place up or down. The first has nowhere up to go and the last nowhere down; each keeps the other's place. */
-function Arrows(props: { line: UsageLine; index: number; count: number }) {
-  const { line, index, count } = props;
+function Arrows(props: { line: UsageLine; index: number; count: number; switchHere?: boolean }) {
+  const { line, index, count, switchHere = true } = props;
   const name = numberedName(index + 1, line.account);
   const arrow = (up: boolean, shown: boolean) => (
     <button
@@ -84,67 +84,96 @@ function Arrows(props: { line: UsageLine; index: number; count: number }) {
       {up ? <icon.Up /> : <icon.Down />}
     </button>
   );
-  const on = accountOn(line);
   return (
     <span class="usage-arrows">
-      {/* The account's switch, as the Jev's: off, no conversation uses it, and its use is still measured. */}
-      <button
-        class={`usage-switch usage-account-switch ${on ? "on" : ""}`}
-        role="switch"
-        aria-checked={on}
-        aria-label={`Conta ${name}`}
-        title={
-          // A Claude account's is for the models other than Fable, which has its own beside its bar.
-          on
-            ? `Ligada: as conversas${outsideFable(line)} a usam. Desligar mantém a conta e a medição, e nenhuma conversa${outsideFable(line)} a usa`
-            : `Desligada: nenhuma conversa${outsideFable(line)} a usa; o consumo segue medido. Ligar a devolve à fila`
-        }
-        onClick={() => void setAccountOff(line, on)}
-      >
-        <span class="usage-switch-track">
-          <span class="usage-switch-knob" />
-        </span>
-      </button>
+      {/* Unfolded, the switch stands beside the bar of all the account's models; here its place stays. */}
+      <AccountSwitch line={line} index={index} shown={switchHere} />
       {arrow(true, index > 0)}
       {arrow(false, index < count - 1)}
     </span>
   );
 }
 
+/** The account's switch, as the Jev's: off, no conversation uses it, and its use is still measured. */
+function AccountSwitch(props: { line: UsageLine; index: number; shown: boolean }) {
+  const { line, index, shown } = props;
+  const on = accountOn(line);
+  return (
+    <button
+      class={`usage-switch usage-account-switch ${on ? "on" : ""} ${shown ? "" : "hidden"}`}
+      role="switch"
+      aria-checked={on}
+      aria-label={`Conta ${numberedName(index + 1, line.account)}`}
+      aria-hidden={!shown}
+      tabIndex={shown ? 0 : -1}
+      title={
+        // A Claude account's is for the models other than Fable, which has its own beside its bar.
+        on
+          ? `Ligada: as conversas${outsideFable(line)} a usam. Desligar mantém a conta e a medição, e nenhuma conversa${outsideFable(line)} a usa`
+          : `Desligada: nenhuma conversa${outsideFable(line)} a usa; o consumo segue medido. Ligar a devolve à fila`
+      }
+      onClick={() => shown && void setAccountOff(line, on)}
+    >
+      <span class="usage-switch-track">
+        <span class="usage-switch-knob" />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The bar the account's switch stands beside, unfolded: the weekly one of all its models ("7d"), else the first that
+ * is not Fable's; null without one (the switch stays by the name).
+ */
+export function switchBar(windows: readonly UsageWindow[]): string | null {
+  const bars = windows.map((w) => w.label).filter((l) => l !== "Fable");
+  return bars.includes("7d") ? "7d" : (bars[0] ?? null);
+}
+
 const outsideFable = (line: UsageLine): string => (line.account.engine === "claude" ? " fora do Fable" : "");
 
 /**
- * A Claude account's Fable switch, beside its Fable bar in the column of the account's own switch (pedido de
- * 02/12/2026): off, no conversation in Fable uses the account, and its use is still measured. The other bars keep the
- * column empty (`shown` false), so the bars stay one length.
+ * The switches' column beside a bar (pedido de 02/12/2026): the account's switch beside the bar of all its models, a
+ * Claude account's Fable switch beside its Fable bar, and the column empty beside the others, so the bars stay one
+ * length.
  */
-function FableColumn(props: { line: UsageLine; index: number; shown: boolean }) {
-  const { line, index, shown } = props;
-  const on = fableOn(line);
+function SwitchColumn(props: { line: UsageLine; index: number; label: string; accountBar: string }) {
+  const { line, index, label, accountBar } = props;
   return (
     <span class="usage-arrows">
-      <button
-        class={`usage-switch usage-account-switch ${on ? "on" : ""} ${shown ? "" : "hidden"}`}
-        role="switch"
-        aria-checked={on}
-        aria-label={`Fable da conta ${numberedName(index + 1, line.account)}`}
-        aria-hidden={!shown}
-        tabIndex={shown ? 0 : -1}
-        data-switch={`fable-${orderKeyOf(line.account)}`}
-        title={
-          on
-            ? "Fable ligado nesta conta: as conversas no Fable a usam. Desligar mantém a medição, e nenhuma conversa no Fable a usa"
-            : "Fable desligado nesta conta: nenhuma conversa no Fable a usa; o consumo segue medido. Ligar o devolve à fila"
-        }
-        onClick={() => shown && void setAccountOff(line, on, true)}
-      >
-        <span class="usage-switch-track">
-          <span class="usage-switch-knob" />
-        </span>
-      </button>
+      {label === "Fable" && line.account.engine === "claude" ? (
+        <FableSwitch line={line} index={index} />
+      ) : (
+        <AccountSwitch line={line} index={index} shown={label === accountBar} />
+      )}
       <span class="usage-arrow hidden" aria-hidden="true" />
       <span class="usage-arrow hidden" aria-hidden="true" />
     </span>
+  );
+}
+
+/** A Claude account's Fable switch: off, no conversation in Fable uses the account, and its use is still measured. */
+function FableSwitch(props: { line: UsageLine; index: number }) {
+  const { line, index } = props;
+  const on = fableOn(line);
+  return (
+    <button
+      class={`usage-switch usage-account-switch ${on ? "on" : ""}`}
+      role="switch"
+      aria-checked={on}
+      aria-label={`Fable da conta ${numberedName(index + 1, line.account)}`}
+      data-switch={`fable-${orderKeyOf(line.account)}`}
+      title={
+        on
+          ? "Fable ligado nesta conta: as conversas no Fable a usam. Desligar mantém a medição, e nenhuma conversa no Fable a usa"
+          : "Fable desligado nesta conta: nenhuma conversa no Fable a usa; o consumo segue medido. Ligar o devolve à fila"
+      }
+      onClick={() => void setAccountOff(line, on, true)}
+    >
+      <span class="usage-switch-track">
+        <span class="usage-switch-knob" />
+      </span>
+    </button>
   );
 }
 
@@ -211,7 +240,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
   const note = noteText(line, nowMs);
   const name = engineTitle(line.account.engine);
   const numbered = numberedName(index + 1, line.account);
-  const fableColumn = line.account.engine === "claude" && (line.reading?.windows ?? []).some((w) => w.label === "Fable");
+  const accountBar = switchBar(line.reading?.windows ?? []);
   return (
     <div class="usage-block" data-account={orderKeyOf(line.account)}>
       <div class="usage-title-row">
@@ -220,7 +249,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           <Heading text={name} index={index} used={used} />
           {used && <span class="usage-live" title="Conta usada nesta aba" aria-label="Conta usada nesta aba" />}
         </span>
-        <Arrows line={line} index={index} count={count} />
+        <Arrows line={line} index={index} count={count} switchHere={accountBar === null} />
       </div>
       {/* Which login this is, written out: the place says which one the order means, the address which one the service does. */}
       {line.account.email && (
@@ -233,7 +262,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           {fableBeforeTotal(line.reading.windows).map((w, i) => (
             <div class="usage-bar-row" key={`${w.label}${i}`}>
               <Bar window={w} name={numbered} nowMs={nowMs} />
-              {fableColumn && <FableColumn line={line} index={index} shown={w.label === "Fable"} />}
+              {accountBar !== null && <SwitchColumn line={line} index={index} label={w.label} accountBar={accountBar} />}
             </div>
           ))}
         </div>
