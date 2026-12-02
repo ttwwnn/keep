@@ -197,7 +197,7 @@ enum ClaudeStatusReader {
 
     /// The models offered for `/model`: what to show, what to type.
     static let models: [(name: String, id: String)] = [
-        ("Fable 5.1", "claude-fable-5-1"),
+        ("Fable 5.2", "claude-fable-5-2"),
         ("Opus 5.5", "claude-opus-5-5"),
         ("Opus 5.5 (1M)", "claude-opus-5-5[1m]"),
         ("Sonnet 5.5", "claude-sonnet-5-5"),
@@ -219,7 +219,7 @@ enum ClaudePicker {
     /// 1M-context Opus is not listed (its "Opus 5.5" is the 200k one).
     static func label(forModel id: String) -> String? {
         switch id {
-        case "claude-fable-5-1": return "Fable 5.1"
+        case "claude-fable-5-2": return "Fable 5.2"
         case "claude-opus-5-5": return "Opus 5.5"
         case "claude-sonnet-5-5": return "Sonnet 5.5"
         case "claude-haiku-5-5": return "Haiku 5.5"

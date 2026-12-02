@@ -449,6 +449,39 @@ final class UsageMonitor: ObservableObject {
         }
     }
 
+    /// One of Claude's models, turned on or off: shown at once, written by the core into Claude Code's own list
+    /// behind it. What the core refuses (the last one on stays on) is taken back and said.
+    func toggleModel(_ family: String) {
+        guard helperAvailable, var next = automation, var models = next.models,
+              let index = models.firstIndex(where: { $0.family == family }) else { return }
+        let on = models[index].on
+        let name = models[index].name
+        models[index].on = !on
+        next.models = models
+        automation = next
+        switching += 1
+        quiet()
+        Trace.log("ia", "modelos: \(family) \(on ? "desligar" : "ligar")")
+        orderQueue.async { [weak self] in
+            let answer = AIHelper.models(set: family, on: !on)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.switching -= 1
+                switch answer {
+                case .success(let models):
+                    if self.switching == 0, var state = self.automation {
+                        state.models = models
+                        self.automation = state
+                    }
+                case .failure(let problem):
+                    Trace.log("ia", "modelos: \(family) recusado: \(problem.detail)")
+                    self.say("Não deu para \(on ? "desligar" : "ligar") o \(name): \(problem.detail)")
+                    self.look(force: true)
+                }
+            }
+        }
+    }
+
     /// The Jev's line as the core had it: none when there is no key, which
     /// takes the line off the footer.
     private func adoptJev(_ line: JevLine?) {
@@ -605,6 +638,9 @@ struct UsageFooter: View {
                     } else {
                         jevBlock(jev, now: now)
                     }
+                }
+                if monitor.helperAvailable, let models = monitor.automation?.models, !models.isEmpty {
+                    modelSwitches(models)
                 }
                 if monitor.helperAvailable, let automation = monitor.automation, !inRow(automation).isEmpty {
                     switches(automation)
@@ -975,6 +1011,57 @@ struct UsageFooter: View {
         .accessibilityLabel(which.title)
         .accessibilityValue(on ? "ligado" : "desligado")
         .accessibilityIdentifier("automation-\(which.rawValue)")
+    }
+
+    // MARK: - the models
+
+    /// "✳ Fable ⏻ Opus ⏻ Sonnet ⏻ Haiku ⏻": the Claude models the conversations may use, each on or off (pedido de
+    /// 02/12/2026). One row, as the switches below it, the names shrinking together in a narrow sidebar; folded or
+    /// not, the same.
+    private func modelSwitches(_ models: [ModelSwitch]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach([1.0, 0.9, 0.8, 0.7, 0.6], id: \.self) { escala in
+                HStack(spacing: 8) {
+                    claudeMark
+                    ForEach(models, id: \.family) { model in modelButton(model, escala: escala) }
+                    Spacer(minLength: 0)
+                }
+            }
+            HStack(spacing: 6) {
+                claudeMark
+                ForEach(models, id: \.family) { model in modelButton(model, escala: 0.6, cabe: false) }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.top, folded ? 2 : 0)
+    }
+
+    /// Claude's `✳`, as its accounts have it: whose models the row turns.
+    private var claudeMark: some View {
+        Text(BusyMark.glyph(of: "claude"))
+            .font(numbers)
+            .foregroundStyle(BusyMark.ink(of: "claude"))
+            .help("Modelos do Claude")
+            .accessibilityHidden(true)
+    }
+
+    private func modelButton(_ model: ModelSwitch, escala: Double, cabe: Bool = true) -> some View {
+        let fonte = GhosttyApp.shared.tabNameFont
+        return Toggle(isOn: Binding(get: { model.on }, set: { _ in monitor.toggleModel(model.family) })) {
+            Text(model.name)
+                .font(Font(fonte.withSize(fonte.pointSize * escala)))
+                .lineLimit(1)
+                .minimumScaleFactor(cabe ? 1 : 0.6)
+                .foregroundStyle(model.on ? UsageInk.inkResting : UsageInk.inkFaint)
+        }
+        .toggleStyle(BlueSwitch())
+        .fixedSize(horizontal: cabe, vertical: true)
+        .help(model.on
+            ? "\(model.name) ligado: a barra do Claude, o /model e o Jev podem escolhê-lo"
+            : "\(model.name) desligado: nem a barra do Claude, nem o /model, nem o Jev o escolhem")
+        .accessibilityLabel("Modelo \(model.name)")
+        .accessibilityValue(model.on ? "ligado" : "desligado")
+        .accessibilityIdentifier("model-\(model.family)")
     }
 
     // MARK: - the Jev's credit

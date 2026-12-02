@@ -27,6 +27,7 @@ import {
   provenKey,
   readAutomation,
   readJev,
+  readModels,
   readStoredLines,
   readSwitch,
   refusalText as refusal,
@@ -36,6 +37,7 @@ import {
   type Engine,
   type JevLine,
   type MenuRow,
+  type ModelSwitch,
   type ProgramKind,
   type TabAI,
   type UsageLine,
@@ -78,6 +80,8 @@ export const usageLines = signal<UsageLine[]>([]);
 export const jev = signal<JevLine | null>(readStoredJev());
 /** The Jev's, the Ponytail's and the PR-Agent's switches; null until the core has said. */
 export const automation = signal<Automation | null>(null);
+/** Claude's models, each on or off (`keep ia modelos`); null until the core has said, or without Claude Code here. */
+export const claudeModels = signal<ModelSwitch[] | null>(null);
 /** A round somebody asked for is running. */
 export const measuring = signal(false);
 /** What the footer has to say for a moment: a change the core refused. */
@@ -127,11 +131,19 @@ async function askJev(args: string[]): Promise<void> {
 /** Switches turned and not yet answered: a look at the files does not put back what they show meanwhile. */
 let turning = 0;
 
-/** The switches as the core finds them; a failure leaves them as they were. */
+/** The models' switches turned and not yet answered, as `turning`. */
+let turningModels = 0;
+
+/** The switches as the core finds them, the models' with them; a failure leaves them as they were. */
 async function askAutomation(): Promise<void> {
   try {
-    const next = readAutomation(await api.iaAsk(["ia", "automacao", "--json"]));
+    const answer = await api.iaAsk(["ia", "automacao", "--json"]);
+    const next = readAutomation(answer);
     if (next && turning === 0 && JSON.stringify(next) !== JSON.stringify(automation.value)) automation.value = next;
+    const models = answer.ok === true ? readModels(answer.modelos) : undefined;
+    if (models !== undefined && turningModels === 0 && JSON.stringify(models) !== JSON.stringify(claudeModels.value)) {
+      claudeModels.value = models;
+    }
   } catch {
     /* asked again at the next change of the files */
   }
@@ -159,6 +171,35 @@ export function toggleAutomation(which: AutomationSwitch): void {
       signature = null;
     } finally {
       turning -= 1;
+    }
+  })();
+}
+
+/**
+ * One of Claude's models, turned on or off: shown at once, written by the core into Claude Code's own list behind it.
+ * What it refuses (the last one on stays on) is taken back and said.
+ */
+export function toggleModel(family: string): void {
+  const now = claudeModels.value;
+  const item = now?.find((m) => m.family === family);
+  if (!now || !item) return;
+  const on = item.on;
+  claudeModels.value = now.map((m) => (m.family === family ? { ...m, on: !on } : m));
+  turningModels += 1;
+  noticeTicket += 1;
+  usageNotice.value = null;
+  void (async () => {
+    try {
+      const answer = await api.iaAsk(["ia", "modelos", family, on ? "desligar" : "ligar", "--json"]);
+      if (answer.ok !== true) throw new Error(refusal(answer, `${on ? "desligar" : "ligar"} o ${item.name}`));
+      const state = readModels(answer.modelos);
+      if (state && turningModels === 1) claudeModels.value = state;
+    } catch (error) {
+      sayInFooter(`Não deu para ${on ? "desligar" : "ligar"} o ${item.name}: ${error instanceof Error ? error.message : String(error)}`);
+      claudeModels.value = now;
+      signature = null;
+    } finally {
+      turningModels -= 1;
     }
   })();
 }

@@ -36,6 +36,7 @@ import {
 } from "../ia";
 import {
   automation,
+  claudeModels,
   footerFolded,
   iaAvailable,
   jev,
@@ -47,6 +48,7 @@ import {
   selectedAccount,
   toggleAutomation,
   toggleFooter,
+  toggleModel,
   usageClock,
   usageLines,
   usageNotice,
@@ -342,8 +344,8 @@ function JevSwitch() {
 }
 
 /** One switch: the name, and a track whose knob sits right when it is on. */
-function Switch(props: { which: AutomationSwitch; title: string; on: boolean; help: string }) {
-  const { which, title, on, help } = props;
+function Switch(props: { id: string; title: string; on: boolean; help: string; onToggle: () => void }) {
+  const { id, title, on, help, onToggle } = props;
   return (
     <button
       class={`usage-switch ${on ? "on" : ""}`}
@@ -351,8 +353,8 @@ function Switch(props: { which: AutomationSwitch; title: string; on: boolean; he
       aria-checked={on}
       aria-label={title}
       title={help}
-      data-switch={which}
-      onClick={() => toggleAutomation(which)}
+      data-switch={id}
+      onClick={onToggle}
     >
       <span class="usage-switch-name">{title}</span>
       <span class="usage-switch-track">
@@ -377,10 +379,10 @@ function Switches() {
   if (!state || (!jevHere && state.ponytail === null && state["pr-agent"] === null)) return null;
   return (
     <div class="usage-switches">
-      {jevHere && <Switch which="jev" title="Jev" on={state.jev!} help={JEV_HELP(state.jev!)} />}
+      {jevHere && <Switch {...automationSwitch("jev")} title="Jev" on={state.jev!} help={JEV_HELP(state.jev!)} />}
       {state.ponytail !== null && (
         <Switch
-          which="ponytail"
+          {...automationSwitch("ponytail")}
           title="Ponytail"
           on={state.ponytail}
           help={
@@ -392,7 +394,7 @@ function Switches() {
       )}
       {state["pr-agent"] !== null && (
         <Switch
-          which="pr-agent"
+          {...automationSwitch("pr-agent")}
           title={AUTOMATION_TITLES["pr-agent"]}
           on={state["pr-agent"]}
           help={
@@ -402,6 +404,40 @@ function Switches() {
           }
         />
       )}
+    </div>
+  );
+}
+
+/** What a switch of the row below the models needs to turn. */
+function automationSwitch(which: AutomationSwitch): { id: string; onToggle: () => void } {
+  return { id: which, onToggle: () => toggleAutomation(which) };
+}
+
+/**
+ * "✳ Fable ⏻ Opus ⏻ Sonnet ⏻ Haiku ⏻": the Claude models the conversations may use, each on or off (pedido de
+ * 02/12/2026) — the macOS footer's `modelSwitches`. Off, neither the bar's menu, nor Claude Code's `/model`, nor the
+ * Jev chooses it; one stays on. One row, as the switches below it, folded or not.
+ */
+function ModelSwitches() {
+  const models = claudeModels.value;
+  if (!models || models.length === 0) return null;
+  return (
+    <div class="usage-switches" role="group" aria-label="Modelos do Claude">
+      <EngineMark engine="claude" />
+      {models.map((m) => (
+        <Switch
+          key={m.family}
+          id={`model-${m.family}`}
+          title={m.name}
+          on={m.on}
+          help={
+            m.on
+              ? `${m.name} ligado: a barra do Claude, o /model e o Jev podem escolhê-lo`
+              : `${m.name} desligado: nem a barra do Claude, nem o /model, nem o Jev o escolhem`
+          }
+          onToggle={() => toggleModel(m.family)}
+        />
+      ))}
     </div>
   );
 }
@@ -459,6 +495,7 @@ export function UsageFooter() {
         )}
         {jev.value &&
           (folded ? <JevCompact line={jev.value} nowMs={nowMs} /> : <JevBlock line={jev.value} nowMs={nowMs} />)}
+        <ModelSwitches />
         <Switches />
       </div>
     </section>

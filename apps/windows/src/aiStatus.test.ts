@@ -437,15 +437,29 @@ describe("the menus", () => {
 
   it("Claude Code's models go through its /model list, but the 1M Opus by its id with the default put back", () => {
     const choices = modelChoices(claude);
-    expect(choices.map((c) => c.label)).toEqual(["Fable 5.1", "Opus 5.5", "Opus 5.5 (1M)", "Sonnet 5.5", "Haiku 5.5"]);
+    expect(choices.map((c) => c.label)).toEqual(["Fable 5.2", "Opus 5.5", "Opus 5.5 (1M)", "Sonnet 5.5", "Haiku 5.5"]);
     expect(actions(choices)).toEqual<BarAction[]>([
-      { kind: "claudeModel", label: "Fable 5.1" },
+      { kind: "claudeModel", label: "Fable 5.2" },
       { kind: "claudeModel", label: "Opus 5.5" },
       { kind: "type", command: "/model claude-opus-5-5[1m]", keepDefaults: true },
       { kind: "claudeModel", label: "Sonnet 5.5" },
       { kind: "claudeModel", label: "Haiku 5.5" },
     ]);
     expect(marked(choices)).toEqual(["Opus 5.5 (1M)"]);
+  });
+
+  it("Claude Code's models are only the ones on in the footer (keep ia modelos)", () => {
+    const switches = [
+      { family: "fable", name: "Fable", on: false },
+      { family: "opus", name: "Opus", on: true },
+      { family: "sonnet", name: "Sonnet", on: false },
+      { family: "haiku", name: "Haiku", on: true },
+    ];
+    expect(modelChoices(claude, [], switches).map((c) => c.label)).toEqual(["Opus 5.5", "Opus 5.5 (1M)", "Haiku 5.5"]);
+    // Without the core's switches (Claude Code never ran here, an older core): all of them.
+    expect(modelChoices(claude, [], null)).toHaveLength(5);
+    // Codex's models are not Claude's to filter.
+    expect(modelChoices(codex, models, switches).map((c) => c.label)).toEqual(models.map((m) => m.name));
   });
 
   it("no effort is marked when the model has none", () => {

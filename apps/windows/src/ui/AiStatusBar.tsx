@@ -20,7 +20,7 @@ import {
 } from "../aiStatus";
 import { filesOpen, toggleFiles } from "../chatFiles";
 import { OPENROUTER_CREDITS_URL, money } from "../ia";
-import { jev } from "../iaStore";
+import { claudeModels, jev } from "../iaStore";
 import { openUrl } from "../api";
 import { viewKey } from "../terminals";
 import { codexModels, focusPane, picking, runChoice } from "../store";
@@ -81,7 +81,7 @@ export function AiStatusBar(props: { workspace: string; root: number; pane: numb
         data-chip="model"
         title={`Modelo: ${status.modelId}. Clique para trocar.`}
         onMouseDown={keepFocus}
-        onClick={(e) => open(e, modelChoices(status, models))}
+        onClick={(e) => open(e, modelChoices(status, models, claudeModels.value))}
       >
         {status.modelName} ▾
       </button>
