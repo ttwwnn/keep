@@ -492,6 +492,20 @@ async fn codex_chat(thread: String) -> Answer<Option<(String, String)>> {
         .map_err(|e| e.to_string())
 }
 
+/// The folders of the files of the Codex conversation its status line names: where a bare file name Codex printed is
+/// looked for (links.ts). Empty while Codex has not named the conversation.
+#[tauri::command]
+async fn codex_folders(readers: State<'_, chat_files::Readers>, thread: String) -> Answer<Vec<String>> {
+    let found = tauri::async_runtime::spawn_blocking(move || chat_files::codex_source(&thread, &chat_files::codex_home()))
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some((transcript, session)) = found else { return Ok(Vec::new()) };
+    let reader = readers.reader(&transcript, &session);
+    tauri::async_runtime::spawn_blocking(move || reader.lock().unwrap_or_else(|e| e.into_inner()).folders())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// For each group of spellings of one path the terminal printed, the first
 /// that exists; see `links`.
 #[tauri::command]
@@ -681,6 +695,7 @@ pub fn run() {
             find_paths,
             chat_files,
             codex_chat,
+            codex_folders,
             clipboard::clipboard_files,
             open_path,
             reveal_path,

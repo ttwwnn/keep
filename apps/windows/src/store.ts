@@ -809,6 +809,23 @@ interface BarInput {
   activity: ClaudeActivity | undefined;
 }
 
+/**
+ * The folders of the files of each pane's Codex conversation (`codex_folders`), for a bare file name Codex prints: asked
+ * again at most every ten seconds while the pane shows the conversation's name.
+ */
+const codexFolders = new Map<string, { thread: string; at: number; folders: string[] }>();
+function noteCodexFolders(key: string, thread: string): void {
+  const known = codexFolders.get(key);
+  if (known && known.thread === thread && Date.now() - known.at < 10_000) return;
+  codexFolders.set(key, { thread, at: Date.now(), folders: known?.thread === thread ? known.folders : [] });
+  void api
+    .codexFolders(thread)
+    .then((folders) => {
+      if (codexFolders.get(key)?.thread === thread) codexFolders.set(key, { thread, at: Date.now(), folders });
+    })
+    .catch(() => undefined);
+}
+
 let readingBars = false;
 
 /**
@@ -840,11 +857,14 @@ async function readBars(inputs: BarInput[]): Promise<void> {
       } else {
         const before = previous.get(input.key);
         // By its name on screen, which the cache knows as well as the slug, and which reads the same without it.
-        const kept = before?.program === "codex" ? { model: before.modelName, effort: before.effort } : null;
+        // The conversation's name goes with them: with the footer out of sight, the files panel keeps its conversation.
+        const kept = before?.program === "codex" ? { model: before.modelName, effort: before.effort, thread: before.thread } : null;
         status = codexStatus(input.screen, input.activity, kept, codexModels.value);
+        if (status?.thread) noteCodexFolders(input.key, status.thread);
       }
       if (status) next.set(input.key, status);
     }
+    for (const key of codexFolders.keys()) if (!next.has(key)) codexFolders.delete(key);
     const same = next.size === previous.size && [...next].every(([k, v]) => sameStatus(previous.get(k), v));
     if (!same) statuses.value = next;
   } finally {
@@ -1677,6 +1697,7 @@ export async function start(options: StartOptions): Promise<api.WindowBoot> {
         if (tab) focusPane(view.workspace, tab.root.id, view.tab);
       },
       cwd: (view) => workspaces.value.find((w) => w.name === view.workspace)?.tabs.find((t) => t.id === view.tab)?.cwd ?? "",
+      folders: (view) => codexFolders.get(view.key)?.folders ?? [],
       command: (view) => workspaces.value.find((w) => w.name === view.workspace)?.tabs.find((t) => t.id === view.tab)?.command ?? "",
       home: () => info.value?.home ?? "",
       say: (message) => say(message),

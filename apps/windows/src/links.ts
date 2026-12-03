@@ -34,6 +34,8 @@ export interface LinkEnv {
   /** Where the pane's program works; empty when unknown. */
   cwd(): string;
   home(): string;
+  /** Other folders a bare file name may be in: those of the files of the pane's Codex conversation. */
+  folders?(): string[];
   /** A quiet line for the person. */
   say(message: string): void;
 }
@@ -305,7 +307,7 @@ export function installLinks(term: Terminal, host: HTMLElement, env: LinkEnv): L
       }
 
       const here = where();
-      const tokens = pathTokens(texts, row, here, foldersNear(buffer, y - 1, here));
+      const tokens = pathTokens(texts, row, here, [...foldersNear(buffer, y - 1, here), ...(env.folders?.() ?? [])]);
       if (tokens.length === 0) return callback(links.length > 0 ? links : undefined);
       void resolveTokens(tokens).then((found) => {
         for (const f of found) {
@@ -359,7 +361,7 @@ export function installLinks(term: Terminal, host: HTMLElement, env: LinkEnv): L
         ];
       }
       const here = where();
-      const token = tokenAt(texts, row, index, here, foldersNear(term.buffer.active, at.y, here));
+      const token = tokenAt(texts, row, index, here, [...foldersNear(term.buffer.active, at.y, here), ...(env.folders?.() ?? [])]);
       if (!token) return [];
       const [found] = await resolveTokens([token]);
       if (!found) return [];

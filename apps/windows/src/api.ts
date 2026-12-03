@@ -299,6 +299,8 @@ export interface ChatFiles {
 export const chatFiles = (transcript: string, session: string) => invoke<ChatFiles>("chat_files", { transcript, session });
 /** The rollout and the id of the Codex conversation its status line calls `thread`; null while Codex has not named it. */
 export const codexChat = (thread: string) => invoke<[string, string] | null>("codex_chat", { thread });
+/** The folders of that conversation's files: where a bare file name Codex printed is looked for (links.ts). */
+export const codexFolders = (thread: string) => invoke<string[]>("codex_folders", { thread });
 /** Open a file with what the system opens it with, a folder in the file manager. */
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 /** Show a file in the file manager, selected. */
