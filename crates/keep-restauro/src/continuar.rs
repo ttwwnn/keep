@@ -511,8 +511,11 @@ fn cota_livre(pid: Option<u32>, erro: Option<&Erro>) -> (bool, String) {
             return (false, espera);
         }
     }
+    // A folga para o modelo da conversa: numa conta só com o Fable ligado, a conversa no Fable segue a chavinha dele, e
+    // não a geral desligada (que a fazia parecer cheia para sempre).
+    let fable = pid.is_some_and(keep_ia::abas::no_fable);
     match da_aba {
-        Some(l) if l.disponivel() => (true, "a conta da aba tem folga".into()),
+        Some(l) if l.disponivel_para(crate::agora_ms() as f64 / 1000.0, fable) => (true, "a conta da aba tem folga".into()),
         Some(_) => (false, "a conta da aba segue no limite".into()),
         None => (false, "não sei qual conta a aba usa".into()),
     }
