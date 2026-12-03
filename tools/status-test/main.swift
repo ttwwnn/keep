@@ -144,6 +144,8 @@ check("Codex: the effort under the prompt", codexSaid?.effort, "max")
 check("Codex: a hint is an empty prompt", CodexStatusReader.promptIsEmpty(onScreen: codexIdle), true)
 // Codex 0.173 (tela real de 02/12/2026): o nome da conversa depois da pasta.
 check("Codex: no name for the conversation yet", codexSaid?.thread, nil)
+check("Codex: an older footer, with the context before the folder, names no conversation",
+      CodexStatusReader.read(onScreen: "› \n  gpt-5.1-codex-max xhigh · 80% left · ~/proj\n")?.thread, nil)
 check("Codex: the conversation's name after the folder",
       CodexStatusReader.read(onScreen: "› Ask Codex to do anything\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre MacLag\n  ← for agents · ? for shortcuts\n")?.thread,
       "Recupere a conversa sobre MacLag")

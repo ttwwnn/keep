@@ -44,6 +44,8 @@ export interface AiStatus {
   hasDraft: boolean;
   /** Claude Code's conversation, as its status line names it: what the files panel reads (chatFiles.ts). */
   conversation?: Conversation | null;
+  /** Codex's name for the conversation, off its status line: what finds its rollout for the files panel (`codex_chat`). */
+  thread?: string | null;
 }
 
 /** A Claude Code conversation: its transcript (`transcript_path`) and its id (`session_id`). */
@@ -221,6 +223,8 @@ const isCodexPrompt = (line: string) => (line.startsWith("›") || line.startsWi
 export interface CodexSaid {
   model: string;
   effort: string | null;
+  /** The conversation's name, which Codex 0.173 writes after the folder (`GPT-6-Astra xhigh · ~ · Recupere a conversa`); null before it names it. */
+  thread?: string | null;
 }
 
 function codexMatch(m: RegExpExecArray | null): CodexSaid | null {
@@ -240,7 +244,13 @@ export function readCodexModel(screen: string): CodexSaid | null {
   if (prompt >= 0) {
     for (const line of lines.slice(prompt + 1)) {
       const said = codexMatch(CODEX_FOOTER.exec(line)) ?? codexMatch(CODEX_FOOTER_PLAIN.exec(line));
-      if (said) return said;
+      if (said) {
+        // What comes after the folder is the conversation's name; before it, the model and what is left of the context.
+        const parts = line.split(" · ");
+        const folder = parts.findIndex((part, i) => i > 0 && /^(?:~|\/|[A-Za-z]:[\\/])/.test(part));
+        const thread = folder >= 0 ? parts.slice(folder + 1).join(" · ") : "";
+        return thread ? { ...said, thread } : said;
+      }
     }
   }
   const history = prompt >= 0 ? lines.slice(0, prompt) : lines;
@@ -333,6 +343,7 @@ export function codexStatus(
     agents: null,
     canType: activity === "done" && codexPromptIsEmpty(screen),
     hasDraft: false,
+    ...(said.thread ? { thread: said.thread } : {}),
   };
 }
 
@@ -348,7 +359,8 @@ export function sameStatus(a: AiStatus | undefined, b: AiStatus | undefined): bo
     a.canType === b.canType &&
     a.hasDraft === b.hasDraft &&
     a.conversation?.transcript === b.conversation?.transcript &&
-    a.conversation?.session === b.conversation?.session
+    a.conversation?.session === b.conversation?.session &&
+    (a.thread ?? null) === (b.thread ?? null)
   );
 }
 

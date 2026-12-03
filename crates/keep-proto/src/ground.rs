@@ -3,9 +3,9 @@
 //! Keep's theme draws the person's messages on colour 8 of the palette (lime in Keep Escuro): it is what Claude Code
 //! paints them with. Codex paints its own with a colour it makes up, the terminal's background with 16% of white
 //! over it (0.173, read off a real conversation on 02/12/2026: `48;2;71;72;72` on Keep Escuro's `#242626`), as a
-//! true colour no theme reaches, and on a dark ground it is hard to tell from the ground. So the client, which
-//! every byte of the tab goes through on its way to the surface, sets colour 8 where Codex set that ground. Only
-//! that colour, which nothing else works out; the rest of the stream goes by as it came.
+//! true colour no theme reaches, and on a dark ground it is hard to tell from the ground. So whoever hands the
+//! tab's bytes to the surface (the `keep` client on macOS, the app's session on Windows) sets colour 8 where Codex
+//! set that ground. Only that colour, which nothing else works out; the rest of the stream goes by as it came.
 //!
 //! shortcut: dark grounds only, and Codex's 16%. On a light ground, or when Codex changes its share, the messages
 //! keep the colour Codex gives them: look here when the lime is gone from a Codex tab.
@@ -69,7 +69,7 @@ impl<W: Write> Write for Recolour<W> {
 }
 
 /// `buf`, after what was `held`, into `out` with the target ground replaced; a sequence left open goes to `held`.
-fn recolour(held: &mut Vec<u8>, target: [u8; 3], buf: &[u8], out: &mut Vec<u8>) {
+pub fn recolour(held: &mut Vec<u8>, target: [u8; 3], buf: &[u8], out: &mut Vec<u8>) {
     let mut data = std::mem::take(held);
     data.extend_from_slice(buf);
     let mut i = 0;

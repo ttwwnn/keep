@@ -2,7 +2,7 @@
 // palette the window and the terminal wear for each.
 import { beforeAll, describe, expect, it } from "vitest";
 import { contrast, isDark, parseHex } from "./color";
-import { paletteOf, resolvePalette } from "./theme";
+import { groundOf, paletteOf, resolvePalette } from "./theme";
 import { isSingleTheme, listThemes, loadThemes, themeColors, themeFor } from "./themes";
 import { packTheme, parseGhosttyTheme, unpackTheme } from "./themes/ghostty";
 
@@ -31,6 +31,15 @@ cursor-text = #1e1e2e
 selection-background = #f5e0dc
 selection-foreground = #1e1e2e
 `;
+
+describe("the theme's ground for the app's session", () => {
+  it("is the background as rrggbb, an alpha left out; nothing for what is not a hex colour", () => {
+    expect(groundOf("#242626")).toBe("242626");
+    expect(groundOf("#FFFFFFcc")).toBe("ffffff");
+    expect(groundOf("rgb(0,0,0)")).toBeNull();
+    expect(groundOf(undefined)).toBeNull();
+  });
+});
 
 describe("a Ghostty theme file", () => {
   it("is read for its colours", () => {

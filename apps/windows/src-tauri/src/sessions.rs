@@ -50,6 +50,14 @@ fn frame(kind: u8, payload: &[u8]) -> InvokeResponseBody {
     InvokeResponseBody::Raw(out)
 }
 
+/// What the tab wrote, with the ground Codex gives the person's messages turned into the theme's colour 8.
+fn tint(target: Option<[u8; 3]>, held: &mut Vec<u8>, data: Vec<u8>) -> Vec<u8> {
+    let Some(target) = target else { return data };
+    let mut out = Vec::with_capacity(data.len());
+    keep_proto::ground::recolour(held, target, &data, &mut out);
+    out
+}
+
 impl Sessions {
     /// Attach to a tab and start forwarding what it writes. Returns the
     /// handle the page uses for input, size and detaching.
@@ -60,6 +68,7 @@ impl Sessions {
         tab: u32,
         cols: u16,
         rows: u16,
+        ground: Option<String>,
         channel: Channel<InvokeResponseBody>,
     ) -> Result<u64> {
         let mut sock = Stream::connect(crate::daemon::address()).context("conectar ao keepd")?;
@@ -75,11 +84,19 @@ impl Sessions {
             .name(format!("keep-tab-{id}"))
             .spawn(move || {
                 let mut reader = reader;
+                // The person's messages in a Codex conversation, on the theme's colour for them: worked out from the
+                // theme's background the page gave (`keep_proto::ground`). None: the stream goes by untouched.
+                let target = ground.as_deref().and_then(keep_proto::ground::parse).and_then(keep_proto::ground::codex_person);
+                let mut held = Vec::new();
                 loop {
                     let message = match ServerMsg::read(&mut reader) {
                         Ok(Some(ServerMsg::Attached { tab })) => frame(kind::ATTACHED, &tab.to_le_bytes()),
-                        Ok(Some(ServerMsg::Repaint(data))) => frame(kind::REPAINT, &data),
-                        Ok(Some(ServerMsg::Output(data))) => frame(kind::OUTPUT, &data),
+                        Ok(Some(ServerMsg::Repaint(data))) => {
+                            // The whole screen again: what an earlier write left open went with the old one.
+                            held.clear();
+                            frame(kind::REPAINT, &tint(target, &mut held, data))
+                        }
+                        Ok(Some(ServerMsg::Output(data))) => frame(kind::OUTPUT, &tint(target, &mut held, data)),
                         Ok(Some(ServerMsg::Ended)) => {
                             let _ = channel.send(frame(kind::ENDED, &[]));
                             break;

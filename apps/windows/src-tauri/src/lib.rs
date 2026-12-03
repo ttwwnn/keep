@@ -222,9 +222,10 @@ fn attach(
     tab: u32,
     cols: u16,
     rows: u16,
+    ground: Option<String>,
     channel: Channel<InvokeResponseBody>,
 ) -> Answer<u64> {
-    sessions.inner().attach(window.label().to_string(), workspace, tab, cols, rows, channel).map_err(text)
+    sessions.inner().attach(window.label().to_string(), workspace, tab, cols, rows, ground, channel).map_err(text)
 }
 
 #[tauri::command]
@@ -482,6 +483,15 @@ async fn chat_files(
         .map_err(|e| e.to_string())
 }
 
+/// The rollout and the id of the Codex conversation its status line names, for the files panel: found once by the
+/// page, then read by `chat_files` like a Claude Code transcript (`chat_files::codex_source`).
+#[tauri::command]
+async fn codex_chat(thread: String) -> Answer<Option<(String, String)>> {
+    tauri::async_runtime::spawn_blocking(move || chat_files::codex_source(&thread, &chat_files::codex_home()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// For each group of spellings of one path the terminal printed, the first
 /// that exists; see `links`.
 #[tauri::command]
@@ -670,6 +680,7 @@ pub fn run() {
             path_exists,
             find_paths,
             chat_files,
+            codex_chat,
             clipboard::clipboard_files,
             open_path,
             reveal_path,
