@@ -265,6 +265,14 @@ fn frase_de_limite(t: &str) -> bool {
 /// Se a fala é a parada no limite de uso. Vale primeiro o que o serviço disse
 /// (a recusa de uma janela da conta, gravada junto da fala), depois a frase
 /// das versões antigas ("You've hit your session limit · resets 5:10pm").
+/// A fala sintética de quando o Claude Code para pedindo créditos para o modelo, sem enviar o pedido
+/// (`consent_unanswered`: a pergunta dos créditos ficou sem resposta; `model_requires_usage_credits`: o serviço
+/// recusou). Numa conta com o Fable em dia é a trava de créditos que o processo guardou de antes
+/// (`quente::vai_ao_fable`): só um processo novo a desfaz.
+pub fn pediu_creditos(d: &Value) -> bool {
+    matches!(d.get("apiError").and_then(Value::as_str), Some("consent_unanswered" | "model_requires_usage_credits"))
+}
+
 pub fn parada_no_limite(d: &Value) -> Option<ParadaNoLimite> {
     if d.get("type").and_then(Value::as_str) != Some("assistant")
         || d.get("error").and_then(Value::as_str) != Some("rate_limit")

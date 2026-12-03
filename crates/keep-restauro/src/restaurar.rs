@@ -427,6 +427,7 @@ mod testes {
             roda: true,
             weekly_cap: None,
             off: false,
+            fable_off: false,
         }
     }
 

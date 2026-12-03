@@ -96,8 +96,14 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   num processo novo; a troca a quente muda a credencial por baixo e a trava fica. Em 02/12/2026 a aba nascida numa
   conta no limite e levada a uma conta Max só com o Fable parava em "Fable 5.2 now requires usage credits"
   (`consent_unanswered`), sem enviar o pedido. Vale para a conversa já no Fable e para a conta de destino só com o
-  Fable ligado; as outras trocas seguem a quente. A trava ligada na própria conta (o limite dela e, depois, o
-  Fable) não tem troca que a desfaça: só sair do Claude e retomar a conversa.
+  Fable ligado; as outras trocas seguem a quente.
+- A trava ligada sem troca nenhuma (a conta bateu o limite, o limite voltou, e depois a conversa foi ao Fable) é
+  desfeita pela sincronização (0.3.107): a conversa do Claude no Fable cuja última fala é a parada nos créditos
+  (`apiError` `consent_unanswered` ou `model_requires_usage_credits`, `sessoes::pediu_creditos`), deste processo,
+  numa conta com o Fable ligado e a barra do Fable abaixo de 100%, é reaberta na mesma conta (`Pedido.reabrir`,
+  uma por rodada, sem esperar o cache; recusada, tenta de novo em um minuto). Reaberta, a parada passa a ser de
+  antes do processo e não conta mais; o `keep continuar` manda então o "continue" (`Tipo::Creditos`, com a porta
+  na reabertura). Com o Fable da conta no limite ou desligado, a parada é de verdade e nada reabre.
 - Onde ficam (0.3.103, pedido: "a chave de ligar todos os modelos deve estar alinhada com o consumo de todos os
   modelos e não no nome da conta"): no rodapé aberto, a chavinha geral fica na linha da barra semanal de todos os
   modelos (a `7d`; sem ela, a primeira que não é a do Fable), e a do Fable na da barra do Fable, na mesma coluna; as

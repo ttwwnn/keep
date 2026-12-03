@@ -66,6 +66,8 @@ const CONFIRMA: Duration = Duration::from_secs(30);
 
 pub const MSG_LOGIN: &str = "continue: o login caiu e já voltou sozinho; siga exatamente de onde parou.";
 pub const MSG_REDE: &str = "continue: a conexão com a API caiu e já voltou; siga exatamente de onde parou.";
+pub const MSG_CREDITOS: &str =
+    "continue: o Claude Code tinha guardado um aviso de créditos que não era desta conta e a conversa foi reaberta; siga exatamente de onde parou.";
 pub const MSG_LIMITE: &str =
     "continue: o limite de uso já liberou (ou a conta com folga está ativa); siga exatamente de onde parou.";
 
@@ -101,6 +103,9 @@ pub enum Tipo {
     Login,
     Rede,
     Limite,
+    /// A trava de créditos que o Claude Code guardou de antes: o `keep ia sincronizar` reabre a conversa, e daqui sai
+    /// o "continue".
+    Creditos,
 }
 
 impl Tipo {
@@ -109,6 +114,7 @@ impl Tipo {
             Tipo::Login => MSG_LOGIN,
             Tipo::Rede => MSG_REDE,
             Tipo::Limite => MSG_LIMITE,
+            Tipo::Creditos => MSG_CREDITOS,
         }
     }
     fn nome(self) -> &'static str {
@@ -116,6 +122,7 @@ impl Tipo {
             Tipo::Login => "o login",
             Tipo::Rede => "a rede",
             Tipo::Limite => "o limite de uso",
+            Tipo::Creditos => "a reabertura da conversa",
         }
     }
 }
@@ -151,10 +158,12 @@ pub fn avaliar(caminho: &Path, inicio_ms: u64) -> Result<Erro, String> {
     let msg = texto(&d);
     let erro = d.get("error").and_then(Value::as_str).unwrap_or("");
     let tipo_fala = d.get("type").and_then(Value::as_str).unwrap_or("");
-    if tipo_fala != "assistant" || !matches!(erro, "authentication_failed" | "server_error" | "rate_limit") {
+    let creditos = tipo_fala == "assistant" && keep_ia::sessoes::pediu_creditos(&d);
+    if !creditos && (tipo_fala != "assistant" || !matches!(erro, "authentication_failed" | "server_error" | "rate_limit")) {
         return Err(format!("última fala: {tipo_fala}{}", if erro.is_empty() { String::new() } else { format!(" ({erro})") }));
     }
     let tipo = match erro {
+        _ if creditos => Tipo::Creditos,
         "server_error" if erro_de_trava(&msg) => Tipo::Login,
         "server_error" if erro_de_rede(&msg) => Tipo::Rede,
         "server_error" => return Err(format!("erro de servidor desconhecido ({:?})", corta(&msg, 50))),
@@ -458,6 +467,15 @@ fn rede_de_volta() -> (bool, String) {
 ///   medição pode ter até 5 min e ainda dizer folga). Num armazém de aba, é a parada de quando a conta dele já
 ///   valia no Claude. Sem armazém (o login global, que muda de conta por fora), é a que tem o recomeço medido da
 ///   conta de agora (`casa_com_a_conta`: a janela e o recomeço ditos); sem casar, quem decide é a medição.
+/// A parada nos créditos só passa num processo novo: a porta abre quando a conversa foi reaberta depois dela
+/// (`keep ia sincronizar`, com o Fable da conta em dia). No processo que parou, o "continue" pararia igual.
+fn porta_dos_creditos(nasceu_ms: Option<u64>, erro_ms: u64) -> (bool, String) {
+    match nasceu_ms {
+        Some(nasceu) if nasceu > erro_ms => (true, "a conversa foi reaberta".into()),
+        _ => (false, "a conversa ainda não foi reaberta".into()),
+    }
+}
+
 fn porta_do_limite(vale_em: Option<u64>, erro: &Erro, casa_com_a_conta: impl Fn(&str, f64) -> bool, agora: u64) -> Option<String> {
     if let Some(falta) = vale_em.and_then(|v| v.checked_sub(agora)).filter(|f| *f > 0) {
         return Some(format!("a conta nova da aba vale no Claude em {} s", falta.div_ceil(1000)));
@@ -695,7 +713,7 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
         // A porta do limite é de cada conversa (o processo e a parada dele); a do login, de cada armazém; a da rede, uma.
         let chave = (erro.tipo, match erro.tipo {
             Tipo::Rede => None,
-            Tipo::Limite => Some(format!("pid:{}", c.pid)),
+            Tipo::Limite | Tipo::Creditos => Some(format!("pid:{}", c.pid)),
             Tipo::Login => fixa.clone(),
         });
         let (boa, porque) = portas
@@ -709,6 +727,7 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
                 },
                 Tipo::Rede => rede_de_volta(),
                 Tipo::Limite => cota_livre(Some(c.pid), Some(&erro)),
+                Tipo::Creditos => porta_dos_creditos(keep_ia::processos::inicio_ms(c.pid), erro.quando_ms),
             })
             .clone();
         if !boa {
@@ -906,6 +925,24 @@ mod testes {
         assert!(avaliar(chave.path(), 0).is_err());
         let seguiu = transcrito_com(&[erro("authentication_failed", "Not logged in", "2026-10-13T01:00:00Z"), json!({ "type": "continued-in" })]);
         assert!(avaliar(seguiu.path(), 0).is_err());
+    }
+
+    #[test]
+    fn a_parada_nos_creditos_continua_so_depois_da_reabertura() {
+        // Como o Claude Code 2.1.335 a grava: sem `error`, só o `apiError` (02/12/2026).
+        let mut parada = fala("assistant", "Claude stopped here because Fable 5.2 now requires usage credits. Switch models with /model, or send a message to choose again.", "2026-12-03T01:15:38.999Z");
+        parada["apiError"] = json!("consent_unanswered");
+        let t = transcrito_com(&[parada]);
+        let erro = avaliar(t.path(), 0).unwrap();
+        assert_eq!(erro.tipo, Tipo::Creditos);
+        assert!(erro.tipo.mensagem().starts_with("continue: "));
+        // No processo que parou, o "continue" pararia igual: só depois que a conversa reabre.
+        assert!(!porta_dos_creditos(Some(erro.quando_ms - 1), erro.quando_ms).0);
+        assert!(porta_dos_creditos(Some(erro.quando_ms + 1), erro.quando_ms).0);
+        assert!(!porta_dos_creditos(None, erro.quando_ms).0);
+        // E a tela segura reconhece o erro à vista pelo começo da frase.
+        let tela = ler_tela("⏺ Claude stopped here because Fable 5.2 now requires usage credits.\n──────────────\n❯ \n──────────────\n  ⏵⏵ bypass permissions on\n");
+        assert!(tela_segura(&tela, &erro).0, "{:?}", tela_segura(&tela, &erro));
     }
 
     #[test]
