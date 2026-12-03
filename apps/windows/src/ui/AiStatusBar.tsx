@@ -135,7 +135,7 @@ export function AiStatusBar(props: { workspace: string; root: number; pane: numb
           </button>
         </>
       )}
-      {status.program === "claude" && (
+      {
         <button
           class={`ai-files ${filesOpen.value ? "on" : ""}`}
           data-chip="files"
@@ -152,7 +152,7 @@ export function AiStatusBar(props: { workspace: string; root: number; pane: numb
           <icon.Sidebar />
           Arquivos
         </button>
-      )}
+      }
     </div>
   );
 }

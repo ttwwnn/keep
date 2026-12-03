@@ -4,8 +4,6 @@ mod attach;
 #[cfg(windows)]
 mod console;
 #[cfg(unix)]
-mod ground;
-#[cfg(unix)]
 mod keeper;
 mod picker;
 

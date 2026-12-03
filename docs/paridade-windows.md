@@ -709,12 +709,14 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
 - [x] 0.3.92: a barra lateral não estreita a ponto de cortar o nome de um workspace ou a linha de uma conta do rodapé
   (`wholeRowsWidth` em `Sidebar.tsx`: cópia da linha com cada parte inteira, `.measure-whole`), até a largura máxima.
   Compilado; não visto no app do Windows.
-- [ ] 0.3.105: o painel de Arquivos e o clique no nome de arquivo nas conversas do Codex. No Mac o leitor acha a
-  conversa pelo nome que o Codex 0.173 escreve na linha de status (`CodexStatusReader`, `thread`), pelo
-  `session_index.jsonl` dele, e lê o rollout (`ChatFilesReader.codexSource`, `takeCodex`: `UserMessage`,
-  `AgentMessage` com os links Markdown, `FileChange`, `CommandExecution`); as pastas dos arquivos da conversa servem
-  ao clique num nome solto (`codexFolders`). Falta no Windows: `chat_files.rs`, `chatFiles.ts` e a barra.
-- [ ] 0.3.106: as mensagens da pessoa numa conversa do Codex no verde-limão do tema (cor 8). No Mac o cliente troca,
-  a caminho da superfície, o fundo que o Codex 0.173 dá a elas (o fundo do terminal com 16% de branco) pela cor 8
-  (`crates/keep/src/ground.rs`, opção `ground=` do arquivo de anexo). Falta no Windows passar o fundo do tema ao
-  cliente. O botão "Arquivos" da barra passou a aparecer também nas abas do Codex (no Mac; ver 0.3.105).
+- [~] 0.3.105 e 0.3.106, feitos na 0.3.109 sem um Windows (vitest, `cargo test` do app no Mac):
+  - o painel de Arquivos nas conversas do Codex: o botão "Arquivos" da barra aparece também no Codex
+    (`AiStatusBar.tsx`); a conversa é achada pelo nome que o Codex 0.173 escreve na linha de status depois da pasta
+    (`readCodexModel`, `thread` em `aiStatus.ts`) e pelo `session_index.jsonl` dele (`chat_files::codex_source`,
+    comando `codex_chat`, perguntado de novo a cada 5 s enquanto a conversa não tem nome); o rollout é lido pelo
+    mesmo leitor (`take_codex`: `UserMessage`, `AgentMessage` com os links Markdown, `FileChange`,
+    `CommandExecution`). Não visto no app do Windows.
+  - as mensagens da pessoa numa conversa do Codex na cor 8 do tema (verde-limão no Keep Escuro): o filtro passou
+    para `keep-proto` (`ground.rs`), e a sessão do app o aplica ao que a aba escreve (`sessions.rs`, `tint`), com
+    o fundo do tema que a página dá ao anexar (`groundOf` em `theme.ts`). Não visto no app do Windows.
+  - Falta: o clique num nome de arquivo solto que o Codex imprime (no Mac, `ChatFilesReader.codexFolders`).

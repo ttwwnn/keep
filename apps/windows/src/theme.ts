@@ -84,6 +84,15 @@ function around(terminal: ITheme & { background: string; foreground: string }): 
 /** The person's messages in Keep Escuro (Claude Code's dark-ansi brightBlack). */
 export const LIME_GREEN = "#a3e635";
 
+/**
+ * A theme's background as `rrggbb` (an alpha after it left out), or null when it is not a hex colour: from it the app
+ * works out the ground Codex gives the person's messages and puts them on colour 8 (keep-proto `ground`).
+ */
+export function groundOf(background: string | undefined): string | null {
+  const match = /^#([0-9a-f]{6})/i.exec(background ?? "");
+  return match ? match[1].toLowerCase() : null;
+}
+
 const KEEP_ESCURO: Palette = around({
   background: "#242626",
   foreground: "#fafafa",

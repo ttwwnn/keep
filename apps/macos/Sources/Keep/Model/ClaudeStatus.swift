@@ -331,8 +331,14 @@ enum CodexStatusReader {
             for line in lines[(prompt + 1)...] {
                 if var said = match(line, #"^("# + modelPattern + #")(?:\s+("# + effortPattern
                     + #"))?(?:\s+fast)?\s+·\s"#) {
+                    // What comes after the folder is the conversation's name; before it, the model and what is
+                    // left of the context (`gpt-5.1-codex-max xhigh · 80% left · ~/proj` names none).
                     let parts = line.components(separatedBy: " · ")
-                    if parts.count >= 3 { said.thread = parts[2...].joined(separator: " · ") }
+                    if let folder = parts.indices.dropFirst().first(where: { parts[$0].hasPrefix("~") || parts[$0].hasPrefix("/") }),
+                        folder + 1 < parts.count
+                    {
+                        said.thread = parts[(folder + 1)...].joined(separator: " · ")
+                    }
                     return said
                 }
             }

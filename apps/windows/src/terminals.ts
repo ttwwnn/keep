@@ -20,7 +20,7 @@ import { installLinks, type LinkEnv, type Links } from "./links";
 import { installOsc52 } from "./osc52";
 import { isSafePaste, pasteQuestion, preparePaste, type Question } from "./paste";
 import { SchemeReporter } from "./schemeReport";
-import { LIME_GREEN } from "./theme";
+import { LIME_GREEN, groundOf } from "./theme";
 import { serializeBuffer } from "./serialize";
 import type { CursorShape } from "./state";
 import { viewerSize } from "./windowModel";
@@ -274,7 +274,7 @@ export class TermView {
     this.attaching = true;
     const { cols, rows } = this.viewing();
     api
-      .attach(this.workspace, this.tab, cols, rows, (event) => this.receive(event))
+      .attach(this.workspace, this.tab, cols, rows, (event) => this.receive(event), groundOf(this.term.options.theme?.background))
       .then((attachment) => {
         this.attaching = false;
         if (this.disposed) {

@@ -268,7 +268,9 @@ impl Reader {
     }
 
     fn take(&mut self, line: &[u8]) {
-        let marked = contains(line, br#""type":"user""#) || contains(line, br#""type":"assistant""#);
+        // A Codex rollout says what it did in `item_completed` lines; a Claude Code transcript, in `user` and `assistant`.
+        let codex = contains(line, br#""type":"item_completed""#);
+        let marked = codex || contains(line, br#""type":"user""#) || contains(line, br#""type":"assistant""#);
         if !marked && self.start.is_some() {
             return;
         }
@@ -277,6 +279,10 @@ impl Reader {
             if let Some(stamp) = json.get("timestamp").and_then(Value::as_str) {
                 self.start = parse_time(stamp);
             }
+        }
+        if codex {
+            self.take_codex(&json);
+            return;
         }
         if !marked || json.get("isSidechain") == Some(&Value::Bool(true)) || json.get("isMeta") == Some(&Value::Bool(true)) {
             return;
@@ -346,16 +352,7 @@ impl Reader {
         let w = self.windows;
         for block in blocks {
             match block.get("type").and_then(Value::as_str) {
-                Some("text") => {
-                    let text = block.get("text").and_then(Value::as_str).unwrap_or("");
-                    for path in paths_in(text, &self.home, w) {
-                        self.answered.insert(key(&path, w));
-                        self.add_made(path, false, false);
-                    }
-                    for name in file_names(text, w) {
-                        self.answered_names.insert(key(&name, w));
-                    }
-                }
+                Some("text") => self.take_answer(block.get("text").and_then(Value::as_str).unwrap_or("")),
                 Some("tool_use") => {
                     let input = block.get("input").unwrap_or(&Value::Null);
                     let text = |field: &str| input.get(field).and_then(Value::as_str);
@@ -391,6 +388,61 @@ impl Reader {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// What an answer names, by path and by bare name: a file made and named there is a result, not a step.
+    fn take_answer(&mut self, text: &str) {
+        let w = self.windows;
+        for path in paths_in(text, &self.home, w) {
+            self.answered.insert(key(&path, w));
+            self.add_made(path, false, false);
+        }
+        for name in file_names(text, w) {
+            self.answered_names.insert(key(&name, w));
+        }
+    }
+
+    /// A line of a Codex rollout (0.173), each item it completed: what the person typed or attached, what Codex
+    /// answered, the files it added (`apply_patch`) and the commands it ran. The macOS reader's `takeCodex`.
+    fn take_codex(&mut self, json: &Value) {
+        let payload = json.get("payload").filter(|p| p.get("type").and_then(Value::as_str) == Some("item_completed"));
+        let Some(item) = payload.and_then(|p| p.get("item")) else { return };
+        let w = self.windows;
+        let content: &[Value] = item.get("content").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        match item.get("type").and_then(Value::as_str) {
+            Some("UserMessage") => {
+                for part in content {
+                    if part.get("type").and_then(Value::as_str) == Some("local_image") {
+                        if let Some(p) = part.get("path").and_then(Value::as_str).and_then(|p| path_of(p, &self.home, w)) {
+                            self.add_sent(p);
+                        }
+                    } else if let Some(text) = part.get("text").and_then(Value::as_str) {
+                        self.take_typed(text);
+                    }
+                }
+            }
+            Some("AgentMessage") => {
+                for text in content.iter().filter_map(|p| p.get("text").and_then(Value::as_str)) {
+                    self.take_answer(&codex_links_opened(text));
+                }
+            }
+            Some("FileChange") => {
+                // A file it added is its own, as Claude Code's Write; one it only changed is not, as its Edit.
+                for (path, change) in item.get("changes").and_then(Value::as_object).into_iter().flatten() {
+                    if let Some(p) = path_of(path, &self.home, w) {
+                        self.add_made(p, change.get("type").and_then(Value::as_str) == Some("add"), false);
+                    }
+                }
+            }
+            Some("CommandExecution") => {
+                // The shell's own line (the last word of `command`): the paths it names, as Claude Code's Bash.
+                let command = item.get("command").and_then(Value::as_array).and_then(|c| c.last()).and_then(Value::as_str);
+                for p in paths_in(command.unwrap_or(""), &self.home, w) {
+                    self.add_made(p, false, false);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -812,6 +864,98 @@ pub struct Readers {
 const KEPT_READERS: usize = 16;
 
 /// A session id is a name, never a path: it names folders here.
+/// Codex names a file as a Markdown link, the target between `<>` when it has blanks
+/// (`[v134.exe](<D:\\MAC IAOp\\v134.exe>)`), and the screen shows the label alone: here the label and the target
+/// between quotes, as `paths_in` and `file_names` read them.
+pub fn codex_links_opened(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        let link = after.find("](").and_then(|close| {
+            let (label, tail) = (&after[..close], &after[close + 2..]);
+            let end = tail.find(')')?;
+            let target = tail[..end].strip_prefix('<').unwrap_or(&tail[..end]);
+            let target = target.strip_suffix('>').unwrap_or(target);
+            let whole = !label.is_empty() && !label.contains([']', '\n']) && !target.is_empty() && !target.contains(['>', '\n']);
+            whole.then_some((label, target, &tail[end + 1..]))
+        });
+        match link {
+            Some((label, target, tail)) => {
+                out.push_str(&rest[..open]);
+                out.push_str(label);
+                out.push_str(" \"");
+                out.push_str(target);
+                out.push('"');
+                rest = tail;
+            }
+            None => {
+                out.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Codex's home: `CODEX_HOME`, else `.codex` in the person's.
+pub fn codex_home() -> PathBuf {
+    std::env::var("CODEX_HOME").ok().filter(|h| !h.is_empty()).map(PathBuf::from).unwrap_or_else(|| Path::new(&home()).join(".codex"))
+}
+
+/// The rollout and the id of the Codex conversation its status line calls `thread` (Codex 0.173 names the
+/// conversation there and keeps the names in `session_index.jsonl`): the last one of that name. A name cut on
+/// screen ("…") is how the name starts. None while Codex has not named the conversation, or without its rollout.
+/// shortcut: reads one Codex home; an account with a home of its own needs it here.
+pub fn codex_source(thread: &str, codex_home: &Path) -> Option<(String, String)> {
+    let name = thread.trim();
+    let cut = name.strip_suffix('…').map(str::trim_end);
+    let index = std::fs::read_to_string(codex_home.join("session_index.jsonl")).ok()?;
+    for line in index.lines().rev() {
+        let Ok(json) = serde_json::from_str::<Value>(line) else { continue };
+        let (Some(id), Some(named)) = (json.get("id").and_then(Value::as_str), json.get("thread_name").and_then(Value::as_str)) else {
+            continue;
+        };
+        let same = match cut {
+            Some(start) => !start.is_empty() && named.starts_with(start),
+            None => !name.is_empty() && named == name,
+        };
+        // The id becomes part of a path: only what an id is made of.
+        if same && valid_session(id) {
+            if let Some(rollout) = codex_rollout(id, codex_home) {
+                return Some((rollout, id.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// `sessions/YYYY/MM/DD/rollout-<when>-<id>.jsonl`, the newest day first.
+fn codex_rollout(id: &str, codex_home: &Path) -> Option<String> {
+    fn newest_first(folder: &Path) -> Vec<PathBuf> {
+        let mut inside: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        inside.sort();
+        inside.reverse();
+        inside
+    }
+    let end = format!("-{id}.jsonl");
+    for year in newest_first(&codex_home.join("sessions")) {
+        for month in newest_first(&year) {
+            for day in newest_first(&month) {
+                let found = newest_first(&day).into_iter().find(|file| {
+                    let name = file_name(&file.to_string_lossy()).to_string();
+                    name.starts_with("rollout-") && name.ends_with(&end)
+                });
+                if let Some(file) = found {
+                    return Some(file.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn valid_session(session: &str) -> bool {
     !session.is_empty() && session.len() <= 128 && session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
@@ -835,6 +979,7 @@ impl Readers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::fs::{self, File, FileTimes};
     use std::io::Write;
 
@@ -980,6 +1125,74 @@ mod tests {
         let d = doy - (153 * mp + 2) / 5 + 1;
         let m = if mp < 10 { mp + 3 } else { mp - 9 };
         (yoe + era * 400 + i64::from(m <= 2), m, d)
+    }
+
+    // A Codex conversation (0.173), as the macOS app's test has it: found by the name its status line gives it,
+    // read from its rollout.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_codex_conversation_is_found_by_its_name_and_read_from_its_rollout() {
+        let root = scratch("codex");
+        let home = root.join("codex");
+        let day = home.join("sessions/2026/12/02");
+        fs::create_dir_all(&day).unwrap();
+        let typed = file(&root, "notas.md", true);
+        let shot = file(&root, "captura.png", true);
+        let exe = file(&root, "pen drive/MacLag-v134.exe", false);
+        let build = file(&root, "MacLag-v134.exe", false);
+        let patched = file(&root, "teste.py", true);
+        let added = file(&root, "novo.py", true);
+        let read = file(&root, "entrada.csv", true);
+        let start = "2026-12-01T00:00:00.000Z";
+        let item = |item: Value| line(json!({ "timestamp": start, "type": "event_msg", "payload": { "type": "item_completed", "item": item } }));
+        let rollout = day.join("rollout-2026-12-02T21-04-02-01a2-bb.jsonl");
+        let lines = [
+            line(json!({ "timestamp": start, "type": "session_meta", "payload": { "cwd": s(&root) } })),
+            item(json!({ "type": "UserMessage", "content": [{ "type": "text", "text": format!("veja {typed} e ponha no pendrive") },
+                                                              { "type": "local_image", "path": shot }] })),
+            item(json!({ "type": "FileChange", "changes": { patched.clone(): { "type": "update" }, added.clone(): { "type": "add" } } })),
+            item(json!({ "type": "CommandExecution", "command": ["/bin/zsh", "-lc", format!("make {build} && cat {read}")] })),
+            // As Codex writes it: the file as a Markdown link, the target between <> for its blank.
+            item(json!({ "type": "AgentMessage", "content": [{ "type": "Text", "text": format!("**Pronto:** [MacLag-v134.exe](<{exe}>), com novo.py e teste.py.") }] })),
+        ];
+        fs::write(&rollout, lines.join("\n") + "\n").unwrap();
+        let index = [
+            line(json!({ "id": "01a2-aa", "thread_name": "Recupere a conversa sobre MacLag" })),
+            line(json!({ "id": "01a2-bb", "thread_name": "Recupere a conversa sobre MacLag" })),
+            line(json!({ "id": "../../x", "thread_name": "Fora" })),
+        ];
+        fs::write(home.join("session_index.jsonl"), index.join("\n") + "\n").unwrap();
+
+        // The last conversation of that name that has a rollout; a name cut on screen is how it starts.
+        assert_eq!(codex_source("Recupere a conversa sobre MacLag", &home), Some((s(&rollout), "01a2-bb".to_string())));
+        assert_eq!(codex_source("Recupere a conversa…", &home).map(|c| c.1), Some("01a2-bb".to_string()));
+        assert_eq!(codex_source("Outra", &home), None);
+        assert_eq!(codex_source("Fora", &home), None, "an id that is not one names no folder");
+        assert_eq!(codex_source(" ", &home), None);
+        assert_eq!(codex_source("…", &home), None);
+
+        let files = reader(&root, &rollout, "01a2-bb").read();
+        let mut sent = paths(&files.sent);
+        sent.sort();
+        let mut wanted = vec![shot, typed];
+        wanted.sort();
+        assert_eq!(sent, wanted, "what the person typed and attached");
+        // The file behind the link and the one it added, named in the answer; not the namesake a command made, nor
+        // what it only changed or read.
+        let mut made = paths(&files.made);
+        made.sort();
+        let mut wanted = vec![exe, added];
+        wanted.sort();
+        assert_eq!(made, wanted);
+    }
+
+    #[test]
+    fn a_markdown_link_is_read_as_its_label_and_its_target() {
+        assert_eq!(codex_links_opened("veja [a b.pdf](</x/a b.pdf>) e [c.md](/y/c.md:12)."), "veja a b.pdf \"/x/a b.pdf\" e c.md \"/y/c.md:12\".");
+        // What is not a link goes by: a bracket alone, a label over two lines, an empty target.
+        for same in ["sem link [1] aqui", "[a\nb](x)", "[a]()", "lista[0] = (x)", "ação [é"] {
+            assert_eq!(codex_links_opened(same), same);
+        }
     }
 
     #[test]

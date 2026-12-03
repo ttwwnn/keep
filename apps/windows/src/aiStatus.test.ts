@@ -200,6 +200,13 @@ describe("Codex's model and effort", () => {
 
   it("a footer with nothing after the effort", () => {
     expect(readCodexModel(screen("›", "gpt-5-codex high"))).toEqual({ model: "gpt-5-codex", effort: "high" });
+    // Codex 0.173 (a real screen of 02/12/2026): the conversation's name after the folder.
+    expect(readCodexModel(screen("› Ask Codex to do anything", "  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre MacLag\n  ← for agents · ? for shortcuts"))).toEqual({
+      model: "GPT-6-Astra",
+      effort: "xhigh",
+      thread: "Recupere a conversa sobre MacLag",
+    });
+    expect(readCodexModel(screen("›", "GPT-6-Astra max · C:\\Users\\ana · Uma conversa · com ponto"))?.thread).toBe("Uma conversa · com ponto");
   });
 
   it("the footer's effort is lowercased, and an effortless model has none", () => {
@@ -297,6 +304,12 @@ describe("the status of a Codex pane", () => {
       canType: true,
       hasDraft: false,
     });
+  });
+
+  it("carries the conversation's name, when Codex has given it one: what finds its files", () => {
+    const named = "• Pronto.\n\n›\n\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre MacLag\n  ← for agents · ? for shortcuts";
+    expect(codexStatus(named, "done")?.thread).toBe("Recupere a conversa sobre MacLag");
+    expect(codexStatus(screen, "done")?.thread).toBeUndefined();
   });
 
   it("is typed into with the turn over and the prompt empty only", () => {

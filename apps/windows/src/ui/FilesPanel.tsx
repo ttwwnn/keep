@@ -190,8 +190,8 @@ function Section(props: {
 }
 
 /** The lists of one conversation, read again every two seconds while the panel shows it. */
-function Lists(props: { conversation: Conversation | null }) {
-  const { conversation } = props;
+function Lists(props: { conversation: Conversation | null; codex: boolean }) {
+  const { conversation, codex } = props;
   const [files, setFiles] = useState<ChatFiles | null>(null);
   const [note, setNote] = useState<string | null>("Lendo a conversa…");
   const [order, setOrder] = useState<Order>(NEWEST_FIRST);
@@ -203,7 +203,11 @@ function Lists(props: { conversation: Conversation | null }) {
     setFiles(null);
     setSelected(null);
     if (!transcript || !session) {
-      setNote("Esta aba não tem conversa do Claude Code");
+      setNote(
+        codex
+          ? "O Codex ainda não deu nome a esta conversa: os arquivos aparecem depois da primeira resposta"
+          : "Esta aba não tem conversa do Claude Code",
+      );
       return;
     }
     setNote("Lendo a conversa…");
@@ -233,7 +237,7 @@ function Lists(props: { conversation: Conversation | null }) {
       live = false;
       clearInterval(timer);
     };
-  }, [transcript, session]);
+  }, [transcript, session, codex]);
 
   if (note !== null || files === null) return <div class="files-note">{note ?? "Lendo a conversa…"}</div>;
   const shared = { order, setOrder, selected, select: setSelected };
@@ -283,19 +287,51 @@ function Edge(props: { width: number; maximum: number; setLive: (width: number |
   );
 }
 
-/** Open beside a Claude Code conversation, and only there: a tab without one keeps the terminal whole. */
+/**
+ * Codex's conversation, found by the name its status line gives it (`codex_chat`). Null while it has none: Codex
+ * names a conversation after its first answer, so it is asked again every few seconds until found.
+ */
+function useCodexConversation(thread: string | null): Conversation | null {
+  const [found, setFound] = useState<Conversation | null>(null);
+  useEffect(() => {
+    setFound(null);
+    if (!thread) return;
+    let live = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const ask = () =>
+      api
+        .codexChat(thread)
+        .then((answer) => {
+          if (!live || !answer) return;
+          clearInterval(timer);
+          setFound({ transcript: answer[0], session: answer[1] });
+        })
+        .catch(() => undefined);
+    void ask();
+    timer = setInterval(() => void ask(), 5000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [thread]);
+  return found;
+}
+
+/** Open beside a Claude Code or a Codex conversation, and only there: a tab without one keeps the terminal whole. */
 export function FilesPanel() {
   const [live, setLive] = useState<number | null>(null);
   const workspace = activeWorkspace.value;
   const pane = activePane.value;
   const status = workspace && pane ? statuses.value.get(viewKey(workspace, pane.id)) : undefined;
-  if (!filesOpen.value || status?.program !== "claude") return null;
+  const codex = status?.program === "codex";
+  const codexConversation = useCodexConversation(codex && filesOpen.value ? (status?.thread ?? null) : null);
+  if (!filesOpen.value || !status) return null;
   const maximum = panelMaximum(globalThis.screen?.availWidth ?? 1200);
   const width = live ?? Math.min(filesWidth.value, maximum);
   return (
     <aside class="files-panel" style={{ width: `${width}px` }} aria-label="Arquivos da conversa">
       <div class="files-card">
-        <Lists conversation={status.conversation ?? null} />
+        <Lists conversation={codex ? codexConversation : (status.conversation ?? null)} codex={codex} />
       </div>
       <Edge width={width} maximum={maximum} setLive={setLive} />
     </aside>

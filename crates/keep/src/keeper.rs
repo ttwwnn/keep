@@ -145,7 +145,7 @@ impl Options {
                     options.take = Some(PathBuf::from(value)).filter(|p| !value.is_empty() && p.is_absolute() && is_attach_dir(p))
                 }
                 "app" => options.app = value.parse().ok().filter(|&p: &i32| p > 0),
-                "ground" => options.ground = crate::ground::parse(value),
+                "ground" => options.ground = keep_proto::ground::parse(value),
                 _ => {}
             }
         }

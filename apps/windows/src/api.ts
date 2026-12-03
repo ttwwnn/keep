@@ -297,6 +297,8 @@ export interface ChatFiles {
 
 /** A Claude Code conversation's files, read off its transcript (only what it gained since the last read), and Downloads. */
 export const chatFiles = (transcript: string, session: string) => invoke<ChatFiles>("chat_files", { transcript, session });
+/** The rollout and the id of the Codex conversation its status line calls `thread`; null while Codex has not named it. */
+export const codexChat = (thread: string) => invoke<[string, string] | null>("codex_chat", { thread });
 /** Open a file with what the system opens it with, a folder in the file manager. */
 export const openPath = (path: string) => invoke<void>("open_path", { path });
 /** Show a file in the file manager, selected. */
@@ -354,7 +356,9 @@ export interface Attachment {
 /**
  * Attach to a tab. `onEvent` receives everything the tab writes from the
  * repaint on; the size given is this viewer's, and the daemon fits the tab to
- * the smallest viewer looking at it (0 by 0 means "not looking").
+ * the smallest viewer looking at it (0 by 0 means "not looking"). `ground` is
+ * the theme's background (`rrggbb`): from it the app puts the person's messages
+ * in a Codex conversation on the theme's colour for them (keep-proto `ground`).
  */
 export async function attach(
   workspace: string,
@@ -362,13 +366,14 @@ export async function attach(
   cols: number,
   rows: number,
   onEvent: (event: TabEvent) => void,
+  ground: string | null = null,
 ): Promise<Attachment> {
   const channel = new Channel<ArrayBuffer>();
   channel.onmessage = (message) => {
     const event = decodeTabEvent(message as ArrayBuffer);
     if (event) onEvent(event);
   };
-  const handle = await invoke<number>("attach", { workspace, tab, cols, rows, channel });
+  const handle = await invoke<number>("attach", { workspace, tab, cols, rows, ground, channel });
   return {
     handle,
     input: (data) => invoke<void>("input", { handle, data }),
