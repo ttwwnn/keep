@@ -245,7 +245,13 @@ struct AccountUsage: Identifiable, Equatable, Codable {
 
     /// "reservada: passou do teto de 80% da semana".
     var reservedNote: String? {
-        if account.off == true { return "desligada: nenhuma conversa a usa; o consumo segue medido" }
+        if account.off == true {
+            // Só a geral desligada: a conta segue com as conversas no Fable, pela chavinha ao lado da barra dele.
+            let fable = account.fableOff != true && reading?.windows.contains { $0.label == "Fable" } == true
+            return fable
+                ? "só o Fable: os outros modelos não a usam; o consumo segue medido"
+                : "desligada: nenhuma conversa a usa; o consumo segue medido"
+        }
         guard isReserved, let cap = account.weeklyCap else { return nil }
         return "reservada: passou do teto de \(UsageText.percent(cap)) da semana"
     }

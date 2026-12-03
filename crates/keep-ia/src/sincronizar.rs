@@ -187,6 +187,15 @@ fn sem_pedido(de: &str, para: &str, teto: Option<f64>, subiu: bool, mudanca: Opt
 /// conversa vencido: ele é de cada conta, e subir antes relê a conversa inteira sem cache (28/11/2026: até US$ 7 por
 /// subida). A fila reordenada há menos que isso vale já: foi a pessoa que pediu. `fala_ms`: a última fala da conversa
 /// (`None`: sem conversa, nada a reler).
+/// Se a aba presa numa conta sai dela: só com a conta desligada por inteiro para as conversas — a geral desligada e,
+/// numa conta do Claude, o Fable também (desligado, ou sem a barra dele: o serviço não o dá a ela). Com uma das duas
+/// chavinhas ligada a aba fica, qualquer que seja o modelo da conversa: a conta foi escolha da pessoa, e o modelo é
+/// que acompanha a conta (o Jev troca na mensagem seguinte, por `keep ia modelos --aba`). 02/12/2026: a aba posta à
+/// mão numa conta só com o Fable ligado voltava sozinha para outra enquanto a conversa estava no Opus.
+fn presa_sai(c: &Conta, barra_do_fable: bool) -> bool {
+    c.off && !(c.engine == contas::Motor::Claude && !c.fable_off && barra_do_fable)
+}
+
 fn sobe(ociosa: bool, fala_ms: Option<u64>, reordenada_ms: Option<u64>, agora_ms: u64) -> bool {
     let ha_pouco = |quando: Option<u64>| quando.is_some_and(|q| agora_ms.saturating_sub(q) < CACHE_MS);
     ociosa && (!ha_pouco(fala_ms) || ha_pouco(reordenada_ms))
@@ -277,16 +286,18 @@ pub fn rodada() -> Value {
             && !remote_control::travado(i.pid)
     };
     let destravadas: Vec<abas::IaAba> = ia.iter().filter(|i| destravada(i)).cloned().collect();
-    // E as presas numa conta desligada para o modelo delas: a chavinha geral vale para todas as conversas fora do Fable,
-    // a do Fable para as no Fable (elas passam a seguir a ordem).
-    let presa_desligada =
-        |i: &abas::IaAba, fable: bool| contas::achar(&contas, &i.conta).is_some_and(|c| if fable { c.fable_off } else { c.off });
+    // E as presas numa conta desligada por inteiro (`presa_sai`), que passam a seguir a ordem.
+    let barra_do_fable = |c: &Conta| {
+        let leitura = linhas.iter().find(|l| l.account.key == c.key).and_then(|l| l.reading.as_ref());
+        leitura.is_none_or(|r| r.windows.iter().any(|j| j.label == "Fable"))
+    };
+    let presa_desligada = |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| presa_sai(c, barra_do_fable(c)));
     let no_fable = |i: &abas::IaAba| i.agente == "claude" && abas::no_fable(i.pid);
     let com_modelo = ia.into_iter().map(|i| {
         let fable = no_fable(&i);
         (i, fable)
     });
-    for (i, fable) in com_modelo.filter(|(i, fable)| i.conta == SEGUIR_ORDEM || presa_desligada(i, *fable)) {
+    for (i, fable) in com_modelo.filter(|(i, _)| i.conta == SEGUIR_ORDEM || presa_desligada(i)) {
         let Some(a) = r.aba(&i.workspace, i.aba) else { continue };
         let prog = tela::programa(&a.info.command);
         let (linhas_tela, limpas) = trocar::tela_de(&i.workspace, i.aba);
@@ -588,6 +599,28 @@ mod testes {
             texto_do_aviso(&[t("IA·1"), t("IA·1"), t("IA·2")]),
             "2 abas saíram da IA·1 para a IA·3 sem pedido seu: m. Para desfazer: d. 1 aba saiu da IA·2 para a IA·3 sem pedido seu: m. Para desfazer: d."
         );
+    }
+
+    #[test]
+    fn a_aba_presa_so_sai_da_conta_desligada_por_inteiro() {
+        let conta = |motor: Motor, off: bool, fable_off: bool| {
+            let mut c = linha(motor, "x", &[]).account;
+            c.off = off;
+            c.fable_off = fable_off;
+            c
+        };
+        // Só o Fable ligado: a aba escolhida para ela fica (o modelo é que muda), com a barra do Fable.
+        assert!(!presa_sai(&conta(Motor::Claude, true, false), true));
+        // Sem a barra do Fable (o serviço não o dá à conta), o Fable ligado não segura ninguém.
+        assert!(presa_sai(&conta(Motor::Claude, true, false), false));
+        // As duas desligadas: sai.
+        assert!(presa_sai(&conta(Motor::Claude, true, true), true));
+        // A geral ligada: fica, com o Fable ligado ou não.
+        assert!(!presa_sai(&conta(Motor::Claude, false, true), true));
+        assert!(!presa_sai(&conta(Motor::Claude, false, false), false));
+        // O GPT não tem Fable: vale só a geral.
+        assert!(presa_sai(&conta(Motor::Codex, true, false), true));
+        assert!(!presa_sai(&conta(Motor::Codex, false, false), true));
     }
 
     #[test]
