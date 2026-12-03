@@ -90,6 +90,11 @@ lines("a take that is not a path is not passed on",
 lines("the surface's cursor before any program says, as the config names it",
       KeeperProtocol.clientOptions(hibernating: true, scrollback: 1, grapheme: true, blink: true, cursor: "bar", pid: 1, take: nil),
       ["mirror=1", "grapheme=1", "blink=1", "app=1", "cursor=bar"])
+lines("the theme's ground, for the person's messages in a Codex conversation, with or without hibernation",
+      KeeperProtocol.clientOptions(hibernating: true, scrollback: 1, grapheme: true, blink: true, pid: 1, take: nil, ground: [0x24, 0x26, 0x26])
+          + KeeperProtocol.clientOptions(hibernating: false, scrollback: 1, grapheme: true, blink: true, pid: 1, take: nil, ground: [0, 10, 255])
+          + KeeperProtocol.clientOptions(hibernating: false, scrollback: 1, grapheme: true, blink: true, pid: 1, take: nil, ground: [1, 2]),
+      ["mirror=1", "grapheme=1", "blink=1", "app=1", "ground=242626", "ground=000aff"])
 lines("a cursor word it does not know is not passed on",
       KeeperProtocol.clientOptions(hibernating: true, scrollback: 1, grapheme: true, blink: true, cursor: "sideways", pid: 1, take: nil),
       ["mirror=1", "grapheme=1", "blink=1", "app=1"])

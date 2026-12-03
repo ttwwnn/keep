@@ -873,3 +873,22 @@ fn com_o_kit_a_ordem_nao_leva_para_a_conta_sem_remote_control_um_claude_sem_a_tr
     assert_eq!(e.trocadas, vec![(p.chave.clone(), "claude:bia".to_string())], "{e:?}");
     assert_eq!(acesso(&p.pasta), "F");
 }
+
+#[test]
+fn a_conversa_que_vai_ao_fable_nao_troca_a_quente() {
+    let conta = |off: bool, fable_off: bool| {
+        let mut c = crate::abas::testes::linha(Motor::Claude, "x", &[]).account;
+        c.off = off;
+        c.fable_off = fable_off;
+        c
+    };
+    // Já no Fable, para uma conta com o Fable ligado: reabre.
+    assert!(vai_ao_fable(&conta(false, false), true));
+    // Fora do Fable, para uma conta só com o Fable: o Jev vai pô-la nele, reabre.
+    assert!(vai_ao_fable(&conta(true, false), false));
+    // Fora do Fable, para uma conta com a geral ligada: a quente, como sempre.
+    assert!(!vai_ao_fable(&conta(false, false), false));
+    // A conta nova sem o Fable: a conversa sai dele, a quente.
+    assert!(!vai_ao_fable(&conta(false, true), true));
+    assert!(!vai_ao_fable(&conta(true, true), false));
+}

@@ -157,8 +157,8 @@ final class ClaudeStatusBar: NSView {
         effortButton.toolTip = "Esforço de raciocínio. Clique para trocar."
         agentsLabel.isHidden = status.agents == nil
         agentsDot.isHidden = status.agents == nil
-        // Read from Claude Code's transcript: Codex has none it names.
-        filesButton.isHidden = status.program != "claude"
+        // Claude Code's transcript, or Codex's rollout, found by the conversation's name (`ChatFilesReader`).
+        filesButton.isHidden = false
         filesButton.font = Self.font
         if let agents = status.agents {
             agentsLabel.stringValue = agents == 1 ? "1 agente" : "\(agents) agentes"

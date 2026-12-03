@@ -714,3 +714,7 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
   `session_index.jsonl` dele, e lê o rollout (`ChatFilesReader.codexSource`, `takeCodex`: `UserMessage`,
   `AgentMessage` com os links Markdown, `FileChange`, `CommandExecution`); as pastas dos arquivos da conversa servem
   ao clique num nome solto (`codexFolders`). Falta no Windows: `chat_files.rs`, `chatFiles.ts` e a barra.
+- [ ] 0.3.106: as mensagens da pessoa numa conversa do Codex no verde-limão do tema (cor 8). No Mac o cliente troca,
+  a caminho da superfície, o fundo que o Codex 0.173 dá a elas (o fundo do terminal com 16% de branco) pela cor 8
+  (`crates/keep/src/ground.rs`, opção `ground=` do arquivo de anexo). Falta no Windows passar o fundo do tema ao
+  cliente. O botão "Arquivos" da barra passou a aparecer também nas abas do Codex (no Mac; ver 0.3.105).

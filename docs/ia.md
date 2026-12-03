@@ -90,6 +90,14 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   --aba`); antes (0.3.102 e 0.3.103) a aba posta à mão numa conta só com o Fable voltava sozinha para outra enquanto
   a conversa estava no Opus. O núcleo diz `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não
   mostra a chavinha.
+- A conversa que vai rodar o Fable na conta nova não troca a quente: é reaberta (`quente::vai_ao_fable`, 0.3.106).
+  O Claude Code guarda no processo uma trava de que o modelo exige créditos (`accountCreditLatches`, lido no
+  2.1.335), ligada por uma resposta de limite ou de plano, e só a desfaz num login dele (`/login`, `/logout`) ou
+  num processo novo; a troca a quente muda a credencial por baixo e a trava fica. Em 02/12/2026 a aba nascida numa
+  conta no limite e levada a uma conta Max só com o Fable parava em "Fable 5.2 now requires usage credits"
+  (`consent_unanswered`), sem enviar o pedido. Vale para a conversa já no Fable e para a conta de destino só com o
+  Fable ligado; as outras trocas seguem a quente. A trava ligada na própria conta (o limite dela e, depois, o
+  Fable) não tem troca que a desfaça: só sair do Claude e retomar a conversa.
 - Onde ficam (0.3.103, pedido: "a chave de ligar todos os modelos deve estar alinhada com o consumo de todos os
   modelos e não no nome da conta"): no rodapé aberto, a chavinha geral fica na linha da barra semanal de todos os
   modelos (a `7d`; sem ela, a primeira que não é a do Fable), e a do Fable na da barra do Fable, na mesma coluna; as
