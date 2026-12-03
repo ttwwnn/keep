@@ -142,6 +142,51 @@ check("the Downloads folder, hidden files left out",
 check("a folder that cannot be read is not an empty one",
       [ChatFilesReader.downloads(in: URL(fileURLWithPath: root + "/nao-existe")) == nil ? "nil" : "lista"], ["nil"])
 
+// A Codex conversation (0.173): found by the name its status line gives it, read from its rollout.
+let codexHome = root + "/codex"
+let day = codexHome + "/sessions/2026/12/02"
+try! fm.createDirectory(atPath: day, withIntermediateDirectories: true)
+try! fm.createDirectory(atPath: root + "/pen drive", withIntermediateDirectories: true)
+let exe = file("pen drive/MacLag-v134.exe")
+let build = file("MacLag-v134.exe")
+let patched = file("teste.py", created: old)
+let added = file("novo.py", created: old)
+let shot = file("captura.png", created: old)
+func item(_ item: [String: Any]) -> String {
+    line(["timestamp": start, "type": "event_msg", "payload": ["type": "item_completed", "item": item]])
+}
+let rollout = day + "/rollout-2026-12-02T21-04-02-01a2-bb.jsonl"
+try! ([
+    line(["timestamp": start, "type": "session_meta", "payload": ["cwd": root]]),
+    item(["type": "UserMessage", "content": [["type": "text", "text": "veja \(typedPath) e ponha no pendrive"],
+                                             ["type": "local_image", "path": shot]]]),
+    item(["type": "FileChange", "changes": [patched: ["type": "update"], added: ["type": "add"]]]),
+    item(["type": "CommandExecution", "command": ["/bin/zsh", "-lc", "make \(build) && cat \(onlyRead)"]]),
+    // As Codex writes it: the file as a Markdown link, the target between <> for its blank.
+    item(["type": "AgentMessage", "content": [["type": "Text", "text": "**Pronto:** [MacLag-v134.exe](<\(exe)>), com novo.py e teste.py."]]]),
+].joined(separator: "\n") + "\n").write(toFile: rollout, atomically: true, encoding: .utf8)
+try! ([
+    line(["id": "01a2-aa", "thread_name": "Recupere a conversa sobre MacLag", "updated_at": "x"]),
+    line(["id": "01a2-bb", "thread_name": "Recupere a conversa sobre MacLag", "updated_at": "y"]),
+    line(["id": "../../x", "thread_name": "Fora", "updated_at": "z"]),
+].joined(separator: "\n") + "\n").write(toFile: codexHome + "/session_index.jsonl", atomically: true, encoding: .utf8)
+let found = ChatFilesReader.codexSource(thread: "Recupere a conversa sobre MacLag", home: codexHome)
+check("Codex: the conversation of that name, the last one with a rollout", [found?.transcript ?? "nil", found?.session ?? "nil"],
+      [rollout, "01a2-bb"])
+check("Codex: a name cut on screen is how it starts",
+      [ChatFilesReader.codexSource(thread: "Recupere a conversa…", home: codexHome)?.session ?? "nil"], ["01a2-bb"])
+check("Codex: no such name, an id that is not one, no name yet",
+      [ChatFilesReader.codexSource(thread: "Outra", home: codexHome) == nil, ChatFilesReader.codexSource(thread: "Fora", home: codexHome) == nil,
+       ChatFilesReader.codexSource(thread: " ", home: codexHome) == nil].map(String.init), ["true", "true", "true"])
+let codex = ChatFilesReader(transcript: rollout, session: "01a2-bb", imageFolder: images, downloadsFolder: nil).read()
+check("Codex: what the person typed and attached", codex.sent.map(\.url.path).sorted(), [shot, typedPath].sorted())
+check("Codex: the file behind a Markdown link and what it added, named in the answer; not its namesake, nor what it only changed or read",
+      codex.made.map(\.url.path).sorted(), [exe, added].sorted())
+check("Codex: a Markdown link read as its label and its target",
+      [ChatFilesReader.codexLinksOpened("veja [a b.pdf](</x/a b.pdf>) e [c.md](/y/c.md:12).")], ["veja a b.pdf \"/x/a b.pdf\" e c.md \"/y/c.md:12\"."])
+check("Codex: the folders of its files, for a bare name it printed",
+      ChatFilesReader.codexFolders(thread: "Recupere a conversa sobre MacLag", home: codexHome).sorted(), [root, root + "/pen drive"].sorted())
+
 check("paths in text", ChatFilesReader.paths(in: "veja file:///tmp/a.txt, ~/b.md:12 e \"/x/c d.pdf\"."),
       ["/tmp/a.txt", NSHomeDirectory() + "/b.md", "/x/c d.pdf"])
 exit(failures == 0 ? 0 : 1)

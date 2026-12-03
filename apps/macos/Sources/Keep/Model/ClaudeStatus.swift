@@ -28,6 +28,8 @@ struct ClaudeStatus: Hashable {
     /// (Ctrl+S) while a command runs and gives it back after, so a draft does
     /// not keep its bar shut; Codex has no such thing.
     var hasDraft: Bool = false
+    /// Codex's name for the conversation, off its status line: what finds its files (`ChatFilesReader.codexSource`).
+    var thread: String? = nil
 }
 
 enum ClaudeStatusReader {
@@ -312,6 +314,9 @@ enum CodexStatusReader {
     struct Said: Hashable {
         var model: String
         var effort: String?
+        /// The conversation's name, which Codex 0.173 writes after the folder: `GPT-6-Astra xhigh · ~ · Recupere a
+        /// conversa`. Nil before Codex names it.
+        var thread: String? = nil
     }
 
     static let efforts = ["low", "medium", "high", "xhigh", "max", "ultra"]
@@ -324,8 +329,12 @@ enum CodexStatusReader {
         let prompt = lines.lastIndex(where: isPrompt)
         if let prompt {
             for line in lines[(prompt + 1)...] {
-                if let said = match(line, #"^("# + modelPattern + #")(?:\s+("# + effortPattern
-                    + #"))?(?:\s+fast)?\s+·\s"#) { return said }
+                if var said = match(line, #"^("# + modelPattern + #")(?:\s+("# + effortPattern
+                    + #"))?(?:\s+fast)?\s+·\s"#) {
+                    let parts = line.components(separatedBy: " · ")
+                    if parts.count >= 3 { said.thread = parts[2...].joined(separator: " · ") }
+                    return said
+                }
             }
         }
         let above = prompt.map { Array(lines[..<$0]) } ?? lines
