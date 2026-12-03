@@ -122,6 +122,9 @@ pub struct Options {
     pub take: Option<PathBuf>,
     /// The app, whose end is the keeper's.
     pub app: Option<i32>,
+    /// The theme's background (`rrggbb`), from which the ground Codex gives the person's messages is worked out
+    /// (`ground`). None: the stream goes to the surface untouched.
+    pub ground: Option<[u8; 3]>,
 }
 
 impl Options {
@@ -142,6 +145,7 @@ impl Options {
                     options.take = Some(PathBuf::from(value)).filter(|p| !value.is_empty() && p.is_absolute() && is_attach_dir(p))
                 }
                 "app" => options.app = value.parse().ok().filter(|&p: &i32| p > 0),
+                "ground" => options.ground = crate::ground::parse(value),
                 _ => {}
             }
         }

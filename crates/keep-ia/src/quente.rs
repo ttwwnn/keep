@@ -808,6 +808,16 @@ fn converte(pasta: &Path, pid: u32, lista: &[Conta]) -> Result<Option<donos::Don
     Ok(dono)
 }
 
+/// Se a conversa vai rodar o Fable na conta `alvo`: já está nele (`no_fable`), ou a conta só tem o Fable ligado (a
+/// geral desligada: o Jev troca o modelo na mensagem seguinte). Uma conversa assim não troca de conta a quente: o
+/// Claude Code guarda no processo a trava de que o modelo exige créditos (`accountCreditLatches`, 2.1.335), ligada por
+/// uma resposta de limite ou de plano da conta de antes, e só a desfaz num login dele ou num processo novo. Em
+/// 02/12/2026 a aba nascida numa conta no limite e levada a uma conta Max só com o Fable parava em "Fable 5.2 now
+/// requires usage credits", sem enviar o pedido.
+fn vai_ao_fable(alvo: &Conta, no_fable: bool) -> bool {
+    !alvo.fable_off && (no_fable || alvo.off)
+}
+
 /// Troca a conta do Claude `pid` (o da aba `ws`#`aba`, de shell `shell`)
 /// para a escolha `para` (`claude:ordem` ou uma conta; com a ordem, `conta`
 /// é a conta já decidida pela sincronização), regravando o armazém dele.
@@ -870,6 +880,17 @@ pub fn trocar_processo(
                 ),
             ),
         });
+    }
+    // A conversa que vai rodar o Fable na conta nova entra nela reaberta (`vai_ao_fable`).
+    let muda_de_conta = registro.as_ref().is_none_or(|(_, r)| r.dono != alvo.key);
+    if muda_de_conta && vai_ao_fable(alvo, crate::abas::no_fable(pid)) {
+        return Err(Recusa::nova(
+            REABRIR,
+            format!(
+                "A conversa vai rodar o Fable na {}, e o Claude aberto pode guardar da conta de antes a trava de que o Fable exige créditos: a conversa só entra nela reaberta.",
+                rotulo_em(lista, &alvo.order_key)
+            ),
+        ));
     }
     let f = fonte_renovando(alvo).ok_or_else(|| {
         Recusa::nova(

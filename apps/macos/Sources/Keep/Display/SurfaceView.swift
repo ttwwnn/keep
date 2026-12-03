@@ -226,7 +226,8 @@ final class TerminalSurfaceView: NSView {
             blink: GhosttyApp.shared.cursorBlinks,
             cursor: GhosttyApp.shared.cursorStyle,
             pid: getpid(),
-            take: take?.path)
+            take: take?.path,
+            ground: GhosttyApp.shared.themeColours.background)
     }
 
     /// A private directory holding this surface's attach target, and the file

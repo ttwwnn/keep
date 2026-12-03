@@ -68,9 +68,12 @@ enum KeeperProtocol {
     /// when panes are never let go of: then nobody needs a mirror.
     static func clientOptions(
         hibernating: Bool, scrollback: UInt, grapheme: Bool, blink: Bool, cursor: String? = nil, pid: Int32,
-        take: String?
+        take: String?, ground: [UInt8]? = nil
     ) -> [String] {
-        guard hibernating, scrollback > 0 else { return [] }
+        // The theme's background, with or without hibernation: the client puts the person's messages in a Codex
+        // conversation on the theme's colour for them (`ground.rs`).
+        let ground = ground.flatMap { $0.count == 3 ? [String(format: "ground=%02x%02x%02x", $0[0], $0[1], $0[2])] : nil } ?? []
+        guard hibernating, scrollback > 0 else { return ground }
         var lines = [
             "mirror=\(scrollback)", "grapheme=\(grapheme ? 1 : 0)", "blink=\(blink ? 1 : 0)", "app=\(pid)",
         ]
@@ -80,7 +83,7 @@ enum KeeperProtocol {
             lines.append("cursor=\(cursor)")
         }
         if let take, take.hasPrefix("/") { lines.append("take=\(take)") }
-        return lines
+        return lines + ground
     }
 
     /// What a surface would answer about itself, for its client to answer

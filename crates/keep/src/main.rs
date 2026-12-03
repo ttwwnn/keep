@@ -4,6 +4,8 @@ mod attach;
 #[cfg(windows)]
 mod console;
 #[cfg(unix)]
+mod ground;
+#[cfg(unix)]
 mod keeper;
 mod picker;
 
@@ -431,13 +433,14 @@ mod embedded {
         let dir = scratch("options");
         std::fs::write(
             dir.join(TARGET_FILE),
-            "orion\n7\n/tmp/showing\nmirror=10000000\ntake=/tmp/keep-attach/old\napp=42\n",
+            "orion\n7\n/tmp/showing\nmirror=10000000\ntake=/tmp/keep-attach/old\napp=42\nground=242626\n",
         )
         .unwrap();
         let target = embedded_target_in(&dir).expect("target");
         assert_eq!(target.options.mirror, Some(10_000_000));
         assert_eq!(target.options.take.as_deref(), Some(Path::new("/tmp/keep-attach/old")));
         assert_eq!(target.options.app, Some(42));
+        assert_eq!(target.options.ground, Some([0x24, 0x26, 0x26]));
         // Without them, the client of before.
         std::fs::write(dir.join(TARGET_FILE), "orion\n7\n/tmp/showing\n").unwrap();
         assert_eq!(embedded_target_in(&dir).expect("target").options, attach::Options::default());

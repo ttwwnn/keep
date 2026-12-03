@@ -321,8 +321,9 @@ pub fn attach(
     // terminal output.
     #[cfg(unix)]
     let stdout = std::io::stdout();
+    // On its way to the surface, the person's messages in a Codex conversation take the theme's colour (`ground`).
     #[cfg(unix)]
-    let mut out = stdout.lock();
+    let mut out = crate::ground::Recolour::new(stdout.lock(), options.ground.and_then(crate::ground::codex_person));
     #[cfg(windows)]
     let mut out = crate::console::Output::stdout();
     // Reported after the lock is released — the raw-mode guard writes to
