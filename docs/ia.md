@@ -105,6 +105,9 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   antes do processo e não conta mais; o `keep continuar` manda então o "continue" (`Tipo::Creditos`, com a porta
   na reabertura; a conversa reaberta não mostra mais a parada, então a tela segura dela dispensa o erro à vista,
   0.3.108). Com o Fable da conta no limite ou desligado, a parada é de verdade e nada reabre.
+- A parada no limite: o `keep continuar` confere a folga da conta pelo modelo da conversa (`disponivel_para`,
+  0.3.111). Antes ele olhava só a chavinha geral, e a conversa no Fable parada numa conta só com o Fable ligado
+  nunca recebia o "continue", porque a conta parecia cheia para sempre.
 - Onde ficam (0.3.103, pedido: "a chave de ligar todos os modelos deve estar alinhada com o consumo de todos os
   modelos e não no nome da conta"): no rodapé aberto, a chavinha geral fica na linha da barra semanal de todos os
   modelos (a `7d`; sem ela, a primeira que não é a do Fable), e a do Fable na da barra do Fable, na mesma coluna; as
@@ -118,6 +121,17 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   núcleo dá o teto em `weeklyCap` (`null` sem teto); o rodapé e o menu dizem "reservada: passou do
   teto de 80% da semana". Reordenar ou acrescentar conta regrava o teto junto. Linha sem teto vale
   como antes.
+- O teto vale também para a aba presa (0.3.111, pedido: o fim da semana de quem divide a conta ficava com as abas
+  escolhidas à mão, que gastavam até os 100%): acima dele, a aba presa numa conta do Claude sai como sai da conta
+  desligada por inteiro, passa a seguir a ordem e o rodapé e a aba geral recebem o aviso "passou do teto"
+  (`sincronizar::rodada`, `uso::Linha::acima_do_teto`). O teto é da semanal, uma só para todos os modelos: vale com
+  a conversa no Fable ou fora dele, com as chavinhas como estiverem. Para onde ela vai (`sincronizar::destino`): a
+  primeira conta livre para o modelo da conversa; sem nenhuma, o refúgio desse modelo (a primeira que roda sem estar
+  reservada, mesmo no limite); e a conversa no Fable sem nenhum dos dois vai à conta das outras famílias, livre ou de
+  refúgio, e o Jev troca o modelo na mensagem seguinte (antes ela ficava na conta acima do teto quando só essa tinha
+  o Fable ligado). A conversa fora do Fable nunca vai sozinha a uma conta só com o Fable. Sem nenhuma conta abaixo do
+  teto que rode, a aba fica onde está ("todas-no-limite"). A escolha da conta pelo menu não é recusada: acima do
+  teto, a rodada seguinte a tira de novo, com o aviso. Para usar a conta além do teto, suba ou tire o `teto7d`.
 - Disponível = sem aviso no login, sem `limitReached`, janelas 5h e 7d abaixo de 100% e a 7d abaixo do
   teto, quando há (sem medição = disponível).
 

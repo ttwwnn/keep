@@ -104,6 +104,11 @@ impl Linha {
         if if fable { self.account.fable_off } else { self.account.off } {
             return true;
         }
+        self.acima_do_teto(agora)
+    }
+
+    /// Só o teto da semanal (`teto7d=80`), sem as chavinhas: vale para qualquer modelo, porque a semanal é uma só.
+    pub fn acima_do_teto(&self, agora: f64) -> bool {
         let (Some(teto), Some(l)) = (self.account.weekly_cap, &self.reading) else { return false };
         l.windows.iter().any(|j| j.label == "7d" && j.percent >= teto && j.resets_at.is_none_or(|r| r > agora))
     }
@@ -833,6 +838,14 @@ pub(crate) mod testes {
         let mut sem_leitura = com("7d", 85.0, Some(80.0), depois);
         sem_leitura.reading = None;
         assert!(sem_leitura.disponivel_em(t), "sem medição, o benefício da dúvida");
+        // O teto sozinho, sem as chavinhas: a chavinha desligada não é teto, e o teto vale para qualquer modelo.
+        let mut desligada = com("7d", 10.0, Some(80.0), depois);
+        desligada.account.off = true;
+        assert!(desligada.reservada_em(t) && !desligada.acima_do_teto(t), "desligada, abaixo do teto");
+        let mut so_fable = com("7d", 85.0, Some(80.0), depois);
+        so_fable.account.off = true;
+        assert!(so_fable.acima_do_teto(t) && so_fable.reservada_para(t, true), "o Fable ligado não segura o teto");
+        assert!(!sem_leitura.acima_do_teto(t) && !com("7d", 85.0, None, depois).acima_do_teto(t));
         // O JSON do `uso` leva a decisão, para quem roda o Claude fora das abas.
         let json = linhas_json(&[com("7d", 85.0, Some(80.0), depois), com("7d", 79.0, Some(80.0), depois)], t);
         assert_eq!((json[0]["disponivel"].as_bool(), json[0]["reservada"].as_bool()), (Some(false), Some(true)));

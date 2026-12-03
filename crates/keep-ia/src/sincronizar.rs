@@ -202,6 +202,27 @@ fn presa_sai(c: &Conta, barra_do_fable: bool) -> bool {
     c.off && !(c.engine == contas::Motor::Claude && !c.fable_off && barra_do_fable)
 }
 
+/// Para onde vai a aba cuja conversa está no Fable (`fable`) ou fora dele: a primeira conta livre para esse modelo.
+/// Na conta reservada (`reservada_atual`: acima do teto da semanal, ou com a chavinha do modelo desligada), também o
+/// refúgio desse modelo (a primeira que roda sem estar reservada, mesmo no limite). A conversa no Fable sem nenhum
+/// dos dois vai à conta das outras famílias, livre ou de refúgio: o modelo acompanha a conta (o Jev troca na mensagem
+/// seguinte). Sem isso, ela ficava na conta acima do teto quando só essa tinha o Fable ligado, e gastava o que o teto
+/// guarda. O contrário não: a conversa fora do Fable não vai sozinha a uma conta só com o Fable.
+fn destino<'a>(
+    fable: bool,
+    reservada_atual: bool,
+    alvo_de: &impl Fn(bool) -> Option<&'a Conta>,
+    refugio: &impl Fn(bool) -> Option<&'a Conta>,
+) -> Option<&'a Conta> {
+    if let Some(c) = alvo_de(fable) {
+        return Some(c);
+    }
+    if !reservada_atual {
+        return None;
+    }
+    refugio(fable).or_else(|| if fable { alvo_de(false).or_else(|| refugio(false)) } else { None })
+}
+
 fn sobe(ociosa: bool, fala_ms: Option<u64>, reordenada_ms: Option<u64>, agora_ms: u64) -> bool {
     let ha_pouco = |quando: Option<u64>| quando.is_some_and(|q| agora_ms.saturating_sub(q) < CACHE_MS);
     ociosa && (!ha_pouco(fala_ms) || ha_pouco(reordenada_ms))
@@ -308,12 +329,18 @@ pub fn rodada() -> Value {
             })
     };
     let travadas: Vec<abas::IaAba> = ia.iter().filter(|i| travada(i)).cloned().collect();
-    // E as presas numa conta desligada por inteiro (`presa_sai`), que passam a seguir a ordem.
+    // E as presas numa conta desligada por inteiro (`presa_sai`) ou numa do Claude acima do teto da semanal, que passam
+    // a seguir a ordem: o teto guarda o fim da semana para quem divide a conta também da aba escolhida à mão.
     let barra_do_fable = |c: &Conta| {
         let leitura = linhas.iter().find(|l| l.account.key == c.key).and_then(|l| l.reading.as_ref());
         leitura.is_none_or(|r| r.windows.iter().any(|j| j.label == "Fable"))
     };
-    let presa_desligada = |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| presa_sai(c, barra_do_fable(c)));
+    let acima_do_teto = |c: &Conta| {
+        c.engine == contas::Motor::Claude && linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.acima_do_teto(t))
+    };
+    let presa_desligada = |i: &abas::IaAba| {
+        contas::achar(&contas, &i.conta).is_some_and(|c| presa_sai(c, barra_do_fable(c)) || acima_do_teto(c))
+    };
     let no_fable = |i: &abas::IaAba| i.agente == "claude" && abas::no_fable(i.pid);
     let com_modelo = ia.into_iter().map(|i| {
         let fable = no_fable(&i);
@@ -415,7 +442,8 @@ pub fn rodada() -> Value {
         let refe = |motivo: &str, detalhe: &str| json!({ "ws": i.workspace, "aba": i.aba, "motivo": motivo, "detalhe": detalhe });
         let atual = i.atual.as_deref().and_then(|k| contas::achar(&contas, k));
         let atual_livre = atual.is_some_and(|c| livre(c, s.fable)) && !s.limite_da_atual;
-        let Some(alvo) = alvo_de(s.fable).or(refugio(s.fable).filter(|_| atual.is_some_and(|c| reservada(c, s.fable)))) else {
+        let reservada_atual = atual.is_some_and(|c| reservada(c, s.fable));
+        let Some(alvo) = destino(s.fable, reservada_atual, &alvo_de, &refugio) else {
             if !atual_livre {
                 pendentes.push(refe("todas-no-limite", ""));
             }
@@ -492,9 +520,15 @@ pub fn rodada() -> Value {
             Ok(feito) => {
                 alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));
                 if let Some(de) = atual {
-                    // O teto só quando foi ele: a chavinha desligada foi pedido da pessoa, sem aviso.
-                    let desligada = if s.fable { de.fable_off } else { de.off };
-                    let teto = de.weekly_cap.filter(|_| !desligada && reservada(de, s.fable));
+                    // O teto só quando foi ele: a chavinha desligada foi pedido da pessoa, sem aviso. A aba presa
+                    // só sai pela chavinha com a conta desligada por inteiro; fora disso, quem a tirou foi o teto.
+                    let pelo_teto = if i.conta == SEGUIR_ORDEM {
+                        let desligada = if s.fable { de.fable_off } else { de.off };
+                        !desligada && reservada(de, s.fable)
+                    } else {
+                        !presa_sai(de, barra_do_fable(de)) && acima_do_teto(de)
+                    };
+                    let teto = de.weekly_cap.filter(|_| pelo_teto);
                     let (rotulo_de, rotulo_para) = (trocar::rotulo_em(&contas, &de.order_key), trocar::rotulo_em(&contas, &alvo.order_key));
                     if let Some((motivo, desfazer)) = sem_pedido(&rotulo_de, &rotulo_para, teto, atual_livre && abaixo, mudanca.as_ref()) {
                         novidades.push(crate::geral::Evento {
@@ -667,6 +701,32 @@ mod testes {
         // O GPT não tem Fable: vale só a geral.
         assert!(presa_sai(&conta(Motor::Codex, true, false), true));
         assert!(!presa_sai(&conta(Motor::Codex, false, false), true));
+    }
+
+    #[test]
+    fn a_conversa_no_fable_sem_conta_para_ele_vai_a_das_outras_familias() {
+        let conta = |chave: &str| -> &'static Conta {
+            let mut c = linha(Motor::Claude, chave, &[]).account;
+            c.order_key = chave.into();
+            Box::leak(Box::new(c))
+        };
+        let (ana, bia, cia) = (conta("claude:ana"), conta("claude:bia"), conta("claude:cia"));
+        let chave = |c: Option<&Conta>| c.map(|c| c.order_key.clone());
+        // Quem está livre para cada modelo (no Fable, fora dele), e o refúgio de cada um.
+        let livres = |fable: Option<&'static Conta>, outras: Option<&'static Conta>| move |f: bool| if f { fable } else { outras };
+        // A conta livre para o modelo da conversa vem primeiro, reservada ou não a conta de agora.
+        assert_eq!(chave(destino(true, false, &livres(Some(ana), Some(bia)), &livres(None, None))), Some("claude:ana".into()));
+        assert_eq!(chave(destino(true, true, &livres(Some(ana), Some(bia)), &livres(Some(cia), None))), Some("claude:ana".into()));
+        // Sem livre para o modelo e a conta de agora sem estar reservada (só no limite): espera, como antes.
+        assert_eq!(chave(destino(true, false, &livres(None, Some(bia)), &livres(Some(cia), Some(cia)))), None);
+        // Reservada (acima do teto): o refúgio do modelo, e sem ele a das outras famílias, livre antes do refúgio.
+        assert_eq!(chave(destino(true, true, &livres(None, Some(bia)), &livres(Some(cia), None))), Some("claude:cia".into()));
+        assert_eq!(chave(destino(true, true, &livres(None, Some(bia)), &livres(None, Some(cia)))), Some("claude:bia".into()));
+        assert_eq!(chave(destino(true, true, &livres(None, None), &livres(None, Some(cia)))), Some("claude:cia".into()));
+        assert_eq!(chave(destino(true, true, &livres(None, None), &livres(None, None))), None, "nenhuma: fica, todas no limite");
+        // Fora do Fable, nunca sozinha para uma conta só com o Fable.
+        assert_eq!(chave(destino(false, true, &livres(Some(ana), None), &livres(Some(cia), None))), None);
+        assert_eq!(chave(destino(false, true, &livres(Some(ana), None), &livres(None, Some(cia)))), Some("claude:cia".into()));
     }
 
     #[test]

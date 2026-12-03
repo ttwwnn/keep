@@ -1589,6 +1589,98 @@ mod ponta_a_ponta {
         }
     }
 
+    /// A aba presa numa conta (escolhida no menu) também sai dela quando a semanal passa do teto (0.3.111): passa a
+    /// seguir a ordem, vai para a próxima livre e a pessoa recebe o aviso do teto. Abaixo do teto ela fica.
+    #[test]
+    fn a_aba_presa_sai_da_conta_acima_do_teto() {
+        presa_acima_do_teto("teto-presa", false);
+    }
+
+    /// O mesmo numa conta só com o Fable ligado (a geral desligada), que segura a aba presa abaixo do teto: acima
+    /// dele, a aba vai para a conta com a geral ligada.
+    #[test]
+    fn a_aba_presa_numa_conta_so_com_o_fable_sai_acima_do_teto() {
+        presa_acima_do_teto("teto-presa-fable", true);
+    }
+
+    fn presa_acima_do_teto(nome: &str, so_fable: bool) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let keep = falsa.parent().unwrap().parent().unwrap().join("keep");
+        assert!(keep.is_file(), "compile o launcher: cargo build -p keep -p keep-ia --examples --bins");
+        let c = casa(nome);
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let _fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        c.ordem(&["claude:ana teto7d=80", "claude:bia"]);
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_IA_KEEP_BIN", &keep);
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+        }
+        // A semanal da Ana, que o teste muda, com a barra do Fable (a que segura a aba presa na conta só com o Fable);
+        // a Bia livre.
+        let semanal_da_ana = std::sync::Arc::new(AtomicU64::new(10));
+        let da_ana = semanal_da_ana.clone();
+        let _uso = crate::uso::testes::servidor(move |p| {
+            let pct = if p.token == "G" { da_ana.load(Ordering::SeqCst) } else { 20 };
+            let corpo = format!(
+                r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}},"limits":[{{"kind":"weekly_scoped","percent":5,"resets_at":"2030-03-17T17:46:40+00:00","scope":{{"model":{{"display_name":"Fable"}}}}}}]}}"#
+            );
+            (200, vec![], corpo)
+        });
+        let _ = contas::listar(true); // os donos ficam em cache
+        if so_fable {
+            contas::desligar("claude:ana", true, false).unwrap();
+        }
+        let _ = crate::uso::medir(false, None);
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+        // Presa na Ana, como pelo menu da aba.
+        trocar(&Pedido { ws: "T".into(), aba: tab, para: "claude:ana".into(), ..Default::default() }).unwrap();
+        assert!(tela_tem("T", tab, "FALSO claude"));
+        assert_eq!((ia_da_aba(tab).conta.as_str(), ia_da_aba(tab).atual.as_deref()), ("claude:ana", Some("claude:ana")));
+
+        // Abaixo do teto, a aba presa fica, com a geral ligada ou só com o Fable.
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"), "{r}");
+
+        // Acima do teto, sai para a Bia e passa a seguir a ordem, com o aviso do teto.
+        semanal_da_ana.store(85, Ordering::SeqCst);
+        let _ = crate::uso::medir(false, Some("claude:ana"));
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
+        let ia = ia_da_aba(tab);
+        assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:ordem", Some("claude:bia")), "{r}");
+        let aviso = r["aviso"].as_str().unwrap_or_default();
+        assert!(aviso.starts_with("1 aba saiu da IA·1 para a IA·2 sem pedido seu: a IA·1 passou do teto de 80% da semana"), "{r}");
+        // E fica na Bia.
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"), "{r}");
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+        }
+    }
+
     /// Depois da troca a quente, a ponte do Chrome é reconectada na conta nova
     /// (`/mcp reconnect claude-in-chrome`) mesmo com a aba levada para outra
     /// área e com um shell em segundo plano na sessão (06/11/2026: as duas
