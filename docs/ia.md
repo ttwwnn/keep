@@ -81,9 +81,15 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   lado da barra de limite de cada conta"): a chavinha ao lado da barra do Fable de cada conta do Claude (`keep ia
   ordem desligar|ligar <chave> --fable`, guardada em `<estado>/contas-sem-fable.json`) faz o mesmo para as conversas
   no Fable: a conta segue medida, e nenhuma conversa no Fable a usa. A geral desligada e a do Fable ligada: a conta só
-  recebe conversas no Fable. O modelo de cada aba é o da statusLine dela (`model.id`); a sincronização leva a aba no
-  Fable para a primeira conta livre com o Fable ligado, e as outras para a primeira com a geral ligada. O núcleo diz
-  `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não mostra a chavinha.
+  recebe conversas no Fable, e o rodapé diz "só o Fable" nela. O modelo de cada aba é o da statusLine dela
+  (`model.id`); a sincronização leva a aba que segue a ordem, no Fable, para a primeira conta livre com o Fable
+  ligado, e as outras para a primeira com a geral ligada. A aba presa numa conta (escolhida no menu) só sai dela com
+  a conta desligada por inteiro: a geral e a do Fable desligadas, ou a geral desligada numa conta sem barra do Fable
+  (`sincronizar::presa_sai`). Com uma das duas ligada ela fica, qualquer que seja o modelo da conversa: a conta foi
+  escolha da pessoa, e o modelo é que acompanha a conta, trocado pelo Jev na mensagem seguinte (`keep ia modelos
+  --aba`); antes (0.3.102 e 0.3.103) a aba posta à mão numa conta só com o Fable voltava sozinha para outra enquanto
+  a conversa estava no Opus. O núcleo diz `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não
+  mostra a chavinha.
 - Onde ficam (0.3.103, pedido: "a chave de ligar todos os modelos deve estar alinhada com o consumo de todos os
   modelos e não no nome da conta"): no rodapé aberto, a chavinha geral fica na linha da barra semanal de todos os
   modelos (a `7d`; sem ela, a primeira que não é a do Fable), e a do Fable na da barra do Fable, na mesma coluna; as

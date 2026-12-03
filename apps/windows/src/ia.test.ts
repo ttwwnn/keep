@@ -99,6 +99,14 @@ describe("which accounts can take work", () => {
     expect(isAvailable(off)).toBe(false);
     expect(isReserved(off)).toBe(true);
     expect(reservedNote(off)).toBe("desligada: nenhuma conversa a usa; o consumo segue medido");
+    // Only the general switch off, Fable's on and measured: the account is for Fable only, and says so.
+    const fable = { label: "Fable", title: "Fable", percent: 0, resetsAt: null };
+    expect(reservedNote(line({ off: true }, { windows: [fable], limitReached: false }))).toBe(
+      "só o Fable: os outros modelos não a usam; o consumo segue medido",
+    );
+    expect(reservedNote(line({ off: true, fableOff: true }, { windows: [fable], limitReached: false }))).toBe(
+      "desligada: nenhuma conversa a usa; o consumo segue medido",
+    );
     expect(isAvailable(line({ off: false }, { windows: [{ label: "7d", title: "7d", percent: 5, resetsAt: null }], limitReached: false }))).toBe(true);
   });
   it("the weekly ceiling the order gives an account takes it out from there up, until the week starts over", () => {

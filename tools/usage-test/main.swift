@@ -296,6 +296,20 @@ confere(comTeto(80, [("7d", 85)], recomeca: Date(timeIntervalSinceNow: 3600)).is
 confere(comTeto(80, [("7d", 85)]).reservedNote == "reservada: passou do teto de 80% da semana",
         "reservada: a nota diz o teto", String(describing: comTeto(80, [("7d", 85)]).reservedNote))
 confere(comTeto(80, [("7d", 79)]).reservedNote == nil && comTeto(nil, [("7d", 99)]).reservedNote == nil, "reservada: só acima do teto")
+// A geral desligada com o Fable ligado e medido: a conta é só do Fable, e a nota o diz (02/12/2026).
+func desligada(fable: Bool?, _ janelas: [String]) -> AccountUsage {
+    var c = conta(.claude, "ana", email: "ana@x")
+    c.off = true
+    c.fableOff = fable
+    return AccountUsage(account: c, reading: UsageReading(
+        windows: janelas.map { UsageWindow(label: $0, title: $0, percent: 0, resetsAt: nil) }, limitReached: false))
+}
+confere(desligada(fable: false, ["7d", "Fable"]).reservedNote == "só o Fable: os outros modelos não a usam; o consumo segue medido",
+        "só o Fable: a geral desligada e o Fable ligado", String(describing: desligada(fable: false, ["7d", "Fable"]).reservedNote))
+confere(desligada(fable: true, ["7d", "Fable"]).reservedNote == "desligada: nenhuma conversa a usa; o consumo segue medido",
+        "desligada: as duas chavinhas desligadas")
+confere(desligada(fable: nil, ["7d"]).reservedNote == "desligada: nenhuma conversa a usa; o consumo segue medido",
+        "desligada: sem barra do Fable, a geral desligada é tudo")
 
 // --- o menu da aba (AIChoices)
 let cheia = linha(conta(.claude, "cheia", email: "c@x"), [("5h", 100), ("7d", 20)])

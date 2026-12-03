@@ -169,7 +169,13 @@ export function isReserved(line: UsageLine, nowMs: number = Date.now()): boolean
 
 /** "reservada: passou do teto de 80% da semana", or null when it is not. */
 export function reservedNote(line: UsageLine, nowMs: number = Date.now()): string | null {
-  if (line.account.off) return "desligada: nenhuma conversa a usa; o consumo segue medido";
+  if (line.account.off) {
+    // Only the general switch off: the account still takes the conversations on Fable, by the switch beside its bar.
+    const fable = !line.account.fableOff && line.reading?.windows.some((w) => w.label === "Fable") === true;
+    return fable
+      ? "só o Fable: os outros modelos não a usam; o consumo segue medido"
+      : "desligada: nenhuma conversa a usa; o consumo segue medido";
+  }
   const cap = line.account.weeklyCap;
   return cap != null && isReserved(line, nowMs) ? `reservada: passou do teto de ${percentText(cap)} da semana` : null;
 }
