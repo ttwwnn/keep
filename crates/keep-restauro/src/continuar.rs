@@ -340,7 +340,8 @@ pub fn tela_segura(t: &Tela, erro: &Erro) -> (bool, String, bool) {
     if erro.tipo == Tipo::Login {
         marcas.extend(MARCAS_DE_LOGIN.iter().map(|m| m.to_string()));
     }
-    if !marcas.iter().any(|m| !m.is_empty() && acima.contains(&compacto(m))) {
+    // A parada nos créditos é retomada num processo novo (a porta dela), e a conversa reaberta não a mostra mais.
+    if erro.tipo != Tipo::Creditos && !marcas.iter().any(|m| !m.is_empty() && acima.contains(&compacto(m))) {
         return (false, "o erro não aparece na tela".into(), false);
     }
     if !t.digitado.is_empty() {
@@ -940,9 +941,13 @@ mod testes {
         assert!(!porta_dos_creditos(Some(erro.quando_ms - 1), erro.quando_ms).0);
         assert!(porta_dos_creditos(Some(erro.quando_ms + 1), erro.quando_ms).0);
         assert!(!porta_dos_creditos(None, erro.quando_ms).0);
-        // E a tela segura reconhece o erro à vista pelo começo da frase.
-        let tela = ler_tela("⏺ Claude stopped here because Fable 5.2 now requires usage credits.\n──────────────\n❯ \n──────────────\n  ⏵⏵ bypass permissions on\n");
-        assert!(tela_segura(&tela, &erro).0, "{:?}", tela_segura(&tela, &erro));
+        // A conversa reaberta não mostra mais a parada (visto no 2.1.335): a caixa vazia e nada rodando bastam.
+        let reaberta = "⏺ ok\n──────────────\n❯ \n──────────────\n  ⏵⏵ bypass permissions on\n";
+        assert!(tela_segura(&ler_tela(reaberta), &erro).0, "{:?}", tela_segura(&ler_tela(reaberta), &erro));
+        assert!(!tela_segura(&ler_tela(&reaberta.replace("❯ ", "❯ um rascunho")), &erro).0, "com texto na caixa, não");
+        // Nas outras paradas o erro tem de estar à vista, como sempre.
+        let limite = Erro { tipo: Tipo::Limite, ..erro.clone() };
+        assert_eq!(tela_segura(&ler_tela(reaberta), &limite).1, "o erro não aparece na tela");
     }
 
     #[test]
