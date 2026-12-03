@@ -1,6 +1,6 @@
 import Foundation
 
-/// The files of a Claude Code conversation, for the panel beside it: the ones
+/// The files of a Claude Code conversation (or a Codex one, from its rollout), for the panel beside it: the ones
 /// the person sent (a picture pasted, a file dropped or named in a message, an
 /// upload) and the ones the conversation made for them: handed over with
 /// SendUserFile, or named in an answer (by path or by name) and written or
@@ -145,17 +145,7 @@ final class ChatFilesReader: @unchecked Sendable {
         let uploaded = ((try? fm.contentsOfDirectory(atPath: uploads)) ?? []).map { (uploads as NSString).appendingPathComponent($0) }
         let sentNow = unique(sent + uploaded).filter(isFile)
         let sentSet = Set(sentNow)
-        let begun = start ?? .distantPast
-        // Its own: handed over, written by it, or created since it began (a file it only changed, a config,
-        // a test, is not one it made).
-        let candidates = made.filter { entry in
-            guard isFile(entry.path) else { return false }
-            if entry.handed || entry.own { return true }
-            guard !Self.ignored(entry.path),
-                let date = (try? fm.attributesOfItem(atPath: entry.path))?[.creationDate] as? Date
-            else { return false }
-            return date >= begun
-        }
+        let candidates = ownFiles()
         // A bare name in an answer stands for a file only when one of its own goes by that name:
         // `index.html` named once does not bring in every other index.html it made on the way.
         var sameName: [String: Int] = [:]
@@ -172,6 +162,136 @@ final class ChatFilesReader: @unchecked Sendable {
             // Refused, not missing: a folder that is not there is only empty.
             downloadsDenied: downloads == nil
                 && downloadsFolder.map { FileManager.default.fileExists(atPath: $0.path) } == true)
+    }
+
+    /// Its own, of what it named: handed over, written by it, or created since it began (a file it only changed,
+    /// a config, a test, is not one it made). Checks the disk.
+    private func ownFiles() -> [(path: String, own: Bool, handed: Bool)] {
+        let fm = FileManager.default
+        let begun = start ?? .distantPast
+        return made.filter { entry in
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: entry.path, isDirectory: &isDirectory), !isDirectory.boolValue else { return false }
+            if entry.handed || entry.own { return true }
+            guard !Self.ignored(entry.path),
+                let date = (try? fm.attributesOfItem(atPath: entry.path))?[.creationDate] as? Date
+            else { return false }
+            return date >= begun
+        }
+    }
+
+    /// The folders of what the conversation made and of what the person sent, newest first: where a bare name it
+    /// printed is looked for (`LinkOpener`).
+    func folders() -> [String] {
+        readNewLines()
+        return unique((ownFiles().map(\.path) + sent).reversed().map { ($0 as NSString).deletingLastPathComponent })
+    }
+
+    // MARK: - Codex
+
+    static var codexHome: String {
+        ProcessInfo.processInfo.environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? (NSHomeDirectory() as NSString).appendingPathComponent(".codex")
+    }
+
+    /// The rollout and the id of the Codex conversation its status line calls `thread` (Codex 0.173 names the
+    /// conversation there and keeps the names in `session_index.jsonl`): the last one of that name. A name cut on
+    /// screen ("…") is how the name starts. Nil while Codex has not named the conversation, or without its rollout.
+    /// shortcut: reads one Codex home (CODEX_HOME, or ~/.codex); an account with a home of its own needs it here.
+    static func codexSource(thread: String, home: String = codexHome) -> (transcript: String, session: String)? {
+        let name = thread.trimmingCharacters(in: .whitespaces)
+        let index = (home as NSString).appendingPathComponent("session_index.jsonl")
+        guard !name.isEmpty, let lines = try? String(contentsOfFile: index, encoding: .utf8) else { return nil }
+        let cut = name.hasSuffix("…") ? String(name.dropLast()).trimmingCharacters(in: .whitespaces) : nil
+        for line in lines.split(separator: "\n").reversed() {
+            guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                let id = json["id"] as? String, let named = json["thread_name"] as? String,
+                cut.map({ !$0.isEmpty && named.hasPrefix($0) }) ?? (named == name),
+                // The id becomes part of a path: only what an id is made of.
+                !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }),
+                let rollout = codexRollout(id: id, home: home)
+            else { continue }
+            return (rollout, id)
+        }
+        return nil
+    }
+
+    /// `sessions/YYYY/MM/DD/rollout-<when>-<id>.jsonl`, the newest day first; found once, kept.
+    nonisolated(unsafe) private static var rollouts: [String: String] = [:]
+    private static let codexLock = NSLock()
+    private static func codexRollout(id: String, home: String) -> String? {
+        let fm = FileManager.default
+        let key = home + "\n" + id
+        if let known = codexLock.withLock({ rollouts[key] }), fm.fileExists(atPath: known) { return known }
+        func newestFirst(_ folder: String) -> [String] {
+            ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted(by: >)
+                .map { (folder as NSString).appendingPathComponent($0) }
+        }
+        for year in newestFirst((home as NSString).appendingPathComponent("sessions")) {
+            for month in newestFirst(year) {
+                for day in newestFirst(month) {
+                    let names = (try? fm.contentsOfDirectory(atPath: day)) ?? []
+                    guard let name = names.first(where: { $0.hasPrefix("rollout-") && $0.hasSuffix("-\(id).jsonl") })
+                    else { continue }
+                    let path = (day as NSString).appendingPathComponent(name)
+                    codexLock.withLock { rollouts[key] = path }
+                    return path
+                }
+            }
+        }
+        return nil
+    }
+
+    /// For a click on a name Codex printed: the folders of its conversation's files. Readers of its own, one at a
+    /// time (the panel's are read on another queue).
+    /// shortcut: the first click reads the whole rollout where it is called, the main thread; off it if rollouts
+    /// come to tens of megabytes.
+    nonisolated(unsafe) private static var clickReaders: [String: ChatFilesReader] = [:]
+    static func codexFolders(thread: String, home: String = codexHome) -> [String] {
+        guard let source = codexSource(thread: thread, home: home) else { return [] }
+        return codexLock.withLock {
+            let reader = clickReaders[source.transcript]
+                ?? ChatFilesReader(transcript: source.transcript, session: source.session, imageFolder: cacheFolder)
+            clickReaders[source.transcript] = reader
+            return reader.folders()
+        }
+    }
+
+    /// Codex names a file as a Markdown link, the target between `<>` when it has blanks
+    /// (`[v134.exe](</Volumes/MAC IAOp/v134.exe>)`), and the screen shows the label alone: here the label and the
+    /// target between quotes, as `paths(in:)` and `fileNames(in:)` read them.
+    static func codexLinksOpened(_ text: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"\[([^\]\n]+)\]\(<?([^)>\n]+)>?\)"#) else { return text }
+        return regex.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1 \"$2\"")
+    }
+
+    /// A line of a Codex rollout (0.173), each item it completed: what the person typed or attached, what Codex
+    /// answered, the files it added (`apply_patch`) and the commands it ran.
+    private func takeCodex(_ line: Data) {
+        guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+            let payload = json["payload"] as? [String: Any], payload["type"] as? String == "item_completed",
+            let item = payload["item"] as? [String: Any]
+        else { return }
+        let content = item["content"] as? [[String: Any]] ?? []
+        switch item["type"] as? String {
+        case "UserMessage":
+            for part in content {
+                if part["type"] as? String == "local_image", let path = part["path"] as? String { addSent(path) }
+                else if let text = part["text"] as? String { takeTyped(text) }
+            }
+        case "AgentMessage":
+            content.compactMap { $0["text"] as? String }.forEach { takeAnswer(Self.codexLinksOpened($0)) }
+        case "FileChange":
+            // A file it added is its own, as Claude Code's Write; one it only changed is not, as its Edit.
+            for (path, change) in item["changes"] as? [String: Any] ?? [:] {
+                addMade(path, own: (change as? [String: Any])?["type"] as? String == "add")
+            }
+        case "CommandExecution":
+            // The shell's own line (`zsh -lc <command>`): the paths it names, as Claude Code's Bash.
+            if let command = (item["command"] as? [String])?.last { Self.paths(in: command).forEach { addMade($0) } }
+        default: break
+        }
     }
 
     // MARK: - the transcript
@@ -200,6 +320,7 @@ final class ChatFilesReader: @unchecked Sendable {
         for line in complete.split(separator: 0x0A) { take(Data(line)) }
     }
 
+    private static let codexMark = Data(#""type":"item_completed""#.utf8)
     private static let userMark = Data(#""type":"user""#.utf8)
     private static let assistantMark = Data(#""type":"assistant""#.utf8)
 
@@ -208,6 +329,10 @@ final class ChatFilesReader: @unchecked Sendable {
             let stamp = json["timestamp"] as? String
         {
             start = Self.date(stamp)
+        }
+        if line.range(of: Self.codexMark) != nil {
+            takeCodex(line)
+            return
         }
         guard line.range(of: Self.userMark) != nil || line.range(of: Self.assistantMark) != nil,
             let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -259,12 +384,7 @@ final class ChatFilesReader: @unchecked Sendable {
         guard let blocks = message["content"] as? [[String: Any]] else { return }
         for block in blocks {
             switch block["type"] as? String {
-            case "text":
-                let text = block["text"] as? String ?? ""
-                let paths = Self.paths(in: text)
-                paths.forEach { addMade($0) }
-                answered.formUnion(paths)
-                answeredNames.formUnion(Self.fileNames(in: text))
+            case "text": takeAnswer(block["text"] as? String ?? "")
             case "tool_use":
                 let input = block["input"] as? [String: Any] ?? [:]
                 switch block["name"] as? String {
@@ -277,6 +397,14 @@ final class ChatFilesReader: @unchecked Sendable {
             default: break
             }
         }
+    }
+
+    /// What an answer names, by path and by bare name: a file made and named there is a result, not a step.
+    private func takeAnswer(_ text: String) {
+        let paths = Self.paths(in: text)
+        paths.forEach { addMade($0) }
+        answered.formUnion(paths)
+        answeredNames.formUnion(Self.fileNames(in: text))
     }
 
     private func addMade(_ path: String, own: Bool = false, handed: Bool = false) {

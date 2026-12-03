@@ -457,9 +457,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         layOutFiles()
     }
 
-    /// Open beside a Claude Code conversation, and only there: a tab without one keeps the terminal whole.
+    /// Open beside a Claude Code or a Codex conversation, and only there: a tab without one keeps the terminal whole.
     private func layOutFiles() {
-        let shown = filesOpen && statusBar.status?.program == "claude"
+        let shown = filesOpen && statusBar.status != nil
         statusBar.showFiles(open: filesOpen)
         let width: CGFloat = shown ? min(filesChosenWidth, filesMaximum) : 0
         if filesWidth.constant != width { filesWidth.constant = width }
@@ -499,13 +499,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// The tab on view's files, read again: only what its transcript gained since the last read.
     private func refreshFiles() {
+        // Claude Code names its transcript in its status line file; Codex's is found by the conversation's name.
+        let codex = statusBar.status?.program == "codex"
         guard let id = container.visibleTab,
-            let data = session.claudeStatusFile(workspace: id.workspace, tab: id.root),
-            let source = ChatFilesReader.source(statusFile: data)
+            let source = codex
+                ? statusBar.status?.thread.flatMap({ ChatFilesReader.codexSource(thread: $0) })
+                : session.claudeStatusFile(workspace: id.workspace, tab: id.root).flatMap(ChatFilesReader.source(statusFile:))
         else {
             // A read of the tab before, still under way, is not to land here.
             filesReader = nil
-            filesModel.note = "Esta aba não tem conversa do Claude Code"
+            filesModel.note = codex
+                ? "O Codex ainda não deu nome a esta conversa: os arquivos aparecem depois da primeira resposta"
+                : "Esta aba não tem conversa do Claude Code"
             return
         }
         let reader: ChatFilesReader

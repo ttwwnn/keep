@@ -1789,10 +1789,14 @@ final class Session {
     /// for a pane that is not the tab's first, or where no status line file has been left.
     func claudeWorkingDirectories(workspace: String, tab: UInt32) -> [String] {
         // The status file outlives Claude Code: only while it runs in the tab are its folders the tab's.
-        guard let entity = workspaces.first(where: { $0.name == workspace })?.tabs.first(where: { $0.id.root == tab }),
-            claudeTabs().contains(entity.id)
+        guard let entity = workspaces.first(where: { $0.name == workspace })?.tabs.first(where: { $0.id.root == tab })
         else { return [] }
-        return ClaudeStatusReader.workingDirectories(shellPid: entity.shellPid)
+        switch aiProgram(of: entity) {
+        case "claude": return ClaudeStatusReader.workingDirectories(shellPid: entity.shellPid)
+        // Codex leaves no such file: the folders of the files its conversation made, for a name it printed.
+        case "codex": return claudeStatuses[entity.id]?.thread.map { ChatFilesReader.codexFolders(thread: $0) } ?? []
+        default: return []
+        }
     }
 
     /// What Claude Code's status line last said for a tab (its transcript, its folders…), while it runs there.

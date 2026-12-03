@@ -709,3 +709,8 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
 - [x] 0.3.92: a barra lateral não estreita a ponto de cortar o nome de um workspace ou a linha de uma conta do rodapé
   (`wholeRowsWidth` em `Sidebar.tsx`: cópia da linha com cada parte inteira, `.measure-whole`), até a largura máxima.
   Compilado; não visto no app do Windows.
+- [ ] 0.3.105: o painel de Arquivos e o clique no nome de arquivo nas conversas do Codex. No Mac o leitor acha a
+  conversa pelo nome que o Codex 0.173 escreve na linha de status (`CodexStatusReader`, `thread`), pelo
+  `session_index.jsonl` dele, e lê o rollout (`ChatFilesReader.codexSource`, `takeCodex`: `UserMessage`,
+  `AgentMessage` com os links Markdown, `FileChange`, `CommandExecution`); as pastas dos arquivos da conversa servem
+  ao clique num nome solto (`codexFolders`). Falta no Windows: `chat_files.rs`, `chatFiles.ts` e a barra.

@@ -440,7 +440,8 @@ final class ClaudeModeWatcher {
                         statuses[id] = ClaudeStatus(
                             program: "codex", modelID: model?.slug ?? said.model.lowercased(),
                             modelName: model?.name ?? said.model, effort: said.effort, agents: nil,
-                            canType: activity == .done && CodexStatusReader.promptIsEmpty(onScreen: screen))
+                            canType: activity == .done && CodexStatusReader.promptIsEmpty(onScreen: screen),
+                            thread: said.thread)
                     }
                     continue
                 }
