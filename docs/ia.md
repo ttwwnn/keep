@@ -103,7 +103,8 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   numa conta com o Fable ligado e a barra do Fable abaixo de 100%, é reaberta na mesma conta (`Pedido.reabrir`,
   uma por rodada, sem esperar o cache; recusada, tenta de novo em um minuto). Reaberta, a parada passa a ser de
   antes do processo e não conta mais; o `keep continuar` manda então o "continue" (`Tipo::Creditos`, com a porta
-  na reabertura). Com o Fable da conta no limite ou desligado, a parada é de verdade e nada reabre.
+  na reabertura; a conversa reaberta não mostra mais a parada, então a tela segura dela dispensa o erro à vista,
+  0.3.108). Com o Fable da conta no limite ou desligado, a parada é de verdade e nada reabre.
 - Onde ficam (0.3.103, pedido: "a chave de ligar todos os modelos deve estar alinhada com o consumo de todos os
   modelos e não no nome da conta"): no rodapé aberto, a chavinha geral fica na linha da barra semanal de todos os
   modelos (a `7d`; sem ela, a primeira que não é a do Fable), e a do Fable na da barra do Fable, na mesma coluna; as
