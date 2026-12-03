@@ -187,6 +187,12 @@ fn sem_pedido(de: &str, para: &str, teto: Option<f64>, subiu: bool, mudanca: Opt
 /// conversa vencido: ele é de cada conta, e subir antes relê a conversa inteira sem cache (28/11/2026: até US$ 7 por
 /// subida). A fila reordenada há menos que isso vale já: foi a pessoa que pediu. `fala_ms`: a última fala da conversa
 /// (`None`: sem conversa, nada a reler).
+/// A conversa parou pedindo créditos (`sessoes::pediu_creditos`) nesta abertura do processo, que nasceu em `nasceu`
+/// (ms): a parada de antes de uma reabertura já teve o conserto dela.
+fn parou_na_trava_de_creditos(fala: Option<&Value>, nasceu: u64) -> bool {
+    fala.is_some_and(|f| sessoes::pediu_creditos(f) && sessoes::carimbo_ms(f) >= nasceu.max(1))
+}
+
 /// Se a aba presa numa conta sai dela: só com a conta desligada por inteiro para as conversas — a geral desligada e,
 /// numa conta do Claude, o Fable também (desligado, ou sem a barra dele: o serviço não o dá a ela). Com uma das duas
 /// chavinhas ligada a aba fica, qualquer que seja o modelo da conversa: a conta foi escolha da pessoa, e o modelo é
@@ -286,6 +292,22 @@ pub fn rodada() -> Value {
             && !remote_control::travado(i.pid)
     };
     let destravadas: Vec<abas::IaAba> = ia.iter().filter(|i| destravada(i)).cloned().collect();
+    // E as que pararam pedindo créditos para o modelo numa conta com o Fable ligado e com folga: é a trava de créditos
+    // que o Claude Code guardou de antes (do limite desta conta ou de outra), e só um processo novo a desfaz.
+    let fable_com_folga = |c: &Conta| {
+        let leitura = linhas.iter().find(|l| l.account.key == c.key).and_then(|l| l.reading.as_ref());
+        !c.fable_off && leitura.is_some_and(|r| r.windows.iter().any(|j| j.label == "Fable" && j.percent < 100.0))
+    };
+    let travada = |i: &abas::IaAba| {
+        // Só a conversa no Fable: é o modelo que a trava segura.
+        i.agente == "claude"
+            && abas::no_fable(i.pid)
+            && i.atual.as_deref().and_then(|k| contas::achar(&contas, k)).is_some_and(fable_com_folga)
+            && i.conversa.as_deref().and_then(sessoes::transcrito_claude).is_some_and(|c| {
+                parou_na_trava_de_creditos(sessoes::ultima_fala(&c).as_ref(), processos::inicio_ms(i.pid).unwrap_or(u64::MAX))
+            })
+    };
+    let travadas: Vec<abas::IaAba> = ia.iter().filter(|i| travada(i)).cloned().collect();
     // E as presas numa conta desligada por inteiro (`presa_sai`), que passam a seguir a ordem.
     let barra_do_fable = |c: &Conta| {
         let leitura = linhas.iter().find(|l| l.account.key == c.key).and_then(|l| l.reading.as_ref());
@@ -464,6 +486,7 @@ pub fn rodada() -> Value {
             cancelar_limite: s.limite,
             interromper: false,
             por: "sincronização da ordem de prioridade".into(),
+            ..Default::default()
         };
         match trocar::trocar(&p) {
             Ok(feito) => {
@@ -504,7 +527,9 @@ pub fn rodada() -> Value {
     let adiada = |i: &abas::IaAba| anterior.esperas.get(&historico::chave(&r, &i.workspace, i.aba)).filter(|e| e.alvo == REABERTURA && e.ate > t);
     let so_gerais = destravadas.iter().all(|i| e_geral(i));
     let mut reabriu = false;
-    for i in destravadas.iter().filter(|i| so_gerais || !e_geral(i)) {
+    // As paradas na trava de créditos primeiro: a conversa não anda enquanto não reabre.
+    let a_reabrir = travadas.iter().map(|i| (i, true)).chain(destravadas.iter().filter(|i| so_gerais || !e_geral(i)).map(|i| (i, false)));
+    for (i, creditos) in a_reabrir {
         let chave_aba = historico::chave(&r, &i.workspace, i.aba);
         if let Some(e) = adiada(i) {
             esperas.insert(chave_aba, e.clone());
@@ -517,7 +542,8 @@ pub fn rodada() -> Value {
         if reabriu || alteradas.iter().any(|x| x["ws"] == json!(i.workspace) && x["aba"] == json!(i.aba)) {
             continue;
         }
-        if !sobe(ociosa, fala.as_ref().map(sessoes::carimbo_ms), None, agora_ms) {
+        // A parada nos créditos não espera o cache vencer: a conversa já parou.
+        if !creditos && !sobe(ociosa, fala.as_ref().map(sessoes::carimbo_ms), None, agora_ms) {
             continue;
         }
         let p = Pedido {
@@ -525,7 +551,8 @@ pub fn rodada() -> Value {
             aba: i.aba,
             para: i.conta.clone(),
             conta: i.atual.clone(),
-            por: "reabertura sem o Remote Control".into(),
+            por: if creditos { "reabertura sem a trava de créditos" } else { "reabertura sem o Remote Control" }.into(),
+            reabrir: creditos,
             ..Default::default()
         };
         reabriu = true;
@@ -541,7 +568,10 @@ pub fn rodada() -> Value {
                 (e.motivo, e.detalhe)
             }
         };
-        esperas.insert(chave_aba, Espera { alvo: REABERTURA.into(), ate: t + CACHE_MS as f64 / 1000.0, motivo, detalhe });
+        // A recusada nos créditos (ocupada, um diálogo na frente) tenta de novo em um minuto; reaberta, a parada passa
+        // a ser de antes do processo e não conta mais.
+        let espera = if creditos { 60.0 } else { CACHE_MS as f64 / 1000.0 };
+        esperas.insert(chave_aba, Espera { alvo: REABERTURA.into(), ate: t + espera, motivo, detalhe });
     }
     let aviso = if sem_pedir.is_empty() {
         anterior.aviso.clone().filter(|a| a.ate > t)
@@ -599,6 +629,22 @@ mod testes {
             texto_do_aviso(&[t("IA·1"), t("IA·1"), t("IA·2")]),
             "2 abas saíram da IA·1 para a IA·3 sem pedido seu: m. Para desfazer: d. 1 aba saiu da IA·2 para a IA·3 sem pedido seu: m. Para desfazer: d."
         );
+    }
+
+    #[test]
+    fn a_parada_nos_creditos_e_desta_abertura_do_processo() {
+        let fala = |erro: &str, quando: &str| json!({ "type": "assistant", "apiError": erro, "timestamp": quando });
+        let parada = fala("consent_unanswered", "2026-12-03T01:15:38.999Z");
+        let quando = sessoes::carimbo_ms(&parada);
+        assert!(quando > 0);
+        // O processo que parou: reabre. O que nasceu depois da parada (já reaberto): não de novo.
+        assert!(parou_na_trava_de_creditos(Some(&parada), quando - 1));
+        assert!(!parou_na_trava_de_creditos(Some(&parada), quando + 1));
+        assert!(parou_na_trava_de_creditos(Some(&fala("model_requires_usage_credits", "2026-12-03T01:15:38.999Z")), 1));
+        // Outra parada, fala sem carimbo, nenhuma fala.
+        assert!(!parou_na_trava_de_creditos(Some(&json!({ "type": "assistant", "error": "rate_limit", "timestamp": "2026-12-03T01:15:38.999Z" })), 1));
+        assert!(!parou_na_trava_de_creditos(Some(&json!({ "type": "assistant", "apiError": "consent_unanswered" })), 0));
+        assert!(!parou_na_trava_de_creditos(None, 0));
     }
 
     #[test]

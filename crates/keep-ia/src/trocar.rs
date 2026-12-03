@@ -65,6 +65,9 @@ pub struct Pedido {
     pub conta: Option<String>,
     /// De onde veio o pedido (o menu da aba, a sincronização da ordem...), para o registro da escolha da aba.
     pub por: String,
+    /// Sair do Claude e voltar na mesma conversa, mesmo sem mudar de conta: o processo novo larga o que o velho
+    /// guardou (a trava de créditos, `sincronizar`).
+    pub reabrir: bool,
 }
 
 /// O nome de uma conta para quem lê: `IA·n`, a posição dela na lista do
@@ -716,8 +719,8 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     // De uma conta do Claude para outra com o Claude aberto: a quente, sem
     // sair dele e sem digitar nada na aba (pedido de 12/10/2026: "pra trocar
     // entre contas do claude não é pra colocar exit, é só trocar").
-    let mut reabrir = false;
-    if prog == Programa::Claude && p.para.starts_with("claude:") {
+    let mut reabrir = p.reabrir;
+    if !reabrir && prog == Programa::Claude && p.para.starts_with("claude:") {
         match troca_a_quente(p, &r, &contas) {
             // A conta não abre o Remote Control, e este Claude subiu podendo abri-lo: a conversa sai e volta com a trava.
             Err(e) if e.motivo == quente::REABRIR => reabrir = true,
