@@ -170,25 +170,7 @@ impl Reader {
             .cloned()
             .collect();
         let sent_keys: HashSet<String> = sent_now.iter().map(|p| key(p, w)).collect();
-        let begun = self.start.unwrap_or(UNIX_EPOCH);
-        // Its own: handed over, written by it, or created since it began (a file it only changed, a config, a
-        // test, is not one it made).
-        let candidates: Vec<&Made> = self
-            .made
-            .iter()
-            .filter(|entry| {
-                if !is_file(&entry.path) {
-                    return false;
-                }
-                if entry.handed || entry.own {
-                    return true;
-                }
-                if ignored(&entry.path, &self.home, w) {
-                    return false;
-                }
-                std::fs::metadata(&entry.path).and_then(|m| m.created()).is_ok_and(|created| created >= begun)
-            })
-            .collect();
+        let candidates = self.own_files();
         // A bare name in an answer stands for a file only when one of its own goes by that name: `index.html`
         // named once does not bring in every other index.html it made on the way.
         let mut same_name: HashMap<String, usize> = HashMap::new();
@@ -217,6 +199,42 @@ impl Reader {
             downloads: downloads.unwrap_or_default(),
             downloads_denied: denied,
         }
+    }
+
+    /// Its own, of what it named: handed over, written by it, or created since it began (a file it only changed, a
+    /// config, a test, is not one it made). Checks the disk.
+    fn own_files(&self) -> Vec<&Made> {
+        let begun = self.start.unwrap_or(UNIX_EPOCH);
+        self.made
+            .iter()
+            .filter(|entry| {
+                if !is_file(&entry.path) {
+                    return false;
+                }
+                if entry.handed || entry.own {
+                    return true;
+                }
+                if ignored(&entry.path, &self.home, self.windows) {
+                    return false;
+                }
+                std::fs::metadata(&entry.path).and_then(|m| m.created()).is_ok_and(|created| created >= begun)
+            })
+            .collect()
+    }
+
+    /// The folders of what the conversation made and of what the person sent, newest first: where a bare name it
+    /// printed is looked for (links.ts). The macOS reader's `folders`.
+    pub fn folders(&mut self) -> Vec<String> {
+        self.read_new_lines();
+        let w = self.windows;
+        let mut seen = HashSet::new();
+        let own = self.own_files().into_iter().map(|entry| entry.path.as_str());
+        own.chain(self.sent.iter().map(String::as_str))
+            .rev()
+            .filter_map(|path| path.rfind(['/', '\\']).map(|cut| &path[..cut]))
+            .filter(|folder| !folder.is_empty() && seen.insert(key(folder, w)))
+            .map(str::to_string)
+            .collect()
     }
 
     fn downloads_now(&mut self) -> Option<Vec<Item>> {
@@ -863,7 +881,6 @@ pub struct Readers {
 
 const KEPT_READERS: usize = 16;
 
-/// A session id is a name, never a path: it names folders here.
 /// Codex names a file as a Markdown link, the target between `<>` when it has blanks
 /// (`[v134.exe](<D:\\MAC IAOp\\v134.exe>)`), and the screen shows the label alone: here the label and the target
 /// between quotes, as `paths_in` and `file_names` read them.
@@ -956,6 +973,7 @@ fn codex_rollout(id: &str, codex_home: &Path) -> Option<String> {
     None
 }
 
+/// A session id is a name, never a path: it names folders here.
 pub fn valid_session(session: &str) -> bool {
     !session.is_empty() && session.len() <= 128 && session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
@@ -1184,6 +1202,10 @@ mod tests {
         let mut wanted = vec![exe, added];
         wanted.sort();
         assert_eq!(made, wanted);
+        // The folders of its files and of what the person sent, each once: where a bare name it printed is looked for.
+        let mut folders = reader(&root, &rollout, "01a2-bb").folders();
+        folders.sort();
+        assert_eq!(folders, vec![s(&root), s(&root.join("pen drive"))]);
     }
 
     #[test]

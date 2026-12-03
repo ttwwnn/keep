@@ -49,6 +49,8 @@ export interface TerminalHooks {
   focused(view: TermView): void;
   /** Where the pane's program works, for the paths it prints; empty when unknown. */
   cwd(view: TermView): string;
+  /** The folders of the files of the pane's Codex conversation, for a bare name it prints; none elsewhere. */
+  folders?(view: TermView): string[];
   /** What runs in the pane (`pwsh`, `wsl`, `claude`…), for saying a path the way its shell reads it. */
   command(view: TermView): string;
   /** The person's home folder. */
@@ -135,6 +137,7 @@ export class TermView {
       flavor: platform.name === "windows" ? "windows" : "posix",
       mac: platform.name === "macos",
       cwd: () => hooks.cwd(this),
+      folders: () => hooks.folders?.(this) ?? [],
       home: () => hooks.home(),
       say: (message) => hooks.say(message),
     };

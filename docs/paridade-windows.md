@@ -719,4 +719,8 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
   - as mensagens da pessoa numa conversa do Codex na cor 8 do tema (verde-limão no Keep Escuro): o filtro passou
     para `keep-proto` (`ground.rs`), e a sessão do app o aplica ao que a aba escreve (`sessions.rs`, `tint`), com
     o fundo do tema que a página dá ao anexar (`groundOf` em `theme.ts`). Não visto no app do Windows.
-  - Falta: o clique num nome de arquivo solto que o Codex imprime (no Mac, `ChatFilesReader.codexFolders`).
+  - 0.3.110: o clique num nome de arquivo solto que o Codex imprime (`relatorio.pdf`, sem pasta) abre o arquivo: as
+    pastas dos arquivos da conversa (`Reader::folders`, comando `codex_folders`; no Mac,
+    `ChatFilesReader.codexFolders`) somam-se às que a tela nomeia perto do clique (`folders` do `LinkEnv`, em
+    `links.ts`), perguntadas de novo a cada 10 s enquanto a aba mostra o nome da conversa. O nome da conversa passou
+    a seguir com o modelo quando o rodapé sai da tela (`kept.thread`). Não visto no app do Windows.
