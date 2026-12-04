@@ -565,6 +565,9 @@ enum Intent {
     /// OpenRouter, in a new tab of this window's workspace — the usage
     /// footer's "+".
     case signIn(AIHelper.Service)
+    /// Delete an AI account from the Keep — the usage footer's trash, by the account's key in the order. Asked
+    /// first, in a sheet on this window; only a yes deletes it.
+    case removeAccount(String)
 }
 
 /// Everything the palette can run.

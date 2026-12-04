@@ -103,6 +103,13 @@ export const Down = () => (
   </svg>
 );
 
+/** Delete an account from the Keep: a bin, in the arrows' size and stroke. */
+export const Trash = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <path d="M2.5 3.5h7M4.8 3.5V2.4h2.4v1.1M3.5 3.5l.5 6.1h4l.5-6.1" {...stroke} />
+  </svg>
+);
+
 /** The small chevron that opens a tab's menu of AI and account. */
 export const ChevronDown = () => (
   <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">

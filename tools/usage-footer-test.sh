@@ -32,6 +32,10 @@
 #     whole — a long workspace name, every account's line — open, folded and
 #     zoomed in (pedido de 27/11/2026); CAPTURA=<file.png> saves the window
 #     at its narrowest;
+#   - each account has a bin after its arrows: pressed, a sheet asks first in the core's words (`keep ia contas
+#     excluir --seco`) — the account by its place and address, what leaves this Mac —, "Cancelar" changes
+#     nothing, and "Excluir Conta" takes the account, its made-up login and its line of the order away, the
+#     others staying (pedido de 04/12/2026);
 #   - without a `keep` to ask, there is no footer.
 #
 #   tools/usage-footer-test.sh
@@ -692,6 +696,45 @@ for _ in $(seq 1 150); do
 done
 check "without a key there is no Jev, and the line goes" yes "$gone"
 check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
+
+say ""
+say "deleting an account, from its bin"
+# The account whose access lapsed, a slot of the made-up vault and nothing else: nothing real is there to lose.
+check "every account has a bin, after its arrows" yes \
+    "$(near "$(mid_y usage-remove-claude:reserva)" "$(mid_y usage-down-claude:reserva)")"
+check "on the right of them" yes \
+    "$([ "$(mid_x usage-remove-claude:reserva)" -gt "$(mid_x usage-down-claude:reserva)" ] && echo yes || echo no)"
+check "said aloud by the account's name" yes "$(has "Excluir IA·3 · Claude")"
+"$AXPRESS" "$APP_NAME" press usage-remove-claude:reserva
+check "pressed, it asks first, naming the account by its place and address" yes \
+    "$(until_text "Excluir a conta IA·3 do Claude (dois@exemplo.com)?" 100)"
+check "and saying what leaves this Mac" yes "$(has "a cópia da conta no cofre do kit")"
+check "and what stays" yes "$(has "As conversas e as outras contas ficam como estão")"
+check "the core was asked what it would do, and only that" "contas excluir claude:reserva --seco --json" \
+    "$(calls | grep -F "contas excluir" | tail -1)"
+check "return does not answer it: no default button" "" "$("$AXPRESS" "$APP_NAME" default 2>/dev/null)"
+"$AXPRESS" "$APP_NAME" button "Cancelar"
+sleep 2
+ax
+check "no: the question goes" no "$(has "Excluir a conta IA·3 do Claude")"
+check "and the account stays, with its login" "yes yes" \
+    "$(shown usage-heading-claude:reserva) $([ -f "$VAULT/reserva.json" ] && echo yes || echo no)"
+check "nothing was deleted" 1 "$(calls | grep -cF "contas excluir")"
+"$AXPRESS" "$APP_NAME" press usage-remove-claude:reserva
+until_text "Excluir a conta IA·3 do Claude (dois@exemplo.com)?" 100 >/dev/null
+"$AXPRESS" "$APP_NAME" button "Excluir Conta"
+gone=no
+for _ in $(seq 1 200); do
+    [ "$(shown usage-heading-claude:reserva)" = no ] && { gone=yes; break; }
+    sleep 0.1
+done
+check "yes: the account leaves the footer" yes "$gone"
+check "the core was asked to delete it" "contas excluir claude:reserva --json" "$(calls | grep -F "contas excluir" | tail -1)"
+check "its login left the made-up home" no "$([ -f "$VAULT/reserva.json" ] && echo yes || echo no)"
+check "and the order" no "$(ordem | grep -qF claude:reserva && echo yes || echo no)"
+check "the other accounts and their logins stay" "yes yes yes yes" \
+    "$(shown usage-heading-claude:principal) $(shown usage-heading-claude:limitada) $([ -f "$VAULT/principal.json" ] && echo yes || echo no) $([ -f "$FAKE/chaveiro/Claude Code-credentials" ] && echo yes || echo no)"
+check "and the footer says what was done" yes "$(until_text "A IA·3 (dois@exemplo.com) saiu do Keep." 50)"
 
 say ""
 say "without a keep to ask, no footer"

@@ -39,6 +39,7 @@ import {
   readStoredLines,
   readSwitch,
   refusalText,
+  removalQuestion,
   reservedNote,
   untilText,
   available,
@@ -389,6 +390,35 @@ describe("worktrees in the close question", () => {
     );
     expect(tilde("C:/Users/ana/x", home)).toBe("~/x");
     expect(tilde("C:\\Users\\Anabela", home)).toBe("C:\\Users\\Anabela");
+  });
+});
+
+describe("the question before deleting an account", () => {
+  const plan = (over: Record<string, unknown>) => ({
+    versao: 1,
+    _saida: 0,
+    ok: true,
+    conta: "claude:bia",
+    ultima: false,
+    pergunta: { titulo: "Excluir a conta IA·2 do Claude (bia@y.com)?", detalhe: "O Keep apaga o login.\n\nSai: x", acao: "Excluir Conta" },
+    ...over,
+  });
+  it("is the core's, word for word, with the account it is about", () => {
+    expect(removalQuestion(plan({}), "claude:bia")).toEqual({
+      key: "claude:bia",
+      title: "Excluir a conta IA·2 do Claude (bia@y.com)?",
+      detail: "O Keep apaga o login.\n\nSai: x",
+      action: "Excluir Conta",
+      last: false,
+    });
+  });
+  it("says when it is the last account of its service, which the yes then confirms", () => {
+    expect(removalQuestion(plan({ ultima: true }), "claude:bia")?.last).toBe(true);
+  });
+  it("without a whole question, or refused, there is nothing to ask", () => {
+    expect(removalQuestion(plan({ pergunta: { titulo: "x" } }), "claude:bia")).toBeNull();
+    expect(removalQuestion(plan({ ok: false }), "claude:bia")).toBeNull();
+    expect(removalQuestion(plan({ conta: "nada disso" }), "claude:bia")?.key).toBe("claude:bia");
   });
 });
 

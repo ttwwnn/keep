@@ -592,6 +592,45 @@ fn renova_um(alvo: &Alvo, marca: &mut Marca, forcar: bool) -> Fim {
     Fim::Falhou(format!("FALHA ao gravar o login renovado ({ultima}); guardei a renovação para a próxima rodada"))
 }
 
+/// A trava das rodadas (`<estado>/renovar.trava`), esperada até `espera`: com ela na mão, nenhuma rodada renova nem
+/// grava login. É o que a exclusão de uma conta segura enquanto apaga os logins dela, para uma renovação que já leu um
+/// deles não o gravar de volta.
+pub(crate) fn trava_da_rodada(espera: Duration) -> Option<std::fs::File> {
+    let _ = std::fs::create_dir_all(caminhos::estado());
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(caminhos::estado().join("renovar.trava")).ok()?;
+    let fim = std::time::Instant::now() + espera;
+    loop {
+        if f.try_lock().is_ok() {
+            return Some(f);
+        }
+        if std::time::Instant::now() >= fim {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Esquece o que a renovação guardou dos armazéns que saíram (a marca e a renovação pendente), pela identidade de
+/// cada um (`global`, `fixa:<pasta>`).
+pub(crate) fn esquecer(armazens: &[Armazem]) {
+    let ids: Vec<String> = armazens.iter().filter_map(id_de).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let mut marcas = ler_marcas();
+    let antes = marcas.len();
+    marcas.retain(|id, _| !ids.contains(id));
+    if marcas.len() != antes {
+        gravar_marcas(&marcas);
+    }
+    let mut pendentes = ler_pendentes();
+    let antes = pendentes.len();
+    pendentes.retain(|id, _| !ids.contains(id));
+    if pendentes.len() != antes {
+        gravar_pendentes(&pendentes);
+    }
+}
+
 /// O resultado de uma rodada inteira.
 #[derive(Debug, Default)]
 pub struct Rodada {

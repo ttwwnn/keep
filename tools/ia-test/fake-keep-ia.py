@@ -14,6 +14,9 @@ for not. Out of a home and a directory of the test's own, never the real ones:
       the order in <home>/.claude/contas/.ordem, with every account the home
       holds that it does not list yet put at its end, the key moved one
       place, written back whole (a new file, as the core writes it)
+  contas [excluir <key> [--seco] [--ultima]] --json
+      handed to the real core (FAKE_IA_CORE), inside the made-up home: what
+      deleting an account would do, and the deleting
   entrar claude|gpt|openrouter --ws=<W> --json
       a new tab in W, opened with the client named in FAKE_IA_KEEP, and the
       login the core would have made there: a slot "nova" in the vault, or a
@@ -407,6 +410,11 @@ def automacao(argv):
             "seguranca": {"instalado": False, "ligado": False}, "engenharia": {"instalado": False, "ligado": False}})
 
 
+def contas(argv):
+    to_core(argv)
+    sys.exit(2)
+
+
 def main():
     argv = sys.argv[1:]
     group = argv[0] if argv[:1] == ["ia"] else None
@@ -424,7 +432,7 @@ def main():
             pass
     commands = {"ordem": ordem, "entrar": entrar, "trocar": trocar,
                 "abas": abas, "uso": uso, "jev": jev, "sincronizar": sincronizar,
-                "renovar": renovar, "automacao": automacao}
+                "renovar": renovar, "automacao": automacao, "contas": contas}
     if argv[0] not in commands:
         sys.exit(2)
     commands[argv[0]](argv)

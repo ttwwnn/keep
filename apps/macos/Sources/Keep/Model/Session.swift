@@ -72,6 +72,8 @@ final class Session {
     private var switching: [TabID: String] = [:]
     /// Windows a login is being opened from, for the same reason.
     private var signingIn: Set<WindowID> = []
+    /// Windows whose question about deleting an account is on its way: the core is asked what it would do first.
+    private var askingToRemove: Set<WindowID> = []
 
     /// What each window is pointed at, and who to hand its snapshot to.
     ///
@@ -1141,6 +1143,9 @@ final class Session {
         case .signIn(let service):
             signIn(service, from: window)
 
+        case .removeAccount(let key):
+            askToRemoveAccount(key, from: window)
+
         case .dismissPickerItem(let id):
             guard let item = views[window]?.picker?.items.first(where: { $0.id == id }),
                   case .running(let tab) = item.kind
@@ -1284,6 +1289,33 @@ final class Session {
                     Trace.log("ia", "no login (\(problem.reason ?? "?")): \(problem.detail)")
                     self.renderer(window)?.present(
                         problem: "Não deu para abrir o login", detail: problem.detail)
+                }
+            }
+        }
+    }
+
+    /// Ask before deleting an AI account (the footer's trash): the core says what it would do — which account,
+    /// what leaves this Mac, where its tabs go, and whether it is the last of its service — in the words of the
+    /// sheet, and only a yes to it deletes the account. The deleting is the footer's, which says how it went.
+    private func askToRemoveAccount(_ key: String, from window: WindowID) {
+        guard !askingToRemove.contains(window) else { return }
+        askingToRemove.insert(window)
+        Trace.log("ia", "conta: \(key) excluir? (perguntando ao keep ia)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let plan = AIHelper.removalPlan(key)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.askingToRemove.remove(window)
+                switch plan {
+                case .success(let plan):
+                    self.renderer(window)?.confirm(
+                        Confirmation(title: plan.title, detail: plan.detail, action: plan.action)
+                    ) {
+                        UsageMonitor.shared.remove(plan.key, last: plan.last)
+                    }
+                case .failure(let problem):
+                    Trace.log("ia", "conta: \(key) não pode sair (\(problem.reason ?? "?")): \(problem.detail)")
+                    self.renderer(window)?.present(problem: "Não dá para excluir a conta", detail: problem.detail)
                 }
             }
         }

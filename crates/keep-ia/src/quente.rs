@@ -1092,6 +1092,51 @@ pub fn reconectar_chrome() -> Vec<(String, String)> {
     saida
 }
 
+// ------------------------------------------------------- conta excluída
+
+/// As abas presas numa conta que sai do Keep (`crate::excluir`) passam a seguir a ordem: a escolha de cada armazém de
+/// aba que nomeia a conta (qualquer chave dela) vira `claude:ordem`, com `por` como origem. Devolve as abas, (workspace,
+/// número). A conta delas não muda aqui: a troca e a rodada de `espalhar` é que as levam para outra.
+pub fn soltar_escolha(conta: &Conta, por: &str) -> Result<Vec<(String, u32)>, String> {
+    let _e = trava_estado()?;
+    let mut estado = le_estado();
+    let mut soltas = Vec::new();
+    for r in estado.abas.values_mut().filter(|r| conta.e(&r.escolha)) {
+        let (escolha_por, escolha_quando) = origem_da_escolha(Some(&*r), SEGUIR_ORDEM, por);
+        r.escolha = SEGUIR_ORDEM.into();
+        r.escolha_por = escolha_por;
+        r.escolha_quando = escolha_quando;
+        soltas.push((r.ws.clone(), r.aba));
+    }
+    if !soltas.is_empty() {
+        grava_estado(&estado)?;
+    }
+    Ok(soltas)
+}
+
+/// Apaga o acesso que os armazéns das abas ainda têm da conta de dono `dono`, que saiu do Keep sem outra conta do
+/// Claude para recebê-las: o Claude delas fica sem login até outra conta entrar (a rodada de `espalhar` põe o acesso
+/// dela). O armazém e o registro ficam. Devolve as chaves dos armazéns apagados.
+pub fn esquecer_dono(dono: &str) -> Vec<String> {
+    let Ok(_e) = trava_estado() else { return Vec::new() };
+    let mut estado = le_estado();
+    let mut apagados = Vec::new();
+    for (chave, r) in estado.abas.iter_mut().filter(|(_, r)| !dono.is_empty() && r.dono == dono) {
+        if !pasta_de_armazem(&r.pasta) {
+            continue;
+        }
+        let Ok(_t) = TravasDaPasta::pega(&r.pasta) else { continue };
+        if credencial::apagar(&credencial::local_fixa(&r.pasta)).is_ok() {
+            r.falha = Some("a conta da aba saiu do Keep, e não há outra do Claude".into());
+            apagados.push(chave.clone());
+        }
+    }
+    if !apagados.is_empty() {
+        let _ = grava_estado(&estado);
+    }
+    apagados
+}
+
 // ---------------------------------------------------------------- espalhar
 
 /// O que uma rodada de `espalhar` fez.
@@ -1265,4 +1310,4 @@ pub fn espalhar(lista: &[Conta]) -> Espalhado {
 }
 
 #[cfg(all(test, unix))]
-mod testes;
+pub(crate) mod testes;

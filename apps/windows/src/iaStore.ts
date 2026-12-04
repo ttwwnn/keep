@@ -31,6 +31,7 @@ import {
   readStoredLines,
   readSwitch,
   refusalText as refusal,
+  removalQuestion,
   runsAI,
   type Automation,
   type AutomationSwitch,
@@ -39,6 +40,7 @@ import {
   type MenuRow,
   type ModelSwitch,
   type ProgramKind,
+  type RemovalQuestion,
   type TabAI,
   type UsageLine,
 } from "./ia";
@@ -394,6 +396,53 @@ export async function setAccountOff(line: UsageLine, off: boolean, fable = false
     const next = new Map(pending.value);
     next.delete(id);
     pending.value = next;
+    void look(true, false);
+  }
+}
+
+/** Accounts being deleted, by their key in the order: their bin has nothing to press until the core answers. */
+export const removing = signal<ReadonlySet<string>>(new Set());
+
+/**
+ * Delete an account from the Keep — the footer's bin (pedido de 04/12/2026: "era pra ter um botão para excluir com um
+ * popup de confirmação"). The core says first what it would do, in the words of the question (`keep ia contas excluir
+ * --seco`, the same as on the Mac): which account, what leaves this computer, where its tabs go, and whether it is the
+ * last of its service. Only a yes deletes it; "Cancelar" is the button Enter answers. How it went is said in the footer.
+ */
+export async function removeAccount(line: UsageLine): Promise<void> {
+  const key = orderKeyOf(line.account);
+  if (!isValidKey(key) || key === FOLLOW_ORDER || removing.value.has(key)) return;
+  let question: RemovalQuestion | null;
+  try {
+    const plan = await api.iaAsk(["ia", "contas", "excluir", key, "--seco", "--json"]);
+    if (plan.ok !== true) throw new Error(refusal(plan, "excluir contas"));
+    question = removalQuestion(plan, key);
+    if (!question) throw new Error("O keep ia não disse o que a exclusão faria.");
+  } catch (error) {
+    await tell("Não dá para excluir a conta", error instanceof Error ? error.message : String(error));
+    return;
+  }
+  const result = await ask({
+    title: question.title,
+    message: question.detail,
+    buttons: [
+      { label: "Cancelar", value: "cancel", primary: true },
+      { label: question.action, value: "remove", danger: true },
+    ],
+  });
+  if (result?.button !== "remove") return;
+  removing.value = new Set([...removing.value, question.key]);
+  sayInFooter("Excluindo a conta…");
+  try {
+    const answer = await api.iaAsk(["ia", "contas", "excluir", question.key, ...(question.last ? ["--ultima"] : []), "--json"]);
+    if (answer.ok !== true) throw new Error(refusal(answer, "excluir contas"));
+    sayInFooter(typeof answer.feito === "string" && answer.feito ? answer.feito : "A conta saiu do Keep.");
+  } catch (error) {
+    sayInFooter(`Não deu para excluir a conta: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    const next = new Set(removing.value);
+    next.delete(question.key);
+    removing.value = next;
     void look(true, false);
   }
 }

@@ -47,6 +47,8 @@ final class UsageMonitor: ObservableObject {
     @Published private(set) var offPending: [String: Bool] = [:]
     /// The same, for each account's Fable switch.
     @Published private(set) var fableOffPending: [String: Bool] = [:]
+    /// Accounts being deleted, by their key in the order: their trash has nothing to press until the core answers.
+    @Published private(set) var removing: Set<String> = []
 
     private var timer: Timer?
     private var glance: Timer?
@@ -422,6 +424,32 @@ final class UsageMonitor: ObservableObject {
         }
     }
 
+    /// Delete an account, once the person said yes to the sheet that asked (`Session.askToRemoveAccount`): the core moves
+    /// its tabs, takes its logins off this Mac and the account out of the order, and says so in a sentence, which the
+    /// footer says. `last`: the yes was to it being the last of its service.
+    func remove(_ key: String, last: Bool) {
+        guard helperAvailable, !removing.contains(key) else { return }
+        removing.insert(key)
+        Trace.log("ia", "conta: \(key) excluir\(last ? " (a última)" : "")")
+        say("Excluindo a conta…")
+        orderQueue.async { [weak self] in
+            let answer = AIHelper.removeAccount(key, last: last)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.removing.remove(key)
+                switch answer {
+                case .success(let done):
+                    Trace.log("ia", "conta: \(key) excluída: \(done)")
+                    self.say(done.isEmpty ? "A conta saiu do Keep." : done)
+                case .failure(let problem):
+                    Trace.log("ia", "conta: \(key) não excluída (\(problem.reason ?? "?")): \(problem.detail)")
+                    self.say("Não deu para excluir a conta: \(problem.detail)")
+                }
+                self.look(force: true)
+            }
+        }
+    }
+
     /// Whether the account's switch shows on.
     func isOn(_ line: AccountUsage) -> Bool { !(offPending[line.id] ?? (line.account.off == true)) }
 
@@ -580,7 +608,7 @@ struct UsageFooter: View {
                 Text(notice)
                     .font(numbers)
                     .foregroundStyle(UsageInk.attention)
-                    .lineLimit(3)
+                    .lineLimit(6)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 17)
                     .padding(.bottom, 6)
@@ -770,7 +798,7 @@ struct UsageFooter: View {
                             } else {
                                 Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
                             }
-                            Color.clear.frame(width: 24 * scale + 1, height: 1).accessibilityHidden(true)
+                            Color.clear.frame(width: 36 * scale + 2, height: 1).accessibilityHidden(true)
                         }
                     }
                     .keptWhole("account \(line.account.order) bar \(n)")
@@ -805,8 +833,36 @@ struct UsageFooter: View {
             HStack(spacing: 1) {
                 arrow(line, up: true, shown: index > 0)
                 arrow(line, up: false, shown: index < monitor.lines.count - 1)
+                removeButton(line)
             }
         }
+    }
+
+    /// The account's trash: deleting it from the Keep — its logins on this Mac, its place in the order — is asked
+    /// first, in a sheet on this window that names it and says what goes and where its tabs go (pedido de
+    /// 04/12/2026: "era pra ter um botão para excluir com um popup de confirmação"). As faint as the arrows beside
+    /// it, red under the pointer; while the core is deleting it, nothing to press.
+    private func removeButton(_ line: AccountUsage) -> some View {
+        let key = "remove \(line.id)"
+        let busy = monitor.removing.contains(line.account.order)
+        return Button {
+            dispatch(.removeAccount(line.account.order))
+        } label: {
+            Image(systemName: "trash")
+                .font(.system(size: 7.5 * scale, weight: .semibold))
+                .frame(width: 12 * scale, height: 12 * scale)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(hoverArrow == key && !busy ? UsageInk.critical : UsageInk.inkFaint)
+        .onHover { inside in
+            hoverArrow = inside ? key : (hoverArrow == key ? nil : hoverArrow)
+        }
+        .opacity(busy ? 0.35 : 1)
+        .disabled(busy)
+        .help("Excluir esta conta do Keep")
+        .accessibilityLabel("Excluir \(numbered(line))")
+        .accessibilityIdentifier("usage-remove-\(line.account.order)")
     }
 
     /// The bar the account's switch stands beside, unfolded: the weekly one of all its models ("7d"), else the
@@ -1069,7 +1125,7 @@ struct UsageFooter: View {
                 .accessibilityValue(on ? "ligado" : "desligado")
                 .accessibilityIdentifier("automation-\(Automation.Switch.jev.rawValue)")
             Color.clear
-                .frame(width: 24 * scale + 1, height: 1)
+                .frame(width: 36 * scale + 2, height: 1)
                 .accessibilityHidden(true)
         }
     }
