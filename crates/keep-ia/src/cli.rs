@@ -77,15 +77,19 @@ pub fn ia(args: &[String]) -> i32 {
     let a = Args::de(args);
     let comando = a.posicoes.first().map(String::as_str).unwrap_or("");
     match comando {
-        "contas" => {
-            let lista = contas::listar(true);
-            responde(json!({
-                "ok": true,
-                "contas": lista,
-                "ordem": contas::ordem_efetiva(&lista),
-                "gerenteExterno": contas::gerente_externo(),
-            }))
-        }
+        "contas" => match a.posicoes.get(1).map(String::as_str) {
+            None => {
+                let lista = contas::listar(true);
+                responde(json!({
+                    "ok": true,
+                    "contas": lista,
+                    "ordem": contas::ordem_efetiva(&lista),
+                    "gerenteExterno": contas::gerente_externo(),
+                }))
+            }
+            Some("excluir") => crate::excluir::cli(&a),
+            Some(_) => uso_errado("keep ia contas [excluir <chave> [--seco] [--ultima]]"),
+        },
         "ordem" => match a.posicoes.get(1).map(String::as_str) {
             None => {
                 let lista = contas::listar(false);
@@ -154,7 +158,7 @@ pub fn ia(args: &[String]) -> i32 {
         "pode-confiar" => crate::confiar::cli_pode(&a),
         "reconectar-chrome" => responde(json!({ "ok": true, "reconectadas": crate::quente::reconectar_chrome() })),
         _ => uso_errado(
-            "keep ia contas | uso | jev | automacao | ordem [mover] | remote-control | abas | trocar | preparar | entrar | login | sincronizar | renovar | rodar | aba | confinar | statusline | confiar | pode-confiar | ajustar-claude",
+            "keep ia contas [excluir] | uso | jev | automacao | ordem [mover] | remote-control | abas | trocar | preparar | entrar | login | sincronizar | renovar | rodar | aba | confinar | statusline | confiar | pode-confiar | ajustar-claude",
         ),
     }
 }

@@ -276,6 +276,42 @@ enum AIHelper {
             .map { ($0[fable ? "semFable" : "desligadas"] as? [String]) ?? [] }
     }
 
+    /// What deleting an account would do, as the core words the question to ask before it (`keep ia contas excluir
+    /// --seco`): the same words on the Mac and on Windows. `last`: it is the last account of its service, and the
+    /// question says so.
+    struct Removal: Equatable {
+        let key: String
+        let title: String
+        let detail: String
+        let action: String
+        let last: Bool
+    }
+
+    static func removalPlan(_ key: String) -> Result<Removal, Problem> {
+        guard isValidKey(key), key != followOrder else { return .failure(invalid(key)) }
+        return ask(["contas", "excluir", key, "--seco", "--json"], within: 20 * timeScale).flatMap { answer in
+            guard let question = answer["pergunta"] as? [String: Any],
+                  let title = question["titulo"] as? String,
+                  let detail = question["detalhe"] as? String,
+                  let action = question["acao"] as? String
+            else {
+                return .failure(Problem(reason: "erro", detail: "O keep ia não disse o que a exclusão faria."))
+            }
+            return .success(Removal(
+                key: (answer["conta"] as? String) ?? key, title: title, detail: detail, action: action,
+                last: (answer["ultima"] as? Bool) == true))
+        }
+    }
+
+    /// Delete an account, after the person said yes to `removalPlan`'s question: its tabs go to another account,
+    /// its logins leave this Mac and it leaves the order. `last` is that yes to it being the last of its service.
+    /// The answer is what was done, in a sentence. Moving tabs can take the seconds a switch takes, each.
+    static func removeAccount(_ key: String, last: Bool) -> Result<String, Problem> {
+        guard isValidKey(key), key != followOrder else { return .failure(invalid(key)) }
+        return ask(["contas", "excluir", key] + (last ? ["--ultima"] : []) + ["--json"], within: 300 * timeScale)
+            .map { ($0["feito"] as? String) ?? "" }
+    }
+
     /// A new tab in `workspace` where a login to another account is made;
     /// the answer is where the core opened it.
     static func signIn(

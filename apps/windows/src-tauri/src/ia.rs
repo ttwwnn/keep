@@ -94,6 +94,8 @@ fn home() -> PathBuf {
 pub fn deadline(args: &[String]) -> Option<Duration> {
     let word = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     let seconds = match (word(0), word(1)) {
+        // Deleting an account moves its tabs first, each the seconds a switch takes; what it would do is quick.
+        ("ia", "contas") if word(2) == "excluir" && !args.iter().any(|a| a == "--seco") => 300.0,
         ("ia", "contas") => 30.0,
         ("ia", "uso") => 30.0,
         ("ia", "jev") => 30.0,
@@ -811,6 +813,8 @@ mod tests {
         assert_eq!(deadline(&args("ia ordem mover gpt:x cima --json")), Some(Duration::from_secs(10)));
         assert_eq!(deadline(&args("ia jev --agora --json")), Some(Duration::from_secs(30)));
         assert_eq!(deadline(&args("ia automacao ponytail desligar --json")), Some(Duration::from_secs(20)));
+        assert_eq!(deadline(&args("ia contas excluir claude:x --seco --json")), Some(Duration::from_secs(30)));
+        assert_eq!(deadline(&args("ia contas excluir claude:x --ultima --json")), Some(Duration::from_secs(300)));
         assert_eq!(deadline(&args("ia entrar openrouter --ws=a --json")), Some(Duration::from_secs(20)));
         assert_eq!(deadline(&args("ia pode-confiar --pasta=C:\\x --json")), Some(Duration::from_secs(10)));
         assert_eq!(deadline(&args("ia login openrouter")), None);

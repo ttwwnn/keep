@@ -319,6 +319,10 @@ pub fn ativa_do_kit() -> Option<String> {
 
 fn achado_de_login(lido: Lido, armazem: Armazem, perguntar: bool, quem: &str) -> Option<Achado> {
     match lido {
+        // Sem a chave `claudeAiOauth` não há login nenhum: é o que a exclusão de uma conta deixa no armazém global,
+        // com o resto dele (o `mcpOAuth` dos servidores MCP) intacto. O login que o servidor recusou tem a chave,
+        // com o refresh zerado, e segue dizendo que precisa de login.
+        Lido::Ok(ref valor) if valor.get("claudeAiOauth").is_none() => None,
         Lido::Ausente => None,
         Lido::Ilegivel(por) => Some(Achado {
             motor: Motor::Claude,
@@ -785,6 +789,25 @@ pub fn mover(chave: &str, para_cima: bool, por: &str) -> Result<Vec<String>, Str
     }
     gravar_ordem(&fila, por).map_err(|e| e.to_string())?;
     Ok(fila.into_iter().map(|(k, _)| k).collect())
+}
+
+/// Tira da fila as linhas de uma conta excluída (todas as chaves dela, `chaves`), e das listas das chavinhas
+/// desligadas. As outras linhas ficam como estão, com o teto delas; a fila que não tinha a conta não é regravada.
+pub fn tirar_da_ordem(chaves: &[String]) -> Result<(), String> {
+    let fila = ler_fila();
+    if fila.iter().any(|(k, _)| chaves.contains(k)) {
+        let resto: Vec<LinhaDaOrdem> = fila.into_iter().filter(|(k, _)| !chaves.contains(k)).collect();
+        gravar_ordem(&resto, "conta excluída").map_err(|e| e.to_string())?;
+    }
+    for fable in [false, true] {
+        let mut d = desligadas(fable);
+        let antes = d.len();
+        d.retain(|k| !chaves.contains(k));
+        if d.len() != antes {
+            gravar_desligadas(fable, &d)?;
+        }
+    }
+    Ok(())
 }
 
 /// Põe uma conta nova no fim da ordem (se ela ainda não está).

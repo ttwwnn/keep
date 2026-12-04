@@ -361,6 +361,11 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
 - [~] 0.3.103: no rodapé aberto, a chavinha da conta vai da linha do nome para a da barra semanal de todos os modelos
   (`SwitchColumn` e `switchBar` em `UsageFooter.tsx`; sem barra, e dobrado, segue ao lado do nome). `keep ia modelos
   --aba` é do núcleo comum. Testado no Mac pelo `tools/usage-footer-test.sh`; no Windows só compilado.
+- [~] 0.3.112: a lixeira de cada conta, depois das setas (`RemoveButton` em `UsageFooter.tsx`; as colunas que guardam o
+  lugar das setas ganham o terceiro espaço), pergunta antes com o texto do núcleo (`keep ia contas excluir --seco`,
+  `removalQuestion` em `ia.ts`) e só exclui no sim (`removeAccount` em `iaStore.ts`; "Cancelar" é o botão do Enter).
+  O prazo do comando no backend é de 300 s (`deadline`). Testado pelo vitest e pelo `cargo test` do núcleo; no
+  Windows só compilado.
 
 ## Fatia `confine`
 

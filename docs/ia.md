@@ -660,6 +660,40 @@ fim da ordem e diz que terminou. A aba existe só para o login: quando ele dá c
 sozinha 4 s depois (`--fechar-aba=<ws>:<n>`, que o Keep acrescenta ao abri-la); se falha, fica aberta
 com o motivo.
 
+### Excluir uma conta
+
+Pedido de 04/12/2026: "quero que seja possível retirar uma conta de IA do Keep, era pra ter um botão para excluir com
+um popup de confirmação". Cada conta do rodapé tem uma lixeira depois das setas. O clique pergunta ao núcleo o que a
+exclusão faria (`keep ia contas excluir <chave> --seco`), que devolve a pergunta pronta (`pergunta`: `titulo`,
+`detalhe`, `acao`), igual no Mac e no Windows: a conta pelo número e e-mail, o que sai deste computador, as abas nela
+e para onde vão, e, na última conta de um serviço, o aviso de que as conversas dele ficam sem conta. Só o "Excluir
+Conta" exclui (`keep ia contas excluir <chave> [--ultima]`); a resposta diz o que foi feito numa frase (`feito`), que o
+rodapé mostra. O módulo é `excluir.rs`.
+
+- A última conta do Claude (ou do GPT) só sai com `--ultima`, que o app manda quando a pergunta foi a dela; sem ele a
+  recusa é `ultima-conta`. Com o kit cuidando das contas do Claude (gerente externo), a conta do Claude não sai
+  (`gerente-externo`); com o Chaveiro trancado, também não (`chaveiro`).
+- Primeiro as abas. A escolha guardada que nomeia a conta passa a seguir a ordem: a do armazém da aba
+  (`quente::soltar_escolha`, com "conta excluída" como origem) e a da conversa hibernada (`adormecidas.json`; no GPT,
+  a outra conta do GPT). A aba aberta nela troca como no menu: a do Claude para a primeira conta que roda, a quente;
+  a do Codex para a primeira outra conta do GPT, na mesma conversa. A que não troca agora (trabalhando, com um diálogo
+  na frente) fica em `pendentes`: a do Claude, a sincronização da ordem leva na rodada seguinte; a do Codex, a pessoa
+  troca pelo menu dela. A aba que roda o Claude direto num login da conta (sem armazém de aba) não troca sem sair
+  dele, e a pergunta diz isso.
+- Depois os logins, sob a trava das rodadas da renovação (`renovar::trava_da_rodada`) e as travas do Claude Code em
+  cada armazém: o login global perde só a chave `claudeAiOauth`, como no `/logout` do Claude Code (lido no 2.1.336),
+  e o resto dele (o `mcpOAuth` dos servidores MCP) fica; no macOS, o item do Chaveiro e a cópia em
+  `~/.claude/.credentials.json`. A pasta fixa sai inteira, com o login dela; o slot do cofre do kit sai; no GPT, só o
+  `auth.json` do `CODEX_HOME` (a configuração, o histórico de comandos e os bancos do Codex ficam, e as conversas
+  moram no `~/.codex/sessions`). Um armazém sem a chave `claudeAiOauth` não é conta: a exclusão do login global não
+  deixa uma conta "global" com aviso no lugar (o login recusado pelo servidor tem a chave, com o refresh zerado, e
+  segue pedindo login).
+- Por fim a fila (as linhas dela saem; as outras ficam, com o teto) e as chavinhas desligadas dela. Um armazém que não
+  sai deixa a conta na fila e a recusa diz qual (`erro`, com `apagados`).
+- Sem outra conta do Claude que rode, o acesso da conta excluída sai também dos armazéns das abas
+  (`quente::esquecer_dono`, em `semAcesso`): o Claude delas fica sem login até outra conta entrar.
+- Nunca as conversas, nem o que é de outra conta.
+
 ### Seguir a ordem
 
 "Seguir a ordem de prioridade" no menu manda sempre `claude:ordem`; o núcleo escolhe a primeira conta
@@ -879,6 +913,7 @@ Nunca sobe daemon: sem o Keep no ar, `sem-keepd`. Aba que não existe ou acabou:
 
 ```
 keep ia contas --json
+keep ia contas excluir <chave> [--seco] [--ultima] --json
 keep ia uso [--agora] [--conta=<chave>] --json
 keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable]] --json
 keep ia abas --json
@@ -986,6 +1021,7 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 | ao abrir, e quando o Jev, os plugins ou a skill do PR-Agent mudam (vigia barato, sem rede) | `keep ia automacao --json` |
 | botões "Jev", "Ponytail" e "PR-Agent" | `keep ia automacao jev\|ponytail\|pr-agent ligar\|desligar --json` |
 | chavinha de cada conta, e a do Fable ao lado da barra dele | `keep ia ordem ligar\|desligar <chave> [--fable] --json` |
+| lixeira de cada conta: a pergunta, e o sim a ela | `keep ia contas excluir <chave> --seco --json`, depois `keep ia contas excluir <chave> [--ultima] --json` |
 | ao abrir, e quando o keepd volta de uma ausência, se ele não tem abas | `keep restauro restaurar --fase=abas` (a janela espera; docs/restauro.md) |
 | logo ao abrir, e a cada 30 s | `keep restauro manter` |
 | uma vez por abertura (Mac, só o app da pessoa) | `keep links instalar` e `keep ia ajustar-claude` |

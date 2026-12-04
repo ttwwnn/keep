@@ -9,10 +9,10 @@ use crate::contas::testes::{Casa, casa, perfis};
 
 /// Um processo de teste que dorme (no papel do shell de uma aba, ou do
 /// Claude dela), com o ambiente dado. Morre quando sai de cena.
-struct Filho(std::process::Child);
+pub(crate) struct Filho(std::process::Child);
 
 impl Filho {
-    fn novo(vars: &[(&str, &str)]) -> Filho {
+    pub(crate) fn novo(vars: &[(&str, &str)]) -> Filho {
         Filho::de(std::env::current_exe().unwrap(), vars)
     }
 
@@ -63,7 +63,7 @@ impl Filho {
         Filho(f)
     }
 
-    fn pid(&self) -> u32 {
+    pub(crate) fn pid(&self) -> u32 {
         self.0.id()
     }
 
@@ -89,7 +89,7 @@ fn dorme() {
 
 /// O teste no Chaveiro (o macOS) e no arquivo (o Windows); fora do macOS,
 /// os dois são o arquivo.
-fn nos_dois(nome: &str, teste: impl Fn(&Casa)) {
+pub(crate) fn nos_dois(nome: &str, teste: impl Fn(&Casa)) {
     for modo in ["chaveiro", "arquivo"] {
         let c = casa(&format!("{nome}-{modo}"));
         if modo == "arquivo" {
@@ -101,7 +101,7 @@ fn nos_dois(nome: &str, teste: impl Fn(&Casa)) {
 }
 
 /// Ana no login global, Bia numa pasta fixa: os donos.
-fn duas_contas(c: &Casa) -> PathBuf {
+pub(crate) fn duas_contas(c: &Casa) -> PathBuf {
     perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com"), ("G2", "u-1", "ana@x.com"), ("C", "u-3", "cara@z.com")]);
     c.global("G", "rG");
     let bia = c.fixa("k-2", Some(("F", "rF")), Some(("bia", "bia@y.com", "u-2")));
@@ -109,14 +109,14 @@ fn duas_contas(c: &Casa) -> PathBuf {
     bia
 }
 
-fn le(pasta: &Path) -> Value {
+pub(crate) fn le(pasta: &Path) -> Value {
     match credencial::fixa(pasta) {
         Lido::Ok(v) => v,
         outro => panic!("o armazém {} não se lê: {outro:?}", pasta.display()),
     }
 }
 
-fn acesso(pasta: &Path) -> String {
+pub(crate) fn acesso(pasta: &Path) -> String {
     le(pasta)["claudeAiOauth"]["accessToken"].as_str().unwrap_or_default().to_string()
 }
 

@@ -373,6 +373,26 @@ export function refusalText(answer: CoreAnswer, what: string): string {
   return answer.detalhe || answer.motivo || `O keep saiu com ${answer._saida}.`;
 }
 
+/** The question to ask before deleting an account, as the core words it (`keep ia contas excluir --seco`). */
+export interface RemovalQuestion {
+  key: string;
+  title: string;
+  detail: string;
+  action: string;
+  /** The last account of its service: the yes to the question is the yes to that (`--ultima`). */
+  last: boolean;
+}
+
+/** The core's plan for deleting `key`, read into the question; null when the answer does not carry one. */
+export function removalQuestion(answer: CoreAnswer, key: string): RemovalQuestion | null {
+  const q = answer.pergunta as Record<string, unknown> | undefined;
+  if (answer.ok !== true || !q || typeof q !== "object") return null;
+  const { titulo, detalhe, acao } = q;
+  if (typeof titulo !== "string" || typeof detalhe !== "string" || typeof acao !== "string") return null;
+  const conta = typeof answer.conta === "string" && isValidKey(answer.conta) ? answer.conta : key;
+  return { key: conta, title: titulo, detail: detalhe, action: acao, last: answer.ultima === true };
+}
+
 export type SwitchOutcome =
   /** Done: what the core did, in its words. */
   | { kind: "done"; text: string }

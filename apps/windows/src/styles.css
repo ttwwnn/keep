@@ -1032,6 +1032,15 @@ button {
   color: var(--ink-resting);
 }
 
+.usage-remove:hover {
+  color: var(--critical);
+}
+
+.usage-remove:disabled {
+  opacity: 0.35;
+  color: var(--ink-faint);
+}
+
 .usage-arrow svg {
   width: calc(7.5px * var(--s));
   height: calc(7.5px * var(--s));

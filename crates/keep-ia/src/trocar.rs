@@ -1299,6 +1299,79 @@ mod ponta_a_ponta {
         }
     }
 
+    /// Excluir a conta de uma aba aberta (pedido de 04/12/2026): a pergunta diz a aba e para onde ela vai; a aba presa
+    /// na conta passa a seguir a ordem e vai a quente para a primeira que roda, e o mesmo Claude segue a conversa pela
+    /// conta nova, sem nada digitado na aba. O login da excluída sai, e o da outra fica.
+    #[test]
+    fn excluir_a_conta_da_aba_a_leva_a_quente_para_a_da_ordem() {
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let keep = falsa.parent().unwrap().parent().unwrap().join("keep");
+        assert!(keep.is_file(), "compile o launcher: cargo build -p keep -p keep-ia --examples --bins");
+        let c = casa("excluir-aba");
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_IA_KEEP_BIN", &keep);
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+        }
+        let _ = contas::listar(true); // os donos ficam em cache
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+        let p = Pedido { ws: "T".into(), aba: tab, para: "claude:bia".into(), ..Default::default() };
+        assert_eq!(trocar(&p).unwrap(), "abriu conversa nova na IA·2");
+        assert!(tela_tem("T", tab, "conta=F"), "{}", daemon::tela("T", tab).unwrap_or_default());
+        let antes = ia_da_aba(tab);
+        assert_eq!((antes.conta.as_str(), antes.atual.as_deref()), ("claude:bia", Some("claude:bia")));
+
+        let plano = crate::excluir::plano("claude:bia").unwrap();
+        assert_eq!(plano.abas.len(), 1, "{:?}", plano.abas);
+        assert!(!plano.abas[0].direta, "o Claude da aba roda no armazém dela");
+        let (titulo, texto, _) = plano.pergunta();
+        assert_eq!(titulo, "Excluir a conta IA·2 do Claude (bia@y.com)?");
+        assert!(texto.contains("Abas nesta conta (1)"), "{texto}");
+        assert!(texto.contains("Elas passam a seguir a ordem e vão para a IA·1 (ana@x.com)."), "{texto}");
+
+        let tela_antes = daemon::tela("T", tab).unwrap_or_default();
+        let r = crate::excluir::excluir("claude:bia", false).unwrap();
+        assert_eq!(r["abas"]["trocadas"].as_array().map(Vec::len), Some(1), "{r}");
+        assert_eq!(r["abas"]["pendentes"], json!([]), "{r}");
+        assert_eq!(r["feito"], "A IA·2 (bia@y.com) saiu do Keep. 1 aba foi para a IA·1 (ana@x.com).", "{r}");
+        assert_eq!(daemon::tela("T", tab).unwrap_or_default(), tela_antes, "a exclusão digitou na aba");
+        let depois = ia_da_aba(tab);
+        assert_eq!(
+            (depois.pid, depois.conta.as_str(), depois.atual.as_deref()),
+            (antes.pid, "claude:ordem", Some("claude:ana")),
+            "o mesmo Claude, seguindo a ordem, na Ana"
+        );
+        assert!(digita("T", tab, "um", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: um, conta=G"), "{}", daemon::tela("T", tab).unwrap_or_default());
+        assert!(!fixa.exists(), "o login da Bia saiu");
+        assert!(matches!(crate::contas::credencial::global(), crate::contas::credencial::Lido::Ok(_)), "o da Ana ficou");
+        assert_eq!(contas::listar(false).iter().map(|c| c.order_key.clone()).collect::<Vec<_>>(), ["claude:ana"]);
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+        }
+    }
+
     /// A parada no limite leva a aba que segue a ordem para a próxima conta,
     /// e quem leva a culpa é a conta que parou. O transcrito manda: a parada
     /// no fim dele (com o que o serviço disse, a janela recusada e o recomeço
