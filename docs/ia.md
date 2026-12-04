@@ -663,7 +663,8 @@ com o motivo.
 ### Excluir uma conta
 
 Pedido de 04/12/2026: "quero que seja possível retirar uma conta de IA do Keep, era pra ter um botão para excluir com
-um popup de confirmação". Cada conta do rodapé tem uma lixeira depois das setas. O clique pergunta ao núcleo o que a
+um popup de confirmação". Cada conta do rodapé aberto tem uma lixeira ao lado do e-mail (sem e-mail, ao lado do
+nome); no rodapé dobrado não há lixeira (pedido de 04/12/2026, Keep 0.3.116). O clique pergunta ao núcleo o que a
 exclusão faria (`keep ia contas excluir <chave> --seco`), que devolve a pergunta pronta (`pergunta`: `titulo`,
 `detalhe`, `acao`), igual no Mac e no Windows: a conta pelo número e e-mail, o que sai deste computador, as abas nela
 e para onde vão, e, na última conta de um serviço, o aviso de que as conversas dele ficam sem conta. Só o "Excluir
