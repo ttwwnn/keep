@@ -40,6 +40,15 @@ repetido: a aba volta no shell, na pasta dele.
   duas vezes, e a aba que voltou e a pessoa fechou não volta de novo. A
   conversa que já roda numa aba do keepd novo não ganha outra aba.
 
+## Com a tela bloqueada ou a tampa fechada
+
+O app do Mac segura, enquanto roda, uma atividade `.userInitiated`
+(`AppDelegate.awake`): o macOS não põe o Mac para dormir por ociosidade nem
+faz o App Nap esticar as rodadas de 15 s (fila, retomada, hibernação) com a
+tela bloqueada. A tela ainda apaga. A tampa fechada sem monitor externo põe o
+Mac para dormir de qualquer jeito; só o `sudo pmset -a disablesleep 1` (uma
+vez, vale para a máquina inteira, desfaz-se com `0`) o mantém acordado.
+
 ## Comandos
 
     keep restauro retrato [--print]          grava o retrato (--print: só mostra, em JSON)

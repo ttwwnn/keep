@@ -26,6 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A write of the windows is owed: what one carries or shows changed.
     private var rememberPending = false
     private var keyMonitor: Any?
+    /// Held for the whole run: with the screen locked or the windows hidden,
+    /// App Nap would stretch the 15 s rounds (queue, resume, hibernation) to
+    /// minutes, and an idle Mac would sleep in the middle of a conversation.
+    /// The display still sleeps; a closed lid is `pmset disablesleep`'s.
+    private var awake: NSObjectProtocol?
 
     /// ⌘W and ⌘Z do nothing here, with any other modifier held as well.
     ///
@@ -237,6 +242,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // would wear the light half of its theme for a frame or two.
         NSApp.appearance = GhosttyApp.prefs.nsAppearance
         _ = GhosttyApp.shared
+        awake = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated,
+            reason: "Keep: as conversas seguem com a tela bloqueada")
         // What a Keep that is gone left beside the clients it ran.
         Keeper.sweepOrphans()
         buildMenu()
