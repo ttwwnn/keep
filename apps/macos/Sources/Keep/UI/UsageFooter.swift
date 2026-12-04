@@ -764,6 +764,7 @@ struct UsageFooter: View {
                             .accessibilityLabel("Conta usada nesta aba")
                             .accessibilityIdentifier("usage-active-\(line.account.order)")
                     }
+                    if line.account.email == nil { removeButton(line) }
                     Spacer(minLength: 0)
                 }
                 .help(accountHelp(line, now: now))
@@ -773,13 +774,18 @@ struct UsageFooter: View {
 
             // Which login this is, written out: the slot's name says which
             // one the order means, the address says which one the service does.
+            // The trash beside it, unfolded only (pedido de 04/12/2026); without an address, beside the name.
             if let email = line.account.email {
-                Text(email)
-                    .font(numbers)
-                    .foregroundStyle(UsageInk.inkResting)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(accountHelp(line, now: now))
+                HStack(spacing: 5) {
+                    Text(email)
+                        .font(numbers)
+                        .foregroundStyle(UsageInk.inkResting)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(accountHelp(line, now: now))
+                        .accessibilityIdentifier("usage-email-\(line.account.order)")
+                    removeButton(line)
+                }
             }
 
             if let reading = line.reading {
@@ -799,7 +805,7 @@ struct UsageFooter: View {
                             } else {
                                 Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
                             }
-                            Color.clear.frame(width: 36 * scale + 2, height: 1).accessibilityHidden(true)
+                            Color.clear.frame(width: 24 * scale + 1, height: 1).accessibilityHidden(true)
                         }
                     }
                     .keptWhole("account \(line.account.order) bar \(n)")
@@ -834,16 +840,20 @@ struct UsageFooter: View {
             HStack(spacing: 1) {
                 arrow(line, up: true, shown: index > 0)
                 arrow(line, up: false, shown: index < monitor.lines.count - 1)
-                removeButton(line)
             }
         }
     }
 
     /// The account's trash: deleting it from the Keep — its logins on this Mac, its place in the order — is asked
     /// first, in a sheet on this window that names it and says what goes and where its tabs go (pedido de
-    /// 04/12/2026: "era pra ter um botão para excluir com um popup de confirmação"). As faint as the arrows beside
-    /// it, red under the pointer; while the core is deleting it, nothing to press.
+    /// 04/12/2026: "era pra ter um botão para excluir com um popup de confirmação"). Unfolded only, beside the
+    /// address; as faint as the arrows, red under the pointer; while the core is deleting it, nothing to press.
+    @ViewBuilder
     private func removeButton(_ line: AccountUsage) -> some View {
+        if monitor.helperAvailable { removeButtonShown(line) }
+    }
+
+    private func removeButtonShown(_ line: AccountUsage) -> some View {
         let key = "remove \(line.id)"
         let busy = monitor.removing.contains(line.account.order)
         return Button {
@@ -1150,7 +1160,7 @@ struct UsageFooter: View {
                 .accessibilityValue(on ? "ligado" : "desligado")
                 .accessibilityIdentifier("automation-\(Automation.Switch.jev.rawValue)")
             Color.clear
-                .frame(width: 36 * scale + 2, height: 1)
+                .frame(width: 24 * scale + 1, height: 1)
                 .accessibilityHidden(true)
         }
     }

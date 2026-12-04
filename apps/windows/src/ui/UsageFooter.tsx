@@ -92,15 +92,14 @@ function Arrows(props: { line: UsageLine; index: number; count: number; switchHe
       <AccountSwitch line={line} index={index} shown={switchHere} />
       {arrow(true, index > 0)}
       {arrow(false, index < count - 1)}
-      <RemoveButton line={line} name={name} />
     </span>
   );
 }
 
 /**
  * The account's bin: deleting it from the Keep is asked first, in a question that names it and says what goes and
- * where its tabs go (pedido de 04/12/2026). As faint as the arrows beside it, red under the pointer; while the core
- * is deleting it, nothing to press.
+ * where its tabs go (pedido de 04/12/2026). Unfolded only, beside the address (without one, beside the name); as faint
+ * as the arrows, red under the pointer; while the core is deleting it, nothing to press.
  */
 function RemoveButton(props: { line: UsageLine; name: string }) {
   const { line, name } = props;
@@ -171,7 +170,6 @@ function SwitchColumn(props: { line: UsageLine; index: number; label: string; ac
       ) : (
         <AccountSwitch line={line} index={index} shown={label === accountBar} />
       )}
-      <span class="usage-arrow hidden" aria-hidden="true" />
       <span class="usage-arrow hidden" aria-hidden="true" />
       <span class="usage-arrow hidden" aria-hidden="true" />
     </span>
@@ -274,13 +272,17 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           <EngineMark engine={line.account.engine} />
           <Heading text={name} index={index} used={used} />
           {used && <span class="usage-live" title="Conta usada nesta aba" aria-label="Conta usada nesta aba" />}
+          {!line.account.email && <RemoveButton line={line} name={numbered} />}
         </span>
         <Arrows line={line} index={index} count={count} switchHere={accountBar === null} />
       </div>
       {/* Which login this is, written out: the place says which one the order means, the address which one the service does. */}
       {line.account.email && (
-        <div class="usage-email" title={help}>
-          {line.account.email}
+        <div class="usage-email-row">
+          <span class="usage-email" title={help}>
+            {line.account.email}
+          </span>
+          <RemoveButton line={line} name={numbered} />
         </div>
       )}
       {line.reading && line.reading.windows.length > 0 && (
@@ -434,7 +436,6 @@ function JevSwitch() {
           <span class="usage-switch-knob" />
         </span>
       </button>
-      <span class="usage-arrow hidden" aria-hidden="true" />
       <span class="usage-arrow hidden" aria-hidden="true" />
       <span class="usage-arrow hidden" aria-hidden="true" />
     </span>

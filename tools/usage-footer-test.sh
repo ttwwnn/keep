@@ -32,7 +32,7 @@
 #     whole — a long workspace name, every account's line — open, folded and
 #     zoomed in (pedido de 27/11/2026); CAPTURA=<file.png> saves the window
 #     at its narrowest;
-#   - each account has a bin after its arrows: pressed, a sheet asks first in the core's words (`keep ia contas
+#   - each account has a bin beside its address, unfolded only (pedido de 04/12/2026): pressed, a sheet asks first in the core's words (`keep ia contas
 #     excluir --seco`) — the account by its place and address, what leaves this Mac —, "Cancelar" changes
 #     nothing, and "Excluir Conta" takes the account, its made-up login and its line of the order away, the
 #     others staying (pedido de 04/12/2026);
@@ -575,6 +575,8 @@ ax
 check "one line an account, and the arrows still beside each" "yes yes yes" \
     "$(shown usage-up-gpt:nova) $(shown usage-down-claude:limitada) $(shown usage-up-claude:reserva)"
 check "folded for real: no bars" "no no" "$(has "· Claude 5h") $(has "· Claude 7d")"
+check "folded, no bin: it is the open footer's" "no no no" \
+    "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
 check "the Jev on one line, with what it can still spend: the key's, the smaller" yes "$(has "Jev OpenRouter restam R\$ 23,65")"
 check "folded for real: no bar of the Jev's" no "$(has "Jev conta: restam")"
 check "folded, the Jev's switch still in the accounts' column" yes "$(near "$(mid_x automation-jev)" "$(mid_x usage-switch-claude:principal)")"
@@ -714,10 +716,12 @@ check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
 say ""
 say "deleting an account, from its bin"
 # The account whose access lapsed, a slot of the made-up vault and nothing else: nothing real is there to lose.
-check "every account has a bin, after its arrows" yes \
+check "every account has a bin, beside its address" yes \
+    "$(near "$(mid_y usage-remove-claude:reserva)" "$(mid_y usage-email-claude:reserva)")"
+check "on the right of it" yes \
+    "$([ "$(mid_x usage-remove-claude:reserva)" -gt "$(mid_x usage-email-claude:reserva)" ] && echo yes || echo no)"
+check "and not on the name's line, by the arrows" no \
     "$(near "$(mid_y usage-remove-claude:reserva)" "$(mid_y usage-down-claude:reserva)")"
-check "on the right of them" yes \
-    "$([ "$(mid_x usage-remove-claude:reserva)" -gt "$(mid_x usage-down-claude:reserva)" ] && echo yes || echo no)"
 check "said aloud by the account's name" yes "$(has "Excluir IA·3 · Claude")"
 "$AXPRESS" "$APP_NAME" press usage-remove-claude:reserva
 check "pressed, it asks first, naming the account by its place and address" yes \

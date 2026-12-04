@@ -887,7 +887,15 @@ button {
   background: var(--live);
 }
 
+.usage-email-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
 .usage-email {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1030,6 +1038,10 @@ button {
 
 .usage-arrow:hover {
   color: var(--ink-resting);
+}
+
+.usage-remove {
+  flex: none;
 }
 
 .usage-remove:hover {
