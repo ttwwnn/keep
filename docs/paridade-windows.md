@@ -732,6 +732,7 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
     `ChatFilesReader.codexFolders`) somam-se às que a tela nomeia perto do clique (`folders` do `LinkEnv`, em
     `links.ts`), perguntadas de novo a cada 10 s enquanto a aba mostra o nome da conversa. O nome da conversa passou
     a seguir com o modelo quando o rodapé sai da tela (`kept.thread`). Não visto no app do Windows.
-- [ ] 0.3.115: o app segura o Windows acordado enquanto roda (no Mac, `beginActivity(.userInitiated)` em
-  `main.swift`; no Windows, `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`). docs/restauro.md, "Com a
-  tela bloqueada ou a tampa fechada".
+- [~] 0.3.115: o app segura o computador acordado enquanto roda (no Mac, `beginActivity(.userInitiated)` em
+  `main.swift`; no Windows, 0.3.116, `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` no `setup` de
+  `lib.rs`). docs/restauro.md, "Com a tela bloqueada ou a tampa fechada". A tampa fechada no Windows segue a opção de
+  energia "Ao fechar a tampa". No Windows só compilado.
