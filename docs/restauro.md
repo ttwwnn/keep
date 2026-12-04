@@ -368,12 +368,12 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   até aliviar. As guardas de sempre valem (rascunho de feedback, worktree, conversa sem fala, a recém-acordada). A
   resposta traz `memoria` (`aperto`, o que ainda `falta` e o `resumo`), e cada aba diz `adormecida pela memória (…)`.
 - **De volta pela fila** (pedido de 27/11/2026): a conversa que saiu pela memória (a rodada ou o `abrir_vaga`) não
-  tinha terminado, até onde o Keep sabe. Ela entra no fim da fila (`… ; volta pela fila de memória)`) e, quando chega
+  tinha terminado, até onde o Keep sabe. Ela entra na fila, no lugar dela na barra lateral (`… ; volta pela fila de memória)`) e, quando chega
   a vez dela, com a mesma medida dos pedidos novos, acorda na mesma aba (`acordadas-pela-fila.json`), e a aba geral
   fica sabendo. Uma volta só: a que a fila acordou e ninguém falou com ela desde então terminou, e não volta de
   novo. Sai da fila calada a que acordou antes por outro caminho (a pessoa a mostrou, ou dorme de novo pelo zzz) e a
   de um keepd que se foi. As 12 h e o zzz não põem ninguém na fila.
-- **Segurar abas novas** (`keep nova` e `keep geral iniciar`): sem lugar para mais uma (memória apertada, ou no teto),
+- **Segurar abas novas** (`keep nova`): sem lugar para mais uma (memória apertada, ou no teto),
   as paradas hibernam primeiro (`abrir_vaga`, poupando as abas que o app mostrou nos últimos 5 min, de
   `vistas.json`: a rodada grava as que o app mostra, e o acordar, cada aba mostrada), mas só quando hibernar abre o
   lugar: no teto de conversas vivas, ou com a disponível abaixo do mínimo. A pressão sozinha não baixa na hora, e a
@@ -381,8 +381,17 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   para a fila (`fila.json`), antes das abas que hibernaram para ele, e `keep nova` responde "na fila: memória cheia
   (X livres, N conversas vivas)", com o motivo e a posição. O texto do pedido vai já para o arquivo que a aba vai
   ler; a pasta é conferida na hora.
+- **O workspace novo não espera** (`keep geral iniciar`, pedido de 04/12/2026): a pessoa acabou de criá-lo, e ele
+  entra no Claude já, na conta da vez da fila de prioridade. Sem lugar, as paradas hibernam antes, como para uma aba
+  nova, e o Claude sobe de qualquer jeito (`fila.log`: "sobe sem esperar a memória").
+- **A ordem da fila é a da barra lateral** (pedido de 04/12/2026: quem está acima tem prioridade): o workspace de cima
+  primeiro e, dentro dele, a aba de cima (a geral antes, como o app a desenha; o painel conta como a aba dele); a aba
+  nova entra no fim do workspace dela; no mesmo lugar, quem chegou antes. O pedido de `keep nova` passa à frente do
+  que espera abaixo dele e fica atrás do que espera acima. A ordem vem do app (macOS: `windows.json` e
+  `tab-order.json`; Windows: `state.json`, `order` de cada janela e `tabOrder`), relida a cada rodada; a das abas só
+  vale para o keepd em que foi guardada, e o que o app não guardou segue a ordem do keepd, depois.
 - **A fila anda** a cada 15 s (`keep continuar`, que os dois apps rodam): pela ordem, um pedido por rodada, quando
-  couber mais uma (a conversa que acabou de subir ainda não aparece na medição: a seguinte espera a rodada seguinte)
+  couber mais uma, o de cima na barra primeiro (a conversa que acabou de subir ainda não aparece na medição: a seguinte espera a rodada seguinte)
   (hibernando paradas no máximo uma vez por minuto). A aba geral do workspace fica sabendo, pelas novidades, de cada
   pedido que abriu ("abriu da fila de memória o pedido das HH:MM («nome»)") e do que saiu sem abrir (o workspace
   fechou, a pasta sumiu). Sem prazo: o pedido barrado espera a memória o tempo que for e abre na primeira rodada em
@@ -466,7 +475,7 @@ keep geral abas --workspace W                      número, nome, programa e sit
 keep geral mandar --workspace W --aba N --texto T  digita T na aba parada de caixa vazia, e Enter
 keep geral fechar --workspace W --aba N            /exit e fecha a aba (nunca a geral, nem a ocupada)
 keep geral iniciar --workspace W --aba N           a única aba do workspace novo vira a geral, já no Claude
-                                                   (sem memória, quando houver: a fila de memória)
+                                                   (sem memória, hiberna as paradas e sobe do mesmo jeito)
 keep geral responder --workspace W --aba N (--opcao K | --texto T)   responde a pergunta em que a aba espera
 ```
 

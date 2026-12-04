@@ -608,8 +608,8 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
 /// A primeira aba de um workspace que a pessoa acabou de criar vira a aba geral dele (pedido de 24/11/2026: o
 /// workspace novo já entra no Claude, sem uma aba a mais): o Claude sobe no shell dela, ela leva o nome do workspace
 /// e fica guardada. Os apps chamam logo depois de criar o workspace; só a aba sozinha de um workspace sem aba geral.
-/// Com a memória apertada (ou no teto de conversas vivas), as paradas hibernam antes e, se ainda faltar, o Claude
-/// sobe quando houver memória (a fila de memória, `fila::iniciar`).
+/// Com a memória apertada (ou no teto de conversas vivas), as paradas hibernam antes, e o Claude sobe já, sem esperar
+/// a fila de memória (pedido de 04/12/2026; `fila::iniciar`), na conta da vez da fila de prioridade.
 pub fn iniciar(ws: &str, aba: u32) -> Result<Value, String> {
     crate::fila::iniciar(ws, aba)
 }

@@ -1,12 +1,18 @@
 //! A fila das abas novas que a memória segurou (pedido de 25/11/2026).
 //!
-//! `keep nova` (a aba geral abrindo trabalho) e `keep geral iniciar` (o workspace novo) não sobem uma conversa a mais
-//! com a memória apertada ou no teto de conversas vivas (`memoria`): primeiro hibernam as paradas
-//! (`adormecer::abrir_vaga`) e, se ainda faltar, o pedido entra aqui, e `keep nova` responde "na fila: memória cheia
-//! (X livres, N conversas vivas)". A fila anda pela ordem a cada 15 s (`keep continuar`, que os dois apps rodam),
-//! um pedido por rodada, quando couber mais uma (a seguinte é medida já com a que abriu); a aba geral do workspace fica sabendo de cada pedido que abriu, ou que saiu sem abrir,
-//! pelas novidades. O pedido espera a memória o tempo que for (pedido de 25/11/2026: o que o Keep barrou abre assim
-//! que ela baixar); só sai sem abrir se não der para abrir (o workspace fechou, a pasta sumiu), com aviso.
+//! `keep nova` (a aba geral abrindo trabalho) não sobe uma conversa a mais com a memória apertada ou no teto de
+//! conversas vivas (`memoria`): primeiro hiberna as paradas (`adormecer::abrir_vaga`) e, se ainda faltar, o pedido
+//! entra aqui, e `keep nova` responde "na fila: memória cheia (X livres, N conversas vivas)". O workspace que a pessoa
+//! acaba de criar (`keep geral iniciar`) não espera (pedido de 04/12/2026): hiberna as paradas do mesmo jeito e o
+//! Claude sobe já. A fila anda a cada 15 s (`keep continuar`, que os dois apps rodam), um pedido por rodada, quando
+//! couber mais uma (a seguinte é medida já com a que abriu); a aba geral do workspace fica sabendo de cada pedido que
+//! abriu, ou que saiu sem abrir, pelas novidades. O pedido espera a memória o tempo que for (pedido de 25/11/2026: o
+//! que o Keep barrou abre assim que ela baixar); só sai sem abrir se não der para abrir (o workspace fechou, a pasta
+//! sumiu), com aviso.
+//!
+//! A ordem é a da barra lateral (pedido de 04/12/2026: quem está acima tem prioridade): o workspace de cima primeiro
+//! e, dentro dele, a aba de cima (a geral, que o app desenha no topo, antes); a aba nova entra no fim do workspace
+//! dela; no mesmo lugar, quem chegou antes. A ordem é lida de novo a cada rodada: mexer na barra reordena a fila.
 //!
 //! A aba que o Keep hibernou pela memória (a rodada ou o lugar para uma aba nova) entra aqui também (pedido de
 //! 27/11/2026): quando chegar a vez dela, com a mesma medida dos pedidos novos, a conversa acorda (`adormecer`). Sai
@@ -16,6 +22,8 @@
 //! keep restauro fila    → os pedidos que esperam
 //! ```
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -97,7 +105,127 @@ fn keepd_de_agora() -> Option<Keepd> {
     Some(crate::retrato::keepd_da_lista(&lista, &keep_ia::worktrees::ambiente::Ambiente::do_sistema()))
 }
 
-/// As abas hibernadas pela memória, para voltar pela fila: no fim dela, na ordem em que saíram.
+/// A ordem da barra lateral: os workspaces de cima para baixo e as abas de cada um. O que o app não guardou (ou guardou
+/// para outro keepd) segue, depois, na ordem do keepd.
+#[derive(Debug, Default)]
+struct Barra {
+    workspaces: Vec<String>,
+    abas: HashMap<String, Vec<u32>>,
+    /// Para achar a aba de cima de um painel.
+    lista: Option<daemon::Retrato>,
+}
+
+/// O lugar de um item na fila: o workspace, a aba e quando chegou.
+type Lugar = (usize, usize, u64);
+
+impl Barra {
+    fn agora() -> Barra {
+        let Ok(lista) = daemon::listar() else { return Barra::default() };
+        let amb = keep_ia::worktrees::ambiente::Ambiente::do_sistema();
+        let keepd = crate::retrato::keepd_da_lista(&lista, &amb);
+        let (workspaces, abas) = amb.app.as_deref().map(|p| do_app(p, &keepd)).unwrap_or_default();
+        Barra::de(workspaces, abas, &crate::geral::do_keepd(&keepd), lista)
+    }
+
+    /// A ordem guardada pelo app, completada pela do keepd, com a aba geral de cada workspace no topo dele.
+    fn de(mut workspaces: Vec<String>, mut abas: HashMap<String, Vec<u32>>, gerais: &[(String, u32)], lista: daemon::Retrato) -> Barra {
+        for a in lista.abas.iter().filter(|a| !a.info.finished && a.info.split_of == 0) {
+            if !workspaces.contains(&a.ws) {
+                workspaces.push(a.ws.clone());
+            }
+            let ordem = abas.entry(a.ws.clone()).or_default();
+            if !ordem.contains(&a.info.id) {
+                ordem.push(a.info.id);
+            }
+        }
+        for (ws, geral) in gerais {
+            let ordem = abas.entry(ws.clone()).or_default();
+            ordem.retain(|t| t != geral);
+            ordem.insert(0, *geral);
+        }
+        Barra { workspaces, abas, lista: Some(lista) }
+    }
+
+    fn lugar(&self, f: &NaFila) -> Lugar {
+        let ws_de = |ws: &str| self.workspaces.iter().position(|w| w == ws).unwrap_or(usize::MAX);
+        let aba_de = |ws: &str, aba: u32| {
+            let aba = self.lista.as_ref().map_or(aba, |l| adormecer::raiz(l, ws, aba));
+            self.abas.get(ws).and_then(|o| o.iter().position(|t| *t == aba)).unwrap_or(usize::MAX)
+        };
+        match &f.item {
+            // A aba nova entra no fim do workspace; sem workspace dito, o keep nova escolhe na hora: depois de todos.
+            Item::Nova { pedido } => (pedido.workspace.as_deref().map_or(usize::MAX, ws_de), usize::MAX, f.desde_ms),
+            Item::Iniciar { workspace, aba, .. } | Item::Acordar { workspace, aba, .. } => {
+                (ws_de(workspace), aba_de(workspace, *aba), f.desde_ms)
+            }
+        }
+    }
+
+    /// A fila na ordem da barra.
+    fn ordenar(&self, itens: &mut [NaFila]) {
+        itens.sort_by_cached_key(|f| self.lugar(f));
+    }
+}
+
+/// O que o app guardou da barra lateral, se é deste keepd. No macOS, `windows.json` (os workspaces de cada janela, a
+/// primeira janela antes) e `tab-order.json` (as abas, com o nascimento do socket do keepd). No Windows, o
+/// `state.json` da janela (na pasta do app, ou na `br.ttwwnn.keep` ao lado da do Keep): `order` de cada janela
+/// (`main`, `w1`…) e `tabOrder`, com o keepd em `daemon` (`pid-início`).
+fn do_app(app: &Path, keepd: &Keepd) -> (Vec<String>, HashMap<String, Vec<u32>>) {
+    let ler = |p: &Path| std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let lista = |v: Option<&Value>| -> Vec<String> {
+        v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    };
+    let abas = |v: Option<&Value>| -> HashMap<String, Vec<u32>> {
+        v.and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(ws, ids)| {
+                let ids = ids.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as u32).collect();
+                (ws.clone(), ids)
+            })
+            .collect()
+    };
+    let mut workspaces: Vec<String> = Vec::new();
+    let mut juntar = |ws: Vec<String>| {
+        for w in ws {
+            if !workspaces.contains(&w) {
+                workspaces.push(w);
+            }
+        }
+    };
+    if let Some(Value::Object(janelas)) = ler(&app.join("windows.json")) {
+        let mut janelas: Vec<(&String, &Value)> = janelas.iter().collect();
+        janelas.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
+        for (_, j) in janelas {
+            juntar(lista(j.get("workspaces")));
+        }
+        let ordem = ler(&app.join("tab-order.json")).filter(|v| {
+            let gravado = v.get("daemonStart").and_then(Value::as_f64);
+            gravado.zip(keepd.socket_nasceu).is_some_and(|(g, n)| (g - n).abs() < 0.01)
+        });
+        return (workspaces, abas(ordem.as_ref().and_then(|v| v.get("order"))));
+    }
+    let estado = ler(&app.join("state.json")).or_else(|| ler(&app.parent()?.join("br.ttwwnn.keep").join("state.json")));
+    let Some(estado) = estado else { return (workspaces, HashMap::new()) };
+    // Versão 2: o que é de todas as janelas em `shared`, e o de cada uma em `windows`; versão 1: tudo junto.
+    let comum = estado.get("shared").unwrap_or(&estado);
+    match estado.get("windows").and_then(Value::as_object) {
+        Some(janelas) => {
+            let ordem_da = |k: &str| if k == "main" { Some(0) } else { k.strip_prefix('w')?.parse::<u64>().ok() };
+            let mut janelas: Vec<(&String, &Value)> = janelas.iter().collect();
+            janelas.sort_by_key(|(k, _)| ordem_da(k).unwrap_or(u64::MAX));
+            for (_, j) in janelas {
+                juntar(lista(j.get("order")));
+            }
+        }
+        None => juntar(lista(estado.get("order"))),
+    }
+    let deste = comum.get("daemon").and_then(Value::as_str) == Some(format!("{}-{}", keepd.pid, keepd.inicio_ms).as_str());
+    (workspaces, if deste { abas(comum.get("tabOrder")) } else { HashMap::new() })
+}
+
+/// As abas hibernadas pela memória, para voltar pela fila (que se ordena pela barra lateral ao andar).
 fn com_as_que_voltam(a: &mut Arquivo, abas: &[(String, u32)]) {
     let Some(keepd) = keepd_de_agora().filter(|_| !abas.is_empty()) else { return };
     for (workspace, aba) in abas {
@@ -191,26 +319,26 @@ pub enum Desfecho {
     NaFila { porque: String, resumo: String, posicao: usize },
 }
 
-/// `keep nova` com a memória medida: abre, ou põe na fila. Quem já espera vai antes: a fila anda primeiro, e o pedido
-/// novo não passa à frente dela.
+/// `keep nova` com a memória medida: abre, ou põe na fila. Quem está acima na barra lateral vai antes: o que espera
+/// num lugar acima do pedido anda primeiro, e o pedido passa à frente do que espera abaixo dele.
 pub fn nova(p: &nova::Pedido) -> Result<Desfecho, String> {
     let _trava = crate::Trava::esperar(".fila.lock", Duration::from_secs(60)).ok_or("a fila de memória está ocupada; tente de novo")?;
     let mut a = ler();
-    let abriu = !a.itens.is_empty() && andou(&mut a);
-    // O pedido vai antes das abas que hibernarem para ele.
-    let lugar = a.itens.len();
-    let (porque, s) = if a.itens.is_empty() && !abriu {
-        match cabe(&mut a, 1, true) {
+    let barra = Barra::agora();
+    let desde_ms = crate::agora_ms();
+    let meu = barra.lugar(&NaFila { desde_ms, item: Item::Nova { pedido: p.clone() } });
+    let acima = |a: &Arquivo| a.itens.iter().filter(|f| barra.lugar(f) < meu).count();
+    let abriu = acima(&a) > 0 && andou(&mut a, &barra);
+    let (porque, s) = match acima(&a) {
+        0 if !abriu => match cabe(&mut a, 1, true) {
             Ok(()) => {
                 gravar(&a)?;
                 return nova::abrir(p).map(|(ws, aba, texto)| Desfecho::Aberta(ws, aba, texto));
             }
             Err(e) => e,
-        }
-    } else if a.itens.is_empty() {
-        (ABRIU_AGORA.into(), situacao())
-    } else {
-        (format!("{} pedido(s) antes deste na fila", a.itens.len()), situacao())
+        },
+        0 => (ABRIU_AGORA.into(), situacao()),
+        n => (format!("{n} pedido(s) antes deste na fila"), situacao()),
     };
     // O workspace que não existe é recusado já, como na hora de abrir: quem pediu não espera memória por nada.
     if let Some(ws) = &p.workspace {
@@ -220,46 +348,33 @@ pub fn nova(p: &nova::Pedido) -> Result<Desfecho, String> {
         }
     }
     // O texto do pedido vai já para o arquivo que a aba vai ler: a fila guarda só o caminho.
-    let pedido = nova::para_a_fila(p)?;
-    a.itens.insert(lugar, NaFila { desde_ms: crate::agora_ms(), item: Item::Nova { pedido } });
+    let item = Item::Nova { pedido: nova::para_a_fila(p)? };
+    let (ws, nome) = de_quem(&item);
+    // As abas que hibernaram para ele, se estão acima, vão antes.
+    let posicao = acima(&a) + 1;
+    a.itens.push(NaFila { desde_ms, item });
+    barra.ordenar(&mut a.itens);
     gravar(&a)?;
-    let (ws, nome) = de_quem(&a.itens[lugar].item);
     registrar(&format!("{ws}: «{nome}» na fila ({porque}; {})", s.resumo()));
-    Ok(Desfecho::NaFila { porque, resumo: s.resumo(), posicao: lugar + 1 })
+    Ok(Desfecho::NaFila { porque, resumo: s.resumo(), posicao })
 }
 
-/// `keep geral iniciar` com a memória medida: o Claude sobe na aba já, ou quando houver memória.
+/// `keep geral iniciar`: o workspace que a pessoa acabou de criar entra no Claude já, na conta da vez da fila de
+/// prioridade (pedido de 04/12/2026). Sem lugar na memória, as paradas hibernam antes, como para uma aba nova, mas ele
+/// não espera a fila de memória.
 pub fn iniciar(ws: &str, aba: u32) -> Result<Value, String> {
-    let trava = crate::Trava::esperar(".fila.lock", Duration::from_secs(60)).ok_or("a fila de memória está ocupada; tente de novo")?;
-    let mut a = ler();
-    let abriu = !a.itens.is_empty() && andou(&mut a);
-    let lugar = a.itens.len();
-    let falta = if a.itens.is_empty() && !abriu {
-        cabe(&mut a, 1, true).err()
-    } else if a.itens.is_empty() {
-        Some((ABRIU_AGORA.into(), situacao()))
-    } else {
-        Some((format!("{} pedido(s) antes deste na fila", a.itens.len()), situacao()))
-    };
-    let Some((porque, s)) = falta else {
-        gravar(&a)?;
-        drop(trava);
-        return crate::geral::iniciar_ja(ws, aba);
-    };
-    let lista = daemon::listar()?;
-    let keepd = crate::retrato::keepd_da_lista(&lista, &keep_ia::worktrees::ambiente::Ambiente::do_sistema());
-    a.itens.insert(lugar, NaFila { desde_ms: crate::agora_ms(), item: Item::Iniciar { workspace: ws.into(), aba, keepd } });
-    gravar(&a)?;
-    registrar(&format!("{ws}: o Claude da aba {aba} (workspace novo) na fila ({porque}; {})", s.resumo()));
-    Ok(json!({
-        "versao": crate::VERSAO,
-        "ok": true,
-        "fila": true,
-        "situacao": format!("na fila: memória cheia ({}); o Claude sobe na aba quando houver memória", s.resumo()),
-    }))
+    if let Some(_trava) = crate::Trava::esperar(".fila.lock", Duration::from_secs(30)) {
+        let mut a = ler();
+        if let Err((porque, s)) = cabe(&mut a, 1, true) {
+            registrar(&format!("{ws}: o Claude da aba {aba} (workspace novo) sobe sem esperar a memória ({porque}; {})", s.resumo()));
+        }
+        let _ = gravar(&a);
+    }
+    crate::geral::iniciar_ja(ws, aba)
 }
 
-/// A fila anda (`keep continuar`, a cada 15 s): abre o primeiro da fila, se couber mais uma conversa.
+/// A fila anda (`keep continuar`, a cada 15 s): abre o primeiro da fila (o de cima na barra lateral), se couber mais uma
+/// conversa.
 pub fn andar() -> Value {
     let Some(_trava) = crate::Trava::pegar(".fila.lock") else {
         return json!({ "motivo": "outra rodada da fila em andamento" });
@@ -268,26 +383,29 @@ pub fn andar() -> Value {
     if a.itens.is_empty() {
         return json!({ "abertas": [], "esperam": 0 });
     }
-    andar_com(&mut a)
+    andar_com(&mut a, &Barra::agora())
 }
 
 /// Por que o pedido novo espera, quando a fila acabou de abrir outro nesta mesma chamada.
 const ABRIU_AGORA: &str = "um pedido da fila acabou de abrir; este abre na próxima rodada, medida já com ele";
 
 /// A fila anda e diz se abriu algum.
-fn andou(a: &mut Arquivo) -> bool {
-    andar_com(a)["abertas"].as_array().is_some_and(|x| !x.is_empty())
+fn andou(a: &mut Arquivo, barra: &Barra) -> bool {
+    andar_com(a, barra)["abertas"].as_array().is_some_and(|x| !x.is_empty())
 }
 
 /// A fila anda (com a trava na mão) e é gravada: no máximo um pedido aberto por rodada.
-fn andar_com(a: &mut Arquivo) -> Value {
+fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
     let antes = a.clone();
     let agora = crate::agora_ms();
     let mut abertas = Vec::new();
     let mut saiu = Vec::new();
     let mut espera = None;
     let keepd = keepd_de_agora();
-    while let Some(primeiro) = a.itens.first().cloned() {
+    loop {
+        // Ordenada a cada passo: as abas que hibernaram nele entram no lugar delas.
+        barra.ordenar(&mut a.itens);
+        let Some(primeiro) = a.itens.first().cloned() else { break };
         // A aba que já acordou por outro caminho (ou de um keepd que se foi) sai sem pedir memória.
         if let Item::Acordar { workspace, aba, keepd: dela } = &primeiro.item {
             if !ainda_dorme(workspace, *aba, dela, primeiro.desde_ms, keepd.as_ref()) {
@@ -340,7 +458,8 @@ fn andar_com(a: &mut Arquivo) -> Value {
 
 /// `keep restauro fila`: os pedidos que esperam memória, na ordem.
 pub fn listar() -> Result<Value, String> {
-    let a = ler();
+    let mut a = ler();
+    Barra::agora().ordenar(&mut a.itens);
     let itens: Vec<Value> = a
         .itens
         .iter()
@@ -355,6 +474,102 @@ pub fn listar() -> Result<Value, String> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    fn retrato(abas: &[(&str, u32, u32)]) -> daemon::Retrato {
+        daemon::Retrato {
+            daemon: Default::default(),
+            abas: abas
+                .iter()
+                .map(|(ws, id, mae)| daemon::Aba {
+                    ws: ws.to_string(),
+                    info: keep_proto::TabInfo { id: *id, split_of: *mae, ..Default::default() },
+                })
+                .collect(),
+            exato: true,
+        }
+    }
+
+    fn keepd() -> Keepd {
+        Keepd { pid: 9, inicio_ms: 3, socket_nasceu: Some(100.0) }
+    }
+
+    fn pedido(ws: Option<&str>) -> nova::Pedido {
+        nova::Pedido {
+            workspace: ws.map(str::to_string),
+            pasta: "/p".into(),
+            conteudo: nova::Conteudo::Passagem("/h/abas/1.md".into()),
+            nome: None,
+            sem_enter: false,
+        }
+    }
+
+    #[test]
+    fn a_fila_segue_a_barra_lateral_workspace_e_aba_de_cima_primeiro() {
+        // A barra: B em cima de A; em A, a aba 7 em cima da 2; a 5 o app não guardou (fica depois, na ordem do keepd).
+        let lista = retrato(&[("A", 2, 0), ("A", 5, 0), ("A", 7, 0), ("A", 8, 7), ("B", 1, 0), ("C", 4, 0)]);
+        let abas = HashMap::from([("A".to_string(), vec![7, 2])]);
+        let barra = Barra::de(vec!["B".into(), "A".into()], abas, &[], lista);
+        assert_eq!(barra.workspaces, ["B", "A", "C"]);
+        assert_eq!(barra.abas["A"], [7, 2, 5]);
+        let k = keepd();
+        let item = |desde_ms, item| NaFila { desde_ms, item };
+        let acordar = |ws: &str, aba| Item::Acordar { workspace: ws.into(), aba, keepd: k.clone() };
+        let mut fila = vec![
+            item(1, Item::Nova { pedido: pedido(None) }),
+            item(2, Item::Nova { pedido: pedido(Some("A")) }),
+            item(3, acordar("C", 4)),
+            item(4, acordar("A", 2)),
+            item(5, Item::Nova { pedido: pedido(Some("B")) }),
+            item(6, acordar("A", 8)),
+            item(7, acordar("A", 5)),
+            item(8, Item::Nova { pedido: pedido(Some("A")) }),
+            item(9, acordar("B", 1)),
+        ];
+        barra.ordenar(&mut fila);
+        // B: a aba 1, depois a nova; A: o painel 8 conta como a aba 7, depois a 2, a 5 e as novas pela chegada; C; sem
+        // workspace, no fim.
+        assert_eq!(fila.iter().map(|f| f.desde_ms).collect::<Vec<_>>(), [9, 5, 6, 4, 7, 2, 8, 3, 1]);
+
+        // A aba geral vai ao topo do workspace dela, como o app a desenha.
+        let barra = Barra::de(vec!["A".into()], HashMap::from([("A".to_string(), vec![7, 2])]), &[("A".into(), 2)], retrato(&[]));
+        assert_eq!(barra.abas["A"], [2, 7]);
+    }
+
+    #[test]
+    fn a_ordem_guardada_pelo_app_vale_so_para_o_keepd_dela() {
+        let d = tempfile::tempdir().unwrap();
+        // macOS: as janelas pela ordem do número (a 10 depois da 2), sem repetir workspace.
+        std::fs::write(
+            d.path().join("windows.json"),
+            r#"{"10":{"workspaces":["Z"]},"0":{"workspaces":["B","A"],"showing":["B"]},"2":{"workspaces":["C","A"]}}"#,
+        )
+        .unwrap();
+        std::fs::write(d.path().join("tab-order.json"), r#"{"daemonStart":100.001,"order":{"A":[7,2]}}"#).unwrap();
+        let (ws, abas) = do_app(d.path(), &keepd());
+        assert_eq!(ws, ["B", "A", "C", "Z"]);
+        assert_eq!(abas, HashMap::from([("A".to_string(), vec![7, 2])]));
+        // A ordem das abas de outro keepd (os números recomeçam) não vale; a dos workspaces, sim.
+        std::fs::write(d.path().join("tab-order.json"), r#"{"daemonStart":50,"order":{"A":[7,2]}}"#).unwrap();
+        assert_eq!(do_app(d.path(), &keepd()), (vec!["B".into(), "A".into(), "C".into(), "Z".into()], HashMap::new()));
+
+        // Windows, versão 2, ao lado da pasta do Keep: `main` antes de `w1` e `w2`.
+        let d = tempfile::tempdir().unwrap();
+        let app = d.path().join("Keep");
+        std::fs::create_dir_all(d.path().join("br.ttwwnn.keep")).unwrap();
+        std::fs::write(
+            d.path().join("br.ttwwnn.keep").join("state.json"),
+            r#"{"version":2,"shared":{"tabOrder":{"A":[3,1]},"daemon":"9-3"},"windows":{"w2":{"order":["C"]},"main":{"order":["B"]},"w1":{"order":["A","B"]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(do_app(&app, &keepd()), (vec!["B".into(), "A".into(), "C".into()], HashMap::from([("A".to_string(), vec![3, 1])])));
+        // Versão 1 (tudo junto), na pasta do app (`KEEP_STATE_DIR`), de outro keepd: só os workspaces.
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("state.json"), r#"{"version":1,"order":["X","Y"],"tabOrder":{"X":[2]},"daemon":"9-4"}"#).unwrap();
+        assert_eq!(do_app(&app, &keepd()), (vec!["X".into(), "Y".into()], HashMap::new()));
+        // Sem nada guardado: a ordem do keepd.
+        let vazia = tempfile::tempdir().unwrap();
+        assert_eq!(do_app(&vazia.path().join("Keep"), &keepd()), (Vec::new(), HashMap::new()));
+    }
 
     #[test]
     fn o_pedido_vai_e_volta_da_fila_igual() {

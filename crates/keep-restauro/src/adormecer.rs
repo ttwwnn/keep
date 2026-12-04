@@ -183,7 +183,7 @@ fn titulo(aba: &daemon::Aba) -> Option<String> {
 }
 
 /// A aba de que `tab` é painel, subindo até a solta: é o número com que o app conhece a aba inteira.
-fn raiz(lista: &daemon::Retrato, ws: &str, tab: u32) -> u32 {
+pub(crate) fn raiz(lista: &daemon::Retrato, ws: &str, tab: u32) -> u32 {
     let mut atual = tab;
     for _ in 0..32 {
         match lista.aba(ws, atual).map(|a| a.info.split_of) {
