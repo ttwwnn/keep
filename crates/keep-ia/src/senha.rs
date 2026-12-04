@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use crate::caminhos;
 
 /// O item do Chaveiro.
+#[cfg(target_os = "macos")]
 const SERVICO: &str = "Keep: senha para a IA";
 /// O que aparece no lugar da senha na saída do comando.
 const MASCARA: &str = "********";
@@ -74,7 +75,7 @@ fn guardar(_: &str) -> Result<(), String> {
 }
 #[cfg(not(target_os = "macos"))]
 fn ler() -> Result<String, String> {
-    guardar("")
+    guardar("").map(|_| String::new())
 }
 #[cfg(not(target_os = "macos"))]
 fn esquecer() -> Result<(), String> {

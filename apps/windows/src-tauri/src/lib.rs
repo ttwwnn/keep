@@ -620,6 +620,12 @@ pub fn run() {
         .manage(glass::Glass::default())
         .manage(chat_files::Readers::default())
         .setup(|app| {
+            // Awake for the whole run, on this (the main) thread: no idle sleep with the screen locked (docs/restauro.md).
+            #[cfg(windows)]
+            unsafe {
+                use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+            }
             windows::start(app.handle());
             quick::setup(app.handle());
             // The first window is made here and not by the configuration: whether it is transparent depends on the state.
