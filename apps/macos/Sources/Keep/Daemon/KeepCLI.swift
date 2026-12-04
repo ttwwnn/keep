@@ -35,9 +35,10 @@ enum KeepCLI {
     }
 
     /// `name` is how the helper is called in what goes wrong: "o keep ia
-    /// passou de 40 s".
+    /// passou de 40 s". `input` goes to its standard input, which is then
+    /// closed: a secret never goes on the command line, where `ps` shows it.
     static func run(
-        _ helper: String, _ arguments: [String], within seconds: TimeInterval, name: String
+        _ helper: String, _ arguments: [String], within seconds: TimeInterval, name: String, input: Data? = nil
     ) -> Result<Output, Failure> {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: helper)
@@ -48,6 +49,8 @@ enum KeepCLI {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        let entry = input.map { _ in Pipe() }
+        if let entry { process.standardInput = entry }
 
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }
@@ -55,6 +58,10 @@ enum KeepCLI {
             try process.run()
         } catch {
             return .failure(Failure("\(name) não abriu: \(error.localizedDescription)"))
+        }
+        if let entry, let input {
+            entry.fileHandleForWriting.write(input)
+            try? entry.fileHandleForWriting.close()
         }
         // Read while it runs, so a large answer cannot fill the pipe and
         // stall the process that is writing it.
@@ -312,6 +319,25 @@ enum AIHelper {
             .map { ($0["feito"] as? String) ?? "" }
     }
 
+    /// The password the person types in the footer's "Senha" (pedido de 04/12/2026), for the AI to use through
+    /// `keep ia senha usar` without it going through the chat: kept in the Keychain by the core, sent to it on
+    /// standard input. The answer is since when one is kept ("04/12 17:30").
+    static func savePassword(_ password: String) -> Result<String, Problem> {
+        ask(["senha", "guardar", "--json"], within: 20 * timeScale, input: Data((password + "\n").utf8))
+            .map { ($0["desde"] as? String) ?? "" }
+    }
+
+    /// Forget the kept password.
+    static func forgetPassword() -> Result<Void, Problem> {
+        ask(["senha", "esquecer", "--json"], within: 20 * timeScale).map { _ in () }
+    }
+
+    /// Since when a password is kept, or nil.
+    static func passwordSince() -> String? {
+        guard case .success(let answer) = ask(["senha", "--json"], within: 10 * timeScale) else { return nil }
+        return answer["desde"] as? String
+    }
+
     /// A new tab in `workspace` where a login to another account is made;
     /// the answer is where the core opened it.
     static func signIn(
@@ -476,9 +502,9 @@ enum AIHelper {
 
     /// One question, and its answer when the answer is yes.
     private static func ask(
-        _ arguments: [String], within seconds: TimeInterval
+        _ arguments: [String], within seconds: TimeInterval, input: Data? = nil
     ) -> Result<[String: Any], Problem> {
-        askRaw(arguments, within: seconds).flatMap { data in
+        askRaw(arguments, within: seconds, input: input).flatMap { data in
             guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 return .failure(Problem(reason: "erro", detail: "O keep ia respondeu algo que não dá para ler."))
             }
@@ -489,13 +515,13 @@ enum AIHelper {
     /// One question, and what was printed when the answer is yes — checked
     /// to be an answer of the contract, but not otherwise read.
     private static func askRaw(
-        _ arguments: [String], within seconds: TimeInterval
+        _ arguments: [String], within seconds: TimeInterval, input: Data? = nil
     ) -> Result<Data, Problem> {
         guard let helper = path else {
             return .failure(Problem(reason: "sem-ajudante", detail: "Não há um keep para perguntar."))
         }
         Trace.log("ia", "keep ia \(arguments.joined(separator: " "))")
-        switch KeepCLI.run(helper, ["ia"] + arguments, within: seconds, name: "keep ia") {
+        switch KeepCLI.run(helper, ["ia"] + arguments, within: seconds, name: "keep ia", input: input) {
         case .failure(let why):
             return .failure(Problem(reason: "erro", detail: why.description))
         case .success(let output):

@@ -14,6 +14,8 @@
 //! só fala quando a conta mudou: eram 7.681 linhas por semana, quase todas
 //! repetidas (28/11/2026).
 //!
+//! O mesmo gancho conta, uma vez por conversa, que há uma senha guardada pelo botão Senha (`senha`).
+//!
 //! O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e o que
 //! aconteceu nas outras abas desde a mensagem anterior: já instalado nos dois
 //! sistemas, não pede gancho novo no settings.json.
@@ -127,7 +129,14 @@ pub fn cli(args: &[String]) -> i32 {
     let (sessao, automatico) = (campo("session_id"), automatico(&campo("prompt")));
     // O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e as novidades das outras abas.
     let ws = std::env::var("KEEP_WORKSPACE").unwrap_or_default();
-    let partes: Vec<String> = [aviso_do_gancho(&sessao, automatico), crate::geral::contexto(&ws, &sessao, automatico)].into_iter().flatten().collect();
+    let partes: Vec<String> = [
+        aviso_do_gancho(&sessao, automatico),
+        crate::geral::contexto(&ws, &sessao, automatico),
+        crate::senha::aviso_do_gancho(&sessao),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     if partes.is_empty() {
         return 0;
     }

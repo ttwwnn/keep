@@ -649,6 +649,42 @@ extension MainWindowController {
         guard window.attachedSheet == nil else { return }
         alert.beginSheetModal(for: window, completionHandler: nil)
     }
+
+    /// The password for the AI, in a field that shows dots. "Guardar" is the default button (Return), "Cancelar"
+    /// answers Escape, and with one kept a third button forgets it. An empty field keeps nothing.
+    func askPassword(kept: String?, then: @escaping (String?) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Senha para a IA"
+        alert.informativeText = "A IA usa esta senha pelo Keep, sem que ela passe pelo chat nem apareça na tela. "
+            + "Fica no Chaveiro deste Mac até você esquecê-la."
+            + (kept.map { "\n\nHá uma guardada desde \($0); a que você digitar a substitui." } ?? "")
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.placeholderString = "Senha"
+        field.setAccessibilityLabel("Senha para a IA")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Guardar")
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
+        if kept != nil { alert.addButton(withTitle: "Esquecer a Guardada") }
+        // The sheet puts the keyboard on its button: the field takes it once the sheet is up.
+        alert.layout()
+        alert.window.initialFirstResponder = field
+        let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            switch response {
+            case .alertFirstButtonReturn where !field.stringValue.isEmpty: then(field.stringValue)
+            case .alertThirdButtonReturn: then(nil)
+            default: break
+            }
+            field.stringValue = ""
+            self?.focusActiveTerminal()
+        }
+        guard let window else {
+            answer(alert.runModal())
+            return
+        }
+        guard window.attachedSheet == nil else { return }
+        alert.beginSheetModal(for: window, completionHandler: answer)
+        alert.window.makeFirstResponder(field)
+    }
 }
 
 // MARK: - a question that fits on the screen

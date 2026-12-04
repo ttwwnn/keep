@@ -366,6 +366,9 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   `removalQuestion` em `ia.ts`) e só exclui no sim (`removeAccount` em `iaStore.ts`; "Cancelar" é o botão do Enter).
   O prazo do comando no backend é de 300 s (`deadline`). Testado pelo vitest e pelo `cargo test` do núcleo; no
   Windows só compilado.
+- [ ] 0.3.114: o botão "Senha" do rodapé (a folha com o campo de senha, `keep ia senha guardar` pela entrada padrão).
+  O núcleo só guarda no Chaveiro do macOS; no Windows, guardar no Gerenciador de Credenciais, como a chave do Jev, e
+  fazer o botão (docs/ia.md, "Senha para a IA").
 
 ## Fatia `confine`
 

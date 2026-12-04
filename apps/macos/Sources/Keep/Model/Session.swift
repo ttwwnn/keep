@@ -22,6 +22,9 @@ protocol SessionRendering: AnyObject {
     func ask(_ question: Confirmation, then: @escaping () -> Void)
     /// Say that something asked for could not be done, and why.
     func present(problem: String, detail: String)
+    /// Ask for the password the AI is to use (the footer's "Senha"), in a field that hides what is typed. `kept`: since
+    /// when one is kept, if one is: the sheet offers to forget it. `then` gets what was typed, or nil for "forget".
+    func askPassword(kept: String?, then: @escaping (String?) -> Void)
 }
 
 /// A question worth a yes before work ends: closing a tab, a pane or a
@@ -1146,6 +1149,9 @@ final class Session {
         case .removeAccount(let key):
             askToRemoveAccount(key, from: window)
 
+        case .askPassword:
+            askPassword(from: window)
+
         case .dismissPickerItem(let id):
             guard let item = views[window]?.picker?.items.first(where: { $0.id == id }),
                   case .running(let tab) = item.kind
@@ -1316,6 +1322,30 @@ final class Session {
                 case .failure(let problem):
                     Trace.log("ia", "conta: \(key) não pode sair (\(problem.reason ?? "?")): \(problem.detail)")
                     self.renderer(window)?.present(problem: "Não dá para excluir a conta", detail: problem.detail)
+                }
+            }
+        }
+    }
+
+    /// The footer's "Senha" (pedido de 04/12/2026): the person types a password for the AI to use without it going
+    /// through the chat; the core keeps it in the Keychain and tells the Claude of every tab how to use it
+    /// (`keep ia senha`). The sheet offers to forget the one kept.
+    private func askPassword(from window: WindowID) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let kept = AIHelper.passwordSince()
+            DispatchQueue.main.async {
+                self?.renderer(window)?.askPassword(kept: kept) { password in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let done: Result<Void, AIHelper.Problem> = password.map { AIHelper.savePassword($0).map { _ in () } }
+                            ?? AIHelper.forgetPassword()
+                        Trace.log("ia", "senha: \(password == nil ? "esquecer" : "guardar") \((try? done.get()) != nil ? "feito" : "falhou")")
+                        guard case .failure(let problem) = done else { return }
+                        DispatchQueue.main.async {
+                            self?.renderer(window)?.present(
+                                problem: password == nil ? "Não deu para esquecer a senha" : "Não deu para guardar a senha",
+                                detail: problem.detail)
+                        }
+                    }
                 }
             }
         }

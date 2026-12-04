@@ -34,6 +34,7 @@ pub mod rede;
 pub mod remote_control;
 pub mod renovar;
 pub mod rodar;
+pub mod senha;
 pub mod sessoes;
 pub mod sincronizar;
 pub mod statusline;
