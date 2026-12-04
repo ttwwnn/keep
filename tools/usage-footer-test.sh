@@ -36,6 +36,9 @@
 #     excluir --seco`) — the account by its place and address, what leaves this Mac —, "Cancelar" changes
 #     nothing, and "Excluir Conta" takes the account, its made-up login and its line of the order away, the
 #     others staying (pedido de 04/12/2026);
+#   - "Senha", beside the row's switches, opens a sheet with a field that shows dots; what is typed goes to the core
+#     on standard input (never on its command line), into the made-up Keychain, "Cancelar" keeps nothing and
+#     "Esquecer a Guardada" takes it away (pedido de 04/12/2026);
 #   - without a `keep` to ask, there is no footer.
 #
 #   tools/usage-footer-test.sh
@@ -126,6 +129,8 @@ if [ -z "${SKIP_BUILD:-}" ]; then
 fi
 swiftc -O tools/axtext.swift -o "$AXTEXT" 2>/dev/null || { say "could not build axtext"; exit 1; }
 swiftc -O tools/axpress.swift -o "$AXPRESS" 2>/dev/null || { say "could not build axpress"; exit 1; }
+SENDKEY=$WORK/sendkey
+swiftc -O tools/sendkey.swift -o "$SENDKEY" 2>/dev/null || { say "could not build sendkey"; exit 1; }
 
 # Where on screen a text is: the top of the first element carrying it, and
 # the bottom of its window — enough to tell a footer on the floor from one
@@ -288,12 +293,21 @@ export KEEP_IA_OPENROUTER_URL=http://127.0.0.1:$PORT/or
 export KEEP_IA_PTAX_URL=http://127.0.0.1:$PORT/ptax
 # The Keychain the core reads Claude Code's own login from: `security` as the
 # core calls it, answering out of the made-up home.
+# It writes and deletes too (`add-generic-password -U … -X <hex>` on the input of `security -i`, as the core keeps
+# the password for the AI).
 cat >"$WORK/security" <<'SH'
 #!/bin/sh
-S=
-while [ $# -gt 0 ]; do [ "$1" = -s ] && { shift; S="$1"; }; shift; done
+OP="$1"; S=; X=
+if [ "$OP" = -i ]; then
+    IFS= read -r L; OP=${L%% *}
+    S=$(printf %s "$L" | sed -n 's/.* -s "\([^"]*\)".*/\1/p'); X=$(printf %s "$L" | sed -n 's/.* -X "\([0-9a-fA-F]*\)".*/\1/p')
+else
+    while [ $# -gt 0 ]; do case "$1" in -s) shift; S="$1";; -X) shift; X="$1";; esac; shift; done
+fi
 F="$KEEP_AI_USAGE_HOME/chaveiro/$S"
+[ "$OP" = add-generic-password ] && { printf %s "$X" | xxd -r -p >"$F"; exit 0; }
 [ -f "$F" ] || exit 44
+[ "$OP" = delete-generic-password ] && { rm -f "$F"; exit 0; }
 cat "$F"
 SH
 chmod +x "$WORK/security"
@@ -735,6 +749,41 @@ check "and the order" no "$(ordem | grep -qF claude:reserva && echo yes || echo 
 check "the other accounts and their logins stay" "yes yes yes yes" \
     "$(shown usage-heading-claude:principal) $(shown usage-heading-claude:limitada) $([ -f "$VAULT/principal.json" ] && echo yes || echo no) $([ -f "$FAKE/chaveiro/Claude Code-credentials" ] && echo yes || echo no)"
 check "and the footer says what was done" yes "$(until_text "A IA·3 (dois@exemplo.com) saiu do Keep." 50)"
+
+say ""
+say "a password for the AI, from the footer's Senha"
+KEPT="$FAKE/chaveiro/Keep: senha para a IA"
+check "in the footer, with no switch installed beside it" yes "$(shown automation-senha)"
+check "said aloud" yes "$(has "Senha para a IA")"
+"$AXPRESS" "$APP_NAME" press automation-senha
+check "pressed, a sheet asks for it" yes "$(until_text "Fica no Chaveiro deste Mac" 100)"
+check "nothing kept yet: no button to forget" no "$(has "Esquecer a Guardada")"
+"$AXPRESS" "$APP_NAME" button "Cancelar"
+sleep 1
+check "Cancelar keeps nothing" no "$([ -f "$KEPT" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press automation-senha
+until_text "Fica no Chaveiro deste Mac" 100 >/dev/null
+sleep 0.5
+"$SENDKEY" "$APP_PID" text 'p4ss w0rd'
+sleep 0.3
+check "the field shows dots, not the password" no "$(has "p4ss w0rd")"
+check "Return is Guardar's" Guardar "$("$AXPRESS" "$APP_NAME" default 2>/dev/null)"
+# A Return posted to an app behind others never presses the default button: pressed by accessibility.
+"$AXPRESS" "$APP_NAME" button "Guardar"
+kept=no
+for _ in $(seq 1 100); do [ -f "$KEPT" ] && { kept=yes; break; }; sleep 0.1; done
+check "Guardar keeps it, in the Keychain" yes "$kept"
+check "the password itself, and nothing else" '{"senha":"p4ss w0rd"}' "$(cat "$KEPT" 2>/dev/null)"
+check "the core was asked to keep it" "senha guardar --json" "$(calls | grep -F "senha guardar" | tail -1)"
+check "never on a command line" no "$(grep -qF "p4ss" "$FAKE_IA_DIR/calls.jsonl" "$FAKE_IA_DIR/reads.jsonl" 2>/dev/null && echo yes || echo no)"
+check "and the AI is told how to use it" yes "$([ -f "$FAKE/.claude/contas/.senha.json" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press automation-senha
+check "asked again, it says one is kept" yes "$(until_text "Há uma guardada desde" 100)"
+"$AXPRESS" "$APP_NAME" button "Esquecer a Guardada"
+gone=no
+for _ in $(seq 1 100); do [ -f "$KEPT" ] || { gone=yes; break; }; sleep 0.1; done
+check "Esquecer a Guardada takes it away" yes "$gone"
+check "and what told the AI of it" no "$([ -f "$FAKE/.claude/contas/.senha.json" ] && echo yes || echo no)"
 
 say ""
 say "without a keep to ask, no footer"

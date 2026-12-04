@@ -72,6 +72,7 @@ pub fn ia(args: &[String]) -> i32 {
         Some("conta-da-aba") => return crate::conta_da_aba::cli(&args[1..]),
         Some("iniciar-com-contexto") => return crate::contexto::cli_iniciar(&args[1..]),
         Some("confiar") => return crate::confiar::cli(&args[1..]),
+        Some("senha") => return crate::senha::cli(&args[1..]),
         _ => {}
     }
     let a = Args::de(args);

@@ -568,6 +568,9 @@ enum Intent {
     /// Delete an AI account from the Keep — the usage footer's trash, by the account's key in the order. Asked
     /// first, in a sheet on this window; only a yes deletes it.
     case removeAccount(String)
+    /// Type the password the AI uses without it going through the chat — the usage footer's "Senha". Asked in a
+    /// sheet on this window.
+    case askPassword
 }
 
 /// Everything the palette can run.

@@ -694,6 +694,30 @@ rodapé mostra. O módulo é `excluir.rs`.
   (`quente::esquecer_dono`, em `semAcesso`): o Claude delas fica sem login até outra conta entrar.
 - Nunca as conversas, nem o que é de outra conta.
 
+### Senha para a IA
+
+Pedido de 04/12/2026: "um botão para eu abrir um modal para escrever uma senha, para a IA usar a senha sem eu precisar
+colocar a senha no chat". O "Senha" da primeira linha de chavinhas do rodapé abre uma folha com um campo que mostra
+pontos ("Guardar" é o Return, "Cancelar" o Esc e, com uma guardada, "Esquecer a Guardada"). O app manda a senha ao
+núcleo pela entrada padrão (`keep ia senha guardar`), nunca pela linha de comando, e o núcleo a guarda no Chaveiro
+(`Keep: senha para a IA`), como grava os logins (`security -i`, fora do `ps`). Ao lado, em
+`~/.claude/contas/.senha.json`, só quando foi guardada: `~/.claude` e o Chaveiro são o que a IA presa à pasta do
+workspace alcança. O módulo é `senha.rs`.
+
+- O gancho do Claude (`conta-da-aba --gancho`) conta, uma vez por conversa e de novo quando a senha muda, que há uma
+  senha e como usá-la, com o caminho do `keep` (fora do PATH das abas): `keep ia senha usar -- <comando>` roda o
+  comando com a senha na entrada padrão (o `sudo -S` lê dali) e em `KEEP_SENHA`, e devolve a saída e o código dele,
+  com a senha trocada por `********`. A saída só aparece no fim.
+- `keep ia senha` diz se há uma e desde quando; `keep ia senha esquecer` a apaga.
+- Só no macOS por enquanto; o Windows não tem o botão (docs/paridade-windows.md).
+
+```
+keep ia senha                    {"tem": …, "desde": "04/12 17:30"}
+keep ia senha guardar            a senha pela entrada padrão
+keep ia senha usar -- CMD…       CMD com a senha na entrada e em $KEEP_SENHA; a saída mascarada
+keep ia senha esquecer
+```
+
 ### Seguir a ordem
 
 "Seguir a ordem de prioridade" no menu manda sempre `claude:ordem`; o núcleo escolhe a primeira conta
