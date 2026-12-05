@@ -203,6 +203,7 @@ if [ "${PONTEIRO:-1}" = 1 ]; then
     AFTER=$(float_of 2)
     [ "$AFTER" != "$BEFORE" ] && moved=yes || moved=no
     check "the bar moves it, and the daemon keeps where ($BEFORE → $AFTER)" "yes" "$moved"
+    check "and its size, as it was" "$(echo "$BEFORE" | cut -d' ' -f4-5)" "$(echo "$AFTER" | cut -d' ' -f4-5)"
     read -r PX PY PW PH <<<"$("$AX" "$APP_NAME" frame floating-pane)"
     if [ -n "${PH:-}" ]; then
         activate

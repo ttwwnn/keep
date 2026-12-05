@@ -513,7 +513,9 @@ final class TabHostView: NSView {
         guard final, let now = floats[pane] else { return }
         let size = bounds.size
         let flipped = CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
-        let next = PaneFloat.frame(flipped, in: size, mode: now.mode)
+        let next = rect.size == floatFrame(pane, in: size).size
+            ? now.moved(to: flipped, in: size)
+            : PaneFloat.frame(flipped, in: size, mode: now.mode)
         floats[pane] = next
         onFloatPlace?(id, pane, next)
     }
