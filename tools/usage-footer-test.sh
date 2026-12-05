@@ -856,12 +856,20 @@ ax
 check "the field shows dots, not the password" no "$(has "p4ss w0rd")"
 check "Return is Guardar's" Guardar "$("$AXPRESS" "$APP_NAME" default 2>/dev/null)"
 check "with both, Guardar can be pressed" 1 "$("$AXPRESS" "$APP_NAME" enabled Guardar 2>/dev/null)"
+# The core writes the new item, then the list of names, and only then takes an old item away: what it did is looked
+# at once the app has its answer (the trace's "senha: guardar feito"), never as soon as the new item shows up.
+saved() { # $1: how many saves the app has had answered by now
+    for _ in $(seq 1 100); do
+        [ "$(grep -acF "senha: guardar feito" "$NARROW_LOG")" -ge "$1" ] && { echo yes; return; }
+        sleep 0.1
+    done
+    echo no
+}
 # A Return posted to an app behind others never presses the default button: pressed by accessibility.
 "$AXPRESS" "$APP_NAME" button "Guardar"
 KEPT="$CHAVEIRO/Keep: senha para a IA (GitHub)"
-kept=no
-for _ in $(seq 1 100); do [ -f "$KEPT" ] && { kept=yes; break; }; sleep 0.1; done
-check "Guardar keeps it, in the Keychain, under its name" yes "$kept"
+check "Guardar keeps it, in the Keychain, under its name" "yes yes" \
+    "$(saved 1) $([ -f "$KEPT" ] && echo yes || echo no)"
 check "the password itself, and nothing else" '{"senha":"p4ss w0rd"}' "$(cat "$KEPT" 2>/dev/null)"
 check "the core was asked to keep it, by name" "senha guardar --nome=GitHub --json" "$(calls | grep -F "senha guardar" | tail -1)"
 check "never on a command line" no "$(grep -qF "p4ss" "$FAKE_IA_DIR/calls.jsonl" "$FAKE_IA_DIR/reads.jsonl" 2>/dev/null && echo yes || echo no)"
@@ -881,9 +889,7 @@ check "and an empty password keeps the one kept" 1 "$("$AXPRESS" "$APP_NAME" ena
 sleep 0.3
 "$AXPRESS" "$APP_NAME" button "Guardar"
 RENAMED="$CHAVEIRO/Keep: senha para a IA (GitHub pessoal)"
-renamed=no
-for _ in $(seq 1 100); do [ -f "$RENAMED" ] && { renamed=yes; break; }; sleep 0.1; done
-check "renamed, the password goes with it" "yes {\"senha\":\"p4ss w0rd\"}" "$renamed $(cat "$RENAMED" 2>/dev/null)"
+check "renamed, the password goes with it" "yes {\"senha\":\"p4ss w0rd\"}" "$(saved 2) $(cat "$RENAMED" 2>/dev/null)"
 check "and the old name leaves the Keychain" no "$([ -f "$KEPT" ] && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" press automation-senha
 until_text "GitHub pessoal" 100 >/dev/null
