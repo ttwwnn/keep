@@ -311,6 +311,10 @@ fn handle(stream: Stream, registry: Arc<Registry>) -> Result<()> {
         ClientMsg::Attach { workspace, tab, cols, rows } => {
             attach(reader, writer, registry, &workspace, tab, cols, rows)
         }
+        ClientMsg::Version => {
+            ServerMsg::Version(keep_proto::VERSION.into()).write(&mut writer)?;
+            Ok(())
+        }
         other => {
             ServerMsg::Error(format!("unexpected opening message: {other:?}")).write(&mut writer)?;
             Ok(())

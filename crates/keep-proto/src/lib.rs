@@ -16,6 +16,9 @@ mod pipe;
 /// Refuse absurd frames rather than trying to allocate them.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
+/// The Keep's version (`build.rs`): the same for the client, the daemon and the apps of one build.
+pub const VERSION: &str = env!("KEEP_VERSAO");
+
 const T_LIST: u8 = 0x01;
 const T_ATTACH: u8 = 0x02;
 const T_NEW_TAB: u8 = 0x03;
@@ -52,6 +55,8 @@ const T_END_CLOSED: u8 = 0x23;
 // (`ClientMsg::SetFloat`). Numbered apart again, for the same reason.
 const T_LIST5: u8 = 0x31;
 const T_SET_FLOAT: u8 = 0x32;
+// Which Keep the daemon is (`ClientMsg::Version`), apart again.
+const T_VERSION: u8 = 0x41;
 
 const T_WORKSPACES: u8 = 0x81;
 const T_ERROR: u8 = 0x84;
@@ -78,6 +83,8 @@ const T_REOPENED: u8 = 0xa1;
 const T_CLOSED_ENDED: u8 = 0xa2;
 /// The answer to [`T_LIST5`]: [`T_WORKSPACES4`] with each pane's float.
 const T_WORKSPACES5: u8 = 0xb1;
+/// The answer to [`T_VERSION`].
+const T_VERSION_TEXT: u8 = 0xc1;
 
 // Blob frames carry their payload raw, with no length inside it — the frame
 // header already has one. They were renumbered when that redundant length was
@@ -250,6 +257,9 @@ pub enum ClientMsg {
     /// Answered with [`ServerMsg::Ok`]. A daemon that predates it drops the
     /// connection, the caller's cue that there is nothing to float with.
     SetFloat { workspace: String, tab: u32, float: Float },
+    /// Which Keep this daemon is, answered with [`ServerMsg::Version`]. A
+    /// daemon that predates the question drops the connection on it.
+    Version,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -435,6 +445,8 @@ pub enum ServerMsg {
     Reopened { workspace: String, tabs: Vec<u32> },
     /// How many held groups a [`ClientMsg::EndClosed`] ended.
     ClosedEnded(u32),
+    /// The daemon's [`VERSION`].
+    Version(String),
 }
 
 // ---------------------------------------------------------------- encoding
@@ -787,6 +799,7 @@ impl ClientMsg {
                 write_float(&mut b, float);
                 T_SET_FLOAT
             }
+            ClientMsg::Version => T_VERSION,
         };
         write_frame(w, tag, &b.0)
     }
@@ -860,6 +873,7 @@ impl ClientMsg {
             T_END_CLOSED => ClientMsg::EndClosed { workspace: c.str()?, tabs: read_ids(&mut c)? },
             T_LIST5 => ClientMsg::List5,
             T_SET_FLOAT => ClientMsg::SetFloat { workspace: c.str()?, tab: c.u32()?, float: read_float(&mut c)? },
+            T_VERSION => ClientMsg::Version,
             _ => return Err(bad("unknown client tag")),
         };
         Ok(Some(msg))
@@ -958,6 +972,10 @@ impl ServerMsg {
                 b.u32(*count);
                 T_CLOSED_ENDED
             }
+            ServerMsg::Version(version) => {
+                b.str(version);
+                T_VERSION_TEXT
+            }
         };
         write_frame(w, tag, &b.0)
     }
@@ -1019,6 +1037,7 @@ impl ServerMsg {
             T_ENDED => ServerMsg::Ended,
             T_REOPENED => ServerMsg::Reopened { workspace: c.str()?, tabs: read_ids(&mut c)? },
             T_CLOSED_ENDED => ServerMsg::ClosedEnded(c.u32()?),
+            T_VERSION_TEXT => ServerMsg::Version(c.str()?),
             _ => return Err(bad("unknown server tag")),
         };
         Ok(Some(msg))
@@ -1055,12 +1074,13 @@ pub fn host_address(nome: &str) -> std::path::PathBuf {
 /// A named pipe rather than a file: see `net`. The name carries the user's
 /// SID for the same reason the socket elsewhere carries their name.
 #[cfg(windows)]
-fn default_socket_path() -> std::path::PathBuf {
+pub fn default_socket_path() -> std::path::PathBuf {
     pipe::default_name()
 }
 
+/// Where the daemon listens when `KEEP_SOCKET` does not say: the one the apps show.
 #[cfg(not(windows))]
-fn default_socket_path() -> std::path::PathBuf {
+pub fn default_socket_path() -> std::path::PathBuf {
     // Keyed by user so two accounts on one machine never share a socket.
     // $UID is not exported by most shells, so use the name instead.
     let who = std::env::var("USER").unwrap_or_else(|_| "default".into());
@@ -1203,12 +1223,23 @@ mod tests {
         assert!(ClientMsg::read(&mut buf.as_slice()).is_err());
     }
 
+    /// The version is the product's, raised by every PR in the Windows app's manifest, not the crates' 0.0.1.
+    #[test]
+    fn the_version_is_the_apps() {
+        let manifesto =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/windows/package.json")).unwrap();
+        assert!(manifesto.contains(&format!("\"version\": \"{VERSION}\"")), "{VERSION}");
+        assert_ne!(VERSION, env!("CARGO_PKG_VERSION"));
+    }
+
     #[test]
     fn server_messages_round_trip() {
         roundtrip_server(ServerMsg::Ok);
         roundtrip_server(ServerMsg::Ended);
         roundtrip_server(ServerMsg::Reopened { workspace: "www é".into(), tabs: vec![4, 5] });
         roundtrip_server(ServerMsg::ClosedEnded(3));
+        roundtrip_server(ServerMsg::Version(VERSION.into()));
+        roundtrip_client(ClientMsg::Version);
         roundtrip_server(ServerMsg::Error("no such session".into()));
         roundtrip_server(ServerMsg::PreviewText("$ cargo test\n   ok".into()));
         roundtrip_server(ServerMsg::PreviewText(String::new()));

@@ -2,8 +2,10 @@
 #
 # The control commands, from outside, as a script or an AI in another tab
 # drives them: `keep ls --json`, `keep ver`, `keep enviar`, `keep esperar`,
-# `keep estado`, and the exit codes they share (0 done, 1 failed or out of
-# time, 2 bad flag, 3 no such target, 4 no daemon).
+# `keep estado`, `keep quem`, `keep rodar`, `keep dividir`, `keep aba
+# nova|renomear|mover|fechar` and `keep api listar|descrever|chamar|llms`, and
+# the exit codes they share (0 done, 1 failed or out of time, 2 bad input, 3 no
+# such target, 4 no daemon).
 #
 # `keep estado` is run where it is meant to be, inside a tab: once with the
 # socket in reach (it finds its tab by its process ancestry), once without —
@@ -26,6 +28,10 @@ cd "$(dirname "$0")/.."
 WORK=$(mktemp -d /tmp/keep-controle-XXXXXX)
 export KEEP_SOCKET=$WORK/k.sock
 require_scratch_socket
+# The names given to tabs (`keep aba nova --nome`, `keep aba renomear`) go where the app keeps them: here, a folder
+# of the script's own, never the app's.
+export KEEP_STATE_DIR=$WORK/app
+VERSION=$(python3 -c 'import json; print(json.load(open("apps/windows/package.json"))["version"])')
 KEEP=$PWD/target/debug/keep
 PASSED=0
 FAILED=0
@@ -52,6 +58,19 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 # field <json> <python expression over j>
 field() { python3 -c 'import json,sys; j=json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2" 2>/dev/null; }
 tab_field() { field "$("$KEEP" ls --json)" "[a for a in j['abas'] if a['workspace']=='w' and a['aba']==1][0]$1"; }
+# of <workspace> <tab> <field>: a field of any tab, None when it is not listed
+of() { field "$("$KEEP" ls --json)" "([a for a in j['abas'] if a['workspace']=='$1' and a['aba']==$2] or [{}])[0].get('$3')"; }
+# until_eq <wanted> <command…>: the command's output once it is the wanted one, or its last after 5 s
+until_eq() {
+    local wanted=$1 got
+    shift
+    for _ in $(seq 50); do
+        got=$("$@")
+        [ "$got" = "$wanted" ] && break
+        sleep 0.1
+    done
+    printf '%s\n' "$got"
+}
 
 say "building keep and keepd"
 cargo build -q -p keep -p keepd || { say "could not build"; exit 1; }
@@ -126,6 +145,104 @@ check "and gone once the prompt is back" "None" "$(tab_field "['estadoDaAba']")"
 check "outside a tab: 3" 3 "$(code env -u KEEP_WORKSPACE "$KEEP" estado nada)"
 check "a level nobody knows: 2" 2 "$(code "$KEEP" estado x --nivel talvez)"
 
+say "quem"
+out=$(env -u KEEP_WORKSPACE "$KEEP" quem --json)
+check "this keep's version: the app's" "$VERSION" "$(field "$out" "j['versao']")"
+check "the daemon's pid and version" "$DAEMON_PID $VERSION" "$(field "$out" "f\"{j['daemon']['pid']} {j['daemon']['versao']}\"")"
+check "the socket, the user, the uid" "$KEEP_SOCKET $(id -un) $(id -u)" "$(field "$out" "f\"{j['socket']} {j['usuario']} {j['uid']}\"")"
+check "outside a tab: nowhere" "None" "$(field "$out" "j['aqui']")"
+"$KEEP" enviar w 1 --texto "$KEEP quem --json > $WORK/quem.json" --tecla enter
+for _ in $(seq 50); do [ -s "$WORK/quem.json" ] && break; sleep 0.1; done
+check "inside a tab: which" "w 1" "$(field "$(cat "$WORK/quem.json")" "f\"{j['aqui']['workspace']} {j['aqui']['aba']}\"")"
+check "in plain text" "1" "$("$KEEP" quem | grep -c "keepd: pid $DAEMON_PID, versão $VERSION")"
+
+say "rodar"
+out=$("$KEEP" rodar w 1 --esperar --tempo 10 --json -- echo 'rodou-$((2+3))'); status=$?
+check "typed at the prompt and run in the tab" "1" "$("$KEEP" ver w 1 | grep -cx 'rodou-5')"
+check "a shell that announces no code (sh): null, and 0" "None|0" "$(field "$out" "j['codigo']")|$status"
+"$KEEP" rodar w 1 -- sleep 3
+sleep 0.6
+out=$("$KEEP" rodar w 1 --json -- echo nunca); status=$?
+check "a tab running something is refused" "ocupada|1" "$(field "$out" "j['erro']")|$status"
+"$KEEP" esperar w 1 --tempo 10 >/dev/null
+check "so it was never typed" "0" "$("$KEEP" ver w 1 | grep -c 'echo nunca')"
+check "a line break in the command: 2" 2 "$(code "$KEEP" rodar w 1 -- "$(printf 'a\nb')")"
+check "no command: 2" 2 "$(code "$KEEP" rodar w 1)"
+
+say "dividir"
+"$KEEP" new d >/dev/null
+sleep 0.5
+out=$("$KEEP" dividir d 1 --abaixo --json); status=$?
+P=$(field "$out" "j['aba']")
+check "a new pane below the tab" "0|1|abaixo" "$status|$(field "$out" "j['painelDe']")|$(field "$out" "j['direcao']")"
+check "listed as a pane of it" "1" "$(of d "$P" painelDe)"
+check "in the folder of the one split" "$(of d 1 pasta)" "$(until_eq "$(of d 1 pasta)" of d "$P" pasta)"
+P2=$("$KEEP" dividir d "$P")
+check "the plain form prints the new pane's number" "$P" "$(of d "$P2" painelDe)"
+check "a pane nobody has: 3" 3 "$(code "$KEEP" dividir d 99)"
+check "a side nobody knows: 2" 2 "$(code "$KEEP" dividir d 1 --acima)"
+
+say "aba nova, renomear, mover, fechar"
+out=$("$KEEP" aba nova d --pasta "$WORK" --nome extra --json)
+N=$(field "$out" "j['aba']")
+check "a new tab, in the folder given" "$(cd "$WORK" && pwd -P)" "$(until_eq "$(cd "$WORK" && pwd -P)" of d "$N" pasta)"
+check "with the name given" "extra" "$(of d "$N" nome)"
+check "which finds it" 0 "$(code "$KEEP" ver d extra)"
+check "a folder that is not one: 2, and no tab" "2|None" "$(code "$KEEP" aba nova d --pasta "$WORK/nada")|$(of d $((N + 1)) aba)"
+"$KEEP" aba renomear d "$N" outro nome
+check "renamed" "outro nome" "$(of d "$N" nome)"
+"$KEEP" aba renomear d "$N" ""
+check "an empty name gives the title back" "True" "$(field "$("$KEEP" ls --json)" "[a['nome'] for a in j['abas'] if a['workspace']=='d' and a['aba']==$N][0] != 'outro nome'")"
+"$KEEP" aba renomear d "$P" topo
+check "a pane names its tab, and wears the name" "topo|topo" "$(of d 1 nome)|$(of d "$P" nome)"
+check "a name with a line break: 2" 2 "$(code "$KEEP" aba renomear d 1 "$(printf 'a\nb')")"
+# Without KEEP_STATE_DIR the names would go to the app's own folder: under a home of the script's own here, so the
+# person's names are out of reach even with the guard gone.
+out=$(env -u KEEP_STATE_DIR HOME="$WORK/casa" KEEP_IA_HOME="$WORK/casa" "$KEEP" aba renomear d 1 nunca --json); status=$?
+check "another daemon's names are never written: sem-app" "sem-app|1" "$(field "$out" "j['erro']")|$status"
+check "and no file of names is made in the app's folder" "no" "$([ -e "$WORK/casa/Library/Application Support/Keep/names.json" ] && echo yes || echo no)"
+"$KEEP" aba mover d "$P" --solta >/dev/null
+check "a pane out to a tab of its own: the panes split off it stay where it was" "None|1" "$(of d "$P" painelDe)|$(of d "$P2" painelDe)"
+"$KEEP" aba mover d "$P" --junto "$P2" --abaixo >/dev/null
+check "and beside another" "$P2" "$(of d "$P" painelDe)"
+"$KEEP" aba renomear d "$N" levada
+out=$("$KEEP" aba mover d "$N" --para e --json)
+M=$(field "$out" "j['aba']")
+check "a tab to another workspace, made for it" "e|$N" "$(field "$out" "j['workspace']")|$(field "$out" "j['de']['aba']")"
+check "with its name" "levada" "$(of e "$M" nome)"
+check "and gone from where it was" "None" "$(of d "$N" aba)"
+check "none of --para, --junto, --solta: 2" 2 "$(code "$KEEP" aba mover d 1)"
+check "two of them: 2" 2 "$(code "$KEEP" aba mover d 1 --para e --solta)"
+check "a tab is not let loose: 2" 2 "$(code "$KEEP" aba mover d 1 --solta)"
+check "a side without --junto: 2" 2 "$(code "$KEEP" aba mover d "$P" --para e --abaixo)"
+check "nor sent where it is: 2" 2 "$(code "$KEEP" aba mover d 1 --para d)"
+out=$("$KEEP" aba fechar d 1 --json)
+check "a tab closes with its panes" "True" "$(field "$out" "sorted(j['fechadas']) == sorted([1, $P, $P2])")"
+check "out of the list at once" "None|None" "$(of d 1 aba)|$(of d "$P2" aba)"
+"$KEEP" aba fechar e "$M" >/dev/null
+check "and a tab of its own" "None" "$(of e "$M" aba)"
+
+say "api"
+out=$("$KEEP" api listar --json)
+check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','estado','quem'}")"
+check "descrever: the input's schema" "True" "$(field "$("$KEEP" api descrever rodar --json)" "j['entrada']['required'] == ['workspace','aba','comando']")"
+out=$("$KEEP" api descrever nada --json); status=$?
+check "a method nobody has: 2" "metodo|2" "$(field "$out" "j['erro']")|$status"
+out=$("$KEEP" api chamar ver '{"workspace":"w","aba":1,"linhas":1}')
+check "chamar: one line, for a program" "1" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+check "the method's answer" "True" "$(field "$out" "j['ok'] and j['aba'] == 1")"
+printf '{"workspace":"w","aba":1}' >"$WORK/pedido.json"
+check "chamar @arquivo" 0 "$(code "$KEEP" api chamar ver "@$WORK/pedido.json")"
+check "chamar - (standard input)" 0 "$(printf '{"workspace":"w","aba":1}' | "$KEEP" api chamar ver - >/dev/null 2>&1; echo $?)"
+out=$("$KEEP" api chamar ver '{"workspace":"w","aba":1,"rodar":"ls"}'); status=$?
+check "a field the method does not take: 2" "uso|2" "$(field "$out" "j['erro']")|$status"
+check "input past 256 KiB: 2" 2 "$(python3 -c 'print("{\"x\": \"" + "a" * 300000 + "\"}")' | "$KEEP" api chamar ver - >/dev/null 2>&1; echo $?)"
+check "not an object: 2" 2 "$(code "$KEEP" api chamar ver '[1]')"
+out=$("$KEEP" api chamar ver "{\"workspace\":\"\$(touch $WORK/rodou-aqui)\",\"aba\":1}"); status=$?
+check "a name is a name, never run" "sem-alvo|3|no" "$(field "$out" "j['erro']")|$status|$([ -e "$WORK/rodou-aqui" ] && echo yes || echo no)"
+check "llms: the guide" "True" "$("$KEEP" api llms | python3 -c 'import sys; t = sys.stdin.read(); print("### `rodar`" in t and "### `aba.mover`" in t)')"
+check "api of nothing it knows: 2" 2 "$(code "$KEEP" api nada)"
+
 # The zsh of a tab says how each command ended by itself (the daemon's shell integration, crates/keepd/src/zsh.rs):
 # a daemon of zsh tabs, on a home of the script's own.
 if [ -x /bin/zsh ]; then
@@ -146,6 +263,9 @@ if [ -x /bin/zsh ]; then
     "$KEEP" enviar z 1 --texto 'sleep 1; true' --tecla enter
     out=$("$KEEP" esperar z 1 --tempo 10 --json); status=$?
     check "the code of one that did not" "0|0" "$(field "$out" "j['codigo']")|$status"
+    out=$("$KEEP" rodar z 1 --esperar --tempo 10 --json -- '(exit 7)'); status=$?
+    check "rodar --esperar ends with the command's own code" "7|7" "$(field "$out" "j['codigo']")|$status"
+    check "and with 0 for one that did not fail" 0 "$(code "$KEEP" rodar z 1 --esperar --tempo 10 -- true)"
 fi
 
 say ""

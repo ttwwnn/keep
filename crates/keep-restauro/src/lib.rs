@@ -179,10 +179,48 @@ pub fn gravar<T: Serialize>(caminho: &std::path::Path, valor: &T) -> std::io::Re
 /// Dá nome a abas no app (`names.json` da pasta de estado dele, do keepd cujo socket nasceu em `nasceu`), sob a
 /// trava com que o app grava o estado dele. `sobrescrever`: troca o nome que a aba já tinha.
 pub fn nomear_no_app(amb: &keep_ia::worktrees::ambiente::Ambiente, nasceu: Option<f64>, nomes: &[(String, u32, String)], sobrescrever: bool) {
-    let (Some(app), Some(nasceu)) = (&amb.app, nasceu) else { return };
     if nomes.is_empty() {
         return;
     }
+    nomes_do_app(amb, nasceu, |abas| {
+        for (ws, aba, nome) in nomes {
+            let k = format!("{ws}\u{1f}{aba}");
+            if sobrescrever || !abas.contains_key(&k) {
+                abas.insert(k, serde_json::Value::String(nome.clone()));
+            }
+        }
+    });
+}
+
+/// Põe (`Some`) ou tira (`None`) o nome de uma aba no app, como `nomear_no_app`; o nome que ela tinha volta. Para
+/// renomear e para levar o nome junto com a aba que muda de workspace (`keep aba`).
+pub fn trocar_nome_no_app(
+    amb: &keep_ia::worktrees::ambiente::Ambiente,
+    nasceu: Option<f64>,
+    ws: &str,
+    aba: u32,
+    nome: Option<&str>,
+) -> Option<String> {
+    let k = format!("{ws}\u{1f}{aba}");
+    nomes_do_app(amb, nasceu, |abas| {
+        let antes = match nome {
+            Some(n) => abas.insert(k, serde_json::Value::String(n.to_string())),
+            None => abas.remove(&k),
+        };
+        antes.and_then(|v| v.as_str().map(str::to_string))
+    })
+    .flatten()
+}
+
+/// Os nomes das abas no `names.json` do app, mudados por `muda` e gravados, sob a trava do app. Um arquivo de outro
+/// keepd perde os nomes de abas dele (os números são de outro daemon) e fica com os dos workspaces. `None` sem a pasta
+/// do app ou sem saber quando o keepd nasceu.
+fn nomes_do_app<T>(
+    amb: &keep_ia::worktrees::ambiente::Ambiente,
+    nasceu: Option<f64>,
+    muda: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> T,
+) -> Option<T> {
+    let (Some(app), Some(nasceu)) = (&amb.app, nasceu) else { return None };
     let _ = std::fs::create_dir_all(app);
     let _trava = trava_do_app(app);
     let caminho = app.join("names.json");
@@ -195,13 +233,9 @@ pub fn nomear_no_app(amb: &keep_ia::worktrees::ambiente::Ambiente, nasceu: Optio
     if !v["tabs"].is_object() {
         v["tabs"] = serde_json::json!({});
     }
-    for (ws, aba, nome) in nomes {
-        let k = format!("{ws}\u{1f}{aba}");
-        if sobrescrever || v["tabs"].get(&k).is_none() {
-            v["tabs"][k] = serde_json::Value::String(nome.clone());
-        }
-    }
+    let feito = muda(v["tabs"].as_object_mut()?);
     let _ = gravar(&caminho, &v);
+    Some(feito)
 }
 
 /// Tira o nome da aba no app, se ainda for `se_for` (o que outro pôs; o que a pessoa deu depois fica).
@@ -306,5 +340,35 @@ mod testes {
         let velho = Keepd { pid: 7, inicio_ms: 0, socket_nasceu: Some(5.0) };
         assert!(velho.mesmo(&Keepd { pid: 8, inicio_ms: 0, socket_nasceu: Some(5.001) }));
         assert!(!velho.mesmo(&Keepd { pid: 7, inicio_ms: 0, socket_nasceu: Some(9.0) }));
+    }
+
+    /// `keep aba renomear` e `keep aba mover`: o nome entra, troca e sai, e o anterior volta; os nomes dos workspaces
+    /// e os de outras abas ficam, e um arquivo de outro keepd perde só os nomes das abas.
+    #[test]
+    fn o_nome_de_uma_aba_se_troca_no_app() {
+        let base = std::env::temp_dir().join(format!("keep-restauro-nome-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let amb = keep_ia::worktrees::ambiente::Ambiente::de_teste(&base, base.join("k.sock"));
+        let app = amb.app.clone().unwrap();
+        std::fs::create_dir_all(&app).unwrap();
+        let ler = || -> serde_json::Value { serde_json::from_slice(&std::fs::read(app.join("names.json")).unwrap()).unwrap() };
+        std::fs::write(
+            app.join("names.json"),
+            r#"{"daemonStart": 5.0, "tabs": {"w\u001f9": "outra"}, "workspaces": {"w": "Projeto"}}"#,
+        )
+        .unwrap();
+        assert_eq!(trocar_nome_no_app(&amb, Some(5.0), "w", 2, Some("testes")), None);
+        assert_eq!(trocar_nome_no_app(&amb, Some(5.0), "w", 2, Some("build")), Some("testes".into()));
+        assert_eq!(ler()["tabs"], serde_json::json!({ "w\u{1f}2": "build", "w\u{1f}9": "outra" }));
+        assert_eq!(trocar_nome_no_app(&amb, Some(5.0), "w", 2, None), Some("build".into()));
+        assert_eq!(ler()["tabs"], serde_json::json!({ "w\u{1f}9": "outra" }));
+        assert_eq!(ler()["workspaces"], serde_json::json!({ "w": "Projeto" }));
+        // Another daemon's numbers name other tabs: theirs go, the workspaces' stay.
+        assert_eq!(trocar_nome_no_app(&amb, Some(7.0), "w", 1, Some("nova")), None);
+        assert_eq!(ler(), serde_json::json!({ "daemonStart": 7.0, "tabs": { "w\u{1f}1": "nova" }, "workspaces": { "w": "Projeto" } }));
+        // Without knowing the daemon, nothing is written.
+        assert_eq!(trocar_nome_no_app(&amb, None, "w", 1, None), None);
+        assert_eq!(ler()["tabs"], serde_json::json!({ "w\u{1f}1": "nova" }));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

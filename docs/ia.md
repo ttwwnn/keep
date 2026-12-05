@@ -896,6 +896,11 @@ acessibilidade lê como "Claude" ou "GPT".
   `crates/keep-ia/skills/`. O `tdd` foi adaptado: a IA escolhe as costuras e as escreve antes dos testes, sem pedir
   confirmação, e as referências às skills que não vieram saíram. O resto do repositório ficou de fora: depende de
   fluxo de issues e de entrevistas (`grill-me`, `to-spec`, `triage`) ou repete o que já há (`/code-review`, PR-Agent).
+- Keep (05/12/2026): a skill `keep` (`crates/keep-ia/skills/keep`), que ensina a IA a dirigir o Keep pelo `keep`
+  (README, "Controle pela linha de comando": `quem`, `api llms`, as abas, as esperas com prazo). Vem ligada e não tem
+  botão: a leitura do estado (`keep ia automacao`, que os dois apps fazem) a grava no Claude e no Codex onde falta,
+  até `keep ia automacao keep desligar`, que a tira e deixa a marca `skill-keep-desligada` na pasta de estado do
+  Keep; `ligar` apaga a marca e a grava. Uma skill `keep` da pessoa não é tocada.
 - Segurança e Engenharia são pacotes como o do PR-Agent (`Pacote` em `automacao.rs`): sem programa a instalar,
   aparecem onde houver o Claude Code ou o Codex. Cada `SKILL.md` leva a marca `keep ia automacao <botão>`; uma skill
   da pessoa com o mesmo nome barra o ligar do pacote inteiro e fica. Ligado = alguma skill do pacote numa IA; na
@@ -905,7 +910,7 @@ acessibilidade lê como "Claude" ou "GPT".
   cada IA e o `~/.local/bin/pr-agent`): um botão mudado no terminal aparece em segundos. Recusa (o `claude` que não mudou o
   arquivo, por exemplo) aparece no rodapé, e o botão volta ao que a IA tem.
 - Resposta: `{"jev": {"instalado", "ligado"}, "ponytail": {"instalado", "ligado", "claude": bool|null,
-  "codex": bool|null}, "pr-agent" | "impeccable" | "seguranca" | "engenharia": {o mesmo}}`
+  "codex": bool|null}, "pr-agent" | "impeccable" | "seguranca" | "engenharia" | "keep": {o mesmo}}`
   (`null` = a IA nunca rodou aqui).
 - Teste: `cargo test -p keep-ia automacao` (casa falsa, `claude` e `pr-agent` falsos por `KEEP_IA_CLAUDE_BIN` e
   `KEEP_IA_PR_AGENT_BIN`; o `pr-agent.sh` rodado com git de verdade e `gh` falso) e

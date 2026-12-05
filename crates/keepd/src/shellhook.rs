@@ -65,11 +65,13 @@ use portable_pty::CommandBuilder;
 pub(crate) const AI: &str = include_str!("ai.ps1");
 
 /// `keep` is beside the daemon's own executable, in the folder the installer
-/// makes. A tab learns it two ways: `KEEP_IA_BIN`, which the function above
-/// runs (and which a test or a person may have set already: theirs stands),
-/// and the end of its path, so that `keep nova` and `keep ls` are there to
-/// type — not first, so that no other `keep` is shadowed.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// makes (in the Mac's app, its `Resources`). A tab learns it from the end of
+/// its path, so that `keep nova`, `keep ls` and the control commands an AI in
+/// the tab is taught (`keep api llms`) are there to type — not first, so that
+/// no other `keep` is shadowed. On Windows also from `KEEP_IA_BIN`, which the
+/// function above runs (and which a test or a person may have set already:
+/// theirs stands). Not on unix: an app started from a tab — a test's KeepDev —
+/// would take the variable for its own `keep` (`KeepCLI.path` of the Mac).
 pub(crate) fn with_core(cmd: &mut CommandBuilder) {
     if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         with_core_in(cmd, &dir);
@@ -78,9 +80,12 @@ pub(crate) fn with_core(cmd: &mut CommandBuilder) {
 
 fn with_core_in(cmd: &mut CommandBuilder, dir: &Path) {
     let Some(keep) = core_in(dir) else { return };
+    #[cfg(windows)]
     if cmd.get_env("KEEP_IA_BIN").is_none() {
         cmd.env("KEEP_IA_BIN", &keep);
     }
+    #[cfg(not(windows))]
+    let _ = keep;
     let path = cmd.get_env("PATH").map(OsStr::to_os_string);
     cmd.env("PATH", path_with(dir, path.as_deref()));
 }
@@ -142,9 +147,13 @@ mod tests {
         cmd.env_clear();
         cmd.env("PATH", std::env::join_paths(["/usr/bin"]).unwrap());
         with_core_in(&mut cmd, &dir);
-        assert_eq!(cmd.get_env("KEEP_IA_BIN"), Some(keep.as_os_str()));
         let path = cmd.get_env("PATH").unwrap().to_os_string();
         assert_eq!(std::env::split_paths(&path).last().as_deref(), Some(dir.as_path()));
+        // The variable is the Windows functions' alone: on unix an app started from the tab would take it.
+        #[cfg(windows)]
+        assert_eq!(cmd.get_env("KEEP_IA_BIN"), Some(keep.as_os_str()));
+        #[cfg(not(windows))]
+        assert_eq!(cmd.get_env("KEEP_IA_BIN"), None);
         // A `KEEP_IA_BIN` already there — a test's, a person's — stays.
         let mut chosen = CommandBuilder::new("shell");
         chosen.env_clear();

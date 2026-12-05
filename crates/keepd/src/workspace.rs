@@ -532,10 +532,10 @@ impl Workspace {
         #[cfg(windows)]
         {
             cmd.env("TERM_PROGRAM", "keep");
-            cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
-            // Where `keep` is, for the shell's `claude` and for `keep nova`.
-            crate::shellhook::with_core(&mut cmd);
+            cmd.env("TERM_PROGRAM_VERSION", keep_proto::VERSION);
         }
+        // Where `keep` is, for the shell's `claude`, `keep nova` and an AI driving the Keep (`keep api llms`).
+        crate::shellhook::with_core(&mut cmd);
         cmd.env("KEEP_WORKSPACE", &self.name);
 
         // Whatever started this daemon does not get to introduce itself to

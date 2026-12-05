@@ -909,3 +909,30 @@ sistemas; os apps passam a aplicar o arquivo na fatia 3.
   `GetEffectiveRightsFromAclW` (`so_do_usuario` em `lua.rs`), no lugar do `chmod`. O Lua em C compila pelo `cc` com o
   MSVC, como o mlua faz no Windows. Compilado no Mac (`cargo check --target x86_64-pc-windows-msvc` do
   núcleo, com o Lua tomado como biblioteca só para a verificação: o Mac não tem o MSVC); não rodado num Windows de verdade.
+
+## Controle completo, API que descreve a si mesma e skill para agentes (0.3.132)
+
+Pedido de 05/12/2026. Tudo é do núcleo — o cliente `keep`, o keepd e o keep-ia —, o mesmo nos dois sistemas (README,
+"Controle pela linha de comando"): `keep rodar`, `keep dividir`, `keep quem`, `keep aba nova|renomear|mover|fechar`
+e `keep api listar|descrever|chamar|llms`, todos descritos por uma só tabela (`crates/keep/src/api.rs`), e a skill
+`keep` para o Claude Code e o Codex (`crates/keep-ia/skills/keep`). Testado no Mac por `tools/controle-test.sh`, com
+daemon próprio, shells de verdade (sh e zsh) e as sabotagens que derrubam cada parte.
+
+- [x] Mac e Linux: os comandos, a API e a skill. O keepd responde a versão (`ClientMsg::Version`, que um keepd de antes
+  recusa: `keep quem` diz `versao: null` até o próximo reinício) e passa a pôr a pasta do `keep` no fim do PATH de
+  cada aba, como já fazia no Windows (o `KEEP_IA_BIN` continua só do Windows, porque o app do Mac lê essa variável do
+  próprio ambiente e um KeepDev aberto de uma aba passaria a usar o `keep` de produção).
+- [~] Windows: os mesmos comandos e a mesma skill, compilados para o Windows (`cargo check --target
+  x86_64-pc-windows-msvc`); não vistos num Windows de verdade. Os dois apps gravam a skill ao ler o rodapé (`keep ia
+  automacao`, que ambos chamam), desenham os painéis pelo `split_of`/`split_dir` do keepd (o painel criado ou movido
+  por fora aparece na janela da aba) e releem os nomes do `names.json` (o Windows adota nomes de fora, `planNames`).
+- [ ] Windows: `keep rodar --esperar` sai com 0 e `codigo: null`, porque o prompt do PowerShell não anuncia o código
+  (o registro do `OSC 133;D`, acima).
+- [ ] O `--host` dos comandos novos: um `keep` de antes desta versão, no servidor, leria `keep dividir` como o nome
+  de um workspace e o criaria. Eles recusam `--host` (código 2) até o `keep host` saber a versão do de lá.
+- [ ] Botão da skill no rodapé: ela vem ligada e se desliga por `keep ia automacao keep desligar`; os apps ignoram a
+  chave `keep` da resposta.
+- [ ] OSC 7577 (o "Program Resume Protocol" do Rex): um programa declara, com um código de autenticação por aba
+  (SHA-256 sobre um token que o terminal dá ao PTY), como ser reaberto depois de o terminal reiniciar. Não é pequeno —
+  uma lista nova no protocolo, o token por aba, regras de confiança, a integração com o keep-restauro e o ConPTY no
+  Windows —, o Keep já retoma pastas e conversas pelo keep-restauro, e nenhum programa deste Mac emite a sequência.
