@@ -772,7 +772,7 @@ pub(crate) fn da_linha(m: &Metodo, args: &[String]) -> Result<Value, Falha> {
 }
 
 /// `--json` anywhere before `--`, to answer even a bad flag in JSON.
-fn quer_json(args: &[String]) -> bool {
+pub(crate) fn quer_json(args: &[String]) -> bool {
     args.iter().take_while(|a| *a != "--").any(|a| a == "--json")
 }
 
@@ -901,16 +901,35 @@ fn le_ate(r: impl Read) -> Result<String, Falha> {
     Ok(texto)
 }
 
-/// The input of `keep api chamar`: inline, from a file (`@arquivo`) or from standard input (`-`); a JSON object.
+/// The text of an input: inline, from a file (`@arquivo`) or from standard input (`-`); at most `ENTRADA_MAX` bytes.
+fn texto_de(arg: &str) -> Result<String, Falha> {
+    match arg {
+        "-" => le_ate(std::io::stdin().lock()),
+        a if a.starts_with('@') => {
+            let caminho = &a[1..];
+            le_ate(std::fs::File::open(caminho).map_err(|e| falha(USO, "uso", format!("{caminho}: {e}")))?)
+        }
+        a => le_ate(a.as_bytes()),
+    }
+}
+
+/// `keep api chamar <método> [entrada] --host H`: the input read on this computer, for the keep there to read from
+/// its standard input (`-`), which checks it as any other; and the arguments that say so. Read here, an `@arquivo`
+/// is a file of this computer, and a long input is never a word of the ssh command line.
+pub(crate) fn entrada_para_la(args: &[String]) -> Result<(Vec<String>, Option<Vec<u8>>), Falha> {
+    let mut args = args.to_vec();
+    let entrada = (0..args.len()).filter(|&i| args[i] != "--json").nth(1);
+    let Some(i) = entrada else { return Ok((args, None)) };
+    let texto = texto_de(&args[i])?;
+    args[i] = "-".into();
+    Ok((args, Some(texto.into_bytes())))
+}
+
+/// The input of `keep api chamar`: a JSON object, `{}` when none is given.
 fn entrada_de(arg: Option<&str>) -> Result<Value, Falha> {
     let texto = match arg {
         None => "{}".to_string(),
-        Some("-") => le_ate(std::io::stdin().lock())?,
-        Some(a) if a.starts_with('@') => {
-            let caminho = &a[1..];
-            le_ate(std::fs::File::open(caminho).map_err(|e| falha(USO, "uso", format!("{caminho}: {e}")))?)?
-        }
-        Some(a) => le_ate(a.as_bytes())?,
+        Some(a) => texto_de(a)?,
     };
     let v: Value = serde_json::from_str(&texto).map_err(|e| falha(USO, "uso", format!("a entrada não é JSON: {e}")))?;
     if !v.is_object() {
@@ -1030,6 +1049,11 @@ recusado.
 (o de `keep ls --json`) ou pelo nome (o dado no app, ou o título). Um nome que sirva a mais de um é recusado, nunca \
 adivinhado: use o número.
 - `keep quem` diz em que aba você está (`aqui`) quando roda numa aba do Keep.
+- Em outro computador: `--host H` (um host de `keep host ls`, `user@host` ou um `Host` do `~/.ssh/config`) roda \
+`ls`, `ver`, `enviar`, `esperar`, `rodar`, `dividir`, `quem`, `aba`, `api` ou `estado` no `keep` de lá, por ssh, e a \
+resposta é a dele. De `rodar` em diante, o comando só vai a um `keep` de lá que o conheça (0.3.132; `estado`, que de \
+lá só marca a aba dada por `workspace` e `aba`, 0.3.133), perguntado antes: um mais antigo leria o comando como nome \
+de workspace. A entrada de `keep api chamar` (JSON, `@arquivo` ou `-`) é lida neste computador.
 - O `keep` fica ao lado do keepd (no Mac, em `/Applications/Keep.app/Contents/Resources/keep`); numa aba do Keep ele \
 está no fim do PATH.
 - Nada do que se manda a uma aba é executado neste computador pelo `keep`: o texto vai para o programa da aba, como \
@@ -1039,10 +1063,12 @@ de um teclado.
 
 A resposta é um objeto com `ok: true`. Um erro é `{\"ok\": false, \"erro\": \"<motivo>\", \"mensagem\": \"<texto>\"}`, \
 e o código de saída diz a classe: 0 feito; 1 falhou ou o tempo acabou; 2 entrada inválida; 3 workspace ou aba não \
-achados, ou ambíguos; 4 o Keep não está rodando. `keep rodar --esperar` sai com o código do comando.
+achados, ou ambíguos; 4 o Keep não está rodando; 5 (com `--host`) o ssh não chegou lá, ou não achou lá um `keep`, \
+ou achou um antigo demais. `keep rodar --esperar` sai com o código do comando.
 
 Motivos: `uso` e `metodo` (2); `sem-alvo`, `ambiguo` e `fora-do-keep` (3); `sem-keepd` (4); `keepd`, \
-`keepd-antigo`, `tempo`, `envio`, `ocupada` e `sem-app` (1).
+`keepd-antigo`, `tempo`, `envio`, `ocupada` e `sem-app` (1); `sem-ssh`, `sem-conexao`, `sem-keep` e `keep-antigo` \
+(5).
 
 Os nomes das abas são os do app (o que a pessoa vê): `aba.nova` com `nome`, `aba.renomear` e o nome que acompanha \
 `aba.mover` os gravam onde o app os guarda. Sem o app neste computador, ou com `KEEP_SOCKET` apontando para outro \
@@ -1084,9 +1110,11 @@ pub(crate) fn ajuda() -> String {
     }
     s += "  keep api listar | descrever <método> | chamar <método> [json|@arquivo|-] | llms\n";
     s += "      the same methods in JSON, with each one's input and output schema\n";
-    s += "\n  W is a workspace, A a tab: its number (keep ls) or its name. All take --json.\n";
+    s += "\n  W is a workspace, A a tab: its number (keep ls) or its name. All take --json,\n";
+    s += "  and --host H, to run on another computer (below).\n";
     s += "  Exit codes: 0 done; 1 failed or out of time; 2 bad input; 3 no such\n";
-    s += "  workspace/tab, or ambiguous; 4 the daemon is not running.\n";
+    s += "  workspace/tab, or ambiguous; 4 the daemon is not running; 5 (--host)\n";
+    s += "  ssh did not get there, or found no keep there, or one too old.\n";
     s
 }
 

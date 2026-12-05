@@ -945,11 +945,23 @@ daemon próprio, shells de verdade (sh e zsh) e as sabotagens que derrubam cada 
   por fora aparece na janela da aba) e releem os nomes do `names.json` (o Windows adota nomes de fora, `planNames`).
 - [ ] Windows: `keep rodar --esperar` sai com 0 e `codigo: null`, porque o prompt do PowerShell não anuncia o código
   (o registro do `OSC 133;D`, acima).
-- [ ] O `--host` dos comandos novos: um `keep` de antes desta versão, no servidor, leria `keep dividir` como o nome
-  de um workspace e o criaria. Eles recusam `--host` (código 2) até o `keep host` saber a versão do de lá.
+- [x] O `--host` dos comandos novos: feito na 0.3.134 (abaixo).
 - [ ] Botão da skill no rodapé: ela vem ligada e se desliga por `keep ia automacao keep desligar`; os apps ignoram a
   chave `keep` da resposta.
 - [ ] OSC 7577 (o "Program Resume Protocol" do Rex): um programa declara, com um código de autenticação por aba
   (SHA-256 sobre um token que o terminal dá ao PTY), como ser reaberto depois de o terminal reiniciar. Não é pequeno —
   uma lista nova no protocolo, o token por aba, regras de confiança, a integração com o keep-restauro e o ConPTY no
   Windows —, o Keep já retoma pastas e conversas pelo keep-restauro, e nenhum programa deste Mac emite a sequência.
+
+## `--host` no resto do controle (0.3.134)
+
+Pedido de 05/12/2026, continuação da 0.3.132. Tudo é do cliente `keep`, o mesmo nos dois sistemas (`docs/remoto.md`):
+`rodar`, `dividir`, `quem`, `aba`, `api` e `estado` (com `--workspace` e `--aba`) aceitam `--host` como `ls`, `ver`,
+`enviar` e `esperar`, e rodam no `keep` do servidor depois de ele dizer a versão (`keep --version`); um que não os
+conheça (antes da 0.3.132, ou da 0.3.133 para `estado`) não recebe o comando (código 5, `keep-antigo`). A entrada de
+`keep api chamar` é lida neste computador e vai pela entrada padrão do `ssh`. Testado no Mac por
+`crates/keep/tests/remoto.rs`, com o ssh do teste e, por `tools/remoto-test.sh`, com um sshd de verdade.
+
+- [x] Mac e Linux.
+- [~] Windows: compilado (`cargo check --target x86_64-pc-windows-msvc`), não visto num Windows de verdade. Sem o
+  `ControlMaster` no OpenSSH de lá, a pergunta da versão é uma conexão a mais (com senha, são duas perguntas).

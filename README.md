@@ -171,7 +171,7 @@ keep host add srv ana@srv.exemplo.com   # um nome para o host (ou use user@host,
 keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, sem root (Linux: --de dist/linux-<arch>)
 keep srv:projeto                        # anexar a "projeto" em srv; a conexão que cai é refeita sozinha
 keep srv:                               # escolher entre os workspaces de srv
-keep ls --host srv [--json]             # a lista de srv; ver, enviar e esperar também aceitam --host
+keep ls --host srv [--json]             # a lista de srv; o resto do controle também aceita --host
 keep cp [-r] a.pdf srv:docs/            # para lá ou de lá; a cópia aparece inteira ou não aparece
 keep encaminhar -L 8080:localhost:3000 srv   # -L/-R do ssh, refeitos depois de uma queda
 keep abrir https://…                    # numa aba de lá: abre no Mac (BROWSER="keep abrir"; OAuth incluído)
@@ -239,6 +239,15 @@ keep api listar | descrever M | chamar M '<json>' | llms
 - `quem`: com `--json`, `versao`, `usuario`, `uid`, `host`, `socket`, `daemon` (`pid`,
   `inicioMs`, `versao`; `null` num keepd de antes da 0.3.132, até o próximo reinício) e `aqui`
   (a aba em que o comando roda).
+- Em outro computador: `--host H` (um host nomeado, `user@host` ou um `Host` do `~/.ssh/config`)
+  roda `ls`, `ver`, `enviar`, `esperar`, `rodar`, `dividir`, `quem`, `aba`, `api` e `estado` no
+  `keep` de lá, por ssh, e a resposta é a dele. De `rodar` em diante, o comando só vai a um
+  `keep` de lá que o conheça (0.3.132; `estado`, que de lá só marca a aba dada por `--workspace`
+  e `--aba`, 0.3.133): antes, ele diz a versão (`keep --version`), e um mais antigo, que leria
+  `dividir` como nome de workspace e o abriria, não recebe nada (código 5, erro `keep-antigo`).
+  A entrada de `keep api chamar` (JSON, `@arquivo` ou `-`) é lida aqui e vai pela entrada padrão
+  do ssh. Também sai com 5 quando o ssh não chega (`sem-conexao`) ou não acha um `keep` lá
+  (`sem-keep`).
 - O zsh de uma aba anuncia o código sozinho, sem mexer nos seus arquivos: o daemon abre o zsh com
   `ZDOTDIR` numa pasta dele, ao lado do socket, cujo `.zshenv` devolve o seu `ZDOTDIR`, lê o seu
   `.zshenv` e anuncia o fim de cada comando (uma linha vazia não conta); daí o zsh lê o seu

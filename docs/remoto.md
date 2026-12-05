@@ -78,7 +78,7 @@ keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, s
 keep srv:projeto                        # anexa a "projeto" em srv (cria se precisar); Ctrl+\ desanexa
 keep srv:                               # escolhe entre os workspaces de srv
 keep ls --host srv [--json]             # a lista de srv, como o keep ls diz lá
-keep ver --host srv projeto 1           # ver, enviar e esperar rodam lá (README, controle)
+keep ver --host srv projeto 1           # todo o controle roda lá (README, controle)
 keep host [ls] [--json] | keep host rm srv
 keep cp [-r] relatorio.pdf srv:docs/    # para lá ou de lá (srv:docs/a.txt .), inteiro ou nada
 keep encaminhar -L 8080:localhost:3000 srv   # -L e -R do ssh, refeitos depois de uma queda
@@ -88,8 +88,14 @@ keep abrir https://… | keep abrir a.pdf      # numa aba de lá: abre no Mac qu
 - `srv` é um host nomeado ou um destino do `ssh`: `usuario@host` ou um `Host` do `~/.ssh/config` (porta, chave,
   `ProxyJump` e Tailscale ficam lá). Um workspace deste computador com o nome exato `srv:projeto` continua sendo
   deste computador. O nome dado com `keep host add` vale antes de um `Host` do `~/.ssh/config` com o mesmo nome.
-- Com `--host`, `ls`, `ver`, `enviar` e `esperar` rodam lá e saem com os códigos de lá, ou com 5 quando o `ssh` não
-  chega ou não acha um `keep` lá (com `--json`, `erro` é `sem-conexao` ou `sem-keep`).
+- Com `--host`, `ls`, `ver`, `enviar`, `esperar`, `rodar`, `dividir`, `quem`, `aba`, `api` e `estado` rodam lá e
+  saem com os códigos de lá, ou com 5 quando o `ssh` não chega ou não acha um `keep` lá (com `--json`, `erro` é
+  `sem-conexao` ou `sem-keep`). De `rodar` em diante, os comandos que um `keep` de antes leria como nome de workspace
+  (e abriria um com esse nome) só vão depois de o `keep` de lá dizer a versão (`keep --version`, que todo `keep`
+  responde; um de antes da 0.3.132 diz `0.0.1`), e só a um que os conheça: 0.3.132, ou 0.3.133 para `estado`, que de
+  lá só marca a aba dada por `--workspace` e `--aba` (uma sessão do `ssh` não é aba). Um antigo não recebe o comando,
+  e o erro é `keep-antigo`. O `--host` vale até o `--` (o que vem depois é do comando de `rodar`). A entrada de `keep api chamar` (JSON, `@arquivo` ou `-`) é lida neste computador
+  e vai pela entrada padrão do `ssh`: o arquivo é daqui, e nada grande vira palavra da linha de comando de lá.
 
 ### Copiar (`keep cp`)
 
@@ -183,6 +189,3 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
   (uma conexão ssh por pergunta), `cp`, `encaminhar` e o `--host` dos comandos de controle
   (`docs/paridade-windows.md`).
 - **Servidor Windows:** a linha remota é `sh`, e o keepd do Windows atende num pipe nomeado.
-- **`--host` nos comandos de controle da 0.3.132** (`rodar`, `dividir`, `quem`, `aba`, `api`): um `keep` mais antigo
-  no servidor leria `keep dividir` como o nome de um workspace e o criaria. Eles recusam `--host` (código 2) até o
-  `keep host` saber a versão do `keep` de lá; `ls`, `ver`, `enviar` e `esperar` seguem com ele.

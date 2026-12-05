@@ -53,9 +53,16 @@ fn destino_valido(host: &str) -> bool {
     !host.is_empty() && !host.starts_with('-') && host.chars().all(|c| c.is_ascii_alphanumeric() || "._@%+-".contains(c))
 }
 
-/// `--host H` or `--host=H` among `args`: the host, and the arguments without it. `None` when there is no `--host`.
+/// Whether `args` say `--host` before a `--`: what follows a `--` is a command's own words (`keep rodar … -- CMD`).
+pub fn tem_host(args: &[String]) -> bool {
+    args.iter().take_while(|a| *a != "--").any(|a| a == "--host" || a.starts_with("--host="))
+}
+
+/// `--host H` or `--host=H` among `args`, before a `--`: the host, and the arguments without it. `None` when there is
+/// no `--host`.
 pub fn opcao_host(args: &[String]) -> Option<Result<(String, Vec<String>), String>> {
-    let i = args.iter().position(|a| a == "--host" || a.starts_with("--host="))?;
+    let fim = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let i = args[..fim].iter().position(|a| a == "--host" || a.starts_with("--host="))?;
     let (host, depois) = match args[i].strip_prefix("--host=") {
         Some(h) => (h.to_string(), i + 1),
         None => match args.get(i + 1) {
@@ -245,27 +252,100 @@ fn quadro(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(q))
 }
 
-/// `keep <args>` run on `host`, its output on this one's: its exit code, or `SEM_CONEXAO` (said in JSON with
-/// `json`) when ssh did not get there or found no `keep` there.
-pub fn executa(host: &str, args: &[String], json: bool) -> i32 {
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mut cmd = ssh(&destino(host), &args, true);
-    cmd.stdin(Stdio::null());
-    let falha = |erro: &str, mensagem: String| {
-        if json {
-            println!("{}", json!({ "ok": false, "erro": erro, "mensagem": mensagem }));
-        } else {
-            eprintln!("keep: {mensagem}");
+/// The commands a `keep` of before them reads as the name of a workspace, and opens one by that name: run on another
+/// computer only once the `keep` there says it is at least the version that brought them. A command added at the top
+/// level goes here; one added under these (`keep aba …`, `keep api …`) is refused there by a keep that lacks it.
+/// `estado` is older, but from another computer it only marks a tab it is told (`--workspace` and `--aba`, 0.3.133):
+/// a session of ssh is no tab.
+const DESDE: &[(&str, (u32, u32, u32))] = &[
+    ("rodar", (0, 3, 132)),
+    ("dividir", (0, 3, 132)),
+    ("quem", (0, 3, 132)),
+    ("aba", (0, 3, 132)),
+    ("api", (0, 3, 132)),
+    ("estado", (0, 3, 133)),
+];
+
+/// `keep <args>` run on `host`, its output on this one's and `entrada`, when given, on its standard input: its exit
+/// code, or `SEM_CONEXAO` (said in JSON with `json`) when ssh did not get there, found no `keep` there, or found one
+/// of before the command (`DESDE`), which is then never given it.
+pub fn executa(host: &str, args: &[String], json: bool, entrada: Option<Vec<u8>>) -> i32 {
+    let destino = destino(host);
+    if let Some(comando) = args.first() {
+        if let Err((erro, mensagem)) = conhece(&destino, host, comando) {
+            return nao_rodou(json, erro, &mensagem);
         }
-        SEM_CONEXAO
-    };
-    match cmd.status().map(|s| s.code()) {
-        Err(e) => falha("sem-ssh", format!("não consegui rodar o ssh ({e})")),
-        Ok(Some(255)) => falha("sem-conexao", format!("o ssh não chegou a {host}")),
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut cmd = ssh(&destino, &args, true);
+    cmd.stdin(if entrada.is_some() { Stdio::piped() } else { Stdio::null() });
+    let fim = cmd.spawn().and_then(|mut filho| {
+        if let (Some(bytes), Some(mut la)) = (entrada, filho.stdin.take()) {
+            // Written while it runs: a keep there that reads no further ends the pipe, which is no error here.
+            std::thread::spawn(move || {
+                let _ = la.write_all(&bytes);
+            });
+        }
+        filho.wait()
+    });
+    match fim.map(|s| s.code()) {
+        Err(e) => nao_rodou(json, "sem-ssh", &format!("não consegui rodar o ssh ({e})")),
+        Ok(Some(255)) => nao_rodou(json, "sem-conexao", &format!("o ssh não chegou a {host}")),
         // 127 where there is none; 126 where there is one that does not run there, and from the `sh` of a Mac.
-        Ok(Some(126 | 127)) => falha("sem-keep", sem_keep(host)),
+        Ok(Some(126 | 127)) => nao_rodou(json, "sem-keep", &sem_keep(host)),
         Ok(codigo) => codigo.unwrap_or(1),
     }
+}
+
+/// A command that did not run on another computer, said as `keep` says its errors: in JSON with `json`.
+fn nao_rodou(json: bool, erro: &str, mensagem: &str) -> i32 {
+    if json {
+        println!("{}", json!({ "ok": false, "erro": erro, "mensagem": mensagem }));
+    } else {
+        eprintln!("keep: {mensagem}");
+    }
+    SEM_CONEXAO
+}
+
+/// Whether the `keep` of `host` (reached at `destino`) knows `comando`: asked for its version first when the command
+/// is one of `DESDE`; any other goes as it is.
+fn conhece(destino: &str, host: &str, comando: &str) -> Result<(), (&'static str, String)> {
+    let Some(&(_, desde)) = DESDE.iter().find(|(c, _)| *c == comando) else { return Ok(()) };
+    let mut cmd = ssh(destino, &["--version"], true);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    let saida = cmd.output().map_err(|e| ("sem-ssh", format!("não consegui rodar o ssh ({e})")))?;
+    let la = match saida.status.code() {
+        Some(255) => return Err(("sem-conexao", format!("o ssh não chegou a {host}"))),
+        Some(126 | 127) => return Err(("sem-keep", sem_keep(host))),
+        Some(0) => versao_dita(&String::from_utf8_lossy(&saida.stdout)),
+        _ => None,
+    };
+    let Some(la) = la else {
+        return Err(("sem-keep", format!("o keep de {host} não disse a sua versão (keep --version)")));
+    };
+    if la < desde {
+        let (a, b, c) = desde;
+        return Err((
+            "keep-antigo",
+            format!(
+                "o keep de {host} é de antes da versão {a}.{b}.{c}, de que keep {comando} --host precisa: atualize-o (keep host instalar {host})"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The version in what `keep --version` printed: the line `keep X.Y.Z`, after whatever the startup files of the shell
+/// there printed before it. Every keep says it; one of before 0.3.132 says the `0.0.1` of its crate.
+fn versao_dita(saida: &str) -> Option<(u32, u32, u32)> {
+    saida.lines().find_map(|l| versao(l.trim().strip_prefix("keep ")?))
+}
+
+/// `X.Y.Z`, as numbers that compare.
+fn versao(s: &str) -> Option<(u32, u32, u32)> {
+    let mut partes = s.trim().split('.').map(|p| p.parse::<u32>().ok());
+    let v = (partes.next()??, partes.next()??, partes.next()??);
+    partes.next().is_none().then_some(v)
 }
 
 /// `keep ponte [--subir]`, run on the server by ssh for `conecta`: this standard input and output joined to the
@@ -1211,6 +1291,32 @@ mod testes {
         assert_eq!(opcao_host(&a(&["--json", "--host=ana@srv"])), Some(Ok(("ana@srv".into(), a(&["--json"])))));
         assert!(matches!(opcao_host(&a(&["--host"])), Some(Err(_))));
         assert!(matches!(opcao_host(&a(&["--host", "-oProxyCommand=x"])), Some(Err(_))));
+        // After `--` the words are a command's (`keep rodar W A -- ssh --host x`), never this keep's.
+        let rodar = a(&["w", "1", "--", "ssh", "--host", "x"]);
+        assert_eq!(opcao_host(&rodar), None);
+        assert!(!tem_host(&rodar));
+        let rodar = a(&["--host", "srv", "w", "1", "--", "echo", "--host=y"]);
+        assert!(tem_host(&rodar));
+        assert_eq!(opcao_host(&rodar), Some(Ok(("srv".into(), a(&["w", "1", "--", "echo", "--host=y"])))));
+    }
+
+    #[test]
+    fn a_versao_de_la_se_le_e_se_compara() {
+        assert_eq!(versao("0.3.132"), Some((0, 3, 132)));
+        assert_eq!(versao(" 1.0.7\n"), Some((1, 0, 7)));
+        assert_eq!(versao("0.3"), None);
+        assert_eq!(versao("0.3.132.1"), None);
+        assert_eq!(versao("0.3.x"), None);
+        // What a keep of before 0.3.132 says, after the noise of a server's startup files.
+        assert_eq!(versao_dita("bem-vindo\nkeep 0.0.1\n"), Some((0, 0, 1)));
+        assert_eq!(versao_dita(&format!("keep {}\n", keep_proto::VERSION)), versao(keep_proto::VERSION));
+        assert_eq!(versao_dita("keep\n"), None);
+        // Each command a keep of before it would read as a workspace's name has the version that brought it.
+        for comando in ["rodar", "dividir", "quem", "aba", "api", "estado"] {
+            let desde = DESDE.iter().find(|(c, _)| *c == comando).map(|(_, v)| *v);
+            assert!(desde.is_some_and(|v| (0, 0, 1) < v && Some(v) <= versao(keep_proto::VERSION)), "{comando}");
+        }
+        assert!(!DESDE.iter().any(|(c, _)| ["ls", "ver", "enviar", "esperar"].contains(c)));
     }
 
     /// Each word reaches the program there as it was, through the remote shell and the `sh -c` of the line.

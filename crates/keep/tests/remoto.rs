@@ -617,3 +617,201 @@ fn sem_keep_la_a_falha_diz_o_que_falta() {
     let la = Command::new(keep_bin()).args(["ls", "--json"]).env("KEEP_SOCKET", &lado.remoto).output().unwrap();
     assert_eq!(la.status.code(), Some(4), "no daemon was started there");
 }
+
+/// The rest of the control — rodar, dividir, quem, aba, api — run by the keep of another computer, with the input of
+/// `api chamar` read here; and a keep there of before them asked its version and given none of them, which it would
+/// read as the name of a workspace to open.
+#[test]
+fn o_controle_roda_la_e_o_keep_antigo_nada_recebe() {
+    let lado = Lado::novo("controle");
+    let host = lado.host.clone();
+    let corridas = || std::fs::read_to_string(&lado.log).unwrap_or_default().lines().count();
+    // The daemon there, with a workspace of one tab.
+    let _la = Encerra(
+        Command::new(keepd_bin())
+            .env("KEEP_SOCKET", &lado.remoto)
+            .env("SHELL", "/bin/sh")
+            .env("HOME", lado.dir.join("home"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    // Answering, not only there: a socket left by a daemon of an earlier test may still be in the folder.
+    let responde = || {
+        let out = Command::new(keep_bin()).args(["ls", "--json"]).env("KEEP_SOCKET", &lado.remoto).output();
+        out.is_ok_and(|o| o.status.success())
+    };
+    let fim = Instant::now() + Duration::from_secs(10);
+    while !responde() && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let criada = Command::new(keep_bin()).args(["new", "ctl"]).env("KEEP_SOCKET", &lado.remoto).output().unwrap();
+    assert!(criada.status.success(), "{criada:?}");
+
+    // quem, there: the keep and the daemon of that computer.
+    let quem = lado.keep(&["quem", "--host", &host, "--json"]);
+    assert_eq!(quem.status.code(), Some(0), "{quem:?}");
+    let v = json(&quem);
+    assert_eq!(v["socket"], lado.remoto.to_str().unwrap(), "{v}");
+    // The daemon there answered, its version too (one of before 0.3.132 says none). Not compared with the keep's: the
+    // keepd a `cargo test -p keep` runs is whatever was built last.
+    assert!(v["daemon"]["pid"].as_u64().is_some() && v["daemon"]["versao"].is_string(), "{v}");
+
+    // dividir, there: tab 1 gets a pane, numbered there.
+    let d = lado.keep(&["dividir", "--host", &host, "ctl", "1", "--abaixo", "--json"]);
+    assert_eq!(d.status.code(), Some(0), "{d:?}");
+    assert_eq!(json(&d)["painelDe"], 1, "{d:?}");
+    let painel = json(&d)["aba"].as_u64().unwrap().to_string();
+
+    // rodar, there, in that pane: a `--host` after `--` is a word of the command. Its screen read back from here.
+    let r = lado.keep(&[
+        "rodar",
+        &format!("--host={host}"),
+        "ctl",
+        &painel,
+        "--esperar",
+        "--tempo",
+        "20",
+        "--json",
+        "--",
+        "echo",
+        "la-$((6*7))",
+        "--host",
+        "x",
+    ]);
+    assert_eq!(r.status.code(), Some(0), "{r:?}");
+    let fim = Instant::now() + Duration::from_secs(10);
+    let mut tela = String::new();
+    while !tela.contains("la-42 --host x") && Instant::now() < fim {
+        tela = String::from_utf8_lossy(&lado.keep(&["ver", "--host", &host, "ctl", &painel]).stdout).into_owned();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(tela.contains("la-42 --host x"), "the command did not run there: {tela:?}");
+    // A `--host` only after `--` is the command's: the command is this computer's (no daemon here), and no ssh runs.
+    let antes = corridas();
+    let aqui = lado.keep(&["rodar", "ctl", "1", "--json", "--", "echo", "--host", &host]);
+    assert_eq!(aqui.status.code(), Some(4), "{aqui:?}");
+    assert_eq!(corridas(), antes, "ssh was run for a command of this computer");
+
+    // aba, there: a new tab in the workspace there, listed there.
+    let nova = lado.keep(&["aba", "--host", &host, "nova", "ctl", "--json"]);
+    assert_eq!(nova.status.code(), Some(0), "{nova:?}");
+    let numero = json(&nova)["aba"].clone();
+    let ls = json(&lado.keep(&["ls", "--host", &host, "--json"]));
+    assert!(ls["abas"].as_array().unwrap().iter().any(|a| a["workspace"] == "ctl" && a["aba"] == numero), "{ls}");
+
+    // estado, there: the tab it is told, marked there.
+    let marcada =
+        lado.keep(&["estado", "deploy lá", "--nivel", "concluido", "--workspace", "ctl", "--aba", "1", "--host", &host, "--json"]);
+    assert_eq!(marcada.status.code(), Some(0), "{marcada:?}");
+    let ls = json(&lado.keep(&["ls", "--host", &host, "--json"]));
+    let primeira = ls["abas"].as_array().unwrap().iter().find(|a| a["workspace"] == "ctl" && a["aba"] == 1).cloned();
+    assert_eq!(primeira.as_ref().map(|a| a["estadoDaAba"]["texto"].clone()), Some("deploy lá".into()), "{ls}");
+
+    // api, there, its input read here: from a file of this computer, which the ssh command line never names, and from
+    // standard input. The keep there checks it as its own.
+    let arquivo = lado.dir.join("entrada.json");
+    std::fs::write(&arquivo, format!(r#"{{"workspace": "ctl", "aba": {painel}}}"#)).unwrap();
+    let antes = corridas();
+    let v = lado.keep(&["api", "chamar", "ver", &format!("@{}", arquivo.display()), "--host", &host]);
+    assert_eq!(v.status.code(), Some(0), "{v:?}");
+    assert!(json(&v)["texto"].as_str().unwrap().contains("la-42"), "{v:?}");
+    let log = std::fs::read_to_string(&lado.log).unwrap();
+    let novas: Vec<&str> = log.lines().skip(antes).collect();
+    assert!(novas.iter().any(|l| l.contains("chamar ver -")), "{novas:?}");
+    assert!(novas.iter().all(|l| !l.contains("entrada.json")), "the file was named there: {novas:?}");
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["api", "chamar", "--host", &host, "ver", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
+    lado.env(&mut cmd);
+    let mut filho = cmd.spawn().unwrap();
+    let pedido = format!(r#"{{"workspace": "ctl", "aba": {painel}, "linhas": 50}}"#);
+    filho.stdin.take().unwrap().write_all(pedido.as_bytes()).unwrap();
+    let v = filho.wait_with_output().unwrap();
+    assert_eq!(v.status.code(), Some(0), "{v:?}");
+    assert!(json(&v)["texto"].as_str().unwrap().contains("la-42"), "{v:?}");
+    let recusada = lado.keep(&["api", "chamar", "ver", r#"{"workspace": "ctl", "aba": 1, "nada": 1}"#, "--host", &host]);
+    assert_eq!(recusada.status.code(), Some(2), "{recusada:?}");
+    assert_eq!(json(&recusada)["erro"], "uso");
+    // Longer than an input may be: refused here, before any ssh.
+    let grande = lado.dir.join("grande.json");
+    std::fs::write(&grande, format!(r#"{{"texto": "{}"}}"#, "x".repeat(300 * 1024))).unwrap();
+    let antes = corridas();
+    let longa = lado.keep(&["api", "chamar", "enviar", &format!("@{}", grande.display()), "--host", &host]);
+    assert_eq!(longa.status.code(), Some(2), "{longa:?}");
+    assert_eq!(json(&longa)["erro"], "uso");
+    assert_eq!(corridas(), antes);
+
+    // A keep there of before these commands: asked its version, and given none of them. A keep that only notes what
+    // it is given, and says the version it is told to.
+    let falso = |nome: &str, versao: &str| {
+        let keep = lado.dir.join(format!("keep-{nome}"));
+        let pedidos = lado.dir.join(format!("{nome}.log"));
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n[ \"$1\" = --version ] && echo 'keep {versao}'\nexit 0\n",
+            pedidos.display()
+        );
+        std::fs::write(&keep, script).unwrap();
+        std::fs::set_permissions(&keep, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        (keep, pedidos)
+    };
+    let (antigo, pedidos) = falso("antigo", "0.0.1");
+    let novos: [&[&str]; 6] = [
+        &["dividir", "ctl", "1"],
+        &["quem"],
+        &["aba", "nova", "ctl"],
+        &["api", "llms"],
+        &["rodar", "ctl", "1"],
+        &["estado", "x", "--workspace", "ctl", "--aba", "1"],
+    ];
+    for args in novos {
+        let mut cmd = Command::new(keep_bin());
+        cmd.arg(args[0]).args(["--host", &host, "--json"]).args(&args[1..]).stdin(std::process::Stdio::null());
+        if args[0] == "rodar" {
+            cmd.args(["--", "true"]);
+        }
+        lado.env(&mut cmd);
+        let out = cmd.env("KEEP_REMOTO_KEEP", &antigo).output().unwrap();
+        assert_eq!(out.status.code(), Some(5), "{args:?}: {out:?}");
+        assert_eq!(json(&out)["erro"], "keep-antigo", "{args:?}");
+    }
+    let dito = std::fs::read_to_string(&pedidos).unwrap();
+    assert_eq!(dito, "--version\n".repeat(6), "the old keep was given a command");
+    // One of 0.3.132 knows quem, and not the --workspace and --aba of estado: given the one, only asked about the other.
+    let (de_132, pedidos_132) = falso("132", "0.3.132");
+    let roda = |args: &[&str]| {
+        let mut cmd = Command::new(keep_bin());
+        cmd.args(args).stdin(std::process::Stdio::null());
+        lado.env(&mut cmd);
+        cmd.env("KEEP_REMOTO_KEEP", &de_132).output().unwrap()
+    };
+    assert_eq!(roda(&["quem", "--host", &host, "--json"]).status.code(), Some(0));
+    let out = roda(&["estado", "x", "--workspace", "ctl", "--aba", "1", "--host", &host, "--json"]);
+    assert_eq!(out.status.code(), Some(5), "{out:?}");
+    assert_eq!(json(&out)["erro"], "keep-antigo");
+    assert_eq!(std::fs::read_to_string(&pedidos_132).unwrap(), "--version\nquem --json\n--version\n");
+    // Said for a person without --json; and a command it has had since before --host goes to it as before.
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["dividir", "--host", &host, "ctl", "1"]).stdin(std::process::Stdio::null());
+    lado.env(&mut cmd);
+    let out = cmd.env("KEEP_REMOTO_KEEP", &antigo).output().unwrap();
+    assert_eq!(out.status.code(), Some(5));
+    let erro = String::from_utf8_lossy(&out.stderr);
+    assert!(erro.contains("de antes da versão 0.3.132") && erro.contains("keep host instalar"), "{erro}");
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["ver", "--host", &host, "ctl", "1"]).stdin(std::process::Stdio::null());
+    lado.env(&mut cmd);
+    assert_eq!(cmd.env("KEEP_REMOTO_KEEP", &antigo).output().unwrap().status.code(), Some(0));
+    assert!(std::fs::read_to_string(&pedidos).unwrap().ends_with("ver ctl 1\n"));
+
+    // No keep there at all: said as for the other commands.
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["quem", "--host", &host, "--json"]).stdin(std::process::Stdio::null());
+    lado.env(&mut cmd);
+    let out = cmd.env("KEEP_REMOTO_KEEP", "/nao/existe/keep").output().unwrap();
+    assert_eq!(out.status.code(), Some(5));
+    assert_eq!(json(&out)["erro"], "sem-keep");
+}
