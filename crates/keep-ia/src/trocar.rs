@@ -523,6 +523,10 @@ fn apaga_exit(ws: &str, tab: u32) {
 /// A saída pelo `/exit` digitado: responde as perguntas de saída (a worktree fica; com trabalho em segundo plano, sai
 /// só com `interromper`), e a conversa que foi para segundo plano em vez de sair é recusa.
 fn sai_pelo_exit(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe) -> Result<(), Recusa> {
+    // Um `/exit` por tentativa, e nenhum outro enquanto o último segue sem efeito na tela: repeti-lo não adianta.
+    if tela::exit_sem_efeito(&tela_de(ws, tab).0) {
+        return Err(Recusa::nova("exit-sem-efeito", "O último /exit da conversa ficou sem efeito, e o Keep não o repete; o Claude segue aberto."));
+    }
     let ja_na_tela = tela::jobs_na_tela(&tela_de(ws, tab).0);
     if !digita(ws, tab, "/exit", true)? {
         apaga_exit(ws, tab);
@@ -2139,6 +2143,32 @@ mod ponta_a_ponta {
         // A caixa vazia aceita o comando seguinte sem resto do /exit.
         comando(tab, "oi", false);
         assert!(tela_tem("T", tab, "Feito: oi"));
+    }
+
+    #[test]
+    fn o_exit_sem_efeito_nao_se_repete() {
+        let c = casa("sair-exit-mudo");
+        let Some((tab, bin)) = aba_com_o_falso(&c) else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let s = sobe_o_falso(tab, &bin, "FALSA_EXIT_MUDO=1");
+        let exits = || daemon::tela("T", tab).unwrap_or_default().matches("/exit").count();
+        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        assert!(r.detalhe.starts_with("O Claude não saiu"), "{r:?}");
+        assert_eq!(exits(), 1, "um /exit na tentativa");
+        // As tentativas seguintes (a rodada de memória volta a cada minuto) não digitam outro.
+        for _ in 0..2 {
+            let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+            assert_eq!(r.motivo, "exit-sem-efeito", "{r:?}");
+        }
+        assert_eq!(exits(), 1, "nenhum /exit a mais:\n{}", daemon::tela("T", tab).unwrap_or_default());
+        assert!(processos::vivo(s.pid));
+        // Um pedido depois dele e o /exit volta a valer, uma vez.
+        comando(tab, "oi", false);
+        assert!(tela_tem("T", tab, "Feito: oi"));
+        let _ = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix);
+        assert_eq!(exits(), 2);
     }
 }
 

@@ -348,6 +348,19 @@ pub fn rascunho_na_saida(linhas: &[String]) -> bool {
         && fim.iter().skip(1).any(|l| l.contains("unsent feedback draft"))
 }
 
+/// O último pedido enviado foi um `/exit` que não teve efeito: o Claude seguiu na conversa sem escrever nada depois
+/// (`⎿` ou `●`), como na aba em que a rodada de memória digitava o `/exit` e fechava a pergunta da saída a cada
+/// minuto. Os pedidos são as linhas do `❯`, e a última é a caixa.
+pub fn exit_sem_efeito(linhas: &[String]) -> bool {
+    let mut pedidos = linhas
+        .iter()
+        .enumerate()
+        .rev()
+        .filter_map(|(i, l)| l.trim_start_matches([' ', '│']).strip_prefix('❯').map(|p| (i, p.trim())));
+    let (Some((caixa, _)), Some((antes, "/exit"))) = (pedidos.next(), pedidos.next()) else { return false };
+    !linhas[antes + 1..caixa].iter().any(|l| l.trim_start().starts_with(['⎿', '●']))
+}
+
 /// A pergunta que o `/exit` abre numa conversa que entrou numa worktree ("Exiting worktree session", com "1. Keep
 /// worktree" e "2. Remove worktree"): o número de manter. Manter é o que cabe ao Keep: a conversa volta nela ao
 /// acordar (`claude --worktree X --resume`), e remover apagaria trabalho (pedido de 23/11/2026: "não era pra eu ter
@@ -598,6 +611,18 @@ mod testes {
         let mut jobs = l("✻ Worked · backgrounded · 7fb66140");
         jobs.extend(vec![String::new(); 45]);
         assert_eq!(jobs_na_tela(&jobs), vec!["7fb66140".to_string()]);
+    }
+
+    #[test]
+    fn o_exit_que_ficou_sem_efeito() {
+        // A aba de trabalho de 05/12/2026 (Claude 2.1.336): um `/exit` por minuto, sem nada depois de nenhum.
+        let aba = "● Feito.\n\n❯ /exit   \n\n❯ /exit   \n                ✔ Update installed · Restart to update\n──── ◉ xhigh · /effort  Pendências ─\n❯ \n────\n  ⏵⏵ bypass permissions on";
+        assert!(exit_sem_efeito(&l(aba)));
+        // Uma resposta depois do `/exit`, outro pedido por último, ou só a caixa: não.
+        assert!(!exit_sem_efeito(&l("❯ /exit\n  ⎿  (no content)\n────\n❯ \n────")));
+        assert!(!exit_sem_efeito(&l("❯ /exit\n● Ok.\n────\n❯ \n────")));
+        assert!(!exit_sem_efeito(&l("❯ /exit\n❯ faca o relatorio\n● Feito.\n────\n❯ \n────")));
+        assert!(!exit_sem_efeito(&l("● Pronto.\n────\n❯ /exit\n────")));
     }
 
     #[test]

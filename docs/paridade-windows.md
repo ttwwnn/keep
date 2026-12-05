@@ -1006,3 +1006,6 @@ comum aos dois apps (`docs/ia.md`, "Sair do Claude").
   processos do mesmo console de quem o manda, e o efeito dele no Claude do Windows não foi visto; o `taskkill` sem `/f`
   só pede o fechamento de janelas, que o Claude no ConPTY não tem. Compilado (`cargo check --target
   x86_64-pc-windows-msvc`), não visto num Windows de verdade.
+- [~] 0.3.139: um `/exit` por tentativa, e nenhum outro enquanto o último segue sem efeito na tela (recusa
+  `exit-sem-efeito`, sem digitar); no Mac ele só vale quando o keepd não diz o processo do Claude. No Windows, onde o
+  `/exit` é a saída de sempre, a regra é a mesma, no núcleo comum; não visto num Windows de verdade.
