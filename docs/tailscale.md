@@ -44,7 +44,7 @@ Fontes: [anúncio do tailscale-rs](https://tailscale.com/blog/tailscale-rs-rust-
 
 ## Pareamento por código
 
-Desenho comum com o app do Android (o `keep host parear` chega com ele):
+O mesmo código serve ao app do Android (0.3.146) e ao `keep host adicionar` (0.3.147; o uso em `docs/remoto.md`):
 
 1. **`keep host parear`**, no computador a alcançar, põe na `authorized_keys` uma chave ed25519 de uso único, restrita
    (`restrict,command="keep host aceitar-aparelho …"`) e vencida em 10 minutos, e mostra um QR e o texto
@@ -54,7 +54,9 @@ Desenho comum com o app do Android (o `keep host parear` chega com ele):
    o QR), mostra a impressão digital da chave do host e só segue com a confirmação; entra com a chave de uso único e
    com um `known_hosts` que só tem a chave do código (`StrictHostKeyChecking=yes`), troca a linha de uso único pela
    chave do Keep deste computador (ed25519 em `~/.config/keep/ssh/`, nunca a pessoal) e grava o host em `hosts.json`
-   com a porta, a chave e o `known_hosts` do Keep. O `~/.ssh/config` não é tocado.
+   com a porta e o caminho do `keep` de lá; a chave do host fica no `known_hosts` do Keep, pelo nome do host
+   (`HostKeyAlias`). O `~/.ssh` não é tocado. Para o `ssh` do sistema, o código traz também a metade pública da chave
+   de uso único (`tk`): o arquivo de chave privada do OpenSSH leva as duas.
 3. **Em toda conexão**, o `ssh` confere a chave do host contra a do código, o sshd confere a chave do Keep e o keepd
    confere o uid. Revogar é apagar a linha `keep-aparelho:` da `authorized_keys`.
 

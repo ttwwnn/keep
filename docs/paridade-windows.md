@@ -1137,3 +1137,18 @@ computador que o celular alcança.
   No Windows, `keep host parear` diz que o celular pareia com um Mac ou um Linux.
 - [x] Android: a fatia 1 no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh`.
 - [ ] Android num aparelho real: ver `docs/android.md`.
+
+## Parear dois computadores por código (0.3.147)
+
+Rede e servidores, sétima fatia (`docs/remoto.md`, "Parear dois computadores por código"): `keep host adicionar`, o
+outro lado do `keep host parear` da 0.3.146, e `keep host parear --encaminhar`.
+
+- [x] Mac e Linux: `keep host adicionar` (o código colado ou na entrada, a impressão digital confirmada, a chave de
+  uso único pelo `ssh` do sistema, a chave do Keep e o `known_hosts` do Keep em `~/.config/keep/ssh/`) e o host
+  pareado em todo `ssh` do Keep (ponte, `--host`, `cp`, `encaminhar`, `abrir`). Testado por `tools/parear-test.sh`
+  com um sshd de teste neste Mac nos dois papéis; não visto entre dois computadores de verdade.
+- [ ] Windows: `keep host adicionar` diz que ainda não. A chave de uso único e a do Keep são arquivos que o OpenSSH do
+  Windows só usa com a permissão (ACL) só do usuário, que o Keep ainda não ajusta, e o cliente do Windows não anexa a
+  servidores (seção do remoto). Lá vale `keep host add`.
+- [ ] Apps: nem o do Mac nem o do Windows têm um botão para parear; os dois usam o host pareado como qualquer host
+  nomeado.

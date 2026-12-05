@@ -9,7 +9,8 @@
 //! Here the bridge is one end of a socket pair whose other end is ssh's standard input and output: the client talks
 //! to it as it talks to the daemon's own socket, and nothing above this module knows the difference. An attach goes
 //! through a relay that makes the connection again when it drops (`conecta_refazendo`). A host may have a name of
-//! its own (`keep host add`), kept in `~/.config/keep/hosts.json`.
+//! its own (`keep host add`), kept in `~/.config/keep/hosts.json`; one paired by a code (`keep host adicionar`) signs
+//! in with Keep's own key of this computer and trusts only the host key of the code (`opcoes_ssh`).
 
 use std::io::{self, Read, Write};
 #[cfg(unix)]
@@ -51,7 +52,7 @@ pub fn alvo(arg: &str) -> Option<(&str, &str)> {
 }
 
 /// A destination ssh reads as one, and only as one: never an option (`-oProxyCommand=…`), never two words.
-fn destino_valido(host: &str) -> bool {
+pub(crate) fn destino_valido(host: &str) -> bool {
     !host.is_empty() && !host.starts_with('-') && host.chars().all(|c| c.is_ascii_alphanumeric() || "._@%+-".contains(c))
 }
 
@@ -418,10 +419,10 @@ fn ssh(host: &str, args: &[&str], interativo: bool) -> Command {
 
 /// The line that runs `keep <args>` on `destino`: from `~/.local/bin` (where it goes without root, docs/remoto.md) or
 /// else the PATH, by `sh`; on a Windows server (`keep host add … --windows`), the `keep.exe` of
-/// `%USERPROFILE%\.local\bin`, by the shell of its OpenSSH. `KEEP_REMOTO_KEEP`, a full path, says where it is when
-/// somewhere else.
+/// `%USERPROFILE%\.local\bin`, by the shell of its OpenSSH. On a host paired by a code, where the code said it is;
+/// `KEEP_REMOTO_KEEP`, a full path, says where it is when somewhere else.
 fn linha_do_keep(destino: &str, args: &[&str]) -> String {
-    let keep = std::env::var("KEEP_REMOTO_KEEP").ok();
+    let keep = std::env::var("KEEP_REMOTO_KEEP").ok().or_else(|| pareamento_de(destino).and_then(|(_, p)| p.keep));
     if e_windows(destino) {
         // A word that shell would read its own way never gets here, `executa` refuses it first and says why; should
         // one get here all the same, `exit 2` is a line both shells of Windows read as a failure, and nothing else.
@@ -458,6 +459,7 @@ fn ssh_linha(host: &str, linha: &str, interativo: bool) -> Command {
     // A connection gone dead noticed in about 15 s, for the relay to make it again; a host that does not answer given
     // up after 20 s.
     cmd.args(["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=20"]);
+    cmd.args(opcoes_do_pareado(host));
     // Nobody to ask: a key or the agent, or the password linked to the host (`keep host senha`), which ssh asks of
     // this same program (`askpass`) and reads on a pipe of its own — never a command line, never a log. One prompt a
     // connection, and only while the password has not been refused too often (`pode_tentar`). ssh asks the program
@@ -569,6 +571,19 @@ pub(crate) struct Host {
     senha: Option<String>,
     /// A Windows server (`keep host add … --windows`): its OpenSSH runs the line with `cmd`, not `sh`.
     windows: bool,
+    /// Paired by a code (`keep host adicionar`).
+    pub(crate) pareamento: Option<Pareamento>,
+}
+
+/// What a host paired by a code (`keep host adicionar`) is reached with besides its destination. It signs in with
+/// Keep's own key of this computer and trusts no host key but the code's, kept in Keep's `known_hosts` under
+/// [`apelido`] of its name (`opcoes_ssh`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pareamento {
+    /// The port of its sshd.
+    pub(crate) porta: u16,
+    /// Where its `keep` is, as the code said (a Mac's is inside the app).
+    pub(crate) keep: Option<String>,
 }
 
 /// The named hosts in `arquivo`, in the order they were added. One the file was given by hand that is not a
@@ -585,6 +600,11 @@ fn hosts_em(arquivo: &Path) -> Vec<Host> {
                 destino: h.get("destino")?.as_str()?.to_string(),
                 senha: h.get("senha").and_then(Value::as_str).map(str::to_string),
                 windows: h.get("windows").and_then(Value::as_bool).unwrap_or(false),
+                pareamento: h.get("pareado").and_then(|p| {
+                    let porta = u16::try_from(p.get("porta")?.as_u64()?).ok().filter(|p| *p != 0)?;
+                    let keep = p.get("keep").and_then(Value::as_str).filter(|k| keep_proto::pareamento::caminho_simples(k));
+                    Some(Pareamento { porta, keep: keep.map(str::to_string) })
+                }),
             })
         })
         .filter(|h| destino_valido(&h.nome) && destino_valido(&h.destino))
@@ -609,7 +629,97 @@ fn json_do_host(h: &Host) -> Value {
     if h.windows {
         v["windows"] = json!(true);
     }
+    if let Some(p) = &h.pareamento {
+        v["pareado"] = json!({ "porta": p.porta });
+        if let Some(keep) = &p.keep {
+            v["pareado"]["keep"] = json!(keep);
+        }
+    }
     v
+}
+
+/// `nome` named for a computer paired by a code (`keep host adicionar`), in place of a host of that name.
+#[cfg(unix)]
+pub(crate) fn guarda_pareado(nome: &str, destino: &str, pareamento: Pareamento) -> io::Result<()> {
+    let arquivo = arquivo_hosts().ok_or_else(|| io::Error::other("sem HOME"))?;
+    let mut lista = hosts_em(&arquivo);
+    let novo =
+        Host { nome: nome.to_string(), destino: destino.to_string(), senha: None, windows: false, pareamento: Some(pareamento) };
+    match lista.iter_mut().find(|h| h.nome == nome) {
+        Some(h) => *h = novo,
+        None => lista.push(novo),
+    }
+    grava_hosts_em(&arquivo, &lista)
+}
+
+/// Where Keep keeps what ssh is given for the hosts paired by a code: `~/.config/keep/ssh/`, with this computer's key
+/// for Keep (`id_ed25519`) and the host keys of the codes (`known_hosts`).
+pub(crate) fn pasta_ssh() -> Option<PathBuf> {
+    Some(arquivo_hosts()?.parent()?.join("ssh"))
+}
+
+/// The name a paired host's key goes by in Keep's `known_hosts` (ssh's `HostKeyAlias`): the same at every address
+/// the host is reached at.
+pub(crate) fn apelido(nome: &str) -> String {
+    format!("keep.{nome}")
+}
+
+/// What ssh is told to reach a host the way a code says: its port, the key to sign in with and nothing else (not the
+/// agent's others), and no host key but the one in `conhecidos` under `apelido`, which ssh does not add to.
+pub(crate) fn opcoes_ssh(porta: u16, chave: &Path, conhecidos: &Path, apelido: &str) -> Vec<String> {
+    vec![
+        "-p".into(),
+        porta.to_string(),
+        "-i".into(),
+        chave.display().to_string(),
+        "-o".into(),
+        "IdentitiesOnly=yes".into(),
+        "-o".into(),
+        format!("UserKnownHostsFile=\"{}\"", conhecidos.display()),
+        "-o".into(),
+        "StrictHostKeyChecking=yes".into(),
+        "-o".into(),
+        format!("HostKeyAlias={apelido}"),
+        "-o".into(),
+        "UpdateHostKeys=no".into(),
+    ]
+}
+
+/// The name and the pairing of the paired host with this destination, if there is one.
+fn pareamento_de(destino: &str) -> Option<(String, Pareamento)> {
+    hosts().into_iter().filter(|h| h.destino == destino).find_map(|h| Some((h.nome, h.pareamento?)))
+}
+
+/// [`opcoes_ssh`] for the paired host with this destination; none for any other.
+fn opcoes_do_pareado(destino: &str) -> Vec<String> {
+    match (pareamento_de(destino), pasta_ssh()) {
+        (Some((nome, p)), Some(pasta)) => {
+            opcoes_ssh(p.porta, &pasta.join("id_ed25519"), &pasta.join("known_hosts"), &apelido(&nome))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Keep's `known_hosts` with the lines of `apelido` taken out and `linha` (`<tipo> <base64>`) put in its place, if
+/// any; written beside and renamed over.
+pub(crate) fn lembra_chave_do_host(arquivo: &Path, apelido: &str, linha: Option<&str>) -> io::Result<()> {
+    let atual = match std::fs::read_to_string(arquivo) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && linha.is_none() => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let prefixo = format!("{apelido} ");
+    let mut linhas: Vec<String> = atual.lines().filter(|l| !l.starts_with(&prefixo)).map(str::to_string).collect();
+    if let Some(linha) = linha {
+        linhas.push(format!("{prefixo}{linha}"));
+    }
+    let pasta = arquivo.parent().ok_or_else(|| io::Error::other("sem pasta"))?;
+    std::fs::create_dir_all(pasta)?;
+    let temp = pasta.join(".known_hosts.novo");
+    let texto: String = linhas.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(&temp, texto)?;
+    std::fs::rename(&temp, arquivo)
 }
 
 /// The named hosts (`keep host add`): each name, the destination ssh is given for it, and the password it signs in
@@ -880,7 +990,12 @@ pub fn host_cli(args: &[String]) -> i32 {
             for h in lista.iter().filter(|_| !json) {
                 let senha = h.senha.as_ref().map(|s| format!("  (entra com a senha “{s}” do Keep)")).unwrap_or_default();
                 let windows = if h.windows { "  (Windows)" } else { "" };
-                println!("{:<20} {}{windows}{senha}", h.nome, h.destino);
+                let pareado = match &h.pareamento {
+                    Some(p) if p.porta != 22 => format!("  (pareado, porta {})", p.porta),
+                    Some(_) => "  (pareado)".to_string(),
+                    None => String::new(),
+                };
+                println!("{:<20} {}{windows}{pareado}{senha}", h.nome, h.destino);
             }
             0
         }
@@ -891,14 +1006,15 @@ pub fn host_cli(args: &[String]) -> i32 {
                 return 2;
             }
             let mut lista = hosts_em(&arquivo);
-            // Given again, a host keeps the password linked to it; whether it is Windows is said each time.
+            // Given again, a host keeps the password linked to it and its pairing (the code's host key, under its
+            // name, at any address); whether it is Windows is said each time.
             match lista.iter_mut().find(|h| h.nome == *nome) {
                 Some(h) => {
                     h.destino = destino.to_string();
                     h.windows = windows;
                 }
                 None => {
-                    lista.push(Host { nome: nome.to_string(), destino: destino.to_string(), senha: None, windows })
+                    lista.push(Host { nome: nome.to_string(), destino: destino.to_string(), senha: None, windows, pareamento: None })
                 }
             }
             let feito = grava(&lista);
@@ -914,6 +1030,10 @@ pub fn host_cli(args: &[String]) -> i32 {
             if lista.len() == antes {
                 eprintln!("keep: nenhum host “{nome}”");
                 return 3;
+            }
+            // A paired host's key goes from Keep's known_hosts with it.
+            if let Some(pasta) = pasta_ssh() {
+                let _ = lembra_chave_do_host(&pasta.join("known_hosts"), &apelido(nome), None);
             }
             grava(&lista)
         }
@@ -959,6 +1079,14 @@ pub fn host_cli(args: &[String]) -> i32 {
         ["parear", ..] => crate::parear::parear(args),
         #[cfg(unix)]
         ["aceitar-aparelho", ..] => crate::parear::aceitar_aparelho(args),
+        // This computer paired with another by the code `parear` shows there.
+        #[cfg(unix)]
+        ["adicionar", ..] => crate::adicionar::adicionar(args),
+        #[cfg(windows)]
+        ["adicionar", ..] => {
+            eprintln!("keep: keep host adicionar ainda não roda no Windows (docs/paridade-windows.md); use keep host add");
+            2
+        }
         #[cfg(windows)]
         ["parear" | "aceitar-aparelho", ..] => {
             eprintln!("keep: o celular pareia com um Mac ou um Linux, não com o Windows (docs/android.md)");
@@ -971,7 +1099,8 @@ pub fn host_cli(args: &[String]) -> i32 {
             eprintln!(
                 "uso: keep host [ls] [--json] | keep host add <nome> <user@host> [--windows] | keep host rm <nome> |\n     \
                  keep host senha <nome> <nome da senha>|--nenhuma | keep host testar <nome> [--json] |\n     \
-                 keep host instalar <host> [--de PASTA] | keep host parear [--porta N] [--endereco A]..."
+                 keep host instalar <host> [--de PASTA] | keep host parear [--porta N] [--endereco A]... [--encaminhar] |\n     \
+                 keep host adicionar '<código>'|- [--nome N] [--sim]"
             );
             2
         }
@@ -982,7 +1111,7 @@ pub fn host_cli(args: &[String]) -> i32 {
 /// it, signing in with the password linked to the host when there is one — and, when they do not, why: `senha` (the
 /// server takes a password, and none is linked or the one linked was refused), `chave-do-host` (a host key ssh does
 /// not know yet, or one that changed), `sem-keep`, `sem-conexao`. Exit codes: 0 gets there; 5 does not.
-fn testar(nome: &str, json: bool) -> i32 {
+pub(crate) fn testar(nome: &str, json: bool) -> i32 {
     let destino = destino(nome);
     let senha = senha_de(&destino);
     let saida = ssh_linha(&destino, &linha_do_keep(&destino, &["ponte"]), false)
@@ -1019,7 +1148,11 @@ fn motivo(nome: &str, destino: &str, codigo: Option<i32>, erros: &str, senha: Op
         return ("sem-keep", sem_keep(nome));
     }
     if erros.contains("Host key verification failed") || erros.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
-        let dito = format!("o ssh não conhece a chave de {nome}, ou ela mudou: entre uma vez com `ssh {destino}` e confira");
+        let dito = if pareamento_de(destino).is_some() {
+            format!("a chave de {nome} não é mais a do pareamento: pareie de novo (keep host parear lá, keep host adicionar aqui)")
+        } else {
+            format!("o ssh não conhece a chave de {nome}, ou ela mudou: entre uma vez com `ssh {destino}` e confira")
+        };
         return ("chave-do-host", dito);
     }
     // `Permission denied (publickey,password).`: the ways in the server takes, between the parentheses.
@@ -1417,6 +1550,7 @@ pub fn encaminhar(args: &[String]) -> i32 {
         ssh.args(["-N", "-T", "-a", "-x", "-o", "ExitOnForwardFailure=yes", "-o", "RemoteCommand=none"]);
         ssh.args(["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=20"]);
         ssh.args(["-o", "ControlMaster=no", "-o", "ControlPath=none"]);
+        ssh.args(opcoes_do_pareado(&destino));
         for (opcao, espec) in &pedidos {
             ssh.arg(opcao).arg(espec);
         }
@@ -1569,6 +1703,8 @@ fn encaminha_porta(destino: &str, porta: u16) {
     let _ = Command::new(std::env::var_os("KEEP_SSH").unwrap_or_else(|| "ssh".into()))
         .arg("-o")
         .arg(format!("ControlPath={}/%C", dir.display()))
+        // The port is in the name of the shared connection's socket (`%C`).
+        .args(opcoes_do_pareado(destino))
         .args(["-O", "forward", "-L", &format!("{porta}:localhost:{porta}"), "--", destino])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1764,9 +1900,16 @@ mod testes {
             destino: destino.into(),
             senha: senha.map(str::to_string),
             windows: false,
+            pareamento: None,
         };
         let pc = Host { windows: true, ..host("pc", "ana@pc-windows", None) };
-        let lista = vec![host("srv", "ana@srv.exemplo.com", Some("servidor x")), host("mini", "mac-mini", None), pc];
+        let keep = "/Applications/Keep Dev.app/Contents/Resources/keep";
+        let estudio = Host {
+            pareamento: Some(Pareamento { porta: 2222, keep: Some(keep.into()) }),
+            ..host("estudio", "ana@100.64.0.7", None)
+        };
+        let lista =
+            vec![host("srv", "ana@srv.exemplo.com", Some("servidor x")), host("mini", "mac-mini", None), pc, estudio];
         grava_hosts_em(&arquivo, &lista).unwrap();
         assert_eq!(hosts_em(&arquivo), lista);
         // The name of the password and nothing of the password; a host without one says nothing of it, and one that
@@ -1774,10 +1917,47 @@ mod testes {
         let gravado = std::fs::read_to_string(&arquivo).unwrap();
         assert_eq!(gravado.matches("\"senha\"").count(), 1, "{gravado}");
         assert_eq!(gravado.matches("\"windows\": true").count(), 1, "{gravado}");
+        assert_eq!(gravado.matches("\"pareado\"").count(), 1, "{gravado}");
+        // A pairing given by hand with no port, or a keep there that would not go between quotes, is not one.
+        std::fs::write(
+            &arquivo,
+            r#"{"hosts":[{"nome":"a","destino":"a","pareado":{"keep":"/k"}},{"nome":"b","destino":"b","pareado":{"porta":22,"keep":"/x'y"}}]}"#,
+        )
+        .unwrap();
+        let lidos = hosts_em(&arquivo);
+        assert_eq!(lidos[0].pareamento, None);
+        assert_eq!(lidos[1].pareamento, Some(Pareamento { porta: 22, keep: None }));
         // A destination given by hand that ssh would read as an option is left out.
         std::fs::write(&arquivo, r#"{"hosts":[{"nome":"mau","destino":"-oProxyCommand=x"},{"nome":"bom","destino":"b"}]}"#)
             .unwrap();
         assert_eq!(hosts_em(&arquivo), vec![host("bom", "b", None)]);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    /// A paired host: its port, Keep's key and nothing else, and only the code's host key, kept under its name.
+    #[test]
+    fn o_host_pareado_entra_com_a_chave_do_keep_e_so_confia_na_do_codigo() {
+        let opcoes = opcoes_ssh(2222, Path::new("/h/k/ssh/id_ed25519"), Path::new("/h/k/ssh/known hosts"), "keep.estudio");
+        let dito = opcoes.join(" ");
+        for opcao in [
+            "-p 2222",
+            "-i /h/k/ssh/id_ed25519",
+            "-o IdentitiesOnly=yes",
+            r#"-o UserKnownHostsFile="/h/k/ssh/known hosts""#,
+            "-o StrictHostKeyChecking=yes",
+            "-o HostKeyAlias=keep.estudio",
+            "-o UpdateHostKeys=no",
+        ] {
+            assert!(dito.contains(opcao), "{opcao} em {dito}");
+        }
+        let pasta = std::env::temp_dir().join(format!("keep-conhecidos-{}", std::process::id()));
+        let arquivo = pasta.join("known_hosts");
+        lembra_chave_do_host(&arquivo, "keep.a", Some("ssh-ed25519 AAAA")).unwrap();
+        lembra_chave_do_host(&arquivo, "keep.ab", Some("ssh-ed25519 BBBB")).unwrap();
+        lembra_chave_do_host(&arquivo, "keep.a", Some("ssh-ed25519 CCCC")).unwrap();
+        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), "keep.ab ssh-ed25519 BBBB\nkeep.a ssh-ed25519 CCCC\n");
+        lembra_chave_do_host(&arquivo, "keep.ab", None).unwrap();
+        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), "keep.a ssh-ed25519 CCCC\n");
         let _ = std::fs::remove_dir_all(&pasta);
     }
 

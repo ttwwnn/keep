@@ -1,5 +1,7 @@
 //! keep — persistent terminal workspaces.
 
+#[cfg(unix)]
+mod adicionar;
 mod api;
 mod attach;
 mod controle;
@@ -512,6 +514,14 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                                    name a host (~/.config/keep/hosts.json);
                                    --windows: its OpenSSH runs cmd, not sh
   keep host rm <name>
+  keep host parear [--encaminhar]  show the code that pairs this computer
+                                   (a phone, or keep host adicionar on another
+                                   computer); --encaminhar lets that one
+                                   forward ports (docs/remoto.md)
+  keep host adicionar '<code>'|- [--nome N] [--sim]
+                                   pair with the computer whose code this is:
+                                   Keep's own key goes there, and only the
+                                   code's host key is trusted
   keep host servir <name>          the host's daemon answered here, for the
                                    apps (the apps start it themselves)
   keep host instalar <host> [--de DIR]

@@ -5,8 +5,10 @@
 //! in ten minutes, and shows a code (`keep_proto::pareamento`) with this computer's addresses, its host key, the path
 //! of this `keep` and that key's seed. The device checks the host key, logs in once with the one-use key and sends
 //! its own public key on standard input; `aceitar-aparelho` swaps the one-use line for the device's, restricted
-//! (`restrict`: no terminal, no forwarding), and tells `parear`, which says so and ends. Unix only: the sshd it
-//! leans on is the macOS or Linux one.
+//! (`restrict`: no terminal, no forwarding), and tells `parear`, which says so and ends. With `--encaminhar`, for a
+//! computer that pairs with `keep host adicionar`, the line lets ports be forwarded too (`restrict,port-forwarding`),
+//! which `keep encaminhar` and the `localhost` of `keep abrir` need. Unix only: the sshd it leans on is the macOS or
+//! Linux one.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -22,7 +24,7 @@ const PRAZO: Duration = Duration::from_secs(600);
 /// What the one-use key's line in `authorized_keys` is known by.
 const MARCA_TEMPORARIA: &str = "keep-parear-";
 
-const USO: &str = "uso: keep host parear [--porta N] [--endereco A]... [--nome N] [--sem-qr]\n     \
+const USO: &str = "uso: keep host parear [--porta N] [--endereco A]... [--nome N] [--sem-qr] [--encaminhar]\n     \
                    (no computador que o celular vai alcançar; ver docs/android.md)";
 
 /// The addresses this computer may be reached at, in the order a device should try them: Tailscale's (100.64.0.0/10)
@@ -72,6 +74,7 @@ pub fn parear(args: &[String]) -> i32 {
     let mut enderecos_dados: Vec<String> = Vec::new();
     let mut nome: Option<String> = None;
     let mut sem_qr = false;
+    let mut encaminhar = false;
     let mut chaves: Option<PathBuf> = None;
     let mut chave_do_host: Option<PathBuf> = None;
     let mut i = 1;
@@ -93,11 +96,16 @@ pub fn parear(args: &[String]) -> i32 {
                 i += 1;
                 continue;
             }
+            ("--encaminhar", _) => {
+                encaminhar = true;
+                i += 1;
+                continue;
+            }
             (outro, _) => return erro_de_uso(&format!("opção desconhecida ou sem valor: {outro}")),
         }
         i += 2;
     }
-    match faz_parear(porta, enderecos_dados, nome, sem_qr, chaves, chave_do_host) {
+    match faz_parear(porta, enderecos_dados, nome, sem_qr, encaminhar, chaves, chave_do_host) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("keep: {e}");
@@ -116,6 +124,7 @@ fn faz_parear(
     enderecos_dados: Vec<String>,
     nome: Option<String>,
     sem_qr: bool,
+    encaminhar: bool,
     chaves: Option<PathBuf>,
     chave_do_host: Option<PathBuf>,
 ) -> Result<(), String> {
@@ -164,7 +173,7 @@ fn faz_parear(
             .ok_or("a chave temporária não é ed25519")?;
         std::fs::write(pasta.join("nonce"), &nonce).map_err(|e| format!("não consegui gravar em {} ({e})", pasta.display()))?;
         let vence = agora() + PRAZO.as_secs();
-        let linha = linha_temporaria(&chave_temporaria, &keep, &nonce, &pasta, &chaves, vence)?;
+        let linha = linha_temporaria(&chave_temporaria, &keep, &nonce, &pasta, &chaves, vence, encaminhar)?;
         edita_chaves(&chaves, None, Some(&linha)).map_err(|e| format!("não consegui gravar {} ({e})", chaves.display()))?;
         let codigo = Codigo {
             nome,
@@ -185,6 +194,11 @@ fn faz_parear(
         println!("{texto}");
         println!("Este computador: {}", impressao_digital(&chave_do_host));
         println!("O celular mostra essa mesma impressão digital antes de guardar o computador. Ctrl+C cancela; vale por 10 minutos.");
+        // The code has no quote of its own (`'` is percent-encoded): between single quotes, the shell takes it whole.
+        println!("Noutro computador: keep host adicionar '{texto}'");
+        if encaminhar {
+            println!("A chave que entrar poderá encaminhar portas (keep encaminhar, keep abrir).");
+        }
         let _ = io::stdout().flush();
         espera_aceite(&pasta, vence)
     })();
@@ -221,14 +235,18 @@ fn espera_aceite(pasta: &Path, vence: u64) -> Result<(), String> {
     }
 }
 
-/// `keep host aceitar-aparelho <nonce> <pasta> <authorized_keys>`: the forced command of the one-use key. Reads the
-/// device's public key line on standard input and swaps the one-use line for it.
+/// `keep host aceitar-aparelho <nonce> <pasta> <authorized_keys> [--encaminhar]`: the forced command of the one-use
+/// key. Reads the device's public key line on standard input and swaps the one-use line for it.
 pub fn aceitar_aparelho(args: &[String]) -> i32 {
-    let [_, nonce, pasta, chaves] = args else {
-        eprintln!("keep: aceitar-aparelho é rodado pelo sshd, no pareamento (keep host parear)");
-        return 2;
+    let (nonce, pasta, chaves, encaminhar) = match args {
+        [_, nonce, pasta, chaves] => (nonce, pasta, chaves, false),
+        [_, nonce, pasta, chaves, opcao] if opcao == "--encaminhar" => (nonce, pasta, chaves, true),
+        _ => {
+            eprintln!("keep: aceitar-aparelho é rodado pelo sshd, no pareamento (keep host parear)");
+            return 2;
+        }
     };
-    match aceita(nonce, Path::new(pasta), Path::new(chaves), &mut io::stdin().lock()) {
+    match aceita(nonce, Path::new(pasta), Path::new(chaves), encaminhar, &mut io::stdin().lock()) {
         Ok(impressao) => {
             println!("ok {impressao}");
             0
@@ -240,7 +258,7 @@ pub fn aceitar_aparelho(args: &[String]) -> i32 {
     }
 }
 
-fn aceita(nonce: &str, pasta: &Path, chaves: &Path, entrada: &mut impl Read) -> Result<String, String> {
+fn aceita(nonce: &str, pasta: &Path, chaves: &Path, encaminhar: bool, entrada: &mut impl Read) -> Result<String, String> {
     use std::os::unix::fs::MetadataExt;
     if nonce.len() != 32 || !nonce.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("pareamento inválido".into());
@@ -262,7 +280,8 @@ fn aceita(nonce: &str, pasta: &Path, chaves: &Path, entrada: &mut impl Read) -> 
     let linha = String::from_utf8(lido).map_err(|_| "a chave não é texto")?;
     let (blob, comentario) = le_linha_de_chave(&linha)?;
     let comentario = format!("keep-aparelho:{}", if comentario.is_empty() { "sem-nome" } else { &comentario });
-    let nova = format!("restrict {}", linha_de_chave(&blob, &comentario).ok_or("chave de tipo desconhecido")?);
+    let opcoes = if encaminhar { "restrict,port-forwarding" } else { "restrict" };
+    let nova = format!("{opcoes} {}", linha_de_chave(&blob, &comentario).ok_or("chave de tipo desconhecido")?);
     edita_chaves(chaves, Some(&format!("{MARCA_TEMPORARIA}{nonce}")), Some(&nova))
         .map_err(|e| format!("não consegui gravar {} ({e})", chaves.display()))?;
     let impressao = impressao_digital(&blob);
@@ -272,8 +291,16 @@ fn aceita(nonce: &str, pasta: &Path, chaves: &Path, entrada: &mut impl Read) -> 
 }
 
 /// The one-use key's line: it runs `aceitar-aparelho` and nothing else (`restrict`: no terminal, no forwarding), and
-/// sshd stops taking it at `vence`.
-fn linha_temporaria(chave: &str, keep: &str, nonce: &str, pasta: &Path, chaves: &Path, vence: u64) -> Result<String, String> {
+/// sshd stops taking it at `vence`. `encaminhar` is passed on to `aceitar-aparelho`, for the key that comes in.
+fn linha_temporaria(
+    chave: &str,
+    keep: &str,
+    nonce: &str,
+    pasta: &Path,
+    chaves: &Path,
+    vence: u64,
+    encaminhar: bool,
+) -> Result<String, String> {
     let (pasta, chaves) = (pasta.to_string_lossy(), chaves.to_string_lossy());
     for caminho in [keep, &pasta, &chaves] {
         if !caminho_simples(caminho) {
@@ -282,8 +309,9 @@ fn linha_temporaria(chave: &str, keep: &str, nonce: &str, pasta: &Path, chaves: 
     }
     let (blob, _) = le_linha_de_chave(chave)?;
     let chave = linha_de_chave(&blob, &format!("{MARCA_TEMPORARIA}{nonce}")).ok_or("chave temporária inválida")?;
+    let encaminhar = if encaminhar { " --encaminhar" } else { "" };
     Ok(format!(
-        r#"restrict,command="'{keep}' host aceitar-aparelho {nonce} '{pasta}' '{chaves}'",expiry-time="{}" {chave}"#,
+        r#"restrict,command="'{keep}' host aceitar-aparelho {nonce} '{pasta}' '{chaves}'{encaminhar}",expiry-time="{}" {chave}"#,
         expiry_time(vence)
     ))
 }
@@ -377,7 +405,7 @@ fn chave_temporaria(pasta: &Path, nonce: &str) -> Result<([u8; 32], String), Str
 
 /// The 32-byte seed of an unencrypted ed25519 key in OpenSSH's format (`openssh-key-v1`), checked against the public
 /// key the file carries beside it.
-fn semente_de_openssh(texto: &str) -> Result<[u8; 32], String> {
+pub(crate) fn semente_de_openssh(texto: &str) -> Result<[u8; 32], String> {
     use base64::Engine;
     /// The fields of the format, read in order: big-endian words and length-prefixed strings.
     struct Leitor<'a>(&'a [u8]);
@@ -441,13 +469,13 @@ fn nonce() -> Result<String, String> {
 }
 
 /// What this computer calls itself, short.
-fn nome_do_computador() -> String {
+pub(crate) fn nome_do_computador() -> String {
     let saida = std::process::Command::new("hostname").arg("-s").output().ok();
     let nome = saida.map(|s| String::from_utf8_lossy(&s.stdout).trim().to_string()).unwrap_or_default();
     keep_proto::pareamento::limpa_comentario(&nome)
 }
 
-fn agora() -> u64 {
+pub(crate) fn agora() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -531,12 +559,15 @@ mod tests {
         });
         let nonce = "0123456789abcdef0123456789abcdef";
         let linha =
-            linha_temporaria(&chave, "/opt/keep/keep", nonce, Path::new("/h/.config/keep/parear/x"), Path::new("/h/.ssh/ak"), 0)
+            linha_temporaria(&chave, "/opt/keep/keep", nonce, Path::new("/h/.config/keep/parear/x"), Path::new("/h/.ssh/ak"), 0, false)
                 .unwrap();
         assert!(linha.starts_with(r#"restrict,command="'/opt/keep/keep' host aceitar-aparelho 0123456789abcdef0123456789abcdef '/h/.config/keep/parear/x' '/h/.ssh/ak'",expiry-time="19700101000000Z" ssh-ed25519 "#), "{linha}");
         assert!(linha.ends_with(" keep-parear-0123456789abcdef0123456789abcdef"), "{linha}");
-        assert!(linha_temporaria(&chave, "/a'b/keep", nonce, Path::new("/p"), Path::new("/c"), 0).is_err());
-        assert!(linha_temporaria(&chave, "/keep", nonce, Path::new("/p\"x"), Path::new("/c"), 0).is_err());
+        assert!(linha_temporaria(&chave, "/a'b/keep", nonce, Path::new("/p"), Path::new("/c"), 0, false).is_err());
+        assert!(linha_temporaria(&chave, "/keep", nonce, Path::new("/p\"x"), Path::new("/c"), 0, false).is_err());
+        // For a computer: the key that comes in may forward ports, and only it — the one-use line stays `restrict`.
+        let linha = linha_temporaria(&chave, "/k", nonce, Path::new("/p"), Path::new("/c"), 0, true).unwrap();
+        assert!(linha.starts_with(r#"restrict,command="'/k' host aceitar-aparelho 0123456789abcdef0123456789abcdef '/p' '/c' --encaminhar","#), "{linha}");
     }
 
     #[test]
@@ -611,15 +642,25 @@ mod tests {
         let enviada = format!("{}\n", linha_de_chave(&blob, "Pixel 9 de Ana").unwrap());
 
         // Another pairing's nonce, and a line with options or two lines: refused, nothing written.
-        assert!(aceita("ffffffffffffffffffffffffffffffff", &pasta, &chaves, &mut enviada.as_bytes()).is_err());
-        assert!(aceita(nonce, &pasta, &chaves, &mut format!("command=\"sh\" {enviada}").as_bytes()).is_err());
-        assert!(aceita(nonce, &pasta, &chaves, &mut format!("{enviada}{enviada}").as_bytes()).is_err());
+        assert!(aceita("ffffffffffffffffffffffffffffffff", &pasta, &chaves, false, &mut enviada.as_bytes()).is_err());
+        assert!(aceita(nonce, &pasta, &chaves, false, &mut format!("command=\"sh\" {enviada}").as_bytes()).is_err());
+        assert!(aceita(nonce, &pasta, &chaves, false, &mut format!("{enviada}{enviada}").as_bytes()).is_err());
         assert_eq!(std::fs::read_to_string(&chaves).unwrap(), format!("ssh-rsa BBBB minha\n{temporaria}\n"));
 
-        assert_eq!(aceita(nonce, &pasta, &chaves, &mut enviada.as_bytes()).unwrap(), impressao_digital(&blob));
+        assert_eq!(aceita(nonce, &pasta, &chaves, false, &mut enviada.as_bytes()).unwrap(), impressao_digital(&blob));
         let aparelho = linha_de_chave(&blob, "keep-aparelho:Pixel-9-de-Ana").unwrap();
         assert_eq!(std::fs::read_to_string(&chaves).unwrap(), format!("ssh-rsa BBBB minha\nrestrict {aparelho}\n"));
         assert!(std::fs::read_to_string(pasta.join("aceito")).unwrap().starts_with("keep-aparelho:Pixel-9-de-Ana ("));
+
+        // A computer paired with --encaminhar: its key may forward ports too, and nothing more.
+        let outro = "fedcba9876543210fedcba9876543210";
+        std::fs::write(pasta.join("nonce"), outro).unwrap();
+        let temporaria = format!("restrict,command=\"x\" ssh-ed25519 AAAA {MARCA_TEMPORARIA}{outro}");
+        std::fs::write(&chaves, format!("{temporaria}\n")).unwrap();
+        let computador = format!("{}\n", linha_de_chave(&blob, "estudio").unwrap());
+        aceita(outro, &pasta, &chaves, true, &mut computador.as_bytes()).unwrap();
+        let linha = linha_de_chave(&blob, "keep-aparelho:estudio").unwrap();
+        assert_eq!(std::fs::read_to_string(&chaves).unwrap(), format!("restrict,port-forwarding {linha}\n"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

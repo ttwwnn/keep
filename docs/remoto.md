@@ -75,6 +75,7 @@ keep srv:projeto ── par de sockets ── ssh ══ conexão compartilhada 
 
 ```sh
 keep host add srv ana@srv.exemplo.com   # dá um nome ao host (~/.config/keep/hosts.json)
+keep host adicionar '<código>'          # ou pareia com o código do keep host parear de lá (abaixo)
 keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, sem root
 keep srv:projeto                        # anexa a "projeto" em srv (cria se precisar); Ctrl+\ desanexa
 keep srv:                               # escolhe entre os workspaces de srv
@@ -221,6 +222,30 @@ outras são recusadas antes de conectar. `keep host instalar` e `keep cp` pedem 
 na primeira ponte, fora do Job da sessão quando o Windows deixa (`CREATE_BREAKAWAY_FROM_JOB`); se não deixar, sai
 quando a conexão acaba.
 
+### Parear dois computadores por código
+
+Para alcançar um computador sem mexer no `~/.ssh` de nenhum dos dois (desenho em `docs/tailscale.md`):
+
+1. Lá, no computador a alcançar, com o SSH ligado: `keep host parear --encaminhar`. Mostra o código
+   `keep-parear:1?…`, a impressão digital do computador e a linha pronta para o outro; vale uma vez, por 10 minutos.
+2. Aqui: `keep host adicionar '<código>'` (ou `keep host adicionar -`, com o código na entrada). Mostra a impressão
+   digital e pergunta se é a mesma que lá; `--sim` dispensa a pergunta, `--nome` dá outro nome ao host.
+3. Daí em diante: `keep <nome>:projeto`, `keep ls --host <nome>`, os apps.
+
+- Aqui, o Keep entra com uma chave própria (`~/.config/keep/ssh/id_ed25519`, feita na primeira vez, nunca a sua) e
+  só aceita a chave de host do código, guardada no `known_hosts` do Keep (na mesma pasta) pelo nome do host, que vale
+  em qualquer endereço dele. O host guarda a porta e o caminho do `keep` de lá. O `~/.ssh` não é lido nem gravado.
+- Lá, a chave daqui entra na `authorized_keys` como `restrict` (a ponte e os comandos, sem terminal nem
+  encaminhamento), ou `restrict,port-forwarding` com `--encaminhar`, de que o `keep encaminhar` e o `localhost` do
+  `keep abrir` precisam.
+- O código traz os endereços do computador, o da tailnet primeiro, e fica o primeiro que responde com a chave do
+  código; um endereço onde responde outra chave é pulado. O código usado, vencido ou cancelado não entra.
+- Revogar: lá, apagar a linha `keep-aparelho:<nome daqui>` da `authorized_keys`; aqui, `keep host rm <nome>` tira o
+  host e a chave de host dele.
+- Provado por `tools/parear-test.sh`, com um sshd de teste neste Mac nos dois papéis. Não provado entre dois
+  computadores de verdade, nem pela tailnet. Só no Mac e no Linux: no Windows, `keep host adicionar` diz que ainda
+  não (`docs/paridade-windows.md`).
+
 ## TERM e terminfo
 
 - O keepd de lá chama o terminal de `xterm-ghostty` só se a descrição estiver instalada lá; sem ela, de
@@ -246,13 +271,15 @@ quando a conexão acaba.
 6. **Servidor FreeBSD e servidor Windows** (0.3.143): `tools/build-freebsd.sh`, o keepd lendo as abas pelo `sysctl`,
    `keep host instalar` sabendo do FreeBSD; a ponte no Windows e `keep host add … --windows`, com a linha para o
    shell de lá.
+7. **Parear dois computadores por código** (0.3.147): `keep host adicionar` sobre o `keep host parear` do app do
+   Android (0.3.146), e `keep host parear --encaminhar`.
 
 ## Fora destas fatias
 
-- **Tailscale embutido e pareamento por código:** embutir não é viável hoje (`docs/tailscale.md`); o Keep usa o
-  Tailscale do sistema, pelo sshd no endereço da tailnet ou pelo Tailscale SSH, sem mudança. O pareamento
-  (`keep host parear` e `keep host adicionar`) tem o desenho no mesmo documento e chega com o app do Android, que
-  usa o mesmo código.
+- **Tailscale embutido:** não é viável hoje (`docs/tailscale.md`); o Keep usa o Tailscale do sistema, pelo sshd no
+  endereço da tailnet ou pelo Tailscale SSH, sem mudança. O pareamento por código veio na fatia 7.
+- **Parear pelos apps:** o pareamento entre computadores é pela linha de comando; nem o app do Mac nem o do Windows
+  têm um botão para ele.
 - **Guarda do TERM para o `ssh` comum** (a do Rex: um `Include` no `~/.ssh/config` com `SetEnv TERM=xterm-256color`
   para os hosts sem a descrição): as abas do Keep só se dizem `xterm-ghostty` quando a descrição está instalada neste
   computador (neste Mac, hoje, dizem `xterm-256color`, e o `ssh` comum já leva esse), e a guarda pede mexer no
