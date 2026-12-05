@@ -219,12 +219,12 @@ fn guarda_chave(chave: &str) -> Result<(), String> {
 }
 
 /// Uma credencial genérica do Gerenciador de Credenciais do Windows, só do
-/// usuário (como o Git e o `gh` guardam as deles).
+/// usuário (como o Git e o `gh` guardam as deles). Também a das senhas para a IA (`senha`).
 #[cfg(windows)]
-mod credencial_windows {
+pub(crate) mod credencial_windows {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::Security::Credentials::{
-        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW, CredWriteW,
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
     };
 
     fn largo(s: &str) -> Vec<u16> {
@@ -278,6 +278,20 @@ mod credencial_windows {
         // até o fim da chamada, que copia o que precisa.
         if unsafe { CredWriteW(&cred, 0) } == 0 {
             return Err(format!("o Windows não guardou a chave ({})", std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+
+    /// Apaga a credencial; já ausente conta como apagada.
+    pub fn apaga(alvo: &str) -> Result<(), String> {
+        let nome = largo(alvo);
+        // SAFETY: `nome` termina em zero e vive até o fim da chamada.
+        if unsafe { CredDeleteW(nome.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+            let erro = std::io::Error::last_os_error();
+            // 1168 = ERROR_NOT_FOUND.
+            if erro.raw_os_error() != Some(1168) {
+                return Err(format!("o Windows não apagou a credencial ({erro})"));
+            }
         }
         Ok(())
     }

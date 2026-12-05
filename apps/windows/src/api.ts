@@ -212,6 +212,9 @@ export interface CoreAnswer {
 export const iaInfo = () => invoke<IaInfo>("ia_info");
 /** One question to the core: `["ia", "uso", "--json"]`, `["worktrees", "listar", …]`. */
 export const iaAsk = (args: string[]) => invoke<CoreAnswer>("ia", { args });
+/** Keep a password for the AI as `name` (editing `editing`): it goes to the core on standard input, never in `args`. */
+export const iaSavePassword = (name: string, editing: string | null, password: string) =>
+  invoke<CoreAnswer>("ia_save_password", { name, editing, password });
 /** The login files as they stand: a change is a login made or an order rewritten. */
 export const iaSignature = () => invoke<string>("ia_signature");
 /** Send listed worktrees to the Recycle Bin, once these processes are gone; what did not go. */

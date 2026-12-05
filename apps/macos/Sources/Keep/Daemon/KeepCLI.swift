@@ -319,23 +319,33 @@ enum AIHelper {
             .map { ($0["feito"] as? String) ?? "" }
     }
 
-    /// The password the person types in the footer's "Senha" (pedido de 04/12/2026), for the AI to use through
-    /// `keep ia senha usar` without it going through the chat: kept in the Keychain by the core, sent to it on
-    /// standard input. The answer is since when one is kept ("04/12 17:30").
-    static func savePassword(_ password: String) -> Result<String, Problem> {
-        ask(["senha", "guardar", "--json"], within: 20 * timeScale, input: Data((password + "\n").utf8))
-            .map { ($0["desde"] as? String) ?? "" }
+    /// A password kept for the AI: what it is for, and since when ("04/12 17:30"). Never its value.
+    struct KeptPassword: Equatable {
+        let name: String
+        let since: String
     }
 
-    /// Forget the kept password.
-    static func forgetPassword() -> Result<Void, Problem> {
-        ask(["senha", "esquecer", "--json"], within: 20 * timeScale).map { _ in () }
+    /// The passwords the person kept with the "Senha" key at the top of the window (pedidos de 04/12/2026), for the
+    /// AI to use through `keep ia senha usar --nome` without them going through the chat: their names only.
+    static func passwords() -> Result<[KeptPassword], Problem> {
+        ask(["senha", "listar", "--json"], within: 10 * timeScale).map { answer in
+            ((answer["senhas"] as? [[String: Any]]) ?? []).compactMap { item in
+                (item["nome"] as? String).map { KeptPassword(name: $0, since: (item["desde"] as? String) ?? "") }
+            }
+        }
     }
 
-    /// Since when a password is kept, or nil.
-    static func passwordSince() -> String? {
-        guard case .success(let answer) = ask(["senha", "--json"], within: 10 * timeScale) else { return nil }
-        return answer["desde"] as? String
+    /// Keep `password` under `name`, in the Keychain, by the core: sent on standard input, never on the command
+    /// line. `editing`: the name of the one being edited, which becomes `name`; an empty password then keeps its
+    /// value. The names go as `--nome=…`, one argument, so a name that reads like an option stays a name.
+    static func savePassword(_ password: String, name: String, editing: String?) -> Result<Void, Problem> {
+        ask(["senha", "guardar", "--nome=\(name)"] + (editing.map { ["--editar=\($0)"] } ?? []) + ["--json"],
+            within: 20 * timeScale, input: Data((password + "\n").utf8)).map { _ in () }
+    }
+
+    /// Delete the password of this name.
+    static func deletePassword(named name: String) -> Result<Void, Problem> {
+        ask(["senha", "apagar", "--nome=\(name)", "--json"], within: 20 * timeScale).map { _ in () }
     }
 
     /// A new tab in `workspace` where a login to another account is made;

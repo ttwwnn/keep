@@ -22,6 +22,8 @@ final class TabStripView: NSView {
     /// ⌘P and ⌘⇧P, for the pointer: the overlay's two questions.
     var onGoTo: (() -> Void)?
     var onCommands: (() -> Void)?
+    /// The key right of the time: the passwords for the AI.
+    var onPassword: (() -> Void)?
     /// The row, in the order somebody just put it in.
     var onReorder: (([UInt32]) -> Void)?
     /// A tab's AI moved to another account, from the chevron beside its
@@ -67,7 +69,7 @@ final class TabStripView: NSView {
     /// because the chrome is not going anywhere and this row is.
     private var leadingClearance: CGFloat {
         guard window != nil else { return 0 }
-        let room = batteryShown ? battery.fittingWidth + Self.batteryGap : 0
+        let room = (batteryShown ? battery.fittingWidth + Self.keyGap : 0) + (keyShown ? PasswordKey.side + Self.batteryGap : 0)
         return max(0, Self.chromeWidth + room - convert(NSPoint.zero, to: nil).x)
     }
 
@@ -79,6 +81,12 @@ final class TabStripView: NSView {
     private var batteryShown: Bool {
         guard let window, battery.isPresent else { return false }
         return convert(NSPoint.zero, to: nil).x < Self.chromeWidth && BatteryIndicator.menuBarHidden(for: window)
+    }
+    /// The key right of the time (`PasswordKey`), always: here while the sidebar is shut, in its top row otherwise.
+    private let key = PasswordKey()
+    private static let keyGap: CGFloat = 8
+    private var keyShown: Bool {
+        window != nil && convert(NSPoint.zero, to: nil).x < Self.chromeWidth
     }
 
     private var items: [SessionSnapshot.StripItem] = []
@@ -108,6 +116,9 @@ final class TabStripView: NSView {
         wantsLayer = true
         battery.isHidden = true
         addSubview(battery)
+        key.isHidden = true
+        key.onPress = { [weak self] in self?.onPassword?() }
+        addSubview(key)
 
         let specs: [(symbol: String, label: String, tip: String, action: Selector)] = [
             ("magnifyingglass", "Go To", "Go To… (⌘P)", #selector(goToPressed)),
@@ -336,11 +347,19 @@ final class TabStripView: NSView {
         let height = bounds.height
         let batteryShown = batteryShown
         if battery.isHidden == batteryShown { battery.isHidden = !batteryShown }
+        var keyLeft = Self.chromeWidth - convert(NSPoint.zero, to: nil).x + 2
         if batteryShown {
             battery.frame = NSRect(
-                x: Self.chromeWidth - convert(NSPoint.zero, to: nil).x + 2,
+                x: keyLeft,
                 y: ((height - battery.fittingHeight) / 2).rounded(),
                 width: battery.fittingWidth, height: battery.fittingHeight)
+            keyLeft = battery.frame.maxX + Self.keyGap
+        }
+        let keyShown = keyShown
+        if key.isHidden == keyShown { key.isHidden = !keyShown }
+        if keyShown {
+            key.frame = NSRect(
+                x: keyLeft, y: ((height - PasswordKey.side) / 2).rounded(), width: PasswordKey.side, height: PasswordKey.side)
         }
         // A circle with a symbol in it, not a bare glyph: it reads as a
         // control, which is what it is. The same across as a tab's capsule is

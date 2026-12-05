@@ -1,15 +1,22 @@
-//! `keep ia senha`: a senha que a pessoa digita no Keep (o botão "Senha" do rodapé) para a IA usar sem que ela passe
-//! pelo chat (pedido de 04/12/2026). O segredo fica no Chaveiro; ao lado, em `~/.claude/contas/.senha.json`, só quando
-//! foi guardada, para o gancho do Claude contar que há uma e como usá-la. Em `~/.claude` e não no estado do Keep: a
-//! IA presa à pasta do workspace (`confinar`) alcança aquela e o Chaveiro, não este.
+//! `keep ia senha`: as senhas que a pessoa digita no Keep (o botão "Senha" do topo da janela) para a IA usar sem que
+//! passem pelo chat (pedidos de 04/12/2026). Cada uma tem um nome, que diz de que é (serviço, servidor, conta), e é um
+//! item próprio no Chaveiro do macOS ou no Gerenciador de Credenciais do Windows: `Keep: senha para a IA (<nome>)`.
+//! Ao lado, em `~/.claude/contas/.senha.json`, só os nomes e desde quando, para o gancho do Claude contar quais há e
+//! como usá-las, e para a folha do app listá-las sem tocar no Chaveiro. Em `~/.claude` e não no estado do Keep: a IA
+//! presa à pasta do workspace (`confinar`) alcança aquela e o Chaveiro, não este.
 //!
 //! ```text
-//! keep ia senha guardar        lê a senha da entrada padrão (nunca da linha de comando) e a guarda
-//! keep ia senha usar -- CMD…   roda CMD com a senha na entrada padrão (o `sudo -S` a lê dali) e em $KEEP_SENHA;
-//!                              a saída volta com a senha trocada por ********
-//! keep ia senha esquecer       apaga
-//! keep ia senha                {"tem": …, "desde": …}
+//! keep ia senha [listar]                          {"senhas": [{"nome": …, "desde": …}]}: os nomes, nunca o valor
+//! keep ia senha guardar --nome N [--editar V]     lê a senha da entrada padrão (nunca da linha de comando) e a guarda
+//!                                                 como N; com --editar, a de nome V passa a N (vazia mantém o valor)
+//! keep ia senha usar [--nome N] -- CMD…           roda CMD com a senha N na entrada padrão (o `sudo -S` a lê dali) e
+//!                                                 em $KEEP_SENHA; a saída volta com a senha trocada por ********.
+//!                                                 Sem --nome, só quando há uma
+//! keep ia senha apagar [--nome N]                 apaga (`esquecer` também)
 //! ```
+//!
+//! A senha única de antes dos nomes (0.3.114, o item `Keep: senha para a IA` e `{"desde": …}` no índice) aparece como
+//! "Senha sem nome" e passa a um item com esse nome na primeira vez que se guarda, apaga ou usa uma senha.
 //!
 //! O Claude usa a senha sem vê-la: o `usar` a entrega ao comando, e o que o comando imprimir dela é mascarado.
 
@@ -20,66 +27,252 @@ use serde_json::{Value, json};
 
 use crate::caminhos;
 
-/// O item do Chaveiro.
-#[cfg(target_os = "macos")]
+/// O item da senha única de antes dos nomes, e o começo do nome do item de cada senha.
 const SERVICO: &str = "Keep: senha para a IA";
+/// O nome que a senha única de antes ganha.
+pub const PADRAO: &str = "Senha sem nome";
 /// O que aparece no lugar da senha na saída do comando.
 const MASCARA: &str = "********";
+const NOME_MAX: usize = 80;
+const SEM_SENHA: &str = "não há senha guardada: peça à pessoa que a guarde no botão Senha (a chave) do topo do Keep";
 
-fn marca() -> PathBuf {
+/// Uma senha guardada, sem o valor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Senha {
+    pub nome: String,
+    pub desde: String,
+}
+
+fn indice() -> PathBuf {
     caminhos::contas().join(".senha.json")
 }
 
-/// Quando a senha foi guardada ("04/12 17:30"); `None` se não há.
-pub fn desde() -> Option<String> {
-    let v: Value = serde_json::from_slice(&std::fs::read(marca()).ok()?).ok()?;
-    v.get("desde").and_then(Value::as_str).map(str::to_string)
-}
-
-#[cfg(target_os = "macos")]
-fn local() -> crate::contas::credencial::Local {
-    crate::contas::credencial::Local::Chaveiro(SERVICO.into())
-}
-
-#[cfg(target_os = "macos")]
-fn guardar(senha: &str) -> Result<(), String> {
-    crate::contas::credencial::gravar(&local(), &json!({ "senha": senha }))?;
-    let desde = chrono::Local::now().format("%d/%m %H:%M").to_string();
-    caminhos::grava_privado(&marca(), json!({ "desde": desde }).to_string().as_bytes()).map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "macos")]
-fn ler() -> Result<String, String> {
-    use crate::contas::credencial::{Lido, ler};
-    match ler(&local()) {
-        Lido::Ok(v) => v.get("senha").and_then(Value::as_str).map(str::to_string).ok_or("a senha guardada não se lê".into()),
-        Lido::Ausente => Err("não há senha guardada: peça à pessoa que a digite no botão Senha do rodapé do Keep".into()),
-        Lido::Ilegivel(por) => Err(format!("a senha guardada não se lê ({por})")),
+/// O índice como está, e se é o da senha única de antes dos nomes.
+fn le_indice() -> (Vec<Senha>, bool) {
+    let Some(v) = std::fs::read(indice()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+        return (Vec::new(), false);
+    };
+    if let Some(lista) = v.get("senhas").and_then(Value::as_array) {
+        let senhas = lista
+            .iter()
+            .filter_map(|s| {
+                let nome = s.get("nome")?.as_str()?.to_string();
+                Some(Senha { nome, desde: s.get("desde").and_then(Value::as_str).unwrap_or_default().to_string() })
+            })
+            .collect();
+        return (senhas, false);
+    }
+    match v.get("desde").and_then(Value::as_str) {
+        Some(desde) => (vec![Senha { nome: PADRAO.into(), desde: desde.into() }], true),
+        None => (Vec::new(), false),
     }
 }
 
+/// As senhas guardadas: os nomes e desde quando, nunca o valor.
+pub fn senhas() -> Vec<Senha> {
+    le_indice().0
+}
+
+fn grava_indice(senhas: &[Senha]) -> Result<(), String> {
+    if senhas.is_empty() {
+        return match std::fs::remove_file(indice()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let lista: Vec<Value> = senhas.iter().map(|s| json!({ "nome": s.nome, "desde": s.desde })).collect();
+    caminhos::grava_privado(&indice(), json!({ "senhas": lista }).to_string().as_bytes()).map_err(|e| e.to_string())
+}
+
+/// O item do Chaveiro (ou do Gerenciador de Credenciais) da senha deste nome.
+fn servico(nome: &str) -> String {
+    format!("{SERVICO} ({nome})")
+}
+
+fn agora() -> String {
+    chrono::Local::now().format("%d/%m %H:%M").to_string()
+}
+
+/// O nome como a pessoa o deu, aparado. Recusa o vazio, o longo e o que não cabe entre as aspas da linha do
+/// `security -i` (aspas duplas, barra invertida, quebra de linha).
+fn nome_valido(nome: &str) -> Result<String, String> {
+    let nome = nome.trim();
+    if nome.is_empty() {
+        return Err("diga de que é a senha (o nome)".into());
+    }
+    if nome.chars().count() > NOME_MAX {
+        return Err(format!("nome longo demais (até {NOME_MAX} letras)"));
+    }
+    if nome.chars().any(|c| c.is_control() || c == '"' || c == '\\') {
+        return Err("o nome não pode ter aspas duplas, barra invertida nem quebra de linha".into());
+    }
+    Ok(nome.to_string())
+}
+
+/// Onde está a senha deste nome, sem diferença de maiúsculas.
+fn posicao(senhas: &[Senha], nome: &str) -> Option<usize> {
+    let nome = nome.trim().to_lowercase();
+    senhas.iter().position(|s| s.nome.to_lowercase() == nome)
+}
+
+fn nomes(senhas: &[Senha]) -> String {
+    senhas.iter().map(|s| format!("“{}”", s.nome)).collect::<Vec<_>>().join(", ")
+}
+
+/// A senha pedida: a do nome, ou, sem nome, a única que há.
+fn escolher(senhas: &[Senha], nome: Option<&str>) -> Result<usize, String> {
+    match nome {
+        _ if senhas.is_empty() => Err(SEM_SENHA.into()),
+        Some(n) => posicao(senhas, n).ok_or_else(|| format!("não há senha “{n}”; as guardadas: {}", nomes(senhas))),
+        None if senhas.len() == 1 => Ok(0),
+        None => Err(format!("há {} senhas guardadas: diga qual com --nome: {}", senhas.len(), nomes(senhas))),
+    }
+}
+
+/// O cofre do sistema: um item por senha, o JSON `{"senha": …}`.
 #[cfg(target_os = "macos")]
-fn esquecer() -> Result<(), String> {
-    crate::contas::credencial::apagar(&local())?;
-    match std::fs::remove_file(marca()) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+mod cofre {
+    use serde_json::{Value, json};
+
+    use crate::contas::credencial::{self, Lido, Local};
+
+    pub fn ler(servico: &str) -> Result<Option<String>, String> {
+        match credencial::ler(&Local::Chaveiro(servico.into())) {
+            Lido::Ok(v) => v.get("senha").and_then(Value::as_str).map(|s| Some(s.to_string())).ok_or("a senha guardada não se lê".into()),
+            Lido::Ausente => Ok(None),
+            Lido::Ilegivel(por) => Err(format!("a senha guardada não se lê ({por})")),
+        }
+    }
+
+    pub fn gravar(servico: &str, senha: &str) -> Result<(), String> {
+        credencial::gravar(&Local::Chaveiro(servico.into()), &json!({ "senha": senha }))
+    }
+
+    pub fn apagar(servico: &str) -> Result<(), String> {
+        credencial::apagar(&Local::Chaveiro(servico.into()))
+    }
+}
+
+// shortcut: no Windows, o roteiro do app não tem um Gerenciador de Credenciais de mentira; quando o CI de lá voltar a
+// rodar, dar a este cofre a pasta de `KEEP_IA_TESTE_CHAVEIRO`, como a chave do Jev (com nomes de arquivo sem ":").
+#[cfg(windows)]
+mod cofre {
+    use serde_json::{Value, json};
+
+    use crate::jev::credencial_windows as cred;
+
+    pub fn ler(servico: &str) -> Result<Option<String>, String> {
+        let Some(texto) = cred::le(servico) else { return Ok(None) };
+        serde_json::from_str::<Value>(&texto)
+            .ok()
+            .and_then(|v| v.get("senha").and_then(Value::as_str).map(str::to_string))
+            .map(Some)
+            .ok_or("a senha guardada não se lê".into())
+    }
+
+    pub fn gravar(servico: &str, senha: &str) -> Result<(), String> {
+        cred::grava(servico, &json!({ "senha": senha }).to_string())?;
+        match ler(servico)? {
+            Some(lida) if lida == senha => Ok(()),
+            _ => Err("a senha lida de volta não é a guardada".into()),
+        }
+    }
+
+    pub fn apagar(servico: &str) -> Result<(), String> {
+        cred::apaga(servico)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+mod cofre {
+    const SO: &str = "as senhas para a IA só existem no macOS e no Windows";
+
+    pub fn ler(_: &str) -> Result<Option<String>, String> {
+        Err(SO.into())
+    }
+
+    pub fn gravar(_: &str, _: &str) -> Result<(), String> {
+        Err(SO.into())
+    }
+
+    pub fn apagar(_: &str) -> Result<(), String> {
+        Err(SO.into())
+    }
+}
+
+/// A senha única de antes dos nomes passa a "Senha sem nome", num item próprio, sem se perder: o item novo é gravado
+/// e conferido antes do índice mudar, e o velho só sai depois.
+fn migrar() -> Result<(), String> {
+    let (senhas, antiga) = le_indice();
+    if !antiga {
+        return Ok(());
+    }
+    match cofre::ler(SERVICO)? {
+        Some(valor) => {
+            cofre::gravar(&servico(PADRAO), &valor)?;
+            grava_indice(&senhas)?;
+            cofre::apagar(SERVICO)
+        }
+        None => grava_indice(&[]),
+    }
+}
+
+/// Guarda `senha` como `nome`. Com `editar`, a senha desse nome passa a `nome`, e uma `senha` vazia mantém o valor
+/// dela. Um nome que já existe (sem diferença de maiúsculas) é substituído.
+fn guardar(nome: &str, editar: Option<&str>, senha: &str) -> Result<(), String> {
+    migrar()?;
+    let nome = nome_valido(nome)?;
+    let mut senhas = senhas();
+    let origem = match editar {
+        Some(e) => Some(posicao(&senhas, e).ok_or_else(|| format!("não há senha “{e}” para editar"))?),
+        None => None,
+    };
+    let igual = posicao(&senhas, &nome);
+    if let (Some(o), Some(i)) = (origem, igual) {
+        if o != i {
+            return Err(format!("já há uma senha “{}”", senhas[i].nome));
+        }
+    }
+    let (valor, desde) = match (senha, origem) {
+        ("", None) => return Err("senha vazia".into()),
+        ("", Some(o)) => (ler(&senhas[o].nome)?, senhas[o].desde.clone()),
+        (s, _) => (s.to_string(), agora()),
+    };
+    let lugar = origem.or(igual);
+    // Só maiúsculas trocadas: fica a grafia guardada. Num cofre que não as diferencia (o de mentira dos testes, numa
+    // pasta do APFS), gravar a nova e apagar a velha apagaria a única.
+    let nome = match lugar {
+        Some(i) if senhas[i].nome.to_lowercase() == nome.to_lowercase() => senhas[i].nome.clone(),
+        _ => nome,
+    };
+    cofre::gravar(&servico(&nome), &valor)?;
+    let velho = lugar.map(|i| senhas[i].nome.clone());
+    let nova = Senha { nome: nome.clone(), desde };
+    match lugar {
+        Some(i) => senhas[i] = nova,
+        None => senhas.push(nova),
+    }
+    grava_indice(&senhas)?;
+    match velho {
+        Some(v) if v != nome => cofre::apagar(&servico(&v)),
         _ => Ok(()),
     }
 }
 
-// shortcut: só no macOS (o Chaveiro); no Windows, quando o app de lá ganhar o botão, guardar no Gerenciador de
-// Credenciais como a chave do Jev.
-#[cfg(not(target_os = "macos"))]
-fn guardar(_: &str) -> Result<(), String> {
-    Err("a senha para a IA só existe no macOS por enquanto".into())
+/// Apaga a senha do nome (sem nome, a única que há): o item primeiro, o índice depois.
+fn apagar(nome: Option<&str>) -> Result<(), String> {
+    migrar()?;
+    let mut senhas = senhas();
+    let i = escolher(&senhas, nome)?;
+    let saiu = senhas.remove(i);
+    cofre::apagar(&servico(&saiu.nome))?;
+    grava_indice(&senhas)
 }
-#[cfg(not(target_os = "macos"))]
-fn ler() -> Result<String, String> {
-    guardar("").map(|_| String::new())
-}
-#[cfg(not(target_os = "macos"))]
-fn esquecer() -> Result<(), String> {
-    guardar("")
+
+/// O valor da senha deste nome, como está no índice.
+fn ler(nome: &str) -> Result<String, String> {
+    cofre::ler(&servico(nome))?
+        .ok_or_else(|| format!("a senha “{nome}” sumiu do cofre do sistema: peça à pessoa que a guarde de novo"))
 }
 
 /// `texto` com cada ocorrência de `senha` mascarada.
@@ -88,10 +281,13 @@ fn mascarar(texto: &[u8], senha: &str) -> Vec<u8> {
     if senha.is_empty() { texto.into_owned() } else { texto.replace(senha, MASCARA) }.into_bytes()
 }
 
-/// Roda o comando com a senha: o código de saída dele e a saída e os erros, mascarados.
-fn usar(cmd: &[String]) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
-    let (programa, args) = cmd.split_first().ok_or("uso: keep ia senha usar -- <comando> [argumentos…]")?;
-    let senha = ler()?;
+/// Roda o comando com a senha escolhida: o código de saída dele e a saída e os erros, mascarados.
+fn usar(nome: Option<&str>, cmd: &[String]) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
+    let (programa, args) =
+        cmd.split_first().ok_or("uso: keep ia senha usar [--nome <nome>] -- <comando> [argumentos…]")?;
+    migrar()?;
+    let senhas = senhas();
+    let senha = ler(&senhas[escolher(&senhas, nome)?].nome)?;
     let mut filho = std::process::Command::new(programa)
         .args(args)
         .env("KEEP_SENHA", &senha)
@@ -110,20 +306,26 @@ fn usar(cmd: &[String]) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
     Ok((saida.status.code().unwrap_or(1), mascarar(&saida.stdout, &senha), mascarar(&saida.stderr, &senha)))
 }
 
-/// A linha que o gancho do Claude acrescenta enquanto há senha guardada.
+/// O texto que o gancho do Claude acrescenta enquanto há senhas guardadas: quais (os nomes) e como usá-las.
 pub fn aviso() -> Option<String> {
-    let desde = desde()?;
+    let senhas = senhas();
+    if senhas.is_empty() {
+        return None;
+    }
     let keep = std::env::current_exe().ok().map(|p| p.display().to_string()).unwrap_or_else(|| "keep".into());
+    let lista = senhas.iter().map(|s| format!("“{}” (desde {})", s.nome, s.desde)).collect::<Vec<_>>().join(", ");
+    let escolha = if senhas.len() == 1 { "com uma só, o --nome pode faltar" } else { "o --nome diz qual" };
     Some(format!(
-        "A pessoa guardou uma senha no botão Senha do Keep ({desde}) para você usar sem que ela passe pelo chat: \
-         `'{keep}' ia senha usar -- <comando> [argumentos…]` roda o comando com a senha na entrada padrão (como o \
-         `sudo -S` lê) e na variável KEEP_SENHA (use `sh -c '… \"$KEEP_SENHA\" …'` para pô-la num argumento), e \
-         mascara a senha na saída. Nunca a imprima, grave ou mande a lugar nenhum, nem a peça no chat."
+        "A pessoa guardou senhas no botão Senha do Keep para você usar sem que elas passem pelo chat: {lista}. \
+         `'{keep}' ia senha usar --nome <nome> -- <comando> [argumentos…]` roda o comando com a senha desse nome na \
+         entrada padrão (como o `sudo -S` lê) e na variável KEEP_SENHA (use `sh -c '… \"$KEEP_SENHA\" …'` para pô-la \
+         num argumento; no PowerShell, `$env:KEEP_SENHA`), e mascara a senha na saída ({escolha}); \
+         `'{keep}' ia senha listar` diz os nomes. Nunca a imprima, grave ou mande a lugar nenhum, nem a peça no chat."
     ))
 }
 
-/// O aviso no gancho do Claude: uma vez por conversa para cada senha guardada (a mesma senha não se repete a cada
-/// mensagem; uma nova é dita de novo).
+/// O aviso no gancho do Claude: uma vez por conversa para o mesmo conjunto de senhas (não se repete a cada mensagem;
+/// uma senha nova, trocada, renomeada ou apagada é dita de novo).
 pub fn aviso_do_gancho(sessao: &str) -> Option<String> {
     let texto = aviso()?;
     let limpo: String = sessao.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
@@ -131,13 +333,47 @@ pub fn aviso_do_gancho(sessao: &str) -> Option<String> {
         return Some(texto);
     }
     let arq = caminhos::contas().join(".avisos-de-senha").join(limpo);
-    let desde = desde()?;
-    if std::fs::read_to_string(&arq).is_ok_and(|d| d == desde) {
+    let marca = senhas().iter().map(|s| format!("{}\t{}", s.nome, s.desde)).collect::<Vec<_>>().join("\n");
+    if std::fs::read_to_string(&arq).is_ok_and(|d| d == marca) {
         return None;
     }
     let _ = std::fs::create_dir_all(arq.parent()?);
-    let _ = std::fs::write(&arq, &desde);
+    let _ = std::fs::write(&arq, &marca);
     Some(texto)
+}
+
+/// O valor de `--nome N` ou `--nome=N`.
+fn opcao(args: &[String], nome: &str) -> Option<String> {
+    let prefixo = format!("{nome}=");
+    args.iter().enumerate().find_map(|(i, a)| {
+        if a == nome { args.get(i + 1).cloned() } else { a.strip_prefix(&prefixo).map(str::to_string) }
+    })
+}
+
+/// O `usar`: o nome pedido e o comando, depois do `--` (ou do primeiro argumento que não é o `--nome`).
+fn args_de_usar(args: &[String]) -> (Option<String>, &[String]) {
+    let (mut nome, mut i) = (None, 1);
+    while let Some(a) = args.get(i) {
+        if a == "--" {
+            i += 1;
+            break;
+        }
+        if a == "--nome" {
+            nome = args.get(i + 1).cloned();
+            i += 2;
+        } else if let Some(n) = a.strip_prefix("--nome=") {
+            nome = Some(n.to_string());
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    (nome, &args[i.min(args.len())..])
+}
+
+fn lista() -> Value {
+    let senhas: Vec<Value> = senhas().iter().map(|s| json!({ "nome": s.nome, "desde": s.desde })).collect();
+    json!({ "versao": crate::VERSAO, "ok": true, "senhas": senhas })
 }
 
 pub fn cli(args: &[String]) -> i32 {
@@ -147,25 +383,26 @@ pub fn cli(args: &[String]) -> i32 {
         _ => args.iter().filter(|a| *a != "--json").cloned().collect(),
     };
     let r = match args.first().map(String::as_str) {
-        None => Ok(json!({ "versao": crate::VERSAO, "ok": true, "tem": desde().is_some(), "desde": desde() })),
-        Some("guardar") => {
-            let mut senha = String::new();
-            match std::io::stdin().read_to_string(&mut senha) {
-                // A linha que fecha a entrada não é da senha.
-                Ok(_) => match senha.strip_suffix('\n').unwrap_or(&senha) {
-                    "" => Err("senha vazia".to_string()),
-                    s => guardar(s).map(|()| json!({ "versao": crate::VERSAO, "ok": true, "tem": true, "desde": desde() })),
-                },
-                Err(e) => Err(e.to_string()),
+        None | Some("listar") => Ok(lista()),
+        Some("guardar") => match opcao(&args, "--nome") {
+            None => Err("uso: keep ia senha guardar --nome <de que é> [--editar <nome atual>], a senha pela entrada padrão".into()),
+            Some(nome) => {
+                let mut senha = String::new();
+                match std::io::stdin().read_to_string(&mut senha) {
+                    // A linha que fecha a entrada não é da senha.
+                    Ok(_) => {
+                        let senha = senha.strip_suffix('\n').unwrap_or(&senha);
+                        let senha = senha.strip_suffix('\r').unwrap_or(senha);
+                        guardar(&nome, opcao(&args, "--editar").as_deref(), senha).map(|()| lista())
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
             }
-        }
-        Some("esquecer") => esquecer().map(|()| json!({ "versao": crate::VERSAO, "ok": true, "tem": false })),
+        },
+        Some("apagar" | "esquecer") => apagar(opcao(&args, "--nome").as_deref()).map(|()| lista()),
         Some("usar") => {
-            let cmd = match args.get(1).map(String::as_str) {
-                Some("--") => &args[2..],
-                _ => &args[1..],
-            };
-            return match usar(cmd) {
+            let (nome, cmd) = args_de_usar(&args);
+            return match usar(nome.as_deref(), cmd) {
                 Ok((codigo, saida, erros)) => {
                     let _ = std::io::stdout().write_all(&saida);
                     let _ = std::io::stderr().write_all(&erros);
@@ -177,7 +414,9 @@ pub fn cli(args: &[String]) -> i32 {
                 }
             };
         }
-        Some(outro) => Err(format!("“{outro}”? uso: keep ia senha [guardar | usar -- CMD… | esquecer]")),
+        Some(outro) => Err(format!(
+            "“{outro}”? uso: keep ia senha [listar | guardar --nome N [--editar V] | usar [--nome N] -- CMD… | apagar [--nome N]]"
+        )),
     };
     match r {
         Ok(v) => {
@@ -195,32 +434,111 @@ pub fn cli(args: &[String]) -> i32 {
 mod testes {
     use super::*;
 
+    fn nomes_guardados() -> Vec<String> {
+        senhas().into_iter().map(|s| s.nome).collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn item(casa: &crate::contas::testes::Casa, nome: &str) -> Option<String> {
+        std::fs::read_to_string(casa.raiz.join("chaveiro").join(nome)).ok()
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
-    fn guarda_usa_sem_mostrar_avisa_uma_vez_e_esquece() {
-        let _c = crate::contas::testes::casa("senha");
-        assert!(desde().is_none() && aviso().is_none());
-        assert!(usar(&["true".into()]).unwrap_err().contains("não há senha guardada"));
+    fn cada_senha_tem_nome_usa_a_escolhida_sem_mostrar_e_avisa_os_nomes() {
+        let c = crate::contas::testes::casa("senha");
+        assert!(senhas().is_empty() && aviso().is_none());
+        assert!(usar(None, &["true".into()]).unwrap_err().contains("não há senha guardada"));
 
-        guardar("s3nh@ com espaço").unwrap();
-        assert!(desde().is_some());
-        // O comando a recebe na entrada e na variável; a saída volta mascarada.
+        // Sem nome, ou com um que não cabe na linha do `security -i`, não guarda.
+        assert!(guardar("  ", None, "x").unwrap_err().contains("de que é"));
+        assert!(guardar("a\"b", None, "x").unwrap_err().contains("aspas"));
+        assert!(guardar("GitHub", None, "").unwrap_err().contains("vazia"));
+        assert!(senhas().is_empty());
+
+        guardar(" GitHub ", None, "s3nh@ com espaço").unwrap();
+        guardar("servidor x", None, "outra").unwrap();
+        assert_eq!(nomes_guardados(), ["GitHub", "servidor x"]);
+        assert_eq!(item(&c, "Keep: senha para a IA (GitHub)").as_deref(), Some(r#"{"senha":"s3nh@ com espaço"}"#));
+        // O índice só tem os nomes.
+        let guardado = std::fs::read_to_string(indice()).unwrap();
+        assert!(!guardado.contains("s3nh@") && !guardado.contains("outra"), "{guardado}");
+
+        // Com duas, o `usar` sem nome erra dizendo quais; com o nome (sem diferença de maiúsculas), usa aquela.
         let cmd = ["sh", "-c", "read -r x; echo \"entrada=$x\"; echo \"var=$KEEP_SENHA\" >&2; exit 3"].map(String::from);
-        let (codigo, saida, erros) = usar(&cmd).unwrap();
+        let sem_nome = usar(None, &cmd).unwrap_err();
+        assert!(sem_nome.contains("--nome") && sem_nome.contains("“GitHub”, “servidor x”"), "{sem_nome}");
+        assert!(usar(Some("nenhum"), &cmd).unwrap_err().contains("não há senha “nenhum”"));
+        let (codigo, saida, erros) = usar(Some("github"), &cmd).unwrap();
         assert_eq!((codigo, saida.as_slice(), erros.as_slice()), (3, &b"entrada=********\n"[..], &b"var=********\n"[..]));
+        let eco = ["sh", "-c", "echo \"$KEEP_SENHA\""].map(String::from);
+        assert_eq!(usar(Some("servidor x"), &eco).unwrap().1, b"********\n");
 
-        // O gancho conta uma vez por conversa, e de novo quando a senha muda.
+        // O gancho conta os nomes uma vez por conversa, e de novo quando o conjunto muda.
         let primeira = aviso_do_gancho("sessao-1").expect("o aviso");
-        assert!(primeira.contains("ia senha usar --") && !primeira.contains("s3nh@"), "{primeira}");
+        assert!(primeira.contains("ia senha usar --nome") && primeira.contains("“GitHub”") && primeira.contains("“servidor x”"));
+        assert!(!primeira.contains("s3nh@") && !primeira.contains("outra"), "{primeira}");
         assert!(aviso_do_gancho("sessao-1").is_none());
         assert!(aviso_do_gancho("sessao-2").is_some());
-        std::fs::write(marca(), r#"{"desde":"05/12 08:00"}"#).unwrap();
+
+        // Editar: renomear mantém o valor e a data; o nome de outra recusa; o item velho sai.
+        let desde = senhas()[0].desde.clone();
+        assert!(guardar("servidor x", Some("GitHub"), "").unwrap_err().contains("já há uma senha"));
+        guardar("GitHub pessoal", Some("GitHub"), "").unwrap();
+        assert_eq!(nomes_guardados(), ["GitHub pessoal", "servidor x"]);
+        assert_eq!(senhas()[0].desde, desde);
+        assert!(item(&c, "Keep: senha para a IA (GitHub)").is_none());
+        assert_eq!(usar(Some("GitHub pessoal"), &eco).unwrap().1, b"********\n");
+        assert_eq!(ler("GitHub pessoal").unwrap(), "s3nh@ com espaço");
+        assert!(aviso_do_gancho("sessao-1").expect("renomeada, dita de novo").contains("“GitHub pessoal”"));
+        // Guardar com um nome que já existe (sem diferença de maiúsculas) troca o valor no mesmo lugar e na mesma grafia.
+        guardar("SERVIDOR X", None, "nova").unwrap();
+        assert_eq!(nomes_guardados(), ["GitHub pessoal", "servidor x"]);
+        assert_eq!(ler("servidor x").unwrap(), "nova");
+        assert_eq!(item(&c, "Keep: senha para a IA (servidor x)").as_deref(), Some(r#"{"senha":"nova"}"#));
+
+        // Apagar: com duas, sem nome erra; com o nome, sai o item e o nome; com uma, o `usar` dispensa o nome.
+        assert!(apagar(None).unwrap_err().contains("--nome"));
+        apagar(Some("servidor X")).unwrap();
+        assert_eq!(nomes_guardados(), ["GitHub pessoal"]);
+        assert!(item(&c, "Keep: senha para a IA (servidor x)").is_none());
+        assert_eq!(usar(None, &eco).unwrap().1, b"********\n");
+        apagar(None).unwrap();
+        assert!(senhas().is_empty() && aviso_do_gancho("sessao-3").is_none() && !indice().exists());
+        assert!(usar(None, &eco).unwrap_err().contains("não há senha guardada"));
+    }
+
+    /// A senha única da 0.3.114 continua valendo: aparece como "Senha sem nome" e, no primeiro uso, passa a um item
+    /// com esse nome, com o mesmo valor; o item velho sai só depois.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_senha_unica_de_antes_vira_senha_sem_nome_sem_se_perder() {
+        let c = crate::contas::testes::casa("senha-antiga");
+        crate::contas::credencial::gravar(
+            &crate::contas::credencial::Local::Chaveiro(SERVICO.into()),
+            &json!({ "senha": "antiga" }),
+        )
+        .unwrap();
+        std::fs::write(indice(), r#"{"desde":"04/12 17:30"}"#).unwrap();
+        assert_eq!(senhas(), [Senha { nome: PADRAO.into(), desde: "04/12 17:30".into() }]);
+        assert!(aviso().unwrap().contains("“Senha sem nome” (desde 04/12 17:30)"));
+        // Uma conversa avisada pela 0.3.114 ouve de novo, agora com o nome.
+        std::fs::create_dir_all(caminhos::contas().join(".avisos-de-senha")).unwrap();
+        std::fs::write(caminhos::contas().join(".avisos-de-senha/sessao-1"), "04/12 17:30").unwrap();
         assert!(aviso_do_gancho("sessao-1").is_some());
 
-        esquecer().unwrap();
-        assert!(desde().is_none() && aviso_do_gancho("sessao-3").is_none());
-        assert!(usar(&cmd).unwrap_err().contains("não há senha guardada"));
-        esquecer().unwrap();
+        let eco = ["sh", "-c", "read -r x; [ \"$x\" = antiga ] && echo certa"].map(String::from);
+        assert_eq!(usar(None, &eco).unwrap().1, b"certa\n");
+        assert!(item(&c, SERVICO).is_none(), "o item velho sai depois de migrado");
+        assert_eq!(item(&c, "Keep: senha para a IA (Senha sem nome)").as_deref(), Some(r#"{"senha":"antiga"}"#));
+        assert_eq!(senhas(), [Senha { nome: PADRAO.into(), desde: "04/12 17:30".into() }]);
+        assert!(std::fs::read_to_string(indice()).unwrap().contains("\"senhas\""));
+
+        // Sem o item (o Chaveiro já sem ela), o índice velho some em vez de prometer o que não há.
+        std::fs::write(indice(), r#"{"desde":"04/12 17:30"}"#).unwrap();
+        std::fs::remove_file(c.raiz.join("chaveiro").join("Keep: senha para a IA (Senha sem nome)")).unwrap();
+        assert!(guardar("nova", None, "n").is_ok());
+        assert_eq!(nomes_guardados(), ["nova"]);
     }
 
     #[test]
@@ -228,5 +546,17 @@ mod testes {
         assert_eq!(mascarar(b"Password: s3nh@\nok s3nh@", "s3nh@"), b"Password: ********\nok ********");
         assert_eq!(mascarar(b"nada aqui", "s3nh@"), b"nada aqui");
         assert_eq!(mascarar(b"vazia", ""), b"vazia");
+    }
+
+    #[test]
+    fn o_usar_separa_o_nome_do_comando() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let args = a(&["usar", "--nome", "GitHub", "--", "sudo", "-S", "ls"]);
+        assert_eq!(args_de_usar(&args), (Some("GitHub".into()), &args[4..]));
+        let args = a(&["usar", "--nome=servidor x", "ssh", "--nome"]);
+        assert_eq!(args_de_usar(&args), (Some("servidor x".into()), &args[2..]));
+        let args = a(&["usar", "--", "--nome", "x"]);
+        assert_eq!(args_de_usar(&args), (None, &args[2..]));
+        assert_eq!(opcao(&a(&["guardar", "--nome", "a b", "--editar=c"]), "--editar"), Some("c".into()));
     }
 }

@@ -15,7 +15,7 @@
 //! (`trash`): it must finish even when the window closes halfway, so it does
 //! not depend on the page, and the app does not quit while it runs.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -106,6 +106,9 @@ pub fn deadline(args: &[String]) -> Option<Duration> {
         ("ia", "abas") => 5.0,
         // Claude Code asking whether to trust a folder: the core's word on whether the page may answer it (trust.ts).
         ("ia", "pode-confiar") => 10.0,
+        // The passwords for the AI: their names, and deleting one. Never `guardar`, whose password comes on standard
+        // input by `save_password`, nor `usar`, which runs a command with one.
+        ("ia", "senha") if matches!(word(2), "listar" | "apagar") => 20.0,
         ("ia", "trocar") => 40.0,
         ("ia", "entrar") => 20.0,
         ("ia", "sincronizar") => 60.0,
@@ -148,7 +151,7 @@ pub fn deadline(args: &[String]) -> Option<Duration> {
 /// Ask the core, as the page asked it.
 pub fn ask(resources: Option<&Path>, daemon: &Path, args: &[String]) -> Result<Value, String> {
     let within = deadline(args).ok_or_else(|| format!("pedido que o app não faz: {}", args.join(" ")))?;
-    let mut answer = run(resources, daemon, args, within)?;
+    let mut answer = run(resources, daemon, args, within, None)?;
     // A worktree's birth is in nanoseconds since 1970, past what a
     // JavaScript number holds exactly: it travels as text, and comes back to
     // `trash` as the same text.
@@ -164,11 +167,37 @@ pub fn ask(resources: Option<&Path>, daemon: &Path, args: &[String]) -> Result<V
     Ok(answer)
 }
 
-/// Run the core with `args` for at most `within`.
-fn run(resources: Option<&Path>, daemon: &Path, args: &[String], within: Duration) -> Result<Value, String> {
+/// Keep a password for the AI under `name` (`keep ia senha guardar`): the password goes on the core's standard input,
+/// never on its command line, where any process can read it. `editing`: the name of the one edited, which becomes
+/// `name`; an empty password then keeps its value. The names go as `--nome=…`, one argument each.
+pub fn save_password(
+    resources: Option<&Path>,
+    daemon: &Path,
+    name: &str,
+    editing: Option<&str>,
+    password: &str,
+) -> Result<Value, String> {
+    let mut args = vec!["ia".to_string(), "senha".into(), "guardar".into(), format!("--nome={name}")];
+    args.extend(editing.map(|e| format!("--editar={e}")));
+    args.push("--json".into());
+    run(resources, daemon, &args, Duration::from_secs(20), Some(format!("{password}\n").as_bytes()))
+}
+
+/// Run the core with `args` for at most `within`, with `input` on its standard input (then closed), or none.
+fn run(
+    resources: Option<&Path>,
+    daemon: &Path,
+    args: &[String],
+    within: Duration,
+    input: Option<&[u8]>,
+) -> Result<Value, String> {
     let exe = cli(resources).ok_or_else(|| "o keep.exe não está junto do app".to_string())?;
     let mut cmd = Command::new(&exe);
-    cmd.args(args).env("KEEP_SOCKET", daemon).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    cmd.args(args)
+        .env("KEEP_SOCKET", daemon)
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     // The program a registered claude-cli:// link opens is this one (`keep links instalar`).
     if let Ok(app) = std::env::current_exe() {
         cmd.env("KEEP_APP_EXE", app);
@@ -191,6 +220,10 @@ fn run(resources: Option<&Path>, daemon: &Path, args: &[String], within: Duratio
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = cmd.spawn().map_err(|e| format!("o keep não abriu: {e}"))?;
+    if let (Some(input), Some(mut entry)) = (input, child.stdin.take()) {
+        // Dropped at the end of the block: the core reads to the end of its input.
+        let _ = entry.write_all(input);
+    }
     // Read while it runs, so a long answer cannot fill the pipe and stall it.
     let mut out = child.stdout.take().ok_or_else(|| "o keep não abriu a saída".to_string())?;
     let reader = std::thread::spawn(move || {
@@ -393,7 +426,7 @@ pub fn trash(resources: Option<&Path>, daemon: &Path, items: Vec<Going>, pids: V
             // `preparar` also takes the folder's new files into
             // refs/keep-lixeira (a `git add -A` into an index of its own),
             // which walks the whole folder: two minutes.
-            match run(resources, daemon, &args, Duration::from_secs(120)) {
+            match run(resources, daemon, &args, Duration::from_secs(120), None) {
                 Err(why) => {
                     reason = why;
                     break false;
@@ -428,7 +461,7 @@ pub fn trash(resources: Option<&Path>, daemon: &Path, items: Vec<Going>, pids: V
             item.caminho.clone(),
             destination.to_string_lossy().into_owned(),
         ];
-        match run(resources, daemon, &args, Duration::from_secs(30)) {
+        match run(resources, daemon, &args, Duration::from_secs(30), None) {
             Err(why) => problems.push(format!("{place} foi para a Lixeira, mas o git ainda a registra: {why}")),
             Ok(answer) if answer.get("ok").and_then(Value::as_bool) != Some(true) => {
                 let why = text(&answer, "motivo").unwrap_or_else(|| "recusado".into());
@@ -453,7 +486,7 @@ pub fn trash(resources: Option<&Path>, daemon: &Path, items: Vec<Going>, pids: V
 /// macOS app's `Worktrees.sweep`, step for step.
 pub fn sweep(resources: Option<&Path>, daemon: &Path) -> Vec<String> {
     let args = vec!["worktrees".to_string(), "orfas".into(), "--json".into()];
-    let answer = match run(resources, daemon, &args, Duration::from_secs(120)) {
+    let answer = match run(resources, daemon, &args, Duration::from_secs(120), None) {
         Ok(answer) => answer,
         Err(why) => {
             // The purge does not depend on this round's orphans.
@@ -493,7 +526,7 @@ pub fn sweep(resources: Option<&Path>, daemon: &Path) -> Vec<String> {
         if let Some(born) = item.nasceu_ns.as_ref().filter(|b| !b.is_empty()) {
             args.extend(["--nasceu".to_string(), born.clone()]);
         }
-        match run(resources, daemon, &args, Duration::from_secs(30)) {
+        match run(resources, daemon, &args, Duration::from_secs(30), None) {
             Err(why) => problems.push(format!("{}: {why}", tilde(&item.caminho, &home))),
             Ok(answer) if answer.get("ok").and_then(Value::as_bool) != Some(true) => {
                 let why = text(&answer, "motivo").unwrap_or_else(|| "registro mantido".into());
@@ -515,7 +548,7 @@ pub fn sweep(resources: Option<&Path>, daemon: &Path) -> Vec<String> {
 fn purge(resources: Option<&Path>, daemon: &Path) -> Vec<String> {
     let home = home();
     let args = vec!["worktrees".to_string(), "purgar".into(), "--json".into()];
-    let answer = match run(resources, daemon, &args, Duration::from_secs(600)) {
+    let answer = match run(resources, daemon, &args, Duration::from_secs(600), None) {
         Ok(answer) if answer.get("_saida").and_then(Value::as_i64) == Some(2) => return Vec::new(),
         Ok(answer) => answer,
         Err(why) => return vec![format!("o keep worktrees purgar falhou: {why}")],
@@ -788,6 +821,22 @@ mod tests {
             assert!(sweep(None, Path::new("/tmp/sock")).is_empty(), "{answer}");
             assert_eq!(calls(), vec!["worktrees orfas --json"], "{answer}");
         }
+        // A password for the AI goes on the core's standard input, never among its arguments.
+        let entry = dir.join("entrada");
+        std::fs::remove_file(&log).ok();
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\ncat > '{}'\necho '{{\"versao\":1,\"ok\":true}}'\n",
+                log.display(),
+                entry.display()
+            ),
+        )
+        .unwrap();
+        let saved = save_password(None, Path::new("/tmp/sock"), "GitHub pessoal", Some("GitHub"), "p4ss w0rd").unwrap();
+        assert_eq!(saved["ok"], true);
+        assert_eq!(calls(), vec!["ia senha guardar --nome=GitHub pessoal --editar=GitHub --json"]);
+        assert_eq!(std::fs::read_to_string(&entry).unwrap(), "p4ss w0rd\n");
         unsafe { std::env::remove_var("KEEP_IA_BIN") };
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -817,6 +866,12 @@ mod tests {
         assert_eq!(deadline(&args("ia contas excluir claude:x --ultima --json")), Some(Duration::from_secs(300)));
         assert_eq!(deadline(&args("ia entrar openrouter --ws=a --json")), Some(Duration::from_secs(20)));
         assert_eq!(deadline(&args("ia pode-confiar --pasta=C:\\x --json")), Some(Duration::from_secs(10)));
+        // The passwords' names and deleting one; keeping one has its own way in, and using one is the AI's.
+        assert_eq!(deadline(&args("ia senha listar --json")), Some(Duration::from_secs(20)));
+        assert_eq!(deadline(&args("ia senha apagar --nome=x --json")), Some(Duration::from_secs(20)));
+        assert_eq!(deadline(&args("ia senha guardar --nome=x --json")), None);
+        assert_eq!(deadline(&args("ia senha usar --nome=x -- cmd")), None);
+        assert_eq!(deadline(&args("ia senha")), None);
         assert_eq!(deadline(&args("ia login openrouter")), None);
         assert_eq!(deadline(&args("worktrees listar --prazo 3.0 a:1")), Some(Duration::from_secs_f64(4.5)));
         assert_eq!(deadline(&args("ia login claude")), None);

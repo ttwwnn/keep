@@ -697,26 +697,35 @@ rodapé mostra. O módulo é `excluir.rs`.
 
 ### Senha para a IA
 
-Pedido de 04/12/2026: "um botão para eu abrir um modal para escrever uma senha, para a IA usar a senha sem eu precisar
-colocar a senha no chat". O "Senha" da primeira linha de chavinhas do rodapé abre uma folha com um campo que mostra
-pontos ("Guardar" é o Return, "Cancelar" o Esc e, com uma guardada, "Esquecer a Guardada"). O app manda a senha ao
-núcleo pela entrada padrão (`keep ia senha guardar`), nunca pela linha de comando, e o núcleo a guarda no Chaveiro
-(`Keep: senha para a IA`), como grava os logins (`security -i`, fora do `ps`). Ao lado, em
-`~/.claude/contas/.senha.json`, só quando foi guardada: `~/.claude` e o Chaveiro são o que a IA presa à pasta do
-workspace alcança. O módulo é `senha.rs`.
+Pedidos de 04/12/2026: "um botão para eu abrir um modal para escrever uma senha, para a IA usar a senha sem eu precisar
+colocar a senha no chat"; depois, que cada senha diga de que é e que o botão fique no topo da janela, ao lado do
+relógio. A chave do topo (no macOS, à direita da hora, ou de onde a bateria e a hora ficariam com a barra de menus à
+vista; com a barra lateral fechada, na fileira de abas; no Windows, ao lado da bateria na barra lateral ou na barra de
+título com ela escondida) abre a folha das senhas: as guardadas, só pelo nome, cada uma com Editar e Apagar, e os
+campos "De que é esta senha" (obrigatório) e a senha, que mostra pontos. "Guardar" (o Return) só vale com o nome e a
+senha; ao editar, uma senha vazia mantém a guardada (renomear). O app manda a senha ao núcleo pela entrada padrão
+(`keep ia senha guardar --nome=…`), nunca pela linha de comando, e o núcleo guarda cada uma num item próprio do
+Chaveiro do macOS ou do Gerenciador de Credenciais do Windows, `Keep: senha para a IA (<nome>)`, como grava os logins
+(`security -i`, fora do `ps`). Ao lado, em `~/.claude/contas/.senha.json`, só os nomes e desde quando: `~/.claude` e o
+Chaveiro são o que a IA presa à pasta do workspace alcança. O módulo é `senha.rs`.
 
-- O gancho do Claude (`conta-da-aba --gancho`) conta, uma vez por conversa e de novo quando a senha muda, que há uma
-  senha e como usá-la, com o caminho do `keep` (fora do PATH das abas): `keep ia senha usar -- <comando>` roda o
-  comando com a senha na entrada padrão (o `sudo -S` lê dali) e em `KEEP_SENHA`, e devolve a saída e o código dele,
-  com a senha trocada por `********`. A saída só aparece no fim.
-- `keep ia senha` diz se há uma e desde quando; `keep ia senha esquecer` a apaga.
-- Só no macOS por enquanto; o Windows não tem o botão (docs/paridade-windows.md).
+- O gancho do Claude (`conta-da-aba --gancho`) conta, uma vez por conversa e de novo quando o conjunto muda (senha
+  nova, trocada, renomeada ou apagada), os nomes guardados e como usá-los, com o caminho do `keep` (fora do PATH das
+  abas): `keep ia senha usar --nome <nome> -- <comando>` roda o comando com a senha desse nome na entrada padrão (o
+  `sudo -S` lê dali) e em `KEEP_SENHA`, e devolve a saída e o código dele, com a senha trocada por `********`. A saída
+  só aparece no fim. Sem `--nome`, vale a única guardada; com várias, erra dizendo os nomes.
+- Os nomes valem sem diferença de maiúsculas (`--nome github` acha "GitHub"); guardar com um nome que já existe troca a
+  senha dele e mantém a grafia guardada. Nome vazio, com mais de 80 letras, aspas duplas, barra invertida ou quebra de
+  linha é recusado (a linha do `security -i` leva o nome entre aspas).
+- A senha única de antes dos nomes (0.3.114: o item `Keep: senha para a IA` e `{"desde": …}` no índice) aparece como
+  "Senha sem nome" e passa a um item com esse nome na primeira vez que se guarda, apaga ou usa uma senha: o item novo é
+  gravado e conferido antes do índice mudar, e o velho só sai depois.
 
 ```
-keep ia senha                    {"tem": …, "desde": "04/12 17:30"}
-keep ia senha guardar            a senha pela entrada padrão
-keep ia senha usar -- CMD…       CMD com a senha na entrada e em $KEEP_SENHA; a saída mascarada
-keep ia senha esquecer
+keep ia senha [listar]                         {"senhas": [{"nome": "GitHub", "desde": "04/12 17:30"}]}
+keep ia senha guardar --nome N [--editar V]    a senha pela entrada padrão; com --editar, V passa a N
+keep ia senha usar [--nome N] -- CMD…          CMD com a senha N na entrada e em $KEEP_SENHA; a saída mascarada
+keep ia senha apagar [--nome N]                (ou `esquecer`)
 ```
 
 ### Seguir a ordem

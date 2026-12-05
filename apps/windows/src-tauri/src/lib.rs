@@ -307,6 +307,22 @@ async fn ia(app: AppHandle, args: Vec<String>) -> Answer<serde_json::Value> {
         .map_err(|e| e.to_string())?
 }
 
+/// Keep a password for the AI (the key at the top of the window): it goes to the core on standard input.
+#[tauri::command]
+async fn ia_save_password(
+    app: AppHandle,
+    name: String,
+    editing: Option<String>,
+    password: String,
+) -> Answer<serde_json::Value> {
+    let dir = resources(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        ia::save_password(dir.as_deref(), &daemon::address(), &name, editing.as_deref(), &password)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The login files as they stand, to notice a new one without the network.
 #[tauri::command]
 async fn ia_signature() -> Answer<String> {
@@ -677,6 +693,7 @@ pub fn run() {
             memory_now,
             memory_monitor,
             ia,
+            ia_save_password,
             ia_signature,
             ia_trash,
             ia_sweep,

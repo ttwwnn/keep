@@ -139,3 +139,11 @@ export const ChevronRight = () => (
     <path d="M3.5 2l3 3-3 3" {...stroke} />
   </svg>
 );
+
+/** The passwords for the AI: a key, in the round buttons' size. */
+export const Key = () => (
+  <svg width="15" height="15" viewBox="0 0 14 14" aria-hidden="true" class="icon-glyph">
+    <circle cx="4.5" cy="9.5" r="2.6" {...stroke} />
+    <path d="M6.4 7.6l5.1-5.1M9.6 4.4l1.4 1.4M10.9 3.1l1.2 1.2" {...stroke} />
+  </svg>
+);

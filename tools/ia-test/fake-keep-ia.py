@@ -17,10 +17,10 @@ for not. Out of a home and a directory of the test's own, never the real ones:
   contas [excluir <key> [--seco] [--ultima]] --json
       handed to the real core (FAKE_IA_CORE), inside the made-up home: what
       deleting an account would do, and the deleting
-  senha [guardar|esquecer] --json
+  senha listar|guardar --nome=N [--editar=V]|apagar --nome=N --json
       handed to the real core (FAKE_IA_CORE), inside the made-up home: the
-      password for the AI, kept in the made-up Keychain; what is kept comes on
-      standard input, untouched
+      passwords for the AI, each kept in the made-up Keychain under its name;
+      what is kept comes on standard input, untouched
   entrar claude|gpt|openrouter --ws=<W> --json
       a new tab in W, opened with the client named in FAKE_IA_KEEP, and the
       login the core would have made there: a slot "nova" in the vault, or a

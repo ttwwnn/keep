@@ -236,9 +236,11 @@ extension View {
 final class SidebarHost: NSViewController {
     let backdropView = FloatingPanelBackdrop()
     private var listTop: NSLayoutConstraint!
-    /// The battery, in the sidebar's top row while the window is in full
-    /// screen: the menu bar that carries the system's is out of sight there.
+    /// The battery and the time, in the sidebar's top row while the menu bar
+    /// that carries the system's is out of sight (full screen, or hidden).
     private let battery = BatteryIndicator()
+    /// The key right of the time, always: the passwords for the AI (`PasswordKey`).
+    private let key = PasswordKey()
     private var observers: [NSObjectProtocol] = []
     private let hosting: NSHostingController<WorkspaceSidebar>
     private let model = SidebarRows()
@@ -247,6 +249,7 @@ final class SidebarHost: NSViewController {
     init(dispatch: @escaping (Intent) -> Void) {
         hosting = NSHostingController(rootView: WorkspaceSidebar(model: model, dispatch: dispatch))
         super.init(nibName: nil, bundle: nil)
+        key.onPress = { dispatch(.askPassword) }
         // A row measured short, or with room again: the minimum is set again, in the next layout.
         model.widths.changed = { [weak self] in self?.view.needsLayout = true }
         model.widths.sidebarWidth = { [weak self] in self?.view.bounds.width ?? 0 }
@@ -298,6 +301,8 @@ final class SidebarHost: NSViewController {
         ])
         battery.isHidden = true
         container.addSubview(battery)
+        key.isHidden = true
+        container.addSubview(key)
         view = container
         // Whether the menu bar is out of sight changes with full screen, the
         // screen, the space and the system's setting: ask again at each.
@@ -336,31 +341,38 @@ final class SidebarHost: NSViewController {
     /// reaches the top.
     private static let trafficLightsEnd: CGFloat = 84
 
-    /// Where the battery goes: between the zoom, right after the traffic lights
-    /// (see `CenteringHost.zoomPlace`), and the sidebar toggle, centred on a row
-    /// `rowHeight` tall at the top. Nil where there is no battery, or no room
-    /// between the two.
-    private func batteryFrame(rowHeight: CGFloat) -> NSRect? {
-        guard battery.isPresent else { return nil }
+    /// Between the time and the key.
+    private static let keyGap: CGFloat = 8
+
+    /// Where the battery and the key go: between the zoom, right after the traffic lights (see
+    /// `CenteringHost.zoomPlace`), and the sidebar toggle, centred on a row `rowHeight` tall at the top — the battery
+    /// with the time where it shows (`showsBattery`), the key always, right of the time or where the battery would be.
+    /// Neither where there is no room between the two.
+    private func topRow(rowHeight: CGFloat, showsBattery: Bool) -> (battery: NSRect?, key: NSRect?) {
         let toggle = max(4, view.bounds.width - 12 - 26)
         // The zoom right after the traffic lights (CenteringHost.zoomPlace, the same rule), the battery after it.
         let zoomStart = Self.trafficLightsEnd
         let zoomRight = [false, true]
             .map { zoomStart + ZoomControl.width(compact: $0) }
             .first { $0 <= toggle - 6 }
-        let width = battery.fittingWidth
-        let height = battery.fittingHeight
+        let cell = showsBattery && battery.isPresent ? NSSize(width: battery.fittingWidth, height: battery.fittingHeight) : nil
+        let width = (cell.map { $0.width + Self.keyGap } ?? 0) + PasswordKey.side
         var left = (zoomRight ?? zoomStart) + 10
         if left + width > toggle - 10 {
             // No room between the two. In full screen the traffic lights are
-            // away, and the battery takes the row's own corner instead.
-            guard view.window?.styleMask.contains(.fullScreen) == true else { return nil }
+            // away, and the row's own corner takes them instead.
+            guard view.window?.styleMask.contains(.fullScreen) == true else { return (nil, nil) }
             left = 12
         }
-        return NSRect(
-            x: left,
-            y: view.bounds.height - rowHeight + ((rowHeight - height) / 2).rounded(),
-            width: width, height: height)
+        let top = view.bounds.height - rowHeight
+        let batteryFrame = cell.map {
+            NSRect(x: left, y: top + ((rowHeight - $0.height) / 2).rounded(), width: $0.width, height: $0.height)
+        }
+        let keyFrame = NSRect(
+            x: batteryFrame.map { $0.maxX + Self.keyGap } ?? left,
+            y: top + ((rowHeight - PasswordKey.side) / 2).rounded(),
+            width: PasswordKey.side, height: PasswordKey.side)
+        return (batteryFrame, keyFrame)
     }
 
     override func viewDidLayout() {
@@ -376,31 +388,33 @@ final class SidebarHost: NSViewController {
         // at the top, level with the tab row beside it.
         let fullScreen = window.styleMask.contains(.fullScreen)
         let bar = titlebar > 1 ? titlebar : 52
-        // In a window the titlebar's own row holds it; in full screen it gets
-        // a row of its own, as tall as the tab row beside it.
-        let batteryFrame = BatteryIndicator.menuBarHidden(for: window)
-            ? self.batteryFrame(rowHeight: fullScreen ? Self.batteryRow : bar) : nil
-        if battery.isHidden != (batteryFrame == nil) { battery.isHidden = batteryFrame == nil }
-        if let batteryFrame, battery.frame != batteryFrame { battery.frame = batteryFrame }
+        // In a window the titlebar's own row holds them; in full screen they get
+        // a row of their own, as tall as the tab row beside it.
+        let menuBarHidden = BatteryIndicator.menuBarHidden(for: window)
+        let row = topRow(rowHeight: fullScreen ? Self.batteryRow : bar, showsBattery: menuBarHidden)
+        if battery.isHidden != (row.battery == nil) { battery.isHidden = row.battery == nil }
+        if let frame = row.battery, battery.frame != frame { battery.frame = frame }
+        if key.isHidden != (row.key == nil) { key.isHidden = row.key == nil }
+        if let frame = row.key, key.frame != frame { key.frame = frame }
         // Never above the card's top edge.
         let wanted = max(FloatingPanelBackdrop.inset + 4, fullScreen
-            ? (batteryFrame == nil ? 4 : Self.batteryRow + 4)
+            ? (row.key == nil ? 4 : Self.batteryRow + 4)
             : bar + 4)
         if abs(listTop.constant - wanted) > 0.5 {
             listTop.constant = wanted
         }
-        holdMinimum(showsBattery: BatteryIndicator.menuBarHidden(for: window) && battery.isPresent)
+        holdMinimum(showsBattery: menuBarHidden && battery.isPresent)
     }
 
     /// The sidebar never gets narrower than its top row needs (pedido de 17/11/2026): the traffic lights, the whole
-    /// zoom, the battery and the time where they show, and the toggle, by the room rules of `batteryFrame`. Nor than
+    /// zoom, the battery and the time where they show, the key, and the toggle, by the room rules of `topRow`. Nor than
     /// its workspaces' names and the footer's account lines need, whole (pedido de 27/11/2026, `SidebarWidths`), up
     /// to the widest the sidebar may be.
     private func holdMinimum(showsBattery: Bool) {
         guard let item = (parent as? NSSplitViewController)?.splitViewItem(for: self) else { return }
         let zoomEnd = Self.trafficLightsEnd + ZoomControl.width(compact: false)
-        let batteryRoom = showsBattery ? 10 + battery.fittingWidth : 0
-        let topRow = max(200, ceil(zoomEnd + batteryRoom + 10 + 26 + 12))
+        let cluster = (showsBattery ? battery.fittingWidth + Self.keyGap : 0) + PasswordKey.side
+        let topRow = max(200, ceil(zoomEnd + 10 + cluster + 10 + 26 + 12))
         let rows = model.widths.widest.map { ceil($0) } ?? 0
         let widest = MainWindowController.sidebarMaximum(on: view.window?.screen)
         let minimum = max(topRow, min(rows, widest))
