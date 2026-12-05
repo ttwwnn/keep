@@ -1,7 +1,7 @@
 // What is typed for a file dropped on a terminal: the Mac's escape for a POSIX
 // shell, and Windows' ways of saying a path to the shells there.
 import { describe, expect, it } from "vitest";
-import { dropText, escapePosix, shellKind, toWslPath } from "./drop";
+import { dropText, escapePosix, insertPathWay, remotePathText, shellKind, toWslPath } from "./drop";
 
 describe("which shell a pane is at", () => {
   it("is told by the name of what runs in it", () => {
@@ -63,5 +63,24 @@ describe("what is typed for the paths", () => {
     expect(dropText(["C:\\x\\a.txt", "D:\\y z\\b.txt"], "wsl")).toBe("/mnt/c/x/a.txt /mnt/d/y\\ z/b.txt");
     // A share WSL cannot reach is said the Windows way.
     expect(dropText(["\\\\srv\\share\\a b.txt"], "wsl")).toBe('"\\\\srv\\share\\a b.txt"');
+  });
+});
+
+describe("inserting a path (Ctrl+Shift+Alt+I)", () => {
+  it("in a tab of this computer opens the picker at the tab's folder", () => {
+    expect(insertPathWay(null, "C:\\w\\proj")).toEqual({ pick: "C:\\w\\proj" });
+    expect(insertPathWay(undefined, "")).toEqual({ pick: undefined });
+  });
+
+  it("in a tab of another computer asks for its path, from the tab's folder there", () => {
+    expect(insertPathWay("srv", "/home/ana/proj")).toEqual({ ask: "srv", start: "/home/ana/proj/" });
+    expect(insertPathWay("srv", "/")).toEqual({ ask: "srv", start: "/" });
+    expect(insertPathWay("srv", "")).toEqual({ ask: "srv", start: "" });
+  });
+
+  it("types the path of another computer escaped for its shell, a space after, and nothing for a blank", () => {
+    expect(remotePathText("/srv/Meus arquivos/(1).txt")).toBe("/srv/Meus\\ arquivos/\\(1\\).txt ");
+    expect(remotePathText("  ~/notas.md ")).toBe("~/notas.md ");
+    expect(remotePathText("   ")).toBe("");
   });
 });

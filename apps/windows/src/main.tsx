@@ -13,6 +13,7 @@ import "./styles-terminal.css";
 import "./styles-windows.css";
 import { render } from "preact";
 import { startAppearance } from "./appearance";
+import { startAtalhos } from "./atalhosStore";
 import { startConfinement } from "./confinementStore";
 import { startGlass } from "./glassStore";
 import { installInput, terminalKey } from "./input";
@@ -32,6 +33,8 @@ import { openSavedWindows, startWindows } from "./windowSync";
 async function boot() {
   installInput();
   bindCommands();
+  // The keys the person gave the commands, before the first chord (docs/atalhos.md).
+  startAtalhos();
   const booted = await start({ onKey: terminalKey });
   bindQuick();
   startAppearance();

@@ -812,6 +812,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             wear { $0.theme = name }
         case .fontFamily(let name):
             wear { $0.fontFamily = name }
+        case .cursorEffect(let name):
+            wear { $0.cursorEffect = name.isEmpty ? nil : name }
         case .running, .destination, .hit:
             send(.choosePickerItem(id))
         }
@@ -853,10 +855,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             send(.toggleMinimizeFloat)
         case .copyMode:
             // The pane with the keyboard, by name: the closing palette may still be the responder.
-            guard let active = applied?.active,
-                  let surface = container.hosts[active.id]?.surface(for: active.focusedPane)
-            else { return }
-            surface.toggleCopyMode(nil)
+            activeSurface?.toggleCopyMode(nil)
+        case .insertPath:
+            activeSurface?.insertPath(nil)
+        case .focusBack:
+            send(.focusBack)
+        case .focusForward:
+            send(.focusForward)
         case .closePane:
             send(.closePane(nil))
         case .closeTab:
@@ -891,9 +896,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             wear { $0.fontSize = nil; $0.fontFamily = nil }
         case .clearTheme:
             wear { $0.theme = nil }
-        case .chooseTheme, .chooseFont:
+        case .chooseTheme, .chooseFont, .cursorEffect:
             break
         }
+    }
+
+    /// The terminal with the keyboard in this window.
+    private var activeSurface: TerminalSurfaceView? {
+        guard let active = applied?.active else { return nil }
+        return container.hosts[active.id]?.surface(for: active.focusedPane)
+    }
+
+    /// A palette command asked for by its key (`ShortcutsFile`), as if chosen in the palette.
+    func perform(_ command: Command) {
+        run(command)
+    }
+
+    /// The keys in force changed: the palette's rows show them.
+    func shortcutsChanged() {
+        picker.shortcutsChanged()
     }
 
     /// What the picker's actions panel asked for, on the row it was over.

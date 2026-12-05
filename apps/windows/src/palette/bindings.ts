@@ -12,6 +12,7 @@ import {
   activeTab,
   activeView,
   activeWorkspace,
+  canStepFocus,
   closePane,
   closeTab,
   closeWorkspace,
@@ -23,6 +24,7 @@ import {
   reopenClosedTab,
   shownWorkspaces,
   split,
+  stepFocus,
   tabLabel,
   toggleFloat,
   toggleMinimizeFloat,
@@ -77,7 +79,10 @@ export function bindCommands(): void {
 
   registerDefault("newTab", { run: () => void newTab() });
   registerDefault("newWorkspace", { run: () => void newWorkspace() });
-  registerDefault("reopenTab", { run: () => void reopenClosedTab() });
+  registerDefault("reopenClosedTab", { run: () => void reopenClosedTab() });
+  registerDefault("insertPath", { run: () => perform({ kind: "insertPath" }), enabled: () => activeView() !== undefined });
+  registerDefault("focusBack", { run: () => stepFocus(-1), enabled: () => canStepFocus(-1) });
+  registerDefault("focusForward", { run: () => stepFocus(1), enabled: () => canStepFocus(1) });
   registerDefault("toggleNotifications", { run: () => setNotifications(!gui.value.notify) });
   registerDefault("closeTab", {
     run: () => {

@@ -116,6 +116,12 @@ struct PickerActionEntry: Equatable {
                     action: .copyText, title: "Copy its name",
                     symbol: "doc.on.doc", keys: ["⇧", "⌘", "C"], startsGroup: true),
             ]
+        case .cursorEffect:
+            return [
+                PickerActionEntry(
+                    action: .open, title: "Use this effect",
+                    symbol: "cursorarrow.motionlines", keys: ["↩"]),
+            ]
         }
     }
 }

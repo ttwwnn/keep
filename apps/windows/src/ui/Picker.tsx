@@ -20,8 +20,12 @@
 import type { ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "../api";
-import { commandSpec, type CatalogId } from "../commands";
+import { DEFAULT_KEYS, REFUSALS, keyCaps, keyOfEvent, planKey, rebindable, type Changes } from "../atalhos";
+import { commandKeys, keyProblems, saveKeys } from "../atalhosStore";
+import { commandSpec, type CatalogId, type CommandId } from "../commands";
+import { typedWithAltGr } from "../keys";
 import { actionsFor, chordAction } from "../palette/actions";
+import { capsText } from "../palette/caps";
 import {
   commandItems,
   createItem,
@@ -174,7 +178,8 @@ function Entry(props: {
           <span class="pk-command-title">
             <Marked text={item.title} ranges={on(lit, "title")} />
           </span>
-          <KeyCaps keys={spec.chord?.() ?? spec.keys} />
+          {/* The key in force: the default, or the one the person gave it (atalhos.ts). */}
+          <KeyCaps keys={spec.chord?.() ?? keyCaps(commandKeys.value.get(spec.id) ?? "")} />
         </>
       );
       break;
@@ -288,6 +293,25 @@ const PLACEHOLDER = {
   search: "Buscar em tudo…",
 } as const;
 
+/**
+ * A key being chosen for a command (Ctrl+Enter on its row, docs/atalhos.md):
+ * what the card says meanwhile and, when the key is another command's, the
+ * entries Enter writes.
+ */
+interface Recording {
+  id: CommandId;
+  message: string;
+  pending?: Changes;
+}
+
+/** Keys that are only half a chord: the one being chosen comes with the key they are pressed with. */
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock"]);
+
+/** A key in a sentence, drawn as the row draws it: "Ctrl+Shift+K", or "⌘⇧K" on a Mac. */
+const said = (key: string) => capsText(keyCaps(key), isMac.value);
+
+const titleOf = (id: string) => `«${commandSpec(id as CommandId).title}»`;
+
 export function Picker(props: { mode: PickerMode }) {
   const { mode } = props;
   const searching = mode === "find" || mode === "search";
@@ -295,6 +319,7 @@ export function Picker(props: { mode: PickerMode }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [catalog, setCatalog] = useState<CatalogId | null>(null);
+  const [recording, setRecording] = useState<Recording | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const rowsBox = useRef<HTMLDivElement>(null);
   const swallow = useRef(false);
@@ -329,6 +354,8 @@ export function Picker(props: { mode: PickerMode }) {
   if (at < 0) at = firstSelectable(rows);
   const row = rows[at];
   const selected = row && selectable(row) ? row.item : undefined;
+  /** The command on the highlighted row, whose key Ctrl+Enter changes. */
+  const command = selected?.kind.type === "command" ? selected.kind.command : null;
 
   // Also when a list is put away: the field it returns to is a new one.
   useEffect(() => field.current?.focus(), [catalog]);
@@ -359,10 +386,56 @@ export function Picker(props: { mode: PickerMode }) {
     if (item) choose(item, openCatalog);
   };
 
+  /** Ctrl+Enter on a command's row: the next key pressed becomes its key. */
+  const startRecording = (id: CommandId) => {
+    if (!rebindable(id)) {
+      setRecording({ id, message: "A tecla da janela rápida se escolhe nas Configurações. Esc fecha este aviso." });
+      return;
+    }
+    const fallback = DEFAULT_KEYS[id];
+    setRecording({ id, message: `Aperte a nova tecla de ${titleOf(id)}. Esc desiste; Backspace volta ao padrão (${fallback ? said(fallback) : "sem tecla"}).` });
+  };
+
+  const record = async (id: CommandId, changes: Changes) => {
+    const problem = await saveKeys(changes);
+    setRecording(problem ? { id, message: `Nada mudou: ${problem}.` } : null);
+    refocus();
+  };
+
+  /** Every key while one is being chosen is the choice's: none reaches the list, the card or the window. */
+  const onRecordKey = (e: KeyboardEvent, now: Recording) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (MODIFIER_KEYS.has(e.key)) return;
+    const bare = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+    const { id } = now;
+    if (bare && e.key === "Escape") return setRecording(null);
+    if (!rebindable(id)) return;
+    if (bare && e.key === "Enter" && now.pending) return void record(id, now.pending);
+    if (!isMac.value && typedWithAltGr(e)) return setRecording({ id, message: `Com o AltGr essa tecla escreve ${e.key}, e o que se escreve não é atalho. Aperte outra, ou Esc.` });
+    const key = bare && e.key === "Backspace" ? DEFAULT_KEYS[id] : keyOfEvent(e, isMac.value);
+    if (key === null) return setRecording({ id, message: "Essa tecla não tem nome num atalho (docs/atalhos.md). Aperte outra, ou Esc." });
+    const plan = planKey(id, key, commandKeys.value);
+    if ("refused" in plan) return setRecording({ id, message: `${said(key)} ${REFUSALS[plan.refused]}. Aperte outra, ou Esc.` });
+    if (plan.taken === undefined) return void record(id, plan.changes);
+    setRecording({
+      id,
+      message: `${said(key)} é de ${titleOf(plan.taken)}. Enter passa para ${titleOf(id)}, e ${titleOf(plan.taken)} fica sem tecla; Esc desiste.`,
+      pending: plan.changes,
+    });
+  };
+
   /** The list's keys. Whatever it does not use is left to bubble, to the card and the window: the chords that switch cards work from here. */
   const onFieldKey = (e: KeyboardEvent) => {
     // A composition being committed with Enter or cancelled with Esc is the input method's, not the list's.
     if (e.isComposing) return;
+    if (recording) return onRecordKey(e, recording);
+    const mod = isMac.value ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (e.key === "Enter" && mod && !e.shiftKey && !e.altKey && mode === "palette" && command) {
+      e.preventDefault();
+      e.stopPropagation();
+      return startRecording(command);
+    }
     // The field keeps the keyboard: Tab would walk it off to the chips, and what is typed then goes nowhere.
     if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
@@ -478,7 +551,12 @@ export function Picker(props: { mode: PickerMode }) {
               selected={i === at}
               lit={r.type === "item" ? lit.get(r.item.id) : undefined}
               clock={now.value}
-              onPick={() => r.type === "item" && setPicked(r.item.id)}
+              onPick={() => {
+                if (r.type !== "item") return;
+                setPicked(r.item.id);
+                // A key being chosen is the row's it was asked on.
+                setRecording(null);
+              }}
               onChoose={() => r.type === "item" && open(r.item)}
               onMenu={() => {
                 if (r.type !== "item") return;
@@ -494,7 +572,25 @@ export function Picker(props: { mode: PickerMode }) {
         </div>
       </div>
       <Preview target={previewTarget(selected)} title={selected ? previewName(selected) : ""} shown={selected !== undefined} />
-      {selected && <Footer onOpen={() => open()} onActions={() => (acting ? closeActions() : setActing(true))} />}
+      {recording ? (
+        <div class="pk-footer pk-record" role="status">
+          {recording.message}
+        </div>
+      ) : (
+        selected && (
+          <Footer
+            onOpen={() => open()}
+            onActions={() => (acting ? closeActions() : setActing(true))}
+            onKey={command && rebindable(command) ? () => startRecording(command) : undefined}
+          />
+        )
+      )}
+      {/* What the keys chosen had that was left out, and why (docs/atalhos.md): something to fix, so in the colour of one. */}
+      {mode === "palette" && !recording && keyProblems.value.length > 0 && (
+        <div class="pk-note" role="status" title={keyProblems.value.join("\n")}>
+          {keyProblems.value.join(" · ")}
+        </div>
+      )}
       {acting && selected && (
         <ActionsPanel
           heading={selected.title.trim() || selected.path}

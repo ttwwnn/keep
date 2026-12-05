@@ -5,6 +5,7 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { SPLIT_DOWN, SPLIT_RIGHT } from "../api";
+import { keyHint } from "../atalhosStore";
 import { endedADrag } from "../drag";
 import type { RootTab } from "../layout";
 import { mayArmRename, slowRename } from "../naming";
@@ -99,8 +100,8 @@ function TabCapsule(props: {
       onContextMenu={(e) =>
         openMenu(e, [
           { label: "Renomear", hint: "F2", action: rename },
-          { label: "Dividir à direita", hint: "Ctrl+Shift+D", action: () => (select(workspace, tab.root.id), void split(SPLIT_RIGHT)) },
-          { label: "Dividir abaixo", hint: "Ctrl+Shift+E", action: () => (select(workspace, tab.root.id), void split(SPLIT_DOWN)) },
+          { label: "Dividir à direita", hint: keyHint("splitRight", isMac.value), action: () => (select(workspace, tab.root.id), void split(SPLIT_RIGHT)) },
+          { label: "Dividir abaixo", hint: keyHint("splitDown", isMac.value), action: () => (select(workspace, tab.root.id), void split(SPLIT_DOWN)) },
           "separator",
           { label: "Fechar a aba…", danger: true, action: close },
         ])
@@ -198,7 +199,7 @@ export function TitleBar() {
               action: toggleVerticalTabs,
             },
             "separator",
-            { label: "Nova janela", hint: isMac.value ? "⌘⇧⌥N" : "Ctrl+Shift+Alt+N", action: () => void openNewWindow() },
+            { label: "Nova janela", hint: keyHint("newWindow", isMac.value), action: () => void openNewWindow() },
           ])
         }
       >

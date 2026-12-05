@@ -286,6 +286,9 @@ export function useLayout(map: ReadonlyMap<string, string> | undefined): void {
   layoutMap = map;
 }
 
+/** What the layout puts on the physical key `code` with nothing held, when the browser said (keys.ts `typedWithAltGr`). */
+export const layoutBase = (code: string): string | undefined => layoutMap?.get(code);
+
 interface KeyboardApi {
   getLayoutMap(): Promise<ReadonlyMap<string, string>>;
   addEventListener(type: "layoutchange", listener: () => void): void;

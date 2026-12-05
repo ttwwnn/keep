@@ -175,6 +175,16 @@ const SHAPES: Record<GlyphName, VNode> = {
   ),
   reset: <path d="M3.2 7a3.9 3.9 0 1 0 1.2-2.8M3.2 2.6v2.6h2.6" {...line} />,
   undo: <path d="M4.2 5.3H9a2.6 2.6 0 0 1 0 5.2H5.5M6.2 3.2L4 5.3l2.2 2.1" {...line} />,
+  // Where the keyboard was before, and after: a browser's two chevrons (the Mac's `chevron.backward` and `.forward`).
+  back: <path d="M8.6 3L4.6 7l4 4" {...line} />,
+  forward: <path d="M5.4 3l4 4-4 4" {...line} />,
+  // A page with a plus: a path put where the cursor is (the Mac's `doc.badge.plus`).
+  insertPath: (
+    <>
+      <path d="M3.4 1.8h3.9l3.3 3.3v6.2a.9.9 0 0 1-.9.9H3.4a.9.9 0 0 1-.9-.9V2.7a.9.9 0 0 1 .9-.9zM7.3 1.8v3.3h3.3" {...line} />
+      <path d="M6.6 7v3.2M5 8.6h3.2" {...line} />
+    </>
+  ),
   // A bell: what the system says when a tab out of sight has news.
   bell: (
     <>

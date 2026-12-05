@@ -9,6 +9,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { dropText, shellKind } from "../drop";
 import { terminalKey } from "../input";
 import { imagePasteSequence, shortcut, type Action } from "../keys";
+import { watchLayout } from "../kittyKeys";
 import { isMac } from "../store";
 import type { TermView } from "../terminals";
 import { openMenu } from "../ui/common";
@@ -85,6 +86,8 @@ export function openQuickMenu(event: MouseEvent, view: TermView | undefined): vo
  * paths, said as the shell in the panel reads them (`command` is what runs in it).
  */
 export function installQuickInput(current: () => TermView | undefined, command: () => string): void {
+  // What the layout types on each key: what AltGr types is text here too, not a chord (keys.ts `typedWithAltGr`).
+  watchLayout();
   window.addEventListener("contextmenu", (event) => event.preventDefault());
   window.addEventListener(
     "wheel",

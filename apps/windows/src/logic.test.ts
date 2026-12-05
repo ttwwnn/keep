@@ -128,6 +128,19 @@ describe("chords", () => {
     expect(shortcut(key("KeyT", { metaKey: true, shiftKey: true, altKey: true }), true)).toEqual({ kind: "reopenTab" });
     expect(shortcut(key("KeyT", { ctrlKey: true, shiftKey: true }))).toEqual({ kind: "newTab" });
   });
+  it("steps back and forth through where the keyboard was with Ctrl+Alt+[ and ] (⌥⌘[ and ] on the Mac)", () => {
+    expect(shortcut(key("BracketLeft", { ctrlKey: true, altKey: true }))).toEqual({ kind: "focusBack" });
+    expect(shortcut(key("BracketRight", { ctrlKey: true, altKey: true }))).toEqual({ kind: "focusForward" });
+    expect(shortcut(key("BracketLeft", { metaKey: true, altKey: true }), true)).toEqual({ kind: "focusBack" });
+    // Without Alt, Ctrl+[ is the program's Esc.
+    expect(shortcut(key("BracketLeft", { ctrlKey: true }))).toBeNull();
+    expect(shortcut(key("BracketRight", { ctrlKey: true, altKey: true, shiftKey: true }))).toBeNull();
+  });
+  it("types a path picked from the disk with Ctrl+Shift+Alt+I (⌥⇧⌘I on the Mac it is developed on)", () => {
+    expect(shortcut(key("KeyI", { ctrlKey: true, shiftKey: true, altKey: true }))).toEqual({ kind: "insertPath" });
+    expect(shortcut(key("KeyI", { metaKey: true, shiftKey: true, altKey: true }), true)).toEqual({ kind: "insertPath" });
+    expect(shortcut(key("KeyI", { ctrlKey: true, altKey: true }))).toBeNull();
+  });
   it("nothing closes a tab from the keyboard", () => {
     for (const code of ["KeyW", "F4"]) {
       for (const mods of [{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }]) {

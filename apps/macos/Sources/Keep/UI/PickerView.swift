@@ -241,6 +241,11 @@ final class PickerView: NSView {
         counter.font = .systemFont(ofSize: 12)
         counter.textColor = .tertiaryLabelColor
         counter.alignment = .right
+        // It also says what is happening to the keys (`keyNote`), which can be a sentence: cut short rather than
+        // pushing the field out.
+        counter.lineBreakMode = .byTruncatingTail
+        counter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        counter.setAccessibilityIdentifier("picker-counter")
         counter.translatesAutoresizingMaskIntoConstraints = false
         cardContent.addSubview(counter)
 
@@ -407,6 +412,7 @@ final class PickerView: NSView {
             field.trailingAnchor.constraint(equalTo: counter.leadingAnchor, constant: -10),
             counter.centerYAnchor.constraint(equalTo: field.centerYAnchor),
             counter.trailingAnchor.constraint(equalTo: cardContent.trailingAnchor, constant: -20),
+            counter.widthAnchor.constraint(lessThanOrEqualTo: cardContent.widthAnchor, multiplier: 0.62),
 
             // The list on the left, what it is on the right. Side by side
             // rather than stacked: the preview is a piece of a terminal, and
@@ -631,6 +637,8 @@ final class PickerView: NSView {
             field.placeholderString = "a theme to wear…"
         case .palette(.fonts):
             field.placeholderString = "a face to set it in…"
+        case .palette(.cursorEffects):
+            field.placeholderString = "an effect for the cursor…"
         case .search(let global):
             field.placeholderString = global
                 ? "find everywhere…"
@@ -640,6 +648,7 @@ final class PickerView: NSView {
             mode = model.mode
             field.stringValue = ""
             query = ""
+            stopChoosingKey(saying: nil)
         }
         matches = model.matches
         if all != model.items {
@@ -707,7 +716,7 @@ final class PickerView: NSView {
             return item.detail.isEmpty ? item.title : item.detail
         case .hit:
             return item.detail
-        case .command, .theme, .fontFamily:
+        case .command, .theme, .fontFamily, .cursorEffect:
             return item.title
         }
     }
@@ -715,7 +724,8 @@ final class PickerView: NSView {
     private static func isAppearance(_ kind: PickerModel.Item.Kind) -> Bool {
         switch kind {
         case .theme, .fontFamily: return true
-        case .running, .destination, .hit, .command: return false
+        // An effect has no still to show: it is a moment after the cursor jumps.
+        case .running, .destination, .hit, .command, .cursorEffect: return false
         }
     }
 
@@ -811,6 +821,7 @@ final class PickerView: NSView {
     /// the keyboard looks exactly like an overlay that will not accept input.
     func prepareForOpen() {
         closeActions()
+        stopChoosingKey(saying: nil)
         // Opened afresh, so the first highlight is news again.
         announced = nil
         guard !query.isEmpty else { return }
@@ -925,7 +936,7 @@ final class PickerView: NSView {
             // Neither group, and neither heading. A palette's rows never
             // reach here — `grouped` takes those — but a kind with nowhere
             // to go must still land somewhere rather than vanish.
-            case .hit, .command, .theme, .fontFamily: loose.append(item)
+            case .hit, .command, .theme, .fontFamily, .cursorEffect: loose.append(item)
             }
         }
         var rows: [Row] = loose.map(Row.item)
@@ -979,6 +990,13 @@ final class PickerView: NSView {
     }
 
     private func updateCounter() {
+        // What is being said about the keys comes first: while one is being chosen the field is not in use.
+        if let note = keyNote ?? fileNote {
+            counter.stringValue = note.text
+            counter.toolTip = note.detail
+            return
+        }
+        counter.toolTip = nil
         guard isSearching else {
             counter.stringValue = ""
             return
@@ -1004,6 +1022,11 @@ final class PickerView: NSView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        // ⌘↩ on a command's row: the next key pressed becomes its key (docs/atalhos.md).
+        if held == .command, [36, 76].contains(event.keyCode), case .palette(.root) = mode {
+            if case .command(let command)? = selectedItem?.kind { startChoosingKey(for: command) }
+            return true
+        }
         // Both halves of the toggle, and the panel's escape hatch, in one
         // place: the panel is a subview of this one, so a ⌘K it answered
         // itself would only ever be the closing half.
@@ -1041,6 +1064,110 @@ final class PickerView: NSView {
         default:
             return super.performKeyEquivalent(with: event)
         }
+    }
+
+    // MARK: - choosing a command's key
+
+    /// What the counter says about the keys instead of counting: `text` on the card, `detail` on hover.
+    private struct KeyNote {
+        let text: String
+        let detail: String?
+    }
+
+    /// The command whose key is being chosen (⌘↩ on its row). While it is, every key press comes here first
+    /// (`ShortcutsFile.recorder`), ⌘W and ⌘Z included, and none reaches the terminal or the menus.
+    private var choosing: Command?
+    /// A key that is another command's, waiting for ↩ to take it.
+    private var taking: Chord?
+    /// What was said about choosing: the question, why a key cannot be had, what was saved.
+    private var keyNote: KeyNote?
+
+    /// What reading `atalhos.json` found wrong, said over the palette's own list.
+    private var fileNote: KeyNote? {
+        guard case .palette(.root) = mode else { return nil }
+        let file = ShortcutsFile.shared
+        if let unreadable = file.unreadable { return KeyNote(text: unreadable, detail: file.url.path) }
+        let problems = file.current.problems
+        guard let first = problems.first else { return nil }
+        let more = problems.count > 1 ? " (and \(problems.count - 1) more)" : ""
+        return KeyNote(text: "atalhos.json: \(first)\(more)", detail: problems.joined(separator: "\n"))
+    }
+
+    private func startChoosingKey(for command: Command) {
+        closeActions()
+        choosing = command
+        taking = nil
+        ShortcutsFile.shared.recorder = { [weak self] event in self?.chooseKey(event) ?? false }
+        say("press the new key for “\(command.title)” · ⌫ its own · esc keeps it")
+    }
+
+    private func say(_ text: String) {
+        keyNote = KeyNote(text: text, detail: text)
+        updateCounter()
+    }
+
+    /// A key press while a command's key is being chosen: Esc gives up, ↩ takes a key from the command that has
+    /// it, ⌫ asks for the command's own key back, and any other is the key wanted.
+    private func chooseKey(_ event: NSEvent) -> Bool {
+        guard let command = choosing else { return false }
+        let bare = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+        if bare, event.keyCode == 53 {
+            stopChoosingKey(saying: nil)
+        } else if bare, [36, 76].contains(event.keyCode) {
+            if let taking { save(taking, for: command) }
+        } else if bare, event.keyCode == 51 {
+            consider(Shortcuts.defaultChord(command), for: command)
+        } else if let chord = Chord.meant(by: event).first {
+            consider(chord, for: command)
+        } else {
+            say("that key cannot be a command's · press another")
+        }
+        return true
+    }
+
+    private func consider(_ chord: Chord?, for command: Command) {
+        taking = nil
+        guard let chord else { return save(nil, for: command) }
+        if let why = Shortcuts.refusal(of: chord, for: command) {
+            say("\(chord.caps.joined()) \(why.said) · press another")
+            return
+        }
+        if let other = ShortcutsFile.shared.current.command(answering: chord), other != command {
+            taking = chord
+            say("\(chord.caps.joined()) is “\(other.title)”'s · ↩ takes it, and that one is left without · esc keeps both")
+            return
+        }
+        save(chord, for: command)
+    }
+
+    private func save(_ chord: Chord?, for command: Command) {
+        do {
+            try ShortcutsFile.shared.choose(chord, for: command)
+            stopChoosingKey(saying: chord.map { "“\(command.title)”: \($0.caps.joined())" }
+                ?? "“\(command.title)” has no key now")
+        } catch {
+            stopChoosingKey(saying: "atalhos.json was not written: \(error.localizedDescription)")
+        }
+    }
+
+    /// Back to the list. What is said stays until the next letter typed.
+    private func stopChoosingKey(saying: String?) {
+        if choosing != nil { ShortcutsFile.shared.recorder = nil }
+        choosing = nil
+        taking = nil
+        keyNote = saying.map { KeyNote(text: $0, detail: $0) }
+        updateCounter()
+    }
+
+    /// The keys in force changed: the rows show them, and the counter what the file said.
+    func shortcutsChanged() {
+        if case .palette(.root) = mode { table.reloadData() }
+        updateCounter()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        stopChoosingKey(saying: nil)
     }
 
     /// The last row handed outward.
@@ -1211,6 +1338,8 @@ final class PickerView: NSView {
 
 extension PickerView: NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
+        // What was said about a key is old news once a letter is typed.
+        keyNote = nil
         query = field.stringValue
         refilter(preservingSelection: false)
         onFilter?(query)
@@ -1590,6 +1719,7 @@ extension PickerView: NSTableViewDataSource, NSTableViewDelegate {
         case .command(let command): return commandCell(command, item, in: cell)
         case .theme(let name): return themeCell(name, item, in: cell)
         case .fontFamily(let name): return fontCell(name, item, in: cell)
+        case .cursorEffect: return effectCell(item, in: cell)
         case .hit: return hitCell(item, in: cell)
         case .running, .destination: break
         }
@@ -1825,8 +1955,10 @@ extension PickerView: NSTableViewDataSource, NSTableViewDelegate {
             title.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
 
-        guard !command.keys.isEmpty else { return cell }
-        let caps = KeyCapView.row(command.keys)
+        // The key in force: the app's own, or the one the person chose (`ShortcutsFile`).
+        let keys = ShortcutsFile.shared.current.chord(for: command)?.caps ?? []
+        guard !keys.isEmpty else { return cell }
+        let caps = KeyCapView.row(keys)
         cell.addSubview(caps)
         NSLayoutConstraint.activate([
             caps.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
@@ -1912,6 +2044,39 @@ extension PickerView: NSTableViewDataSource, NSTableViewDelegate {
             title.trailingAnchor.constraint(lessThanOrEqualTo: sample.leadingAnchor, constant: -12),
             sample.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -18),
             sample.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+
+    /// An effect for the cursor: its name, and what it looks like in words — it only shows when the cursor jumps.
+    private func effectCell(_ item: PickerModel.Item, in cell: NSView) -> NSView {
+        let font = NSFont.systemFont(ofSize: 13)
+        let title = NSTextField(labelWithString: item.title)
+        title.font = font
+        title.textColor = .labelColor
+        title.lineBreakMode = .byTruncatingTail
+        title.maximumNumberOfLines = 1
+        title.translatesAutoresizingMaskIntoConstraints = false
+        if let hit = litColumns[item.id], hit.column == .title {
+            title.attributedStringValue = Self.lit(item.title, marks: hit.marks, font: font)
+        }
+        cell.addSubview(title)
+
+        let detail = NSTextField(labelWithString: item.detail)
+        detail.font = .systemFont(ofSize: 12)
+        detail.textColor = .tertiaryLabelColor
+        detail.lineBreakMode = .byTruncatingTail
+        detail.maximumNumberOfLines = 1
+        detail.translatesAutoresizingMaskIntoConstraints = false
+        detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        cell.addSubview(detail)
+
+        NSLayoutConstraint.activate([
+            title.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 18),
+            title.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: detail.leadingAnchor, constant: -12),
+            detail.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -18),
+            detail.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
     }

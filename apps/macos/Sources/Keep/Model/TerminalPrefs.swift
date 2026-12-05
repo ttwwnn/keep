@@ -26,6 +26,8 @@ struct TerminalPrefs: Codable, Equatable {
     /// and it reaches libghostty the way the system's own does — as the
     /// scheme the app is in.
     var appearance: String?
+    /// One of `CursorEffect`'s names, drawn where the cursor jumps; nil for none, which is how Keep starts.
+    var cursorEffect: String?
 
     /// The appearance these ask the app to be in: nil for the system's.
     var nsAppearance: NSAppearance? {

@@ -33,5 +33,8 @@ export type GlyphName =
   | "fontSmaller"
   | "reset"
   | "undo"
+  | "back"
+  | "forward"
+  | "insertPath"
   | "bell"
   | "command";

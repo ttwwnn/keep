@@ -1,0 +1,38 @@
+{
+  "_": "O histórico de foco (voltar e avançar entre painéis, abas e workspaces, como num navegador), igual nos dois apps: FocusHistory.swift e focusHistory.ts rodam estes casos. Passos: [\"visita\", lugar] é o foco chegando a um lugar; [\"fecha\", lugar] tira o lugar do mundo (aba ou painel fechado); [\"volta\", esperado] e [\"avança\", esperado] pedem um passo, e o esperado é o lugar aonde se vai, ou null quando não há para onde ir (nada muda). O lugar mostrado é o da última visita ou do último passo dado. \"limite\" é quantos lugares o histórico guarda (100 nos apps).",
+  "casos": [
+    {
+      "nome": "volta e avança como num navegador",
+      "passos": [["visita", "a"], ["visita", "b"], ["visita", "c"], ["volta", "b"], ["volta", "a"], ["volta", null], ["avança", "b"], ["avança", "c"], ["avança", null]]
+    },
+    {
+      "nome": "uma visita depois de voltar corta o que vinha à frente",
+      "passos": [["visita", "a"], ["visita", "b"], ["visita", "c"], ["volta", "b"], ["visita", "d"], ["avança", null], ["volta", "b"], ["volta", "a"], ["avança", "b"], ["avança", "d"]]
+    },
+    {
+      "nome": "o lugar em que já se está não conta de novo",
+      "passos": [["visita", "a"], ["visita", "a"], ["visita", "b"], ["visita", "b"], ["volta", "a"], ["volta", null], ["avança", "b"]]
+    },
+    {
+      "nome": "o que fechou é pulado nos dois sentidos",
+      "passos": [["visita", "a"], ["visita", "b"], ["visita", "c"], ["fecha", "b"], ["volta", "a"], ["avança", "c"], ["fecha", "a"], ["volta", null]]
+    },
+    {
+      "nome": "voltar não cai no lugar em que já se está",
+      "passos": [["visita", "a"], ["visita", "b"], ["visita", "a"], ["fecha", "b"], ["volta", null], ["visita", "c"], ["volta", "a"]]
+    },
+    {
+      "nome": "sem histórico não há para onde ir",
+      "passos": [["volta", null], ["avança", null], ["visita", "a"], ["volta", null], ["avança", null]]
+    },
+    {
+      "nome": "passado o limite, o mais antigo sai",
+      "limite": 3,
+      "passos": [["visita", "a"], ["visita", "b"], ["visita", "c"], ["visita", "d"], ["volta", "c"], ["volta", "b"], ["volta", null], ["avança", "c"], ["avança", "d"]]
+    },
+    {
+      "nome": "voltar e visitar o mesmo lugar não corta o que vem à frente",
+      "passos": [["visita", "a"], ["visita", "b"], ["visita", "c"], ["volta", "b"], ["visita", "b"], ["avança", "c"]]
+    }
+  ]
+}

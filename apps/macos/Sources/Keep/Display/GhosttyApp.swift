@@ -1070,7 +1070,10 @@ final class GhosttyApp {
         // 13/10/2026: the conversation's text was too small), so that is
         // written first and a size Keep's zoom has chosen comes after it.
         let base = "font-size = \(String(format: "%g", configuredFontSize() * textBoost))"
-        let chosen = ([base] + prefs.configLines)
+        // The cursor's effect is a shader in a file of its own, beside this one, added to whatever shaders the
+        // person's config runs (`custom-shader` is a list); it takes effect in the open terminals too.
+        let effect = prefs.cursorEffect.flatMap(CursorEffect.init(rawValue:))?.configLines(writingInto: dir) ?? []
+        let chosen = ([base] + prefs.configLines + effect)
             .map { $0 + "\n" }
             .joined()
         let body = """

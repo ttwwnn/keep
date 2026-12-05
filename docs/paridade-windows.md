@@ -1009,3 +1009,51 @@ comum aos dois apps (`docs/ia.md`, "Sair do Claude").
 - [~] 0.3.139: um `/exit` por tentativa, e nenhum outro enquanto o último segue sem efeito na tela (recusa
   `exit-sem-efeito`, sem digitar); no Mac ele só vale quando o keepd não diz o processo do Claude. No Windows, onde o
   `/exit` é a saída de sempre, a regra é a mesma, no núcleo comum; não visto num Windows de verdade.
+
+## Navegação e teclado (0.3.141)
+
+Pedido de 05/12/2026, no estilo do Rex: voltar e avançar por onde o teclado esteve, inserir um caminho, trocar a tecla
+de um comando pela paleta (`docs/atalhos.md`) e os efeitos de cursor. No Mac, tudo, testado por `tools/atalhos-test.sh`
+(o modelo e os shaders, com sabotagens) e `tools/navegacao-app-test.sh` (o KeepDev). No Windows, feito sem um Windows:
+vitest, `tsc` e `cargo test` do app no Mac.
+
+- [~] Histórico de foco: Ctrl+Alt+[ e Ctrl+Alt+] (os ⌥⌘[ e ⌥⌘] do Mac) e "Voltar ao painel, aba ou workspace de antes"
+  e "Avançar…" na paleta, apagados quando não há para onde ir. Um histórico por janela, de até 100 lugares
+  (`focusHistory.ts`): cada mudança do workspace, da aba ou do painel em frente é uma visita (um `effect` em
+  `store.ts`); o passo vai ao lugar num `batch`, e a visita ao lugar em que já se está não conta, então voltar e
+  avançar não entram no histórico. O que fechou é pulado. Os casos comuns com o Mac (`focusHistory.cases.json`) rodam
+  no vitest; não visto no Windows de verdade.
+- [~] O AltGr escreve, em toda combinação da janela e da janela rápida: o Windows o manda como Ctrl+Alt, e a tecla que
+  com ele dá um caractere diferente do que o teclado tem nela (`navigator.keyboard`) é texto, não atalho
+  (`typedWithAltGr` em `keys.ts`). Por isso o Ctrl+Alt+[ ou ] não volta nem avança onde a tecla escreve com o AltGr: o ]
+  no alemão (~), os dois no espanhol e no italiano ([ e ]), o ] no ABNT2 (ª); ali o comando fica na paleta, ou numa
+  tecla escolhida, e a paleta recusa gravar uma tecla que o AltGr escreve. Fica atalho a tecla morta com o AltGr (o ~
+  dos teclados nórdicos), que o navegador não diz qual caractere compõe, e o Shift com o AltGr numa tecla que não é
+  letra (o teclado não diz o caractere com o Shift). Testado no vitest com os teclados alemão, espanhol e ABNT2 de
+  mentira; não visto no Windows de verdade.
+- [~] Inserir caminho: Ctrl+Shift+Alt+I (o ⌃⌘I do Mac) e "Inserir um caminho…" na paleta. Numa aba deste computador,
+  o seletor de arquivos do sistema, aberto na pasta da aba e com vários de uma vez, e os caminhos digitados como os de
+  arquivos soltos ali (`dropText`: PowerShell, cmd e WSL cada um do seu jeito). Numa aba de um host (`host:workspace`),
+  cujo disco o seletor daqui não vê, um campo pede o caminho de lá, começando pela pasta da aba, e ele é digitado
+  escapado para o shell POSIX, com um espaço depois. Só arquivos: o seletor do Windows não escolhe arquivo e pasta na
+  mesma janela. Testado no vitest (a decisão entre seletor e campo, o texto digitado); o seletor não foi visto.
+- [~] A tecla de cada comando, pela paleta e pelo `atalhos.json`: com a linha de um comando marcada, Ctrl+Enter (ou o
+  chip "Tecla" no canto) grava a próxima tecla apertada; Backspace volta ao padrão e Esc desiste; a tecla recusada diz o
+  motivo, e a de outro comando avisa antes, e Enter a passa, deixando o outro sem tecla. A linha mostra a tecla em
+  vigor, e os menus que citam a de um comando (dividir, colar imagem, nova janela) também. O `atalhos.json`
+  (`%APPDATA%\keep\`, ou `$XDG_CONFIG_HOME\keep\`) é lido ao abrir e, mudando, em até 2 s (`atalhos_read`, pelo carimbo,
+  como o `names.json`), e gravado inteiro num movimento (`atalhos_write`), com as outras entradas como estavam; a
+  entrada que não vale fica de fora com aviso na paleta, e um arquivo que não se lê não apaga nada. Os padrões e as
+  listas de recusa são os do `atalhos.cases.json`, que o app importa; as regras do terminal e da tecla Windows estão em
+  `atalhos.ts`. A tecla gravada vence, e o padrão de um comando com outra tecla (ou nenhuma) deixa de valer. A camada
+  do `config.lua` tem um lugar só para entrar (`luaLayer` em `atalhosStore.ts`), vazia enquanto o app não lê o
+  `config.lua`. Fora: a janela rápida (o atalho dela é global, escolhido nas Configurações), e dentro dela as teclas
+  trocadas não valem (lá só as do terminal). No Mac de desenvolvimento o app lê o `~/.config/keep/atalhos.json` do app
+  do Mac com as regras do Windows: as teclas com cmd que o Mac grava ficam de fora, com aviso. Testado no vitest (todos
+  os casos de leitura; as recusas, as aceitas e os desenhos do Windows; cada padrão, apertado, é o comando dele no
+  teclado do Windows e no do Mac; o arquivo, a precedência e a escolha na paleta) e no `cargo test` do app (a pasta e
+  a gravação); não visto no Windows de verdade.
+- [ ] Efeitos de cursor (Warp, Sweep, Comet, Blaze, Tapered, Rainbow, Gradient, Frozen): no Mac são shaders do Ghostty
+  (`custom-shader`); o xterm.js 6 com o addon WebGL não tem gancho de shader, nem para o cursor. Um efeito pediria uma
+  camada WebGL própria sobre cada terminal, seguindo o cursor pela API interna do xterm.js (`_core`), sem aproveitar os
+  shaders do Mac: não é pouco código. Não há "Efeito do cursor…" no Windows.
