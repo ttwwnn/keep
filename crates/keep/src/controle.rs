@@ -333,6 +333,8 @@ fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str)>) -> V
         })),
         "ia": ia.map(|(programa, estado)| json!({ "programa": programa, "estado": estado })),
         "codigoDeSaida": (t.exit_code != EXIT_UNKNOWN).then_some(t.exit_code),
+        // How many ends the shell announced: a new count is a command that ended, even with the code of the last.
+        "saidas": t.exits,
     })
 }
 
@@ -804,9 +806,21 @@ pub(crate) fn estado(e: &Value) -> Resposta {
         return Err(falha(USO, "uso", "uso: keep estado <texto> [--nivel …] | keep estado --limpar"));
     }
     let texto = keep_proto::clean_state_text(&texto);
+    // Another tab, named: from outside any tab (the functions of a config.lua, a script). Both or neither.
+    let dada = match (e.get("workspace").is_some(), e.get("aba").is_some()) {
+        (true, true) => Some(alvo(e)?),
+        (false, false) => None,
+        _ => return Err(falha(USO, "uso", "o estado de outra aba pede o workspace e a aba, os dois")),
+    };
+    let de_outra = dada.is_some();
     let pelo_socket = (|| {
-        let (_, lista, _) = listar()?;
-        let (ws, t) = minha_aba(&lista).ok_or_else(|| falha(ALVO, "fora-do-keep", "este processo não roda numa aba do Keep"))?;
+        let (ws, t) = match dada {
+            Some((ws, t)) => (ws, t.id),
+            None => {
+                let (_, lista, _) = listar()?;
+                minha_aba(&lista).ok_or_else(|| falha(ALVO, "fora-do-keep", "este processo não roda numa aba do Keep"))?
+            }
+        };
         match pergunta(ClientMsg::SetState { workspace: ws.clone(), tab: t, level: nivel, text: texto.clone() })? {
             Some(ServerMsg::Ok) => Ok(json!({ "ok": true, "workspace": ws, "aba": t, "nivel": nivel_nome(nivel), "texto": texto, "via": "keepd" })),
             Some(ServerMsg::Error(e)) => Err(falha(FALHA, "keepd", e)),
@@ -821,8 +835,8 @@ pub(crate) fn estado(e: &Value) -> Resposta {
     match pelo_socket {
         Ok(v) => Ok((v, 0)),
         // A program held to a folder is denied the socket, and one whose tab the process tree no longer leads
-        // to is not found by it: the terminal still reaches the daemon.
-        Err(f) if f.codigo == SEM_DAEMON || f.codigo == ALVO => match pelo_terminal(nivel, &texto) {
+        // to is not found by it: the terminal still reaches the daemon — its own tab's, never another's.
+        Err(f) if !de_outra && (f.codigo == SEM_DAEMON || f.codigo == ALVO) => match pelo_terminal(nivel, &texto) {
             Some(dispositivo) => Ok((json!({ "ok": true, "nivel": nivel_nome(nivel), "texto": texto, "via": "terminal", "terminal": dispositivo }), 0)),
             None => Err(f),
         },

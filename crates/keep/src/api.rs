@@ -129,10 +129,11 @@ fn aba_da_lista() -> Value {
                 "additionalProperties": false,
             },
             "codigoDeSaida": ou_nada("integer", "O último código de saída anunciado pelo shell (OSC 133;D)."),
+            "saidas": inteiro("Quantos fins de comando o shell anunciou: um número novo é um comando que acabou, mesmo com o código do anterior."),
         }),
         &[
             "workspace", "aba", "nome", "titulo", "painelDe", "flutua", "tamanho", "estado", "pasta", "comando",
-            "clientes", "estadoDaAba", "ia", "codigoDeSaida",
+            "clientes", "estadoDaAba", "ia", "codigoDeSaida", "saidas",
         ],
     )
 }
@@ -178,7 +179,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                 "abas": [{
                     "workspace": "keep", "aba": 1, "nome": "testes", "titulo": "zsh", "painelDe": null, "flutua": null,
                     "tamanho": { "colunas": 120, "linhas": 40 }, "estado": "idle", "pasta": "/Users/ana/keep",
-                    "comando": "zsh", "clientes": 1, "estadoDaAba": null, "ia": null, "codigoDeSaida": 0,
+                    "comando": "zsh", "clientes": 1, "estadoDaAba": null, "ia": null, "codigoDeSaida": 0, "saidas": 3,
                 }],
             }),
             notas: &["A linha de comando sem `--json` (`keep ls`) é a lista para gente, e sobe o daemon."],
@@ -452,11 +453,13 @@ pub(crate) fn metodos() -> Vec<Metodo> {
         },
         Metodo {
             nome: "estado",
-            resumo: "Rodado dentro de uma aba: diz o que ela está fazendo, mostrado na aba e na barra lateral.",
-            linha: "keep estado TEXTO... [--nivel parado|trabalhando|bloqueado|concluido] | keep estado --limpar",
+            resumo: "Rodado dentro de uma aba: diz o que ela está fazendo, mostrado na aba e na barra lateral. Com workspace e aba, o de outra.",
+            linha: "keep estado TEXTO... [--nivel parado|trabalhando|bloqueado|concluido] [--workspace W --aba A] | keep estado --limpar",
             posicoes: &["texto..."],
             entrada: objeto(
                 json!({
+                    "workspace": { "type": "string", "minLength": 1, "maxLength": NOME_MAX, "description": "Com `aba`, a aba a marcar, de fora dela (as funções de um config.lua, um script): o workspace." },
+                    "aba": alvo_aba("Com `workspace`, a aba a marcar: o número ou o nome. Os dois, ou nenhum."),
                     "texto": { "type": "string", "maxLength": 4096, "description": "O que a aba está fazendo (limpo de controles e cortado em 200 caracteres)." },
                     "nivel": { "type": "string", "enum": ["parado", "trabalhando", "bloqueado", "concluido", "concluído"], "default": "trabalhando", "description": "trabalhando e bloqueado valem enquanto um comando roda na aba; parado e concluido ficam até serem trocados ou limpos." },
                     "limpar": { "type": "boolean", "description": "Tira o estado (sem texto nem nível)." },
@@ -477,7 +480,10 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             ),
             pedido: json!({ "texto": "deploy em produção", "nivel": "bloqueado" }),
             resposta: json!({ "ok": true, "workspace": "keep", "aba": 2, "nivel": "bloqueado", "texto": "deploy em produção", "via": "keepd" }),
-            notas: &["Fora de uma aba do Keep, o erro é `fora-do-keep`."],
+            notas: &[
+                "Fora de uma aba do Keep, o erro é `fora-do-keep`.",
+                "Com `workspace` e `aba`, marca aquela aba, de onde for, só pelo socket (`keep estado 'falhou' --nivel bloqueado --workspace api --aba 2`); um sem o outro é erro de uso.",
+            ],
             faz: controle::estado,
             texto: nada,
         },
@@ -1161,6 +1167,10 @@ mod testes {
             linha("estado", &["deploy", "em", "produção", "--nivel", "Concluido"]),
             Ok(json!({ "texto": "deploy em produção", "nivel": "concluido" }))
         );
+        assert_eq!(
+            linha("estado", &["falhou", "--workspace", "api", "--aba", "servidor"]),
+            Ok(json!({ "texto": "falhou", "workspace": "api", "aba": "servidor" }))
+        );
         assert_eq!(linha("aba.renomear", &["w", "1", ""]), Ok(json!({ "workspace": "w", "aba": 1, "nome": "" })));
         assert_eq!(linha("aba.mover", &["w", "3", "--junto", "1", "--abaixo"]), Ok(json!({ "workspace": "w", "aba": 3, "junto": 1, "direcao": "abaixo" })));
         // What it does not take.
@@ -1199,6 +1209,12 @@ mod testes {
         assert_eq!((f.codigo, f.motivo), (USO, "uso"));
         let f = chamar_metodo("rodar", &json!({ "workspace": "w", "aba": 1, "comando": "ls", "como": "sh -c" })).err().unwrap();
         assert!(f.mensagem.contains("campo desconhecido como"), "{}", f.mensagem);
+        // Another tab's state names the tab whole: a workspace with no tab is never taken for the caller's own.
+        for meio in [json!({ "texto": "falhou", "workspace": "w" }), json!({ "texto": "falhou", "aba": 2 })] {
+            let f = chamar_metodo("estado", &meio).err().unwrap();
+            assert_eq!((f.codigo, f.motivo), (USO, "uso"), "{meio}");
+            assert!(f.mensagem.contains("os dois"), "{}", f.mensagem);
+        }
     }
 
     #[test]

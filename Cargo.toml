@@ -7,3 +7,8 @@ version = "0.0.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/ttwwnn/keep"
+
+# The Lua of a config.lua (docs/lua.md) is built optimized in every profile: its limits — 20 million instructions
+# well before the 5 s clock — assume the speed of a built VM, and one built for debugging is many times slower.
+[profile.dev.package.mlua-sys]
+opt-level = 3
