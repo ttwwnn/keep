@@ -57,6 +57,22 @@ struct PaneFloat: Hashable {
             mode: mode, x: UInt16(x.rounded()), y: UInt16(y.rounded()),
             w: UInt16(w.rounded()), h: UInt16(h.rounded()))
     }
+
+    /// The same, moved to where `rect` sits in a tab of `size` (top-left origin) and not sized: its size as kept, not
+    /// as a round trip through whole points would give it back.
+    func moved(to rect: CGRect, in size: CGSize) -> PaneFloat {
+        let at = Self.frame(rect, in: size, mode: mode)
+        let most = UInt16(Self.scale)
+        return PaneFloat(mode: mode, x: min(at.x, most - min(w, most)), y: min(at.y, most - min(h, most)), w: w, h: h)
+    }
+
+    /// `rect` in whole points, each edge to the nearest: `integral` rounds outward, and a pane moved by a fraction of
+    /// a point (a trackpad, a Retina screen) would grow by a point at every move.
+    static func whole(_ rect: CGRect) -> CGRect {
+        func near(_ v: CGFloat) -> CGFloat { (v + 0.5).rounded(.down) }
+        let left = near(rect.minX), bottom = near(rect.minY)
+        return CGRect(x: left, y: bottom, width: near(rect.maxX) - left, height: near(rect.maxY) - bottom)
+    }
 }
 
 /// What a tab shows: its split, and what floats over it.

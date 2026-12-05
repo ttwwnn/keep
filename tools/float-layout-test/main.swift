@@ -72,6 +72,22 @@ let f2 = PaneFloat.frame(CGRect(x: 900, y: -40, width: 400, height: 10), in: siz
 check(f2.x == 6_000 && f2.y == 0 && f2.w == 4_000 && f2.h == 1_000, "dragged out of the tab: kept inside, at least the least",
       "\(f2)")
 check(PaneFloat.frame(.zero, in: .zero, mode: .minimized) == PaneFloat(mode: .minimized), "no tab to measure: unset")
+
+// Dragged by a fraction of a point (a trackpad, a Retina screen): each edge to the nearest point, so a move keeps
+// the size to the point; `integral` would grow it by one at every move.
+let half = PaneFloat.whole(CGRect(x: 100.5, y: 50.5, width: 500, height: 250))
+check(half.size == CGSize(width: 500, height: 250), "moved by half a point, the size stays", "\(half)")
+check(PaneFloat.whole(CGRect(x: 10.4, y: 0, width: 100.2, height: 20)) == CGRect(x: 10, y: 0, width: 101, height: 20),
+      "sized: each edge to the nearest point")
+// Moved, not sized: where it went, and the size as the daemon keeps it — in a tab whose points do not divide into
+// ten-thousandths, where a round trip through whole points would not give it back.
+let odd = CGSize(width: 955, height: 708)
+let kept = PaneFloat(mode: .shown, x: 1_500, y: 1_200, w: 7_000, h: 7_200)
+let went = kept.rect(in: odd).offsetBy(dx: -90, dy: 70)
+let m1 = kept.moved(to: went, in: odd)
+check(m1 == PaneFloat(mode: .shown, x: 555, y: 2_189, w: 7_000, h: 7_200), "moved: where it went, the size as kept",
+      "\(m1)")
+check(PaneFloat.frame(went, in: odd, mode: .shown).w != 7_000, "where a round trip would not keep it")
 check(shown.with(.none) == resting && resting.with(.minimized) == away, "the mode changes, the frame stays")
 check(PaneFloat().isUnset && !shown.isUnset, "unset is no size")
 

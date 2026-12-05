@@ -238,7 +238,7 @@ final class FloatingPaneView: NSView {
                     next.size.height = min(max(least.height, origin.height + dy), bounds.maxY - origin.minY)
                 }
             }
-            self.frame = next.integral
+            self.frame = PaneFloat.whole(next)
             let done = event.type == .leftMouseUp
             self.onPlace?(self.frame, done)
             if done {
