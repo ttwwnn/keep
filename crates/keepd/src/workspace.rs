@@ -58,6 +58,10 @@ pub struct Workspace {
     next_id: AtomicU32,
     /// The hands that took it to put a tab in and have not let go (`Filling`).
     filling: AtomicU32,
+    /// Where the shell integration of its tabs is kept (`zsh.rs`); none, the
+    /// shells start bare.
+    #[cfg_attr(windows, allow(dead_code))]
+    integration: Option<std::path::PathBuf>,
 }
 
 /// A workspace taken to put a tab in (`Registry::get_or_create`). While it is
@@ -405,7 +409,14 @@ impl Workspace {
             tabs: Mutex::new(Vec::new()),
             next_id: AtomicU32::new(1),
             filling: AtomicU32::new(0),
+            integration: None,
         }
+    }
+
+    /// The same, starting the shells of its tabs with the integration kept in
+    /// `dir` (`Registry::with_integration`).
+    pub fn with_integration(self, integration: Option<std::path::PathBuf>) -> Self {
+        Self { integration, ..self }
     }
 
     /// Hold it as being filled until the `Filling` is let go.
@@ -436,6 +447,11 @@ impl Workspace {
         split_dir: u8,
     ) -> Result<(u32, Arc<Tab>)> {
         let mut cmd = shell_command();
+        // Its commands say how they ended (`zsh.rs`), for `keep esperar`.
+        #[cfg(unix)]
+        if let Some(dir) = &self.integration {
+            crate::zsh::with_integration(&mut cmd, dir);
+        }
         if let Some(dir) = cwd {
             cmd.cwd(dir);
         }

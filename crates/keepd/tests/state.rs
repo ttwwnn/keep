@@ -118,7 +118,10 @@ fn a_program_says_its_state_and_its_exit_through_the_terminal() {
     let path = start_daemon("mark");
     let id = new_tab(&path, "m");
     // `deploy`, base64: ZGVwbG95. Working while the command after it runs, gone once the prompt is back.
-    type_in(&path, "m", id, &common::line(r"printf '\033]7501;state=working:msg=ZGVwbG95\033\\'; sleep 3; printf '\033]133;D;7\007'"));
+    // The command ends with the code it announced: a zsh tab announces it again at its prompt (`zsh.rs`), the
+    // only other mark to be read.
+    type_in(&path, "m", id, &common::line(r"printf '\033]7501;state=working:msg=ZGVwbG95\033\\'; sleep 3; printf '\033]133;D;7\007'; (exit 7)"));
+    let announced = if std::env::var("SHELL").is_ok_and(|s| s.ends_with("/zsh")) { 2 } else { 1 };
     assert!(
         until(Duration::from_secs(10), || {
             let t = tab(&path, "m", id);
@@ -131,7 +134,7 @@ fn a_program_says_its_state_and_its_exit_through_the_terminal() {
     assert!(
         until(Duration::from_secs(10), || {
             let t = tab(&path, "m", id);
-            (t.exit_code, t.exits) == (7, 1)
+            (t.exit_code, t.exits) == (7, announced)
         }),
         "the exit code was never read"
     );

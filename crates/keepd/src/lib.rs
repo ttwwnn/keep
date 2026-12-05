@@ -10,6 +10,8 @@ pub mod registry;
 pub mod server;
 mod shellhook;
 pub mod workspace;
+#[cfg(unix)]
+mod zsh;
 pub mod tab;
 #[cfg(windows)]
 pub mod winproc;

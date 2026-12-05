@@ -14,7 +14,9 @@
 #   tools/controle-test.sh
 #
 # Nothing is mocked: a daemon of its own on a scratch socket, real shells
-# (/bin/sh). No app and no window: seconds. Your daemon is never touched.
+# (/bin/sh; then /bin/zsh, whose commands say how they ended through the
+# daemon's shell integration). No app and no window: seconds. Your daemon is
+# never touched.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -123,6 +125,28 @@ tab_field "['estado']" >/dev/null; sleep 2.2
 check "and gone once the prompt is back" "None" "$(tab_field "['estadoDaAba']")"
 check "outside a tab: 3" 3 "$(code env -u KEEP_WORKSPACE "$KEEP" estado nada)"
 check "a level nobody knows: 2" 2 "$(code "$KEEP" estado x --nivel talvez)"
+
+# The zsh of a tab says how each command ended by itself (the daemon's shell integration, crates/keepd/src/zsh.rs):
+# a daemon of zsh tabs, on a home of the script's own.
+if [ -x /bin/zsh ]; then
+    say "esperar, in a zsh tab: the code with no help from the command"
+    kill "$DAEMON_PID" 2>/dev/null; wait "$DAEMON_PID" 2>/dev/null
+    for _ in $(seq 50); do [ -S "$KEEP_SOCKET" ] || break; sleep 0.1; done
+    mkdir -p "$WORK/home"
+    printf "PS1='z%%%% '\n" >"$WORK/home/.zshrc"
+    SHELL=/bin/zsh HOME=$WORK/home ./target/debug/keepd >/dev/null 2>&1 &
+    DAEMON_PID=$!
+    for _ in $(seq 50); do [ -S "$KEEP_SOCKET" ] && break; sleep 0.1; done
+    "$KEEP" new z >/dev/null
+    "$KEEP" esperar z 1 --ate 'z%' --tempo 10 >/dev/null
+    "$KEEP" enviar z 1 --texto 'sleep 1; (exit 4)' --tecla enter
+    out=$("$KEEP" esperar z 1 --tempo 10 --json); status=$?
+    check "the code of a command that failed" "4" "$(field "$out" "j['codigo']")"
+    check "and esperar ends with 1" 1 "$status"
+    "$KEEP" enviar z 1 --texto 'sleep 1; true' --tecla enter
+    out=$("$KEEP" esperar z 1 --tempo 10 --json); status=$?
+    check "the code of one that did not" "0|0" "$(field "$out" "j['codigo']")|$status"
+fi
 
 say ""
 say "$PASSED passed, $FAILED failed"

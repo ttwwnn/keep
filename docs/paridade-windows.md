@@ -757,6 +757,13 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
   nesse caso o estado dela não chega. A sequência não foi feita lá porque o ConPTY só repassa uma OSC desconhecida
   conforme a versão dele, e não há um Windows para conferir; por isso o teste dela
   (`a_program_says_its_state_and_its_exit_through_the_terminal` em `crates/keepd/tests/state.rs`) é só do unix.
+- [~] O código de saída de cada comando no zsh (`crates/keepd/src/zsh.rs`, `integracao.zsh`; README, "Controle pela
+  linha de comando"): o daemon abre o zsh da aba com um `ZDOTDIR` dele que anuncia `OSC 133;D` a cada comando, e o
+  `keep esperar` passa a dizer o código sem ajuda do comando. Só do unix (macOS e Linux). Fica de fora no Windows: o
+  gancho de prompt do PowerShell (`powershell_hook` em `workspace.rs`) não anuncia o código. Não foi feito porque o
+  `$?` e o `$LASTEXITCODE` do PowerShell pedem cuidado (comando nativo ou cmdlet, Ctrl+C, linha vazia) e não há
+  PowerShell neste Mac nem um Windows para testar o prompt de toda aba; lá o `keep esperar` segue dizendo o fim do
+  comando sem o código.
 
 ## Desfazer o fechamento de aba e notificações (0.3.119)
 
