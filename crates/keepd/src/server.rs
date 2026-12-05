@@ -123,6 +123,12 @@ impl Server {
                 #[cfg(not(windows))]
                 Err(_) => continue,
             };
+            // This user's processes only, before a byte is read (`net::peer_is_owner`). A pipe on Windows is
+            // already closed to every other account by its security descriptor.
+            #[cfg(unix)]
+            if !keep_proto::net::peer_is_owner(&stream) {
+                continue;
+            }
             let registry = Arc::clone(&self.registry);
             std::thread::Builder::new()
                 .name("keepd-conn".into())

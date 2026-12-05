@@ -7,6 +7,8 @@ mod console;
 #[cfg(unix)]
 mod keeper;
 mod picker;
+#[cfg(unix)]
+mod remoto;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use keep_proto::{ClientMsg, ServerMsg, TAB_ANY, WorkspaceInfo};
+
+/// How to reach a daemon: a new connection each time it is called, to this computer's socket or, through ssh, to
+/// another computer's (`remoto`).
+type Conecta<'a> = &'a dyn Fn() -> std::io::Result<keep_proto::net::Stream>;
 
 fn main() {
     if let Err(e) = run() {
@@ -29,6 +35,7 @@ fn run() -> Result<()> {
         std::process::exit(keep_restauro::links::desvio(&args));
     }
     let socket = keep_proto::socket_path();
+    let local = || keep_proto::net::connect(&socket);
 
     match args.first().map(String::as_str) {
         None => {
@@ -38,16 +45,20 @@ fn run() -> Result<()> {
             // leaves the target in the working directory. Read it exactly
             // once: the read consumes the file.
             if let Some(target) = embedded_target() {
-                return enter(&socket, &target.workspace, target.tab, target.watching, target.options);
+                return enter(&local, &target.workspace, None, target.tab, target.watching, target.options);
             }
 
-            let workspaces = list(&socket)?;
+            let workspaces = list(&local)?;
             match picker::pick(&workspaces)? {
                 picker::Choice::Workspace(name) | picker::Choice::New(name) => {
-                    enter(&socket, &name, TAB_ANY, None, attach::Options::default())
+                    enter(&local, &name, None, TAB_ANY, None, attach::Options::default())
                 }
                 picker::Choice::Cancelled => Ok(()),
             }
+        }
+        // Another computer's list, made there (docs/remoto.md).
+        Some("ls" | "list") if args[1..].iter().any(|a| a == "--host" || a.starts_with("--host=")) => {
+            std::process::exit(ls_remoto(&args[1..]))
         }
         // In JSON, for a script: the daemon is asked, never started.
         Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(controle::ls_json()),
@@ -57,8 +68,14 @@ fn run() -> Result<()> {
         Some("estado") => std::process::exit(controle::estado(&args[1..])),
         Some("ls" | "list") => {
             ensure_daemon(&socket)?;
-            print_list(&list(&socket)?);
+            print_list(&list(&local)?);
             Ok(())
+        }
+        // Run by ssh on a server, for a client elsewhere: this computer's daemon on stdin and stdout (`remoto`). Typed
+        // in a terminal, it is a workspace by that name.
+        #[cfg(unix)]
+        Some("ponte") if !std::io::IsTerminal::is_terminal(&std::io::stdin()) => {
+            std::process::exit(remoto::ponte(&args[1..]))
         }
         Some("new") => {
             let name = args.get(1).context("usage: keep new <workspace>")?;
@@ -119,34 +136,89 @@ fn run() -> Result<()> {
             Ok(())
         }
         Some(name) => {
-            ensure_daemon(&socket)?;
             // `keep <session> --tab N` targets one tab; without it the daemon
             // picks the session's first live tab.
             let tab = match args.iter().position(|a| a == "--tab") {
                 Some(i) => args.get(i + 1).and_then(|v| v.parse().ok()).unwrap_or(TAB_ANY),
                 None => TAB_ANY,
             };
-            enter(&socket, name, tab, None, attach::Options::default())
+            // `<host>:<workspace>` is another computer's, unless this one has a workspace by exactly that name.
+            #[cfg(unix)]
+            if let Some((host, ws)) = remoto::alvo(name) {
+                if !list(&local).is_ok_and(|l| l.iter().any(|w| w.name == *name)) {
+                    return enter_remoto(host, ws, tab);
+                }
+            }
+            ensure_daemon(&socket)?;
+            enter(&local, name, None, tab, None, attach::Options::default())
         }
     }
 }
 
+/// `host` is the computer the workspace is on, when it is not this one.
 fn enter(
-    socket: &Path,
+    conecta: Conecta,
     name: &str,
+    host: Option<&str>,
     tab: u32,
     watching: Option<std::path::PathBuf>,
     options: attach::Options,
 ) -> Result<()> {
-    match attach::attach(socket, name, tab, watching, options)? {
-        attach::Outcome::Detached => {
-            println!("detached from {name}");
+    let shown = match host {
+        Some(host) => format!("{host}:{name}"),
+        None => name.to_string(),
+    };
+    match (attach::attach(conecta, name, tab, watching, options)?, host) {
+        (attach::Outcome::Detached, _) => {
+            println!("detached from {shown}");
         }
-        attach::Outcome::Ended => {
-            println!("{name} ended");
+        (attach::Outcome::Lost, Some(host)) => {
+            println!("a conexão com {host} caiu; keep {shown} volta a ele");
+        }
+        (attach::Outcome::Ended | attach::Outcome::Lost, _) => {
+            println!("{shown} ended");
         }
     }
     Ok(())
+}
+
+/// `keep <host>:<workspace>`: attach there, through ssh, starting that computer's daemon if it is not running; with
+/// no workspace, pick one of that computer's.
+#[cfg(unix)]
+fn enter_remoto(host: &str, ws: &str, tab: u32) -> Result<()> {
+    let conecta = || remoto::conecta(host, true);
+    let ws = if ws.is_empty() {
+        match picker::pick(&list(&conecta)?)? {
+            picker::Choice::Workspace(name) | picker::Choice::New(name) => name,
+            picker::Choice::Cancelled => return Ok(()),
+        }
+    } else {
+        ws.to_string()
+    };
+    enter(&conecta, &ws, Some(host), tab, None, attach::Options::default())
+}
+
+/// `keep ls --host H [--json]`: `keep ls` run on H, as it says it there.
+fn ls_remoto(args: &[String]) -> i32 {
+    #[cfg(unix)]
+    return match remoto::opcao_host(args) {
+        Some(Ok((host, resto))) => {
+            let json = resto.iter().any(|a| a == "--json");
+            let pedido: Vec<String> = std::iter::once("ls".to_string()).chain(resto).collect();
+            remoto::executa(&host, &pedido, json)
+        }
+        Some(Err(e)) => {
+            eprintln!("keep: {e}");
+            2
+        }
+        None => 2,
+    };
+    #[cfg(not(unix))]
+    {
+        let _ = args;
+        eprintln!("keep: o Keep de outro computador ainda não se alcança do Windows (docs/paridade-windows.md)");
+        2
+    }
 }
 
 /// The workspace list, asking for the fuller answer first.
@@ -154,18 +226,18 @@ fn enter(
 /// A daemon that predates `cwd` and `last_active` refuses the tag and closes,
 /// which arrives here as a read error rather than as a reply — so the retry
 /// needs a fresh connection, not another write on this one.
-fn list(socket: &Path) -> Result<Vec<WorkspaceInfo>> {
-    if let Ok(list) = ask(socket, ClientMsg::List4) {
+fn list(conecta: Conecta) -> Result<Vec<WorkspaceInfo>> {
+    if let Ok(list) = ask(conecta, ClientMsg::List4) {
         return Ok(list);
     }
-    if let Ok(list) = ask(socket, ClientMsg::List2) {
+    if let Ok(list) = ask(conecta, ClientMsg::List2) {
         return Ok(list);
     }
-    ask(socket, ClientMsg::List)
+    ask(conecta, ClientMsg::List)
 }
 
-fn ask(socket: &Path, question: ClientMsg) -> Result<Vec<WorkspaceInfo>> {
-    let mut sock = keep_proto::net::connect(socket.as_ref()).context("connect to daemon")?;
+fn ask(conecta: Conecta, question: ClientMsg) -> Result<Vec<WorkspaceInfo>> {
+    let mut sock = conecta().context("connect to daemon")?;
     question.write(&mut sock)?;
     match ServerMsg::read(&mut sock)? {
         Some(ServerMsg::Workspaces(list) | ServerMsg::Workspaces2(list) | ServerMsg::Workspaces4(_, list)) => Ok(list),
@@ -405,6 +477,14 @@ CONTROL (from a script or another program; never starts the daemon)
   W is a workspace, A a tab: its number (keep ls) or its name. All take --json.
   Exit codes: 0 done; 1 failed or out of time; 2 bad flag; 3 no such
   workspace/tab, or ambiguous; 4 the daemon is not running.
+
+ANOTHER COMPUTER (through ssh; docs/remoto.md)
+  keep <host>:<name>   attach to <name> on <host>, an ssh destination (user@host,
+                       or a Host of ~/.ssh/config), starting its daemon if needed
+  keep <host>:         pick a workspace on <host>
+  keep ls --host <host> [--json]
+                       list the workspaces of <host>, as keep ls says it there
+                       (exit 5: ssh did not get there, or found no keep there)
 
 IN A TAB
   ctrl-\\               detach, leaving everything running

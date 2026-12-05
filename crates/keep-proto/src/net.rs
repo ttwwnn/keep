@@ -36,6 +36,20 @@ pub fn connect(path: &std::path::Path) -> std::io::Result<Stream> {
     Ok(stream)
 }
 
+/// Whether the process at the other end of a connection the daemon accepted is its own user's — or root's, who
+/// reaches everything the daemon holds by other ways anyway. The socket is already closed to everyone else (0600, in
+/// a folder of the user's); this holds when that is not so — a socket made under a wider umask, a mode changed by
+/// hand — and it is what makes a login by ssh reach only the daemon of the user it logged in as (docs/remoto.md).
+#[cfg(unix)]
+pub fn peer_is_owner(stream: &Stream) -> bool {
+    peer_uid(stream).is_ok_and(|uid| accepts(uid, unsafe { libc::geteuid() }))
+}
+
+#[cfg(unix)]
+fn accepts(peer: libc::uid_t, owner: libc::uid_t) -> bool {
+    peer == owner || peer == 0
+}
+
 /// The uid of the process at the other end of a unix socket.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
@@ -78,6 +92,16 @@ mod tests {
         assert_eq!(peer_uid(&s).unwrap(), unsafe { libc::geteuid() });
         assert!(is_listening(&path));
         assert!(connect(&dir.join("none.sock")).is_err());
+        let (accepted, _) = _listener.accept().unwrap();
+        assert!(peer_is_owner(&accepted), "the daemon takes a client of its own user");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_daemon_takes_only_its_own_user_and_root() {
+        assert!(accepts(501, 501));
+        assert!(accepts(0, 501), "root reaches the daemon by other ways anyway");
+        assert!(!accepts(502, 501));
+        assert!(!accepts(501, 0), "root's daemon is root's alone");
     }
 }
