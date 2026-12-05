@@ -200,6 +200,9 @@ fn recria_abas(origem: &Retrato, lista: &daemon::Retrato, reg: &mut Registro, fa
     let mut novas: HashMap<(String, u32), u32> =
         reg.criadas.iter().map(|c| ((c.workspace.clone(), c.origem), c.aba)).collect();
     let mut feitas = 0;
+    // Os painéis que flutuavam voltam a flutuar depois que a aba inteira voltou: antes disso o painel que fica na
+    // divisão podia ainda não existir, e o keepd recusa deixar uma aba toda flutuando.
+    let mut flutuantes: Vec<(String, u32, crate::Flutuante)> = Vec::new();
     for a in ordem(origem) {
         let chave = (a.workspace.clone(), a.aba);
         if novas.contains_key(&chave) {
@@ -222,8 +225,16 @@ fn recria_abas(origem: &Retrato, lista: &daemon::Retrato, reg: &mut Registro, fa
                 reg.criadas.push(Criada { workspace: a.workspace.clone(), origem: a.aba, aba });
                 grava_registro(reg);
                 feitas += 1;
+                if let Some(f) = a.flutuante {
+                    flutuantes.push((a.workspace.clone(), aba, f));
+                }
             }
             Err(e) => falhas.push(format!("{}#{}: {e}", a.workspace, a.aba)),
+        }
+    }
+    for (ws, aba, f) in flutuantes {
+        if let Err(e) = crate::daemon::flutua(&ws, aba, f.para_o_keepd()) {
+            falhas.push(format!("{ws}#{aba}: o painel não voltou a flutuar ({e})"));
         }
     }
     feitas
@@ -451,7 +462,7 @@ mod testes {
     fn aba(ws: &str, n: u32, mae: u32) -> AbaGuardada {
         AbaGuardada {
             workspace: ws.into(), aba: n, cwd: "/".into(), split_of: mae, split_dir: if mae != 0 { 1 } else { 0 },
-            cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None,
+            flutuante: None, cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None,
         }
     }
 

@@ -48,6 +48,10 @@ const T_SET_STATE: u8 = 0x10;
 const T_CLOSE_LATER: u8 = 0x21;
 const T_REOPEN: u8 = 0x22;
 const T_END_CLOSED: u8 = 0x23;
+// Panes that float over their tab: the list that says so, and saying it
+// (`ClientMsg::SetFloat`). Numbered apart again, for the same reason.
+const T_LIST5: u8 = 0x31;
+const T_SET_FLOAT: u8 = 0x32;
 
 const T_WORKSPACES: u8 = 0x81;
 const T_ERROR: u8 = 0x84;
@@ -72,6 +76,8 @@ const T_WORKSPACES4: u8 = 0x9d;
 const T_REOPENED: u8 = 0xa1;
 /// The answer to [`T_END_CLOSED`]: how many held groups ended.
 const T_CLOSED_ENDED: u8 = 0xa2;
+/// The answer to [`T_LIST5`]: [`T_WORKSPACES4`] with each pane's float.
+const T_WORKSPACES5: u8 = 0xb1;
 
 // Blob frames carry their payload raw, with no length inside it — the frame
 // header already has one. They were renumbered when that redundant length was
@@ -105,6 +111,57 @@ pub const STATE_DONE: u8 = 4;
 pub const STATE_TEXT_MAX: usize = 200;
 /// [`TabInfo::exit_code`] when no exit has been announced.
 pub const EXIT_UNKNOWN: i32 = i32::MIN;
+
+/// How a pane sits ([`Float::mode`]): in its tab's split, floating over the
+/// tab, or floating and put away as a capsule at the tab's foot.
+pub const FLOAT_NONE: u8 = 0;
+pub const FLOAT_SHOWN: u8 = 1;
+pub const FLOAT_MINIMIZED: u8 = 2;
+/// The whole of a tab's width or height in a [`Float`]'s frame: the frame is
+/// a share of the tab, so it fits whatever window shows it.
+pub const FLOAT_SCALE: u16 = 10_000;
+/// The least a floating pane may be, in either direction, of the tab.
+pub const FLOAT_MIN: u16 = 1_000;
+
+/// A pane taken out of its tab's split to float over it, and where.
+///
+/// The pane keeps its place in the arrangement (`split_of`, `split_dir`): a
+/// client draws the split as if the floating panes had closed, and putting
+/// one back is putting it where it was. The frame is kept while the pane is
+/// in the split too, so floating it again finds it where it last floated.
+/// All zero is a pane that has never floated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Float {
+    pub mode: u8,
+    /// Left, top, width and height, in [`FLOAT_SCALE`]ths of the tab.
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+impl Float {
+    /// Where a pane floats the first time: most of the tab, a little in from
+    /// its top left, so the split behind it still shows at two edges.
+    pub const FIRST: Float = Float { mode: FLOAT_SHOWN, x: 1_500, y: 1_200, w: 7_000, h: 7_200 };
+
+    pub fn floats(&self) -> bool {
+        self.mode != FLOAT_NONE
+    }
+
+    /// The frame made to fit the tab: at least [`FLOAT_MIN`] each way and
+    /// wholly inside it. A mode nobody knows is no float. A frame never set
+    /// (no size) stays unset in the split and floats at [`Float::FIRST`].
+    pub fn fitted(self) -> Float {
+        let mode = if matches!(self.mode, FLOAT_SHOWN | FLOAT_MINIMIZED) { self.mode } else { FLOAT_NONE };
+        if self.w == 0 && self.h == 0 {
+            return if mode == FLOAT_NONE { Float::default() } else { Float { mode, ..Float::FIRST } };
+        }
+        let w = self.w.clamp(FLOAT_MIN, FLOAT_SCALE);
+        let h = self.h.clamp(FLOAT_MIN, FLOAT_SCALE);
+        Float { mode, x: self.x.min(FLOAT_SCALE - w), y: self.y.min(FLOAT_SCALE - h), w, h }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientMsg {
@@ -185,6 +242,14 @@ pub enum ClientMsg {
     /// every one of `workspace` when `tabs` is empty, and every one held when
     /// `workspace` is empty too. Answered with [`ServerMsg::ClosedEnded`].
     EndClosed { workspace: String, tabs: Vec<u32> },
+    /// [`ClientMsg::List4`] with each pane's [`Float`].
+    List5,
+    /// Float a pane over its tab, put it away as a capsule, move it, or put
+    /// it back in the split ([`FLOAT_NONE`]). Refused for the last pane of a
+    /// tab left in its split: something has to be under what floats.
+    /// Answered with [`ServerMsg::Ok`]. A daemon that predates it drops the
+    /// connection, the caller's cue that there is nothing to float with.
+    SetFloat { workspace: String, tab: u32, float: Float },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +296,9 @@ pub struct TabInfo {
     /// counts the announcements, so a waiter can tell a new one from the last.
     pub exit_code: i32,
     pub exits: u32,
+    /// Whether the pane floats over its tab, and where. Only travels on
+    /// [`T_WORKSPACES5`].
+    pub float: Float,
 }
 
 impl Default for TabInfo {
@@ -256,6 +324,7 @@ impl Default for TabInfo {
             // Zero would say "exited cleanly", which nobody said.
             exit_code: EXIT_UNKNOWN,
             exits: 0,
+            float: Float::default(),
         }
     }
 }
@@ -344,6 +413,8 @@ pub enum ServerMsg {
     Workspaces3(DaemonInfo, Vec<WorkspaceInfo>),
     /// The answer to [`ClientMsg::List4`].
     Workspaces4(DaemonInfo, Vec<WorkspaceInfo>),
+    /// The answer to [`ClientMsg::List5`].
+    Workspaces5(DaemonInfo, Vec<WorkspaceInfo>),
     /// Which tab the attach landed on. Sent before the repaint, because a
     /// client that asked for [`TAB_ANY`] does not know yet.
     Attached { tab: u32 },
@@ -475,6 +546,9 @@ fn write_workspaces(b: &mut Buf, list: &[WorkspaceInfo], level: u8) {
                 b.u32(t.exit_code as u32);
                 b.u32(t.exits);
             }
+            if level >= 5 {
+                write_float(b, &t.float);
+            }
         }
     }
 }
@@ -515,11 +589,26 @@ fn read_workspaces(c: &mut Cursor, level: u8) -> io::Result<Vec<WorkspaceInfo>> 
                 tab.exit_code = c.u32()? as i32;
                 tab.exits = c.u32()?;
             }
+            if level >= 5 {
+                tab.float = read_float(c)?;
+            }
             tabs.push(tab);
         }
         list.push(WorkspaceInfo { name, tabs });
     }
     Ok(list)
+}
+
+fn write_float(b: &mut Buf, f: &Float) {
+    b.u8(f.mode);
+    b.u16(f.x);
+    b.u16(f.y);
+    b.u16(f.w);
+    b.u16(f.h);
+}
+
+fn read_float(c: &mut Cursor) -> io::Result<Float> {
+    Ok(Float { mode: c.u8()?, x: c.u16()?, y: c.u16()?, w: c.u16()?, h: c.u16()? })
 }
 
 /// A list of tab ids: the count, then each.
@@ -691,6 +780,13 @@ impl ClientMsg {
                 write_ids(&mut b, tabs);
                 T_END_CLOSED
             }
+            ClientMsg::List5 => T_LIST5,
+            ClientMsg::SetFloat { workspace, tab, float } => {
+                b.str(workspace);
+                b.u32(*tab);
+                write_float(&mut b, float);
+                T_SET_FLOAT
+            }
         };
         write_frame(w, tag, &b.0)
     }
@@ -762,6 +858,8 @@ impl ClientMsg {
             T_CLOSE_LATER => ClientMsg::CloseLater { workspace: c.str()?, tabs: read_ids(&mut c)? },
             T_REOPEN => ClientMsg::Reopen,
             T_END_CLOSED => ClientMsg::EndClosed { workspace: c.str()?, tabs: read_ids(&mut c)? },
+            T_LIST5 => ClientMsg::List5,
+            T_SET_FLOAT => ClientMsg::SetFloat { workspace: c.str()?, tab: c.u32()?, float: read_float(&mut c)? },
             _ => return Err(bad("unknown client tag")),
         };
         Ok(Some(msg))
@@ -801,6 +899,12 @@ impl ServerMsg {
                 b.u64(daemon.started_ms);
                 write_workspaces(&mut b, list, 4);
                 T_WORKSPACES4
+            }
+            ServerMsg::Workspaces5(daemon, list) => {
+                b.u32(daemon.pid);
+                b.u64(daemon.started_ms);
+                write_workspaces(&mut b, list, 5);
+                T_WORKSPACES5
             }
             ServerMsg::Attached { tab } => {
                 b.u32(*tab);
@@ -877,6 +981,10 @@ impl ServerMsg {
             T_WORKSPACES4 => {
                 let daemon = DaemonInfo { pid: c.u32()?, started_ms: c.u64()? };
                 ServerMsg::Workspaces4(daemon, read_workspaces(&mut c, 4)?)
+            }
+            T_WORKSPACES5 => {
+                let daemon = DaemonInfo { pid: c.u32()?, started_ms: c.u64()? };
+                ServerMsg::Workspaces5(daemon, read_workspaces(&mut c, 5)?)
             }
             T_ATTACHED => ServerMsg::Attached { tab: c.u32()? },
             T_TAB_CREATED => ServerMsg::TabCreated { tab: c.u32()? },
@@ -1245,6 +1353,48 @@ mod tests {
             assert_eq!(tab.cwd, "");
             assert_eq!(tab.last_active, 0);
         }
+    }
+
+    /// The fifth list carries each pane's float, and the fourth leaves it out
+    /// rather than reading it short.
+    #[test]
+    fn workspaces5_carries_the_float() {
+        let float = Float { mode: FLOAT_MINIMIZED, x: 1200, y: 800, w: 6000, h: 5500 };
+        let tabs = vec![
+            TabInfo { id: 1, title: "zsh".into(), state: STATE_DONE, ..TabInfo::default() },
+            TabInfo { id: 2, split_of: 1, split_dir: SPLIT_RIGHT, float, ..TabInfo::default() },
+            TabInfo { id: 3, split_of: 2, split_dir: SPLIT_DOWN, ..TabInfo::default() },
+        ];
+        let list = vec![WorkspaceInfo { name: "w é".into(), tabs }];
+        roundtrip_server(ServerMsg::Workspaces5(DaemonInfo { pid: 3, started_ms: 4 }, list.clone()));
+        roundtrip_client(ClientMsg::List5);
+        roundtrip_client(ClientMsg::SetFloat { workspace: "w é".into(), tab: 2, float });
+        roundtrip_client(ClientMsg::SetFloat { workspace: "w".into(), tab: 9, float: Float::default() });
+
+        let mut buf = Vec::new();
+        ServerMsg::Workspaces4(DaemonInfo::default(), list).write(&mut buf).unwrap();
+        let Some(ServerMsg::Workspaces4(_, back)) = ServerMsg::read(&mut &buf[..]).unwrap() else { panic!() };
+        assert_eq!(back[0].tabs[1].float, Float::default(), "the fourth list does not say it");
+        assert_eq!(back[0].tabs[2].id, 3, "a short read would find this in the wrong place");
+        assert_eq!(back[0].tabs[0].state, STATE_DONE);
+    }
+
+    #[test]
+    fn a_float_is_fitted_to_its_tab() {
+        let f = |mode, x, y, w, h| Float { mode, x, y, w, h };
+        // Inside already: kept.
+        assert_eq!(f(FLOAT_SHOWN, 100, 200, 5000, 4000).fitted(), f(FLOAT_SHOWN, 100, 200, 5000, 4000));
+        // Too far right and down: pulled in, the size kept.
+        assert_eq!(f(FLOAT_SHOWN, 9000, 9500, 5000, 4000).fitted(), f(FLOAT_SHOWN, 5000, 6000, 5000, 4000));
+        // Too small, too big.
+        assert_eq!(f(FLOAT_MINIMIZED, 0, 0, 10, 60_000).fitted(), f(FLOAT_MINIMIZED, 0, 0, FLOAT_MIN, FLOAT_SCALE));
+        // A mode nobody knows is no float; a frame never set floats at the first place and stays unset in the split.
+        assert_eq!(f(9, 1, 1, 5000, 5000).fitted().mode, FLOAT_NONE);
+        assert_eq!(f(FLOAT_SHOWN, 0, 0, 0, 0).fitted(), Float::FIRST);
+        assert_eq!(f(FLOAT_MINIMIZED, 7, 7, 0, 0).fitted(), Float { mode: FLOAT_MINIMIZED, ..Float::FIRST });
+        assert_eq!(f(FLOAT_NONE, 7, 7, 0, 0).fitted(), Float::default());
+        assert_eq!(Float::FIRST.fitted(), Float::FIRST, "the first place fits");
+        assert!(f(FLOAT_MINIMIZED, 0, 0, 0, 0).floats() && !Float::default().floats());
     }
 
     #[test]

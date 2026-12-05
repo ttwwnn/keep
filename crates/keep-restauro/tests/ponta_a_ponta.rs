@@ -118,6 +118,9 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
     assert!(keep_ia::trocar::digita("A", conversa_aba, &mao, true).unwrap());
     assert!(tela_tem("A", conversa_aba, "FALSO claude", 15));
     let painel = keep_restauro::daemon::nova_aba("A", Some(&p("p2")), 120, 30, conversa_aba, 2).unwrap();
+    // O painel flutua sobre a aba, guardado na cápsula do canto.
+    let quadro = keep_proto::Float { mode: keep_proto::FLOAT_MINIMIZED, x: 2_500, y: 1_000, w: 6_000, h: 5_000 };
+    keep_restauro::daemon::flutua("A", painel, quadro).unwrap();
     let solta = daemon::nova_aba("B", Some(&p("p3")), 100, 25).unwrap();
     assert!(tela_tem("B", solta, "$", 15));
     std::fs::write(
@@ -141,6 +144,8 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
     assert_eq!(a.nome.as_deref(), Some("Minha conversa"));
     let pa = r1.abas.iter().find(|a| a.aba == painel).unwrap();
     assert_eq!((pa.split_of, pa.split_dir, pa.cwd.as_str()), (conversa_aba, 2, p("p2").as_str()));
+    assert_eq!(pa.flutuante.map(|f| f.para_o_keepd()), Some(quadro), "o retrato perdeu o painel flutuante");
+    assert_eq!(a.flutuante, None);
 
     // ---- o reinício: outro daemon, vazio
     let sock2 = raiz.join("k2.sock");
@@ -159,6 +164,8 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
     let mae = a_ws.iter().find(|a| a.info.split_of == 0).expect("a aba-mãe");
     let filho = a_ws.iter().find(|a| a.info.split_of != 0).expect("o painel");
     assert_eq!((filho.info.split_of, filho.info.split_dir), (mae.info.id, 2));
+    assert_eq!(filho.info.float, quadro, "o painel não voltou a flutuar");
+    assert_eq!(mae.info.float.mode, keep_proto::FLOAT_NONE);
     assert!(tela_tem("A", mae.info.id, "$", 15));
     assert_eq!(l.abas.iter().filter(|a| a.ws == "B").count(), 1);
     let nomes: serde_json::Value = serde_json::from_slice(&std::fs::read(app.join("names.json")).unwrap()).unwrap();

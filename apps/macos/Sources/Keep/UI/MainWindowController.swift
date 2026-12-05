@@ -303,6 +303,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             Trace.log("carry", "detach \(pane)")
             self.send(.detachPane(pane))
         }
+        container.onFloatPlace = { [weak self] id, pane, float in
+            Trace.log("float", "\(id)/\(pane) \(float)")
+            self?.send(.placeFloat(id, pane, float))
+        }
         tabStrip.onSelect = { [weak self] id in self?.send(.activateTab(id)) }
         tabStrip.onClose = { [weak self] id in self?.send(.closeTab(id)) }
         tabStrip.onRename = { [weak self] id, name in self?.renamed(id, to: name) }
@@ -384,6 +388,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         NSSound.beep()
     }
 
+    func refuse() {
+        NSSound.beep()
+    }
+
     func render(_ snapshot: SessionSnapshot) {
         // Tabs the daemon lost take their hosts with them.
         for id in container.hosts.keys where !snapshot.universe.contains(id) {
@@ -429,7 +437,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         } else {
             // Same tab: apply what changed around it.
             let host = container.host(for: active)
-            let rebuilt = host.apply(root: active.id.root, panes: active.panes)
+            let rebuilt = host.apply(
+                root: active.id.root, panes: active.panes, floats: active.floats, titles: active.floatTitles)
             host.setFocusedPane(active.focusedPane)
             // Re-assert the keyboard when the focus moved OR when the
             // arrangement was rebuilt: a rebuild severs the responder chain,
@@ -837,6 +846,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             send(.split(1))
         case .splitDown:
             send(.split(2))
+        case .toggleFloat:
+            send(.toggleFloat(nil))
+        case .minimizeFloat:
+            send(.toggleMinimizeFloat)
+        case .copyMode:
+            // The pane with the keyboard, by name: the closing palette may still be the responder.
+            guard let active = applied?.active,
+                  let surface = container.hosts[active.id]?.surface(for: active.focusedPane)
+            else { return }
+            surface.toggleCopyMode(nil)
         case .closePane:
             send(.closePane(nil))
         case .closeTab:
@@ -950,7 +969,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
         // 2. Arrangement and layout while still hidden (hidden views lay out
         //    fine; surface sizes flush on unhide).
-        incoming.apply(root: active.id.root, panes: active.panes)
+        incoming.apply(root: active.id.root, panes: active.panes, floats: active.floats, titles: active.floatTitles)
         incoming.setFocusedPane(active.focusedPane)
         incoming.frame = container.bounds
         incoming.layoutSubtreeIfNeeded()

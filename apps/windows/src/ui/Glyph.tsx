@@ -82,6 +82,27 @@ const SHAPES: Record<GlyphName, VNode> = {
       <path d="M5.2 5.2l3.6 3.6M8.8 5.2l-3.6 3.6" {...line} />
     </>
   ),
+  // A pane over the split: a smaller frame lifted off the big one.
+  float: (
+    <>
+      <rect x="1.5" y="4.5" width="9" height="7" rx="1.6" {...line} />
+      <rect x="5" y="2" width="7.5" height="6" rx="1.4" {...line} fill="var(--glyph-ground, transparent)" />
+    </>
+  ),
+  // A pane put away: a capsule at the frame's foot.
+  floatAway: (
+    <>
+      {frame()}
+      <rect x="6.2" y="8.6" width="4.6" height="1.8" rx="0.9" {...line} />
+    </>
+  ),
+  // The keyboard's cursor over text: a block and the lines it runs in.
+  copyMode: (
+    <>
+      <path d="M2 4h10M2 7h4M2 10h7" {...line} />
+      <rect x="7.2" y="5.6" width="2.6" height="2.8" rx="0.4" {...line} fill="currentColor" />
+    </>
+  ),
   newWindow: (
     <>
       {frame()}

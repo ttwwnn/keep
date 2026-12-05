@@ -28,6 +28,9 @@ export type CommandId =
   | "toggleVerticalTabs"
   | "splitRight"
   | "splitDown"
+  | "toggleFloat"
+  | "minimizeFloat"
+  | "copyMode"
   | "closePane"
   | "newWindow"
   | "settings"
@@ -75,6 +78,21 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: "toggleVerticalTabs", title: "Alternar abas verticais", group: "janela", icon: "verticalTabs", keys: [] },
   { id: "splitRight", title: "Dividir à direita", group: "janela", icon: "splitRight", keys: ["Ctrl", "Shift", "D"] },
   { id: "splitDown", title: "Dividir abaixo", group: "janela", icon: "splitDown", keys: ["Ctrl", "Shift", "E"] },
+  {
+    id: "toggleFloat",
+    title: "Flutuar este painel, ou devolvê-lo à divisão",
+    group: "janela",
+    icon: "float",
+    keys: ["Ctrl", "Alt", "Enter"],
+  },
+  {
+    id: "minimizeFloat",
+    title: "Guardar o painel flutuante, ou mostrá-lo de novo",
+    group: "janela",
+    icon: "floatAway",
+    keys: ["Ctrl", "Shift", "Alt", "M"],
+  },
+  { id: "copyMode", title: "Modo de cópia: selecionar pelo teclado", group: "janela", icon: "copyMode", keys: ["Ctrl", "Shift", "Alt", "C"] },
   // Nothing closes a pane or a tab from the keyboard (keys.ts): no chord to show.
   { id: "closePane", title: "Fechar este painel", group: "janela", icon: "closePane", keys: [], destructive: true },
   { id: "newWindow", title: "Nova janela", group: "janela", icon: "newWindow", keys: ["Ctrl", "Shift", "Alt", "N"] },

@@ -78,6 +78,9 @@ apps/macos/Sources/Keep/
 ├── Model/                        layers 4–5 — no AppKit import
 │   ├── Snapshots.swift           TabID, SidebarState, PaneState, PaneTree,
 │   │                              Intent, *Snapshot
+│   ├── PaneLayout.swift          PaneFloat, PaneLayout: the split without the
+│   │                              floating panes, by the daemon's rule
+│   ├── CopyMode.swift            the keyboard's copy mode, vim's keys (pure)
 │   ├── TabEntity.swift           layer 4: one per daemon root tab
 │   ├── WorkspaceEntity.swift     layer 5: tab order, active tab, status
 │   ├── Session.swift             layer-5 root: single writer, replaces Store
@@ -93,6 +96,8 @@ apps/macos/Sources/Keep/
     ├── KeepWindow.swift            chrome: unified toolbar, tint, sidebar toggle
     ├── TabStripView.swift          app-drawn tab bar, native look
     ├── TabContentContainer.swift   mounted tab hosts; exactly one visible
+    ├── FloatingPane.swift          a pane over its tab: bar, edges, capsules
+    ├── CopyModeOverlay.swift       copy mode's cursor, selection, indicator
     ├── SidebarHost.swift           flat sidebar host + backdrop + state applier
     └── WorkspaceSidebar.swift      SwiftUI workspace list (snapshot in, intent out)
 ```
@@ -220,6 +225,26 @@ rebuilds that shape from the daemon's records (each pane knows which pane it
 came from and in which direction), and the UI renders it as nested split
 views — one `NSSplitView` has one orientation, so a flat list would force the
 whole tab to share whichever direction came first.
+
+**Float a pane** (⌥⌘↩, and back; ⌥⌘M puts it away as a capsule):
+`dispatch(.toggleFloat)` → Session asks the daemon to keep the pane's float
+(`Daemon.setFloat`, `ClientMsg::SetFloat`) → reconcile → render. The pane
+keeps its place in the arrangement — its parent and its side — so that
+putting it back is putting it where it was, and the split is drawn as if it
+had closed, by the daemon's own rule for a closed pane (`PaneLayout`): the
+first pane split off it takes its place. What floats is drawn over the split
+(`FloatingPaneView`), at a share of the tab, so it fits whatever window shows
+it; one put away stays mounted and hidden — a hidden viewer does not vote on
+the size — with a capsule at the tab's foot. The daemon refuses to float the
+last pane in a split, and grounds a tab left with only floating panes.
+
+**Copy mode** (⇧⌘C) is the surface's alone, like a selection: the rows are
+read off libghostty (the screen's text cut into rows by cell width, or row by
+row when that does not match the terminal's count), `CopyMode` moves a cursor
+over them by vim's keys, the terminal is scrolled to the cursor
+(`scroll_to_row`), and `CopyModeOverlay` draws the cursor, the selection and
+the indicator over the live terminal. No key reaches the program while it is
+on; a click, the keyboard going elsewhere or the pane hiding leave it.
 
 **Return to the previous tab**: identical dispatch; every step is a cache hit.
 The host is still mounted, surfaces alive, Metal layers holding their last

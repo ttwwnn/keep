@@ -18,6 +18,12 @@ final class TabEntity {
     /// one of them is knowing the wrong amount.
     private(set) var busyTitles: [String] = []
     private(set) var panes: [PaneState] = []
+    /// The panes, root included, that float over the tab or kept the frame they last floated in.
+    private(set) var floats: [UInt32: PaneFloat] = [:]
+    /// What the floating panes are called, for their bar and their capsule.
+    private(set) var floatTitles: [UInt32: String] = [:]
+    /// What the split shows and what floats over it.
+    var layout: PaneLayout { PaneLayout(root: id.root, panes: panes, floats: floats) }
     private(set) var focusedPane: UInt32
     /// Where the tab is working, from the daemon. The root's, not a pane's:
     /// a tab is one place in the picker, and the root is the one that opened
@@ -65,8 +71,17 @@ final class TabEntity {
         // is shown.
         let newCommand = root.command
         let newSaid = ([root] + daemonPanes).compactMap(TabSaid.init).max { $0.urgency < $1.urgency }
+        var newFloats: [UInt32: PaneFloat] = [:]
+        var newFloatTitles: [UInt32: String] = [:]
+        for tab in [root] + daemonPanes where tab.float != PaneFloat() {
+            newFloats[tab.id] = tab.float
+            if tab.float.floats { newFloatTitles[tab.id] = tab.label }
+        }
         let changed = newTitle != title || newBusy != busy || newPanes != panes
             || newBusyTitles != busyTitles || newCwd != cwd || newCommand != command || newSaid != said
+            || newFloats != floats || newFloatTitles != floatTitles
+        floats = newFloats
+        floatTitles = newFloatTitles
         title = newTitle
         busy = newBusy
         busyTitles = newBusyTitles

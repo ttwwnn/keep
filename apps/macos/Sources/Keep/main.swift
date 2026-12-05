@@ -390,6 +390,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func toggleNotifications(_ sender: Any?) { Notifier.shared.isOn.toggle() }
     @objc func splitRight(_ sender: Any?) { send(.split(1)) }
     @objc func splitDown(_ sender: Any?) { send(.split(2)) }
+    @objc func toggleFloat(_ sender: Any?) { send(.toggleFloat(nil)) }
+    @objc func toggleMinimizeFloat(_ sender: Any?) { send(.toggleMinimizeFloat) }
     @objc func nextTab(_ sender: Any?) { send(.nextTab) }
     @objc func previousTab(_ sender: Any?) { send(.previousTab) }
     @objc func nextWorkspace(_ sender: Any?) { send(.nextWorkspace) }
@@ -518,6 +520,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             title: "Split Down", action: #selector(splitDown(_:)), keyEquivalent: "d")
         splitDownItem.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(splitDownItem)
+        // A pane taken out of the split to float over its tab, and back; put away as a capsule at the tab's foot.
+        let floatItem = NSMenuItem(
+            title: "Float Pane", action: #selector(toggleFloat(_:)), keyEquivalent: "\r")
+        floatItem.keyEquivalentModifierMask = [.command, .option]
+        fileMenu.addItem(floatItem)
+        let minimizeFloatItem = NSMenuItem(
+            title: "Minimize Floating Pane", action: #selector(toggleMinimizeFloat(_:)), keyEquivalent: "m")
+        minimizeFloatItem.keyEquivalentModifierMask = [.command, .option]
+        fileMenu.addItem(minimizeFloatItem)
         fileMenu.addItem(.separator())
         // No keys: closing is a click, never a chord. See `swallowUnwantedKeys`.
         fileMenu.addItem(
@@ -554,6 +565,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             withTitle: "Paste Image",
             action: #selector(TerminalSurfaceView.pasteImage(_:)), keyEquivalent: "v")
         pasteImage.keyEquivalentModifierMask = [.command, .shift]
+        // Selecting with the keyboard, vim's way, in the pane with the keyboard; only a terminal answers.
+        let copyModeItem = editMenu.addItem(
+            withTitle: "Copy Mode",
+            action: #selector(TerminalSurfaceView.toggleCopyMode(_:)), keyEquivalent: "c")
+        copyModeItem.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(.separator())
         editMenu.addItem(
             withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")

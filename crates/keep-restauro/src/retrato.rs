@@ -66,6 +66,7 @@ pub fn fotografar() -> Result<Retrato, String> {
             cwd: a.info.cwd.clone(),
             split_of: a.info.split_of,
             split_dir: a.info.split_dir,
+            flutuante: crate::Flutuante::do_keepd(&a.info.float),
             cols: a.info.cols,
             rows: a.info.rows,
             nome: nomes.get(&(a.ws.clone(), a.info.id)).cloned(),
@@ -148,8 +149,8 @@ mod testes {
 
     fn r(pid: u32, inicio: u64, n: usize) -> Retrato {
         let aba = |i: usize| AbaGuardada {
-            workspace: "W".into(), aba: i as u32 + 1, cwd: "/".into(), split_of: 0, split_dir: 0, cols: 80, rows: 24,
-            nome: None, ia: None, adormecida: false, nome_posto: None,
+            workspace: "W".into(), aba: i as u32 + 1, cwd: "/".into(), split_of: 0, split_dir: 0, flutuante: None,
+            cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None,
         };
         Retrato {
             versao: 1, gravado_ms: inicio, keepd: Keepd { pid, inicio_ms: inicio, socket_nasceu: None },

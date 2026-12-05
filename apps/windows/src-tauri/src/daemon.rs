@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use keep_proto::net::Stream;
 use keep_proto::{ClientMsg, PaneMove, SearchHit, ServerMsg, TabInfo, WorkspaceInfo};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Where the daemon listens: `KEEP_SOCKET` if set, else the user's own pipe
 /// (Windows) or socket (elsewhere).
@@ -203,6 +203,32 @@ pub struct Tab {
     pub state: u8,
     pub state_text: String,
     pub state_since: u64,
+    /// Whether the pane floats over its tab, and where (`keep_proto::Float`). In the split, from a daemon that
+    /// predates `List5`.
+    pub float: Float,
+}
+
+/// A pane floating over its tab: 0 in the split, 1 shown, 2 put away as a capsule at the tab's foot; and its frame,
+/// left, top, width and height in ten-thousandths of the tab.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Float {
+    pub mode: u8,
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+impl From<keep_proto::Float> for Float {
+    fn from(f: keep_proto::Float) -> Self {
+        Float { mode: f.mode, x: f.x, y: f.y, w: f.w, h: f.h }
+    }
+}
+
+impl From<Float> for keep_proto::Float {
+    fn from(f: Float) -> Self {
+        keep_proto::Float { mode: f.mode, x: f.x, y: f.y, w: f.w, h: f.h }
+    }
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -230,6 +256,7 @@ impl From<TabInfo> for Tab {
             state: t.state,
             state_text: t.state_text,
             state_since: t.state_since,
+            float: t.float.into(),
         }
     }
 }
@@ -240,10 +267,13 @@ impl From<WorkspaceInfo> for Workspace {
     }
 }
 
-/// The tabs, with the shell and the state of each. `List4` carries both; a
-/// daemon from before it — they outlive the apps, so one can be running still
-/// — closes the connection on it, and is asked the older questions.
+/// The tabs, with the shell, the state and the float of each. `List5` carries them all; a daemon from before it —
+/// they outlive the apps, so one can be running still — closes the connection on it, and is asked the older
+/// questions, `List4` first.
 pub fn list() -> Result<Vec<Workspace>> {
+    if let Ok(ServerMsg::Workspaces5(_, list)) = ask(ClientMsg::List5) {
+        return Ok(list.into_iter().map(Workspace::from).collect());
+    }
     let list = match ask(ClientMsg::List4) {
         Ok(ServerMsg::Workspaces4(_, list)) => list,
         Ok(ServerMsg::Error(e)) => bail!(e),
@@ -326,6 +356,21 @@ pub fn move_tab(workspace: &str, tab: u32, to: &str) -> Result<u32> {
         ServerMsg::TabCreated { tab } => Ok(tab),
         ServerMsg::Error(e) => bail!(e),
         other => bail!("resposta inesperada: {other:?}"),
+    }
+}
+
+/// Float a pane over its tab, put it away, move it or put it back in the split (`ClientMsg::SetFloat`). False when
+/// the daemon predates floating panes: it hangs up on the message and nothing changed. The daemon's refusal (the
+/// last pane of a split never floats) is an error.
+pub fn set_float(workspace: &str, tab: u32, float: Float) -> Result<bool> {
+    let mut sock = Stream::connect(address()).context("conectar ao keepd")?;
+    sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    ClientMsg::SetFloat { workspace: workspace.into(), tab, float: float.into() }.write(&mut sock)?;
+    match ServerMsg::read(&mut sock) {
+        Ok(Some(ServerMsg::Ok)) => Ok(true),
+        Ok(Some(ServerMsg::Error(e))) => bail!(e),
+        Ok(Some(other)) => bail!("resposta inesperada: {other:?}"),
+        Ok(None) | Err(_) => Ok(false),
     }
 }
 

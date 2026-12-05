@@ -114,6 +114,7 @@ impl Registry {
                             state_since,
                             exit_code,
                             exits,
+                            float: t.float,
                         }
                     })
                     .collect(),

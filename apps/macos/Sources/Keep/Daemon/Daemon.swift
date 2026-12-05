@@ -40,6 +40,9 @@ enum Daemon {
         var state: UInt8 = 0
         var stateText: String = ""
         var stateSince: Date?
+        /// Whether the pane floats over its tab, and where (`keep_proto::Float`). From a daemon too old to say,
+        /// in the split.
+        var float = PaneFloat()
 
         /// Shells retitle constantly and usually with the host and path,
         /// which says nothing useful in a list of tabs from one machine.
@@ -133,6 +136,9 @@ enum Daemon {
     private static let tagEndClosed: UInt8 = 0x23
     private static let tagReopened: UInt8 = 0xa1
     private static let tagClosedEnded: UInt8 = 0xa2
+    private static let tagList5: UInt8 = 0x31
+    private static let tagSetFloat: UInt8 = 0x32
+    private static let tagSessions5: UInt8 = 0xb1
 
     /// How long the daemon holds a closed tab for ⇧⌘T, out of sight and still running (`CLOSED_HOLD` in keepd).
     /// `KEEP_REABRIR_S` shortens it for the tests, in the daemon and here alike.
@@ -212,8 +218,8 @@ enum Daemon {
     /// again for the rest of its life.
     static func list() throws -> [Workspace] {
         let born = startedAt
-        // The fourth first, with each tab's state; the same refusal rule.
-        for level in [4, 3] where !refused(level, born) {
+        // The fifth first, with each pane's float; then the fourth, with each tab's state; the same refusal rule.
+        for level in [5, 4, 3] where !refused(level, born) {
             do {
                 let (info, listing) = try askForList(level: level)
                 remember(info)
@@ -277,14 +283,14 @@ enum Daemon {
         infoLock.unlock()
     }
 
-    /// The third or the fourth question: the daemon's identity, then the list.
+    /// The third, the fourth or the fifth question: the daemon's identity, then the list.
     private static func askForList(level: Int) throws -> (Info, [Workspace]) {
         let sock = try connect()
         defer { close(sock) }
-        try send(sock, tag: level == 4 ? tagList4 : tagList3, payload: Data())
+        try send(sock, tag: level == 5 ? tagList5 : level == 4 ? tagList4 : tagList3, payload: Data())
         let (tag, payload) = try recv(sock)
         switch tag {
-        case tagSessions3 where level == 3, tagSessions4 where level == 4:
+        case tagSessions3 where level == 3, tagSessions4 where level == 4, tagSessions5 where level == 5:
             var r = Reader(payload)
             let info = Info(pid: try r.u32(), startedMs: try r.u64())
             return (info, try decodeWorkspaces(&r, level: level))
@@ -471,6 +477,29 @@ enum Daemon {
         guard let (tag, payload) = try? recv(sock) else { return 0 }
         var r = Reader(payload)
         return tag == tagClosedEnded ? Int(try r.u32()) : 0
+    }
+
+    /// Float a pane over its tab, put it away as a capsule, move it, or put it back in the split
+    /// (`ClientMsg::SetFloat`). False when the daemon predates floating panes: it hangs up on the message and
+    /// nothing changed. Throws the daemon's refusal — the last pane of a tab left in its split never floats.
+    static func setFloat(_ float: PaneFloat, of tab: UInt32, in workspace: String) throws -> Bool {
+        let sock = try connect()
+        defer { close(sock) }
+        var w = Writer()
+        w.string(workspace)
+        w.u32(tab)
+        w.u8(float.mode.rawValue)
+        w.u16(float.x)
+        w.u16(float.y)
+        w.u16(float.w)
+        w.u16(float.h)
+        try send(sock, tag: tagSetFloat, payload: w.data)
+        guard let (tag, payload) = try? recv(sock) else { return false }
+        if tag == tagError {
+            var r = Reader(payload)
+            throw Failure.protocolError(try r.string())
+        }
+        return true
     }
 
     /// Where one pane should end up.
@@ -765,6 +794,10 @@ enum Daemon {
                     // The exit code and how many were announced: `keep esperar`'s, not the app's.
                     _ = try r.u32()
                     _ = try r.u32()
+                }
+                if level >= 5 {
+                    let mode = PaneFloat.Mode(rawValue: try r.u8()) ?? .none
+                    tab.float = PaneFloat(mode: mode, x: try r.u16(), y: try r.u16(), w: try r.u16(), h: try r.u16())
                 }
                 tabs.append(tab)
             }

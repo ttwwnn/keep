@@ -179,6 +179,20 @@ fn handle(stream: Stream, registry: Arc<Registry>) -> Result<()> {
             ServerMsg::Workspaces4(registry.daemon(), registry.list()).write(&mut writer)?;
             Ok(())
         }
+        ClientMsg::List5 => {
+            registry.reap();
+            ServerMsg::Workspaces5(registry.daemon(), registry.list()).write(&mut writer)?;
+            Ok(())
+        }
+        ClientMsg::SetFloat { workspace, tab, float } => {
+            let reply = match registry.get(&workspace).map(|w| w.set_float(tab, float)) {
+                Some(Ok(())) => ServerMsg::Ok,
+                Some(Err(e)) => ServerMsg::Error(e.to_string()),
+                None => ServerMsg::Error(format!("no such workspace: {workspace}")),
+            };
+            reply.write(&mut writer)?;
+            Ok(())
+        }
         ClientMsg::SetState { workspace, tab, level, text } => {
             let reply = match registry.get(&workspace).and_then(|w| w.tab(tab)) {
                 Some(t) if !t.is_finished() => {

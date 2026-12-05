@@ -823,3 +823,34 @@ instalar` e `ver`, `enviar` e `esperar` com `--host` (`docs/remoto.md`). Feito n
 
 - [ ] Tudo isso no cliente do Windows, pelos motivos da fatia 1 (o túnel e a conexão compartilhada); lá `keep host`
   segue sendo o nome de um workspace, e os comandos com `--host` dizem que o Windows ainda não alcança outro computador.
+
+## Modo de cópia e painéis flutuantes (0.3.124)
+
+Pedido de 04/12/2026, no estilo do Rex. O núcleo é o mesmo nos dois apps: o keepd guarda, por painel, se ele flutua
+sobre a aba, onde (frações da aba, `keep_proto::Float`) e se está guardado na cápsula (`ClientMsg::SetFloat`, lido
+pela `List5`), sem mexer no lugar dele na divisão; a regra da divisão sem os flutuantes é a do próprio keepd ao fechar
+um painel (`rehome`), e nenhuma aba flutua inteira (`ground`). O estado vai junto ao mover a aba, ao fechar e reabrir
+(⇧⌘T) e na restauração depois de reiniciar (`AbaGuardada::flutuante`). O modelo do modo de cópia é o mesmo nos dois
+(`CopyMode.swift` e `copyMode.ts`), conferido pelos mesmos casos (`apps/windows/src/copyMode.cases.json`). Feito no
+Windows sem um Windows: vitest, `tsc` e `cargo check` do app no Mac.
+
+- [~] Painel flutuante: Ctrl+Alt+Enter (o ⌥⌘↩ do Mac) e "Flutuar este painel, ou devolvê-lo à divisão" na paleta
+  (`toggleFloat` em `store.ts`); a camada sobre a aba com a barra (título na fonte do terminal, guardar, voltar à
+  divisão) e as bordas e cantos para redimensionar (`FloatingPane` em `ui/TerminalArea.tsx`, arrasto por `trackDrag`);
+  onde é solto vai ao keepd como fração da aba (`floatFrame` em `layout.ts`). A divisão sem os flutuantes é
+  `grounded` em `layout.ts`, o `PaneLayout` do Mac. Testado no vitest (`floatLayout.test.ts`, com sabotagem); não
+  visto no Windows de verdade.
+- [~] Guardar o painel flutuante: Ctrl+Shift+Alt+M (o ⌥⌘M do Mac; Ctrl+Alt+M daria um caractere com o AltGr de alguns
+  teclados, como o µ do alemão) e "Guardar o painel flutuante, ou mostrá-lo de novo" na paleta; a cápsula no canto
+  inferior direito da aba o mostra de novo (`Capsules`). Guardado, o painel segue montado no tamanho dele, fora de
+  vista, como uma aba fora de vista. Não visto no Windows de verdade.
+- [~] Modo de cópia: Ctrl+Shift+Alt+C (o ⇧⌘C do Mac; Ctrl+Shift+C já é copiar) e "Modo de cópia" na paleta. As linhas
+  vêm do buffer do xterm.js (`readRows` em `copyModeView.ts`: a linha só ASCII inteira, a outra célula por célula, onde
+  moram as larguras), a seleção e o cursor são desenhados por cima do terminal vivo, e o terminal rola até o cursor
+  (`scrollToLine`). Ctrl com letra é do modo enquanto ele está ligado (Ctrl+V é o bloco, Ctrl+F a página), e as outras
+  combinações seguem da janela. Testado no vitest (`copyMode.test.ts`, os casos comuns com o Mac, três sabotagens
+  vistas cair); a tecla e o desenho na WebView2 não foram vistos.
+- Limites, nos dois apps: a busca do modo de cópia acha o texto dentro de uma linha da tela (não através de uma
+  quebra); com saída chegando enquanto o modo está ligado, o desenho pode deslizar em relação ao texto (o texto copiado
+  é o das linhas lidas ao entrar); o keepd de antes da 0.3.124 não guarda painéis flutuantes, e o app avisa que o
+  flutuante só vale depois de o computador reiniciar.

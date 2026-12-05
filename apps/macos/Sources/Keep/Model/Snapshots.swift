@@ -573,6 +573,14 @@ enum Intent {
     /// Every tab of a workspace leaves memory now, the general one and those under it, after a yes.
     case sleepWorkspace(String)
     case split(UInt8)                 // protocol values: 1 = right, 2 = down
+    /// ⌥⌘↩: take a pane out of the split to float over its tab, or put a floating one back where it was. nil is
+    /// the focused pane.
+    case toggleFloat(UInt32?)
+    /// ⌥⌘M: put the floating pane away as a capsule at the tab's foot, or show the one put away again
+    /// (`PaneLayout.minimizeTarget`).
+    case toggleMinimizeFloat
+    /// A floating pane moved, resized, or shown again from its capsule: its new float, as the daemon keeps it.
+    case placeFloat(TabID, UInt32, PaneFloat)
     /// A surface took the keyboard. The tab travels with it: rebuilding an
     /// arrangement makes AppKit reassign the first responder, and a surface
     /// belonging to a hidden tab can pick it up — a report with no tab on it
@@ -656,6 +664,9 @@ enum Command: Hashable, CaseIterable {
     case toggleVerticalTabs
     case splitRight
     case splitDown
+    case toggleFloat
+    case minimizeFloat
+    case copyMode
     case closePane
     case newWindow
 
@@ -680,7 +691,7 @@ enum Command: Hashable, CaseIterable {
     /// finds the theme commands without their titles having to say it.
     var group: String {
         switch self {
-        case .toggleSidebar, .toggleVerticalTabs, .splitRight, .splitDown,
+        case .toggleSidebar, .toggleVerticalTabs, .splitRight, .splitDown, .toggleFloat, .minimizeFloat, .copyMode,
              .closePane, .newWindow, .toggleNotifications:
             return "window"
         case .newTab, .newWorkspace, .closeTab, .reopenClosedTab, .removeWorkspace, .killWorkspace:
@@ -697,6 +708,9 @@ enum Command: Hashable, CaseIterable {
         case .toggleVerticalTabs: return "Toggle vertical tabs"
         case .splitRight: return "Split right"
         case .splitDown: return "Split down"
+        case .toggleFloat: return "Float this pane, or put it back in the split"
+        case .minimizeFloat: return "Put the floating pane away, or show it again"
+        case .copyMode: return "Copy mode: select with the keyboard"
         case .closePane: return "Close this pane"
         case .newWindow: return "New window"
         case .newTab: return "New tab"
@@ -721,6 +735,9 @@ enum Command: Hashable, CaseIterable {
         case .toggleVerticalTabs: return "list.bullet.rectangle"
         case .splitRight: return "rectangle.split.2x1"
         case .splitDown: return "rectangle.split.1x2"
+        case .toggleFloat: return "rectangle.on.rectangle"
+        case .minimizeFloat: return "rectangle.bottomhalf.inset.filled"
+        case .copyMode: return "text.cursor"
         case .closePane: return "xmark.rectangle"
         case .newWindow: return "macwindow.badge.plus"
         case .newTab: return "plus.rectangle"
@@ -745,6 +762,9 @@ enum Command: Hashable, CaseIterable {
         case .toggleSidebar: return ["⌘", "B"]
         case .splitRight: return ["⌘", "D"]
         case .splitDown: return ["⇧", "⌘", "D"]
+        case .toggleFloat: return ["⌥", "⌘", "↩"]
+        case .minimizeFloat: return ["⌥", "⌘", "M"]
+        case .copyMode: return ["⇧", "⌘", "C"]
         case .closePane: return ["⌘", "W"]
         case .closeTab: return ["⇧", "⌘", "W"]
         case .reopenClosedTab: return ["⇧", "⌘", "T"]
@@ -1025,6 +1045,12 @@ struct SessionSnapshot: Hashable {
         let title: String               // window title
         let panes: [PaneState]          // beyond the root, daemon order
         let focusedPane: UInt32         // daemon tab id holding the keyboard
+        /// The panes that float or kept a frame from floating, root included (`PaneLayout`).
+        var floats: [UInt32: PaneFloat] = [:]
+        /// What the floating panes are called, for their bar and their capsule.
+        var floatTitles: [UInt32: String] = [:]
+        /// What the split shows and what floats over it.
+        var layout: PaneLayout { PaneLayout(root: id.root, panes: panes, floats: floats) }
         /// The bar under the conversation, when Claude Code runs in it.
         var status: ClaudeStatus? = nil
     }
