@@ -564,36 +564,105 @@ struct Remotos {
     /// The hosts the last question did not reach.
     fora: HashSet<String>,
     perguntando: HashSet<String>,
+    /// When each host that does not answer is asked again, and how long it waited last (`pausa`).
+    proxima: HashMap<String, (Instant, Duration)>,
+    /// The hosts that do not answer because they cannot sign in (`keep host testar`: a password, or a host key).
+    sem_entrar: HashSet<String>,
+    /// The hosts whose password was just linked (`religar`): asked again at once, and why it fails asked again too.
+    religar: HashSet<String>,
+    /// The hosts to ask the person a password for (`take_password_asks`).
+    pedidos: Vec<PasswordAsk>,
 }
 
 static REMOTOS: LazyLock<Mutex<Remotos>> = LazyLock::new(Mutex::default);
 
-/// Ask each named host for its listing, each on a thread of its own and one question per host at a time. A host that
-/// does not answer keeps its last listing and is marked unreachable.
+/// A named host whose server takes only a password, and the Keep has none for it or the one linked was refused
+/// (docs/remoto.md): the page asks the person for it, on the passwords card.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PasswordAsk {
+    pub host: String,
+    /// The password of the Keep's linked to the host, when one is.
+    pub linked: Option<String>,
+}
+
+/// How long a host that did not answer waits before it is asked again: from 5 s, doubling to a minute; ten minutes
+/// when it cannot sign in, for each look is then a failed login there — servers shut out an address that keeps
+/// failing (fail2ban; OpenSSH's own PerSourcePenalties, since 9.8, after about three in a row), the person's own ssh
+/// with it. A password linked asks at once (`religar`). The macOS app's `Daemon.pause`.
+fn pausa(ultima: Option<Duration>, sem_entrar: bool) -> Duration {
+    if sem_entrar {
+        return Duration::from_secs(600);
+    }
+    ultima.map_or(Duration::from_secs(5), |u| (u * 2).min(Duration::from_secs(60)))
+}
+
+/// Ask each named host for its listing, each on a thread of its own and one question per host at a time, a host that
+/// does not answer only once its wait is over (`pausa`). It keeps its last listing and is marked unreachable; why, the
+/// core is asked as it stops answering, and a server that takes only a password is a question for the person.
 fn refresh_remote() {
     let nomes = host_names();
+    let agora = Instant::now();
     let Ok(mut r) = REMOTOS.lock() else { return };
     r.listas.retain(|h, _| nomes.contains(h));
     r.fora.retain(|h| nomes.contains(h));
-    let devidos: Vec<String> = nomes.into_iter().filter(|h| !r.perguntando.contains(h)).collect();
+    let devidos: Vec<String> = nomes
+        .into_iter()
+        .filter(|h| !r.perguntando.contains(h) && r.proxima.get(h).is_none_or(|(quando, _)| *quando <= agora))
+        .collect();
     r.perguntando.extend(devidos.iter().cloned());
     drop(r);
     for host in devidos {
         std::thread::spawn(move || {
             let lista = list_host(&host);
-            if let Ok(mut r) = REMOTOS.lock() {
-                match lista {
-                    Ok(lista) => {
-                        r.listas.insert(host.clone(), lista);
-                        r.fora.remove(&host);
-                    }
-                    Err(_) => {
-                        r.fora.insert(host.clone());
-                    }
+            let falhou = lista.is_err();
+            let Ok(mut r) = REMOTOS.lock() else { return };
+            let parou = falhou && (!r.fora.contains(&host) || r.religar.contains(&host));
+            r.religar.remove(&host);
+            match lista {
+                Ok(lista) => {
+                    r.listas.insert(host.clone(), lista);
+                    r.fora.remove(&host);
+                    r.proxima.remove(&host);
+                    r.sem_entrar.remove(&host);
                 }
-                r.perguntando.remove(&host);
+                Err(_) => {
+                    r.fora.insert(host.clone());
+                }
             }
+            drop(r);
+            let porque = if parou { crate::ia::host_reason(&host) } else { None };
+            let Ok(mut r) = REMOTOS.lock() else { return };
+            if let Some((erro, ligada)) = porque {
+                if erro == "senha" || erro == "chave-do-host" {
+                    r.sem_entrar.insert(host.clone());
+                } else {
+                    r.sem_entrar.remove(&host);
+                }
+                let pedido = PasswordAsk { host: host.clone(), linked: ligada };
+                if erro == "senha" && !r.pedidos.contains(&pedido) {
+                    r.pedidos.push(pedido);
+                }
+            }
+            // Linked while this question was on its way: asked again at once.
+            if falhou && !r.religar.contains(&host) {
+                let espera = pausa(r.proxima.get(&host).map(|p| p.1), r.sem_entrar.contains(&host));
+                r.proxima.insert(host.clone(), (Instant::now() + espera, espera));
+            }
+            r.perguntando.remove(&host);
         });
+    }
+}
+
+/// The hosts to ask a password for, handed over once.
+pub fn take_password_asks() -> Vec<PasswordAsk> {
+    REMOTOS.lock().map(|mut r| std::mem::take(&mut r.pedidos)).unwrap_or_default()
+}
+
+/// A password was just linked to `host` (`keep host senha`): it is asked again at once, and why it fails, too.
+pub fn religar(host: &str) {
+    if let Ok(mut r) = REMOTOS.lock() {
+        r.religar.insert(host.to_string());
+        r.proxima.remove(host);
     }
 }
 
@@ -635,4 +704,25 @@ fn remote_workspaces() -> Vec<Workspace> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host that does not answer is asked again from 5 s, doubling to a minute; one that cannot sign in, every ten
+    /// minutes, whatever it waited before — every look at it is a failed login there.
+    #[test]
+    fn um_host_fora_espera_cada_vez_mais() {
+        let mut espera = None;
+        let mut vistas = Vec::new();
+        for _ in 0..7 {
+            let e = pausa(espera, false);
+            vistas.push(e.as_secs());
+            espera = Some(e);
+        }
+        assert_eq!(vistas, [5, 10, 20, 40, 60, 60, 60]);
+        assert_eq!(pausa(None, true), Duration::from_secs(600));
+        assert_eq!(pausa(Some(Duration::from_secs(5)), true), Duration::from_secs(600));
+    }
 }

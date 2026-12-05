@@ -205,12 +205,15 @@ keep ls --host srv [--json]             # a lista de srv; o resto do controle ta
 keep cp [-r] a.pdf srv:docs/            # para lá ou de lá; a cópia aparece inteira ou não aparece
 keep encaminhar -L 8080:localhost:3000 srv   # -L/-R do ssh, refeitos depois de uma queda
 keep abrir https://…                    # numa aba de lá: abre no Mac (BROWSER="keep abrir"; OAuth incluído)
+keep host senha srv "senha do srv"      # um servidor que só entra com senha: a do Keep (botão Senha), pelo askpass
+keep host testar srv [--json]           # se o Keep de lá responde e, se não, por quê
 ```
 
 Nos apps (Mac e Windows), os workspaces dos hosts nomeados entram pelo seletor (⌘P, Ctrl+Shift+P) como
 `host:workspace`, com o selo de um servidor no seletor e na barra lateral; enquanto um host não responde, as abas
-dele dizem `sem conexão com <host>`. O app fala com o host por um `keep host servir` que ele mesmo sobe (o host
-precisa entrar por chave ou agente, sem senha).
+dele dizem `sem conexão com <host>`. O app fala com o host por um `keep host servir` que ele mesmo sobe; o host
+entra por chave, agente ou uma senha do Keep, que o app pede na folha de senhas quando o servidor só entra com senha
+(nunca pela linha de comando nem num log).
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 

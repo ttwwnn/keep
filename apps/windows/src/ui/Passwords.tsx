@@ -7,11 +7,23 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "../api";
-import { keptPasswords, saveRequest, type KeptPassword } from "../passwords";
+import { HostAsks, hostAskNote, keptPasswords, saveRequest, type HostPasswordAsk, type KeptPassword } from "../passwords";
 import { activeView } from "../store";
 import * as icon from "./icons";
 
 const open = signal(false);
+/** The named host the card asks a password for (`askHostPasswords`): what it says, and the name its field holds. */
+const forHost = signal<{ host: string; note: string; name: string } | null>(null);
+const hostAsks = new HostAsks();
+
+/** The hosts' asks the daemon has (docs/remoto.md): the next one shown, when the card is closed. */
+function askHostPasswords(asks: HostPasswordAsk[]) {
+  hostAsks.add(asks);
+  const ask = hostAsks.next(open.value);
+  if (!ask) return;
+  forHost.value = { host: ask.host, ...hostAskNote(ask) };
+  open.value = true;
+}
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -23,7 +35,10 @@ export function PasswordKey() {
       title="Digitar uma senha para a IA usar sem que ela passe pelo chat"
       aria-label="Senha para a IA"
       data-id="automation-senha"
-      onClick={() => (open.value = true)}
+      onClick={() => {
+        forHost.value = null;
+        open.value = true;
+      }}
     >
       <icon.Key />
     </button>
@@ -31,14 +46,20 @@ export function PasswordKey() {
 }
 
 export function PasswordsDialog() {
+  // The daemon's asks for a host's password, looked at as often as it is asked for the list.
+  useEffect(() => {
+    const timer = setInterval(() => void api.hostPasswordAsks().then(askHostPasswords, () => {}), 2000);
+    return () => clearInterval(timer);
+  }, []);
   return open.value ? <PasswordsCard /> : null;
 }
 
 function PasswordsCard() {
+  const asked = forHost.value;
   const [kept, setKept] = useState<KeptPassword[]>([]);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(asked?.note ?? null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(asked?.name ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
@@ -52,10 +73,12 @@ function PasswordsCard() {
   };
   useEffect(() => {
     void load();
-    nameField.current?.focus();
+    // A host's name is given: the keyboard goes to its password.
+    (asked ? passwordField : nameField).current?.focus();
   }, []);
   const close = () => {
     open.value = false;
+    forHost.value = null;
     requestAnimationFrame(() => activeView()?.focus());
   };
   const request = saveRequest(name, password, editing);
@@ -65,6 +88,12 @@ function PasswordsCard() {
     try {
       const answer = await api.iaSavePassword(request.name, request.editing, request.password);
       if (answer.ok !== true) throw new Error(answer.detalhe || "o keep ia não guardou a senha");
+      // Asked for a host: the password kept is linked to it, and the host is asked again with it.
+      if (asked) {
+        const linked = await api.linkHostPassword(asked.host, request.name);
+        if (linked._saida !== 0) throw new Error(linked.detalhe || `o keep não ligou a senha a ${asked.host}`);
+        hostAsks.answered(asked.host);
+      }
       close();
     } catch (error) {
       setNote(`Não deu para guardar a senha: ${said(error)}`);

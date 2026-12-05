@@ -745,6 +745,10 @@ enum Daemon {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: KeepCLI.bundledPath)
         proc.arguments = ["host", "servir", host]
+        // The core's own environment: a password linked to the host is read from the Keychain the sheet keeps it in.
+        let environment = KeepCLI.environment(ProcessInfo.processInfo.environment)
+        KeepCLI.prepare(environment)
+        proc.environment = environment
         proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
@@ -803,32 +807,112 @@ enum Daemon {
     nonisolated(unsafe) private static var remoteListings: [String: [Workspace]] = [:]
     nonisolated(unsafe) private static var offlineHosts: Set<String> = []
     nonisolated(unsafe) private static var refreshing: Set<String> = []
+    /// When each host that does not answer is asked again, and how long it waited last (`pause(after:signIn:)`).
+    nonisolated(unsafe) private static var nextLook: [String: (at: Date, wait: TimeInterval)] = [:]
+    /// Hosts that do not answer because they cannot sign in (`keep host testar`: a password, or a host key).
+    nonisolated(unsafe) private static var cannotSignIn: Set<String> = []
+    /// Hosts whose password was just linked (`linkPassword`): asked again at once, and why it fails asked again too.
+    nonisolated(unsafe) private static var recheck: Set<String> = []
+
+    /// How long a host that did not answer waits before it is asked again: from 5 s, doubling to a minute; ten minutes
+    /// when it cannot sign in, for each look is then a failed login there — servers shut out an address that keeps
+    /// failing (fail2ban; OpenSSH's own PerSourcePenalties, since 9.8, after about three in a row), the person's own
+    /// ssh with it. A password linked asks at once.
+    static func pause(after last: TimeInterval?, signIn: Bool) -> TimeInterval {
+        signIn ? 600 : min((last ?? 2.5) * 2, 60)
+    }
 
     /// Ask each named host for its listing, off the caller's thread, one question per host at a time (the poller
-    /// calls this every tick). A host that does not answer keeps its last listing and is marked unreachable.
+    /// calls this every tick), a host that does not answer only once its wait is over. It keeps its last listing and
+    /// is marked unreachable.
     static func refreshRemote() {
         let names = hostNames
+        let now = Date()
         hostLock.lock()
         for gone in remoteListings.keys where !names.contains(gone) {
             remoteListings[gone] = nil
             offlineHosts.remove(gone)
         }
-        let due = names.filter { !refreshing.contains($0) }
+        let due = names.filter { !refreshing.contains($0) && (nextLook[$0].map { $0.at <= now } ?? true) }
         refreshing.formUnion(due)
         hostLock.unlock()
         for host in due {
             DispatchQueue.global(qos: .utility).async {
                 let listing = try? listHost(host)
                 hostLock.lock()
+                let stopped = listing == nil && (!offlineHosts.contains(host) || recheck.contains(host))
+                recheck.remove(host)
                 if let listing {
                     remoteListings[host] = listing
                     offlineHosts.remove(host)
+                    nextLook[host] = nil
+                    cannotSignIn.remove(host)
                 } else {
                     offlineHosts.insert(host)
+                }
+                hostLock.unlock()
+                // Why, asked once as it stops answering: a server that takes only a password is a question for the
+                // person (`Session.askHostPassword`).
+                let why = stopped ? reason(host) : nil
+                hostLock.lock()
+                if let why {
+                    if why.signIn { cannotSignIn.insert(host) } else { cannotSignIn.remove(host) }
+                    if let ask = why.ask, !passwordAsks.contains(ask) { passwordAsks.append(ask) }
+                }
+                if listing == nil, !recheck.contains(host) {
+                    let delay = pause(after: nextLook[host]?.wait, signIn: cannotSignIn.contains(host))
+                    nextLook[host] = (Date().addingTimeInterval(delay), delay)
                 }
                 refreshing.remove(host)
                 hostLock.unlock()
             }
+        }
+    }
+
+    /// A named host whose server takes only a password, and the Keep has none for it or the one linked was refused
+    /// (docs/remoto.md): the session asks the person for it, on the passwords sheet.
+    struct PasswordAsk: Equatable {
+        let host: String
+        /// The password of the Keep's linked to the host, when one is.
+        let linked: String?
+    }
+
+    nonisolated(unsafe) private static var passwordAsks: [PasswordAsk] = []
+
+    /// The next host to ask a password for, handed over once.
+    static func takePasswordAsk() -> PasswordAsk? {
+        hostLock.lock()
+        defer { hostLock.unlock() }
+        return passwordAsks.isEmpty ? nil : passwordAsks.removeFirst()
+    }
+
+    /// What the core says of a host that stopped answering (`keep host testar`): whether it cannot sign in, and a
+    /// question for the person when the way in is a password.
+    private static func reason(_ host: String) -> (signIn: Bool, ask: PasswordAsk?)? {
+        let asked = KeepCLI.run(KeepCLI.bundledPath, ["host", "testar", host, "--json"], within: 45, name: "keep host testar")
+        guard case .success(let output) = asked,
+              let answer = (try? JSONSerialization.jsonObject(with: output.data)) as? [String: Any],
+              let error = answer["erro"] as? String
+        else { return nil }
+        let ask = error == "senha" ? PasswordAsk(host: host, linked: answer["senha"] as? String) : nil
+        return (["senha", "chave-do-host"].contains(error), ask)
+    }
+
+    /// Link the Keep's password `name` to `host` (`keep host senha`): ssh signs in to it with that one from then on,
+    /// and the host is asked again at once.
+    static func linkPassword(_ name: String, to host: String) -> Result<Void, KeepCLI.Failure> {
+        let linked = KeepCLI.run(KeepCLI.bundledPath, ["host", "senha", host, name, "--json"], within: 10, name: "keep host senha")
+        switch linked {
+        case .success(let output) where output.status == 0:
+            hostLock.lock()
+            recheck.insert(host)
+            nextLook[host] = nil
+            hostLock.unlock()
+            return .success(())
+        case .success(let output):
+            return .failure(KeepCLI.Failure("o keep host senha saiu com \(output.status)", status: output.status))
+        case .failure(let failure):
+            return .failure(failure)
         }
     }
 

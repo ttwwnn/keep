@@ -24,8 +24,9 @@ protocol SessionRendering: AnyObject {
     func present(problem: String, detail: String)
     /// Ask for a password the AI is to use (the "Senha" key at the top of the window): what it is for, and the
     /// password in a field that hides what is typed. `kept` lists the ones kept, by name, to edit or delete; `note`
-    /// says what was just done. `then` gets what was asked, never on Cancelar.
-    func askPassword(kept: [AIHelper.KeptPassword], note: String?, then: @escaping (PasswordAnswer) -> Void)
+    /// says what was just done, or why it is asked; `name`, what it is for when that is known (a server's), with the
+    /// keyboard on the password. `then` gets what was asked, never on Cancelar.
+    func askPassword(kept: [AIHelper.KeptPassword], note: String?, name: String?, then: @escaping (PasswordAnswer) -> Void)
     /// The e-mail accounts the AI sends by (the envelope at the top of the window): the ones kept, each with its
     /// switch, Testar, Usar como padrão, Editar and Apagar, the last attempts, and the form of an account. `note` says
     /// what was just done; `draft`, a form to bring back as it was (one Guardar did not keep). `act` does what the
@@ -35,6 +36,8 @@ protocol SessionRendering: AnyObject {
         book: AIHelper.EmailBook, note: String?, draft: (AIHelper.EmailDraft, editing: String?)?,
         act: @escaping (EmailAction, @escaping (Result<String, AIHelper.Problem>) -> Void) -> Void,
         then: @escaping (EmailAnswer) -> Void)
+    /// Whether a sheet is up on this window: a question nobody asked for just now (a server's password) waits for it.
+    var isAsking: Bool { get }
     /// ⇧⌘T with no closed tab left to bring back.
     func nothingToReopen()
     /// A key asked for something there is nothing to do it on — ⌥⌘↩ on the one pane of a split, ⌥⌘M with nothing
@@ -121,6 +124,10 @@ final class Session {
     private var signingIn: Set<WindowID> = []
     /// Windows whose question about deleting an account is on its way: the core is asked what it would do first.
     private var askingToRemove: Set<WindowID> = []
+    /// Hosts the person was asked a password for (`askHostPassword`), and has not given one: not asked again this run.
+    private var hostPasswordsAsked: Set<String> = []
+    /// Hosts whose password is to be asked, waiting for a window with no sheet up.
+    private var hostAsks: [Daemon.PasswordAsk] = []
 
     /// Tabs closed so that ⇧⌘T can bring them back — the daemon holds them for `Daemon.closedHold`, out of sight and
     /// still running — the latest last. What it takes to put one back as it was, and the worktrees its question
@@ -1481,7 +1488,9 @@ final class Session {
     /// what it is for, for the AI to use without them going through the chat; the core keeps each in the Keychain and
     /// tells the Claude of every tab their names and how to use them (`keep ia senha`). The sheet lists the ones kept,
     /// to edit or delete; after a delete it comes back, saying so.
-    private func askPassword(from window: WindowID, note: String? = nil) {
+    /// `host`: the sheet asks for the password of a named host (`askHostPassword`), the field holding `name`; kept, it
+    /// is linked to the host.
+    private func askPassword(from window: WindowID, note: String? = nil, name: String? = nil, host: String? = nil) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let kept = AIHelper.passwords()
             DispatchQueue.main.async {
@@ -1489,20 +1498,45 @@ final class Session {
                 case .failure(let problem):
                     self?.renderer(window)?.present(problem: "Não deu para ler as senhas guardadas", detail: problem.detail)
                 case .success(let kept):
-                    self?.renderer(window)?.askPassword(kept: kept, note: note) { answer in
-                        self?.answered(answer, from: window)
+                    self?.renderer(window)?.askPassword(kept: kept, note: note, name: name) { answer in
+                        self?.answered(answer, from: window, host: host)
                     }
                 }
             }
         }
     }
 
-    private func answered(_ answer: PasswordAnswer, from window: WindowID) {
+    /// A named host whose server takes only a password, and the Keep has none for it or the one linked was refused
+    /// (docs/remoto.md): the passwords sheet, saying so, with the host's name — or the refused one's — in the field.
+    /// Kept, the password is linked to the host (`keep host senha`), and the next look at the host signs in with it.
+    /// Asked once a run, until one is given, on a window with no sheet up: while every one has, it waits for the next
+    /// call (the poller makes one every tick, with or without a new ask).
+    func askHostPassword(_ new: Daemon.PasswordAsk?) {
+        if let new, !hostPasswordsAsked.contains(new.host), !hostAsks.contains(where: { $0.host == new.host }) {
+            hostAsks.append(new)
+        }
+        guard let ask = hostAsks.first,
+              let window = windowOrder.first(where: { renderer($0)?.isAsking == false }) else { return }
+        hostAsks.removeFirst()
+        hostPasswordsAsked.insert(ask.host)
+        let note = ask.linked.map {
+            "\(ask.host) recusou a senha “\($0)”. Guarde a certa com o mesmo nome para o Keep tentar de novo."
+        } ?? "O servidor \(ask.host) só entra com senha. Guarde-a aqui: o Keep a entrega ao ssh ao entrar lá, sem "
+            + "linha de comando nem log."
+        Trace.log("remoto", "senha: \(ask.host) pede")
+        askPassword(from: window, note: note, name: ask.linked ?? ask.host, host: ask.host)
+    }
+
+    private func answered(_ answer: PasswordAnswer, from window: WindowID, host: String? = nil) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let done: Result<Void, AIHelper.Problem>
+            var done: Result<Void, AIHelper.Problem>
             switch answer {
             case .save(let name, let editing, let password):
                 done = AIHelper.savePassword(password, name: name, editing: editing)
+                if let host, case .success = done {
+                    done = Daemon.linkPassword(name, to: host).mapError { AIHelper.Problem(reason: nil, detail: $0.description) }
+                    Trace.log("remoto", "senha: \(host) ligada \((try? done.get()) != nil ? "feito" : "falhou")")
+                }
             case .delete(let name):
                 done = AIHelper.deletePassword(named: name)
             }
@@ -1515,6 +1549,7 @@ final class Session {
                         problem: deleted == nil ? "Não deu para guardar a senha" : "Não deu para apagar a senha",
                         detail: problem.detail)
                 case .success:
+                    if let host, deleted == nil { self?.hostPasswordsAsked.remove(host) }
                     if let deleted { self?.askPassword(from: window, note: "“\(deleted)” foi apagada.") }
                 }
             }

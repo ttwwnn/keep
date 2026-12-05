@@ -269,6 +269,14 @@ fn apagar(nome: Option<&str>) -> Result<(), String> {
     grava_indice(&senhas)
 }
 
+/// O valor da senha deste nome (sem diferença de maiúsculas), para o `keep` dá-la ao ssh de um servidor que só entra
+/// com senha (`keep host senha`, docs/remoto.md), pela entrada que o ssh lê. Nunca para mostrar.
+pub fn valor(nome: &str) -> Result<String, String> {
+    migrar()?;
+    let senhas = senhas();
+    ler(&senhas[escolher(&senhas, Some(nome))?].nome)
+}
+
 /// O valor da senha deste nome, como está no índice.
 fn ler(nome: &str) -> Result<String, String> {
     cofre::ler(&servico(nome))?

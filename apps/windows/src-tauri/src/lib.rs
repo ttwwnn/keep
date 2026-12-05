@@ -379,6 +379,29 @@ async fn ia_save_email(app: AppHandle, account: serde_json::Value, editing: Opti
     .map_err(|e| e.to_string())?
 }
 
+/// Link a password kept for the AI to a named host whose server takes only a password (`keep host senha`,
+/// docs/remoto.md), and ask the host again at once.
+#[tauri::command]
+async fn link_host_password(app: AppHandle, host: String, name: String) -> Answer<serde_json::Value> {
+    let dir = resources(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let answer = ia::link_host_password(dir.as_deref(), &daemon::address(), &host, &name)?;
+        if answer.get("_saida").and_then(serde_json::Value::as_i64) == Some(0) {
+            daemon::religar(&host);
+        }
+        Ok(answer)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The named hosts whose server takes only a password the Keep has none for, or that refused the one linked: the
+/// page asks the person, once each (docs/remoto.md).
+#[tauri::command]
+fn host_password_asks() -> Vec<daemon::PasswordAsk> {
+    daemon::take_password_asks()
+}
+
 /// The login files as they stand, to notice a new one without the network.
 #[tauri::command]
 async fn ia_signature() -> Answer<String> {
@@ -780,6 +803,8 @@ pub fn run() {
             ia,
             ia_save_password,
             ia_save_email,
+            link_host_password,
+            host_password_asks,
             ia_signature,
             ia_trash,
             ia_sweep,

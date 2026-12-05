@@ -174,22 +174,24 @@ impl Lado {
 
 impl Drop for Lado {
     fn drop(&mut self) {
-        // The daemon "there", started by the bridge: ended by its pid, from its own list.
-        let out = Command::new(keep_bin()).args(["ls", "--json"]).env("KEEP_SOCKET", &self.remoto).output();
-        if let Some(pid) = out
-            .ok()
-            .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
-            .and_then(|v| v["daemon"]["pid"].as_u64())
-            .filter(|p| *p > 1)
-        {
-            let _ = Command::new("kill").arg(pid.to_string()).status();
-            // Gone before its folder is: its tabs' shells write their history into the home there as they end.
-            let fim = Instant::now() + Duration::from_secs(5);
-            let vivo = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status();
-            while vivo().is_ok_and(|s| s.success())
-                && Instant::now() < fim
+        // The daemon "there", started by the bridge, and one "here", started by a client with no arguments before it
+        // read the app's `.keep-attach`: ended by their pids, from their own lists.
+        for socket in [&self.remoto, &self.local] {
+            let out = Command::new(keep_bin()).args(["ls", "--json"]).env("KEEP_SOCKET", socket).output();
+            if let Some(pid) = out
+                .ok()
+                .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+                .and_then(|v| v["daemon"]["pid"].as_u64())
+                .filter(|p| *p > 1)
             {
-                std::thread::sleep(Duration::from_millis(50));
+                let _ = Command::new("kill").arg(pid.to_string()).status();
+                // Gone before its folder is: its tabs' shells write their history into the home there as they end.
+                let fim = Instant::now() + Duration::from_secs(5);
+                let vivo =
+                    || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status();
+                while vivo().is_ok_and(|s| s.success()) && Instant::now() < fim {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
             }
         }
         for _ in 0..20 {
@@ -814,4 +816,191 @@ fn o_controle_roda_la_e_o_keep_antigo_nada_recebe() {
     let out = cmd.env("KEEP_REMOTO_KEEP", "/nao/existe/keep").output().unwrap();
     assert_eq!(out.status.code(), Some(5));
     assert_eq!(json(&out)["erro"], "sem-keep");
+}
+
+/// Stands in for ssh to a server that takes only a password (`KEEP_TESTE_SENHA_DO_SERVIDOR`): `ssh -G` says who signs
+/// in, the password is asked of `SSH_ASKPASS` as ssh asks it (the question in `KEEP_TESTE_PERGUNTA`, when the test
+/// gives another), and the command line then runs as in `FALSO_SSH`, in an environment without the askpass's: sshd
+/// gives the command a new one.
+const FALSO_SSH_COM_SENHA: &str = r#"#!/bin/sh
+if [ "$1" = -G ]; then printf 'user teste\nhostname %s\nport 22\n' "$3"; exit 0; fi
+printf '%s %s\n' "$$" "$*" >> "$KEEP_TESTE_LOG"
+while [ "$1" != "--" ]; do shift; done
+destino=$2
+shift 2
+dada=
+padrao="teste@$destino's password: "
+pergunta=${KEEP_TESTE_PERGUNTA:-$padrao}
+if [ "$SSH_ASKPASS_REQUIRE" = force ] && [ -n "$SSH_ASKPASS" ]; then
+    dada=$("$SSH_ASKPASS" "$pergunta") || echo "askpass recusou" >> "$KEEP_TESTE_LOG"
+fi
+if [ -z "$dada" ] || [ "$dada" != "$KEEP_TESTE_SENHA_DO_SERVIDOR" ]; then
+    [ -n "$dada" ] && echo "askpass deu outra" >> "$KEEP_TESTE_LOG"
+    echo "teste@$destino: Permission denied (publickey,password)." >&2
+    exit 255
+fi
+echo "askpass deu a senha" >> "$KEEP_TESTE_LOG"
+unset SSH_ASKPASS SSH_ASKPASS_REQUIRE KEEP_ASKPASS KEEP_ASKPASS_DESTINO
+KEEP_SOCKET="$KEEP_TESTE_SOCKET_REMOTO"
+HOME="$KEEP_TESTE_HOME"
+export KEEP_SOCKET HOME
+exec /bin/sh -c "$*"
+"#;
+
+/// The Keychain as the core reaches it, `security`, out of a folder of the test's (as in keep-ia's tests).
+const FALSO_SECURITY: &str = "#!/bin/sh\nOP=\"$1\"; S=; X=\n\
+     if [ \"$OP\" = -i ]; then IFS= read -r L; OP=${L%% *}; \
+     S=$(printf %s \"$L\" | sed -n 's/.* -s \"\\([^\"]*\\)\".*/\\1/p'); \
+     X=$(printf %s \"$L\" | sed -n 's/.* -X \"\\([0-9a-fA-F]*\\)\".*/\\1/p'); \
+     else while [ $# -gt 0 ]; do case \"$1\" in -s) shift; S=\"$1\";; -X) shift; X=\"$1\";; esac; shift; done; fi\n\
+     F=\"$KEEP_IA_TESTE_CHAVEIRO/$S\"\n\
+     if [ \"$OP\" = add-generic-password ]; then printf %s \"$X\" | xxd -r -p > \"$F\"; exit 0; fi\n\
+     [ -f \"$F\" ] || exit 44\n\
+     [ \"$OP\" = delete-generic-password ] && { rm -f \"$F\"; exit 0; }\ncat \"$F\"\n";
+
+/// A server that takes only a password: the apps get to it with the password the person kept in the Keep, linked to
+/// the host, which ssh asks of `keep` itself (SSH_ASKPASS) — never on a command line — and which goes only to the
+/// question of that host.
+#[cfg(target_os = "macos")]
+#[test]
+fn o_servidor_que_so_entra_com_senha_entra_pela_senha_do_keep() {
+    use std::os::unix::fs::PermissionsExt;
+    let lado = Lado::novo("senha");
+    let ssh = lado.dir.join("ssh-com-senha");
+    std::fs::write(&ssh, FALSO_SSH_COM_SENHA).unwrap();
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ia = lado.dir.join("ia");
+    std::fs::create_dir_all(ia.join(".claude/contas")).unwrap();
+    std::fs::create_dir_all(ia.join("chaveiro")).unwrap();
+    let security = lado.dir.join("security");
+    std::fs::write(&security, FALSO_SECURITY).unwrap();
+    std::fs::set_permissions(&security, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let variaveis = |cmd: &mut Command| {
+        lado.env(cmd);
+        cmd.env("KEEP_SSH", &ssh)
+            .env("KEEP_TESTE_SENHA_DO_SERVIDOR", "s3nh@ do servidor")
+            .env("KEEP_IA_HOME", &ia)
+            .env("KEEP_IA_ESTADO", ia.join("estado"))
+            .env("KEEP_IA_SECURITY", &security)
+            .env("KEEP_IA_TESTE_CHAVEIRO", ia.join("chaveiro"))
+            .env("KEEP_IA_GERENTE_EXTERNO", "0");
+    };
+    let keep = |args: &[&str], entrada: Option<&str>, extra: &[(&str, &str)]| -> Output {
+        let mut cmd = Command::new(keep_bin());
+        cmd.args(args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        variaveis(&mut cmd);
+        for (k, v) in extra {
+            cmd.env(k, v);
+        }
+        cmd.stdin(if entrada.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
+        let mut filho = cmd.spawn().expect("keep");
+        if let Some(texto) = entrada {
+            filho.stdin.take().unwrap().write_all(texto.as_bytes()).unwrap();
+        }
+        filho.wait_with_output().expect("keep")
+    };
+    // A destination of this test's alone: the tries at it are counted beside the shared connections, and the other
+    // tests' connections, getting in, would count them from nothing again.
+    let nome = format!("senha-{}", std::process::id());
+    let destino = format!("servidor-senha-{}", std::process::id());
+    let tentativas = PathBuf::from(format!("/tmp/keep-ssh-{}/senha-{destino}", unsafe { libc::geteuid() }));
+    assert!(keep(&["host", "add", &nome, &destino], None, &[]).status.success());
+
+    // With no password, the apps' way in is refused, and says why.
+    let sem = keep(&["host", "testar", &nome, "--json"], None, &[]);
+    assert_eq!(sem.status.code(), Some(5));
+    assert_eq!(json(&sem)["erro"], "senha", "{:?}", json(&sem));
+    // A password the Keep does not keep is not linked.
+    assert_eq!(keep(&["host", "senha", &nome, "servidor x"], None, &[]).status.code(), Some(3));
+
+    // Kept in the Keep as the sheet keeps it, on standard input, and linked under the name as it is kept.
+    let guardada = keep(&["ia", "senha", "guardar", "--nome", "servidor x"], Some("s3nh@ do servidor\n"), &[]);
+    assert!(guardada.status.success(), "{:?}", String::from_utf8_lossy(&guardada.stdout));
+    assert!(keep(&["host", "senha", &nome, "SERVIDOR X"], None, &[]).status.success());
+    let hosts = std::fs::read_to_string(lado.dir.join("config/keep/hosts.json")).unwrap();
+    assert!(hosts.contains(r#""senha": "servidor x""#) && !hosts.contains("s3nh@"), "{hosts}");
+    let com = keep(&["host", "testar", &nome, "--json"], None, &[]);
+    assert_eq!(com.status.code(), Some(0), "{:?}", String::from_utf8_lossy(&com.stderr));
+    assert_eq!(json(&com)["senha"], "servidor x");
+
+    // The apps' way in, `keep host servir`: a tab made there and listed through it.
+    let endereco = PathBuf::from(format!("/tmp/keep-ssh-{}/host-{nome}.sock", unsafe { libc::geteuid() }));
+    let _ = std::fs::remove_file(&endereco);
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["host", "servir", &nome]).stdin(std::process::Stdio::null());
+    variaveis(&mut cmd);
+    let servir = Encerra(cmd.spawn().unwrap());
+    let fim = Instant::now() + Duration::from_secs(10);
+    while !endereco.exists() && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let pergunta = |msg: keep_proto::ClientMsg| {
+        let mut s = std::os::unix::net::UnixStream::connect(&endereco).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        msg.write(&mut s).unwrap();
+        keep_proto::ServerMsg::read(&mut s).unwrap()
+    };
+    let nova = keep_proto::ClientMsg::NewTab {
+        workspace: "com-senha".into(),
+        cwd: None,
+        cols: 80,
+        rows: 24,
+        split_of: 0,
+        split_dir: keep_proto::SPLIT_NONE,
+    };
+    assert!(matches!(pergunta(nova), Some(keep_proto::ServerMsg::TabCreated { .. })));
+    match pergunta(keep_proto::ClientMsg::List4) {
+        Some(keep_proto::ServerMsg::Workspaces4(_, lista)) => assert!(lista.iter().any(|w| w.name == "com-senha")),
+        outra => panic!("{outra:?}"),
+    }
+    drop(servir);
+    let _ = std::fs::remove_file(&endereco);
+
+    // On no command line (the ssh's arguments, as the log has them), and given each time ssh asked.
+    let log = std::fs::read_to_string(&lado.log).unwrap();
+    assert!(!log.contains("s3nh@"), "{log}");
+    assert!(log.matches("askpass deu a senha").count() >= 3, "{log}");
+
+    // The question of another host — the host of a ProxyJump on the way, whose ssh asks the same program — gets
+    // nothing, and neither does a host key to accept.
+    for outra in ["teste@salto's password: ", "Are you sure you want to continue connecting (yes/no/[fingerprint])? "] {
+        let antes = std::fs::read_to_string(&lado.log).unwrap().matches("askpass recusou").count();
+        let salto = keep(&["host", "testar", &nome, "--json"], None, &[("KEEP_TESTE_PERGUNTA", outra)]);
+        assert_eq!(json(&salto)["erro"], "senha");
+        let depois = std::fs::read_to_string(&lado.log).unwrap().matches("askpass recusou").count();
+        assert_eq!(depois, antes + 1, "{outra}");
+    }
+
+    // The server's password changed: the one kept does not get in, and that is what is said.
+    let trocada = || keep(&["host", "testar", &nome, "--json"], None, &[("KEEP_TESTE_SENHA_DO_SERVIDOR", "outra")]);
+    let primeira = trocada();
+    assert_eq!(json(&primeira)["erro"], "senha");
+    let dito = json(&primeira)["mensagem"].as_str().unwrap_or_default().to_string();
+    assert!(dito.contains("“servidor x” do Keep não entrou"), "{dito}");
+    // Refused, it is given once more and then no more: every try is a failed login there, and servers shut out an
+    // address after a few. Nor is ssh let ask for it then — the login of an askpass that refused fails there all the
+    // same — but kept from passwords, as with none linked. Linked again, it is tried again.
+    let dadas = || std::fs::read_to_string(&lado.log).unwrap().matches("askpass deu outra").count();
+    let ultima = || {
+        let log = std::fs::read_to_string(&lado.log).unwrap();
+        log.lines().filter(|l| l.contains(" -- ")).next_back().unwrap_or_default().to_string()
+    };
+    assert_eq!(dadas(), 1);
+    assert_eq!(json(&trocada())["erro"], "senha");
+    assert_eq!(dadas(), 2);
+    assert_eq!(json(&trocada())["erro"], "senha");
+    assert_eq!(dadas(), 2, "not a third time");
+    let sem_senha = ultima();
+    assert!(sem_senha.contains("BatchMode=yes") && !sem_senha.contains("NumberOfPasswordPrompts"), "{sem_senha}");
+    assert!(keep(&["host", "senha", &nome, "servidor x"], None, &[]).status.success());
+    assert_eq!(json(&trocada())["erro"], "senha");
+    assert_eq!(dadas(), 3);
+
+    // Unlinked, the host goes back to a key or the agent: no password is asked for.
+    assert!(keep(&["host", "senha", &nome, "--nenhuma"], None, &[]).status.success());
+    let desligada = keep(&["host", "testar", &nome, "--json"], None, &[]);
+    assert_eq!((json(&desligada)["erro"].as_str(), json(&desligada)["senha"].is_null()), (Some("senha"), true));
+    assert_eq!(dadas(), 3);
+    assert!(keep(&["host", "rm", &nome], None, &[]).status.success());
+    let _ = std::fs::remove_file(&tentativas);
 }

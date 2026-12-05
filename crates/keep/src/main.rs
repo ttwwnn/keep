@@ -31,6 +31,11 @@ fn main() {
 
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Run by ssh as its SSH_ASKPASS, for a host that signs in with a password kept in the Keep (`remoto::askpass`):
+    // the argument is ssh's question, never a workspace.
+    if let Some(senha) = std::env::var(remoto::ASKPASS).ok().filter(|s| !s.is_empty()) {
+        std::process::exit(remoto::askpass(&senha, args.first().map(String::as_str)));
+    }
     // Chamado como ~/Applications/Ghostty.app (keep links): um link claude-cli:// para uma aba do Keep.
     if keep_restauro::links::e_o_desvio() {
         std::process::exit(keep_restauro::links::desvio(&args));

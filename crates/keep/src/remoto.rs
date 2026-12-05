@@ -88,7 +88,8 @@ pub fn conecta(host: &str, subir: bool) -> io::Result<UnixStream> {
 }
 
 /// `interativo` lets ssh ask for a password or a passphrase and say what went wrong; a try at making a dropped
-/// connection again does neither (`BatchMode`): it runs under a tab drawn on the screen.
+/// connection again does neither (`BatchMode`, or the password linked to the host): it runs under a tab drawn on the
+/// screen.
 #[cfg(unix)]
 fn conecta_com(host: &str, subir: bool, interativo: bool) -> io::Result<UnixStream> {
     let (nosso, deles) = UnixStream::pair()?;
@@ -104,6 +105,7 @@ fn conecta_com(host: &str, subir: bool, interativo: bool) -> io::Result<UnixStre
     let mut filho = filho.map_err(|e| io::Error::new(e.kind(), format!("não consegui rodar o ssh ({e})")))?;
     match espera_marca(&mut &nosso) {
         Ok(()) => {
+            entrou(host);
             // Reaped when the connection ends, so that no ssh is left a zombie in a client that goes on.
             std::thread::spawn(move || {
                 let _ = filho.wait();
@@ -409,8 +411,22 @@ fn ssh_linha(host: &str, linha: &str, interativo: bool) -> Command {
     // A connection gone dead noticed in about 15 s, for the relay to make it again; a host that does not answer given
     // up after 20 s.
     cmd.args(["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=20"]);
+    // Nobody to ask: a key or the agent, or the password linked to the host (`keep host senha`), which ssh asks of
+    // this same program (`askpass`) and reads on a pipe of its own — never a command line, never a log. One prompt a
+    // connection, and only while the password has not been refused too often (`pode_tentar`). ssh asks the program
+    // anything it would ask a person, and it answers only this host's password: a host key ssh does not know yet is a
+    // no, as `BatchMode` says.
     if !interativo {
-        cmd.args(["-o", "BatchMode=yes"]);
+        match senha_de(host).filter(|s| pode_tentar(host, s)).zip(std::env::current_exe().ok()) {
+            Some((senha, keep)) => {
+                cmd.env("SSH_ASKPASS", keep).env("SSH_ASKPASS_REQUIRE", "force");
+                cmd.env(ASKPASS, senha).env(ASKPASS_DESTINO, host);
+                cmd.args(["-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1"]);
+            }
+            None => {
+                cmd.args(["-o", "BatchMode=yes"]);
+            }
+        }
     }
     // One connection to the host for every session, kept for 10 minutes after the last one ends.
     match pasta_de_controle() {
@@ -514,43 +530,195 @@ fn arquivo_hosts() -> Option<PathBuf> {
     Some(base.join("keep").join("hosts.json"))
 }
 
-/// The named hosts in `arquivo`, in the order they were added: (name, destination). One the file was given by hand
-/// that is not a destination ssh reads as one is left out, as `keep host add` would have refused it.
-fn hosts_em(arquivo: &Path) -> Vec<(String, String)> {
+/// A host given a name with `keep host add`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Host {
+    pub(crate) nome: String,
+    /// What ssh is given: `user@host`, or a `Host` of `~/.ssh/config`.
+    destino: String,
+    /// The name of the password of Keep's Keychain it signs in with, for a server that takes only a password (`keep
+    /// host senha`); none for one that takes a key or the agent.
+    senha: Option<String>,
+}
+
+/// The named hosts in `arquivo`, in the order they were added. One the file was given by hand that is not a
+/// destination ssh reads as one is left out, as `keep host add` would have refused it.
+fn hosts_em(arquivo: &Path) -> Vec<Host> {
     let Ok(texto) = std::fs::read(arquivo) else { return Vec::new() };
     let lista = serde_json::from_slice::<Value>(&texto).ok().and_then(|v| v.get("hosts")?.as_array().cloned());
     lista
         .unwrap_or_default()
         .iter()
-        .filter_map(|h| Some((h.get("nome")?.as_str()?.to_string(), h.get("destino")?.as_str()?.to_string())))
-        .filter(|(nome, destino)| destino_valido(nome) && destino_valido(destino))
+        .filter_map(|h| {
+            Some(Host {
+                nome: h.get("nome")?.as_str()?.to_string(),
+                destino: h.get("destino")?.as_str()?.to_string(),
+                senha: h.get("senha").and_then(Value::as_str).map(str::to_string),
+            })
+        })
+        .filter(|h| destino_valido(&h.nome) && destino_valido(&h.destino))
         .collect()
 }
 
 /// Written beside and renamed over: a reader never finds half a file.
-fn grava_hosts_em(arquivo: &Path, lista: &[(String, String)]) -> io::Result<()> {
+fn grava_hosts_em(arquivo: &Path, lista: &[Host]) -> io::Result<()> {
     let pasta = arquivo.parent().ok_or_else(|| io::Error::other("sem pasta"))?;
     std::fs::create_dir_all(pasta)?;
-    let hosts: Vec<Value> = lista.iter().map(|(nome, destino)| json!({ "nome": nome, "destino": destino })).collect();
+    let hosts: Vec<Value> = lista.iter().map(json_do_host).collect();
     let temp = pasta.join(".hosts.json.novo");
     std::fs::write(&temp, format!("{:#}\n", json!({ "hosts": hosts })))?;
     std::fs::rename(&temp, arquivo)
 }
 
-/// The named hosts (`keep host add`): each name, and the destination ssh is given for it.
-pub(crate) fn hosts() -> Vec<(String, String)> {
+fn json_do_host(h: &Host) -> Value {
+    let mut v = json!({ "nome": h.nome, "destino": h.destino });
+    if let Some(senha) = &h.senha {
+        v["senha"] = json!(senha);
+    }
+    v
+}
+
+/// The named hosts (`keep host add`): each name, the destination ssh is given for it, and the password it signs in
+/// with, if any.
+pub(crate) fn hosts() -> Vec<Host> {
     arquivo_hosts().map(|a| hosts_em(&a)).unwrap_or_default()
 }
 
 /// Whether `host` is a name given with `keep host add`: a workspace `host:ws` of the apps is that computer's.
 #[cfg(unix)]
 pub fn e_host_nomeado(host: &str) -> bool {
-    hosts().iter().any(|(nome, _)| nome == host)
+    hosts().iter().any(|h| h.nome == host)
+}
+
+/// The name of the password a named host with this destination signs in with (`keep host senha`).
+fn senha_de(destino: &str) -> Option<String> {
+    hosts().into_iter().filter(|h| h.destino == destino).find_map(|h| h.senha)
+}
+
+/// The variable that tells this program, run by ssh as its `SSH_ASKPASS`, which password of Keep's Keychain to give
+/// it: a name, never the password.
+pub const ASKPASS: &str = "KEEP_ASKPASS";
+/// And the destination it is for: only that host's question is answered.
+const ASKPASS_DESTINO: &str = "KEEP_ASKPASS_DESTINO";
+
+/// `keep` run by ssh as its `SSH_ASKPASS` (`ssh_linha`), with `KEEP_ASKPASS` naming a password of Keep's Keychain:
+/// that password on standard output, which is ssh's pipe, when what ssh asks is the password of the host it was
+/// linked to; nothing for anything else — a host key to accept, a key's passphrase, a code, a new password, the
+/// password of a `ProxyJump` host on the way (its ssh asks this same program) — which ssh then takes as a no.
+pub fn askpass(nome: &str, pergunta: Option<&str>) -> i32 {
+    let pergunta = pergunta.unwrap_or("");
+    let destino = std::env::var(ASKPASS_DESTINO).unwrap_or_default();
+    if !quem_entra(&destino).is_some_and(|q| pede_senha(pergunta, &q)) {
+        eprintln!("keep: o ssh perguntou “{}”; o Keep só responde a senha do host dela", pergunta.trim());
+        return 1;
+    }
+    conta_tentativa(&destino, nome);
+    match keep_ia::senha::valor(nome) {
+        Ok(senha) => {
+            let mut saida = io::stdout().lock();
+            i32::from(saida.write_all(format!("{senha}\n").as_bytes()).and_then(|_| saida.flush()).is_err())
+        }
+        Err(e) => {
+            eprintln!("keep: a senha “{nome}” do Keep: {e}");
+            1
+        }
+    }
+}
+
+/// Whether ssh is asking for the password of `quem` (`user@host`, as ssh names it): its own `user@host's password:`,
+/// or a server's `Password:`, which it shows as `(user@host) Password:` (keyboard-interactive, since OpenSSH 8.4).
+/// Never a new one, in a change of password.
+fn pede_senha(pergunta: &str, quem: &str) -> bool {
+    let p = pergunta.trim().to_lowercase();
+    let quem = quem.to_lowercase();
+    let do_host = p.starts_with(&format!("{quem}'s ")) || p.starts_with(&format!("({quem}) "));
+    do_host && p.ends_with("password:") && !p.contains("new password")
+}
+
+/// How many times a host's password is given since it last got in: a password changed on the server is not tried
+/// over and over — every try is a failed login there, and servers shut out an address that keeps failing (fail2ban;
+/// OpenSSH's own PerSourcePenalties, since 9.8, after about three). Past them ssh is not let ask for it at all
+/// (`BatchMode`): an askpass that refused would not do, as the login still fails there (OpenSSH 10 logs `Failed
+/// none`, which fail2ban counts too). Linked again (`keep host senha`, which the apps do when the person keeps it
+/// again), or kept again in another minute (another `desde`), it is tried again.
+const TENTATIVAS: u32 = 2;
+
+/// Where the tries at a destination are counted: `senha-<destino>` (its letters are a file name's), with the `desde`
+/// of the password tried.
+fn tentativas_de(destino: &str) -> Option<PathBuf> {
+    #[cfg(unix)]
+    let pasta = pasta_de_controle()?;
+    #[cfg(windows)]
+    let pasta = {
+        let pasta = std::env::temp_dir().join("keep-ssh");
+        std::fs::create_dir_all(&pasta).ok()?;
+        pasta
+    };
+    destino_valido(destino).then(|| pasta.join(format!("senha-{destino}")))
+}
+
+/// When the Keep's password `nome` was kept, if the Keep keeps one by that name (in any case).
+fn desde_de(nome: &str) -> Option<String> {
+    let nome = nome.to_lowercase();
+    keep_ia::senha::senhas().into_iter().find(|s| s.nome.to_lowercase() == nome).map(|s| s.desde)
+}
+
+/// How many times the password kept since `desde` was given to `destino`.
+fn dadas(destino: &str, desde: &str) -> u32 {
+    tentativas_de(destino)
+        .and_then(|arquivo| std::fs::read_to_string(arquivo).ok())
+        .and_then(|t| {
+            let (quando, quantas) = t.trim_end().split_once('\t')?;
+            (quando == desde).then(|| quantas.parse().ok()).flatten()
+        })
+        .unwrap_or(0)
+}
+
+/// Whether ssh may ask for the Keep's password `nome` at `destino`: the Keep keeps one by that name, and it was given
+/// there fewer than `TENTATIVAS` times since it was kept.
+fn pode_tentar(destino: &str, nome: &str) -> bool {
+    desde_de(nome).is_some_and(|desde| dadas(destino, &desde) < TENTATIVAS)
+}
+
+/// One more try of the Keep's password `nome` at `destino`.
+fn conta_tentativa(destino: &str, nome: &str) {
+    let desde = desde_de(nome).unwrap_or_default();
+    if let Some(arquivo) = tentativas_de(destino) {
+        let _ = std::fs::write(arquivo, format!("{desde}\t{}\n", dadas(destino, &desde) + 1));
+    }
+}
+
+/// `destino` let ssh in: its tries count from nothing again.
+fn entrou(destino: &str) {
+    if let Some(arquivo) = tentativas_de(destino) {
+        let _ = std::fs::remove_file(arquivo);
+    }
+}
+
+/// `user@host` as ssh names a destination in its questions: the user and the host name (or `HostKeyAlias`) of its
+/// configuration for it (`ssh -G`), the host in lower case.
+fn quem_entra(destino: &str) -> Option<String> {
+    let saida = Command::new(std::env::var_os("KEEP_SSH").unwrap_or_else(|| "ssh".into()))
+        .args(["-G", "--", destino])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|s| s.status.success())?;
+    quem_em(&String::from_utf8_lossy(&saida.stdout))
+}
+
+/// `user@host` out of what `ssh -G` prints.
+fn quem_em(configuracao: &str) -> Option<String> {
+    let valor = |chave: &str| configuracao.lines().find_map(|l| l.strip_prefix(chave)?.strip_prefix(' ').map(str::trim));
+    let host = valor("hostkeyalias").or_else(|| valor("hostname"))?;
+    Some(format!("{}@{}", valor("user")?, host.to_lowercase()))
 }
 
 /// `keep host servir <nome>` (docs/remoto.md): the daemon of a named host answered here, at
-/// `keep_proto::host_address`, for the apps — each connection one more to the bridge there, over ssh without
-/// questions (`BatchMode`: the apps have nobody to type a password), made again when it drops on unix. The address
+/// `keep_proto::host_address`, for the apps — each connection one more to the bridge there, over ssh with nobody to
+/// answer it (a key, the agent, or the password linked to the host: `keep host senha`), made again when it drops on
+/// unix. The address
 /// is the user's alone, and so is every connection taken. One per host: a second leaves the first be. Ends after ten
 /// minutes without a connection; the apps start it again when they need it.
 pub fn servir(nome: &str) -> i32 {
@@ -628,6 +796,7 @@ fn atende(destino: &str, cliente: keep_proto::net::Stream) {
     let Ok(mut filho) = ssh.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return };
     if let (Some(mut entrada), Some(mut saida)) = (filho.stdin.take(), filho.stdout.take()) {
         if let (Ok(()), Ok(mut de)) = (espera_marca(&mut saida), cliente.try_clone()) {
+            entrou(destino);
             std::thread::spawn(move || {
                 let _ = io::copy(&mut de, &mut entrada);
             });
@@ -641,11 +810,11 @@ fn atende(destino: &str, cliente: keep_proto::net::Stream) {
 
 /// The ssh destination `host` stands for: a named host's (`keep host add`), or `host` itself.
 pub fn destino(host: &str) -> String {
-    hosts().into_iter().find(|(nome, _)| nome == host).map(|(_, d)| d).unwrap_or_else(|| host.to_string())
+    hosts().into_iter().find(|h| h.nome == host).map(|h| h.destino).unwrap_or_else(|| host.to_string())
 }
 
-/// `keep host [ls|add|rm|instalar]` (docs/remoto.md). Exit codes: 0 done; 2 a bad argument; 3 no such host; 5 ssh
-/// did not get there.
+/// `keep host [ls|add|rm|senha|testar|instalar]` (docs/remoto.md). Exit codes: 0 done; 2 a bad argument; 3 no such
+/// host, or no such password; 5 ssh did not get there.
 pub fn host_cli(args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     let pos: Vec<&str> = args.iter().map(String::as_str).filter(|a| *a != "--json").collect();
@@ -653,17 +822,25 @@ pub fn host_cli(args: &[String]) -> i32 {
         eprintln!("keep: sem HOME, não há onde guardar os hosts");
         return 1;
     };
+    let grava = |lista: &[Host]| match grava_hosts_em(&arquivo, lista) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("keep: não consegui gravar {} ({e})", arquivo.display());
+            1
+        }
+    };
     match pos.as_slice() {
         [] | ["ls"] => {
             let lista = hosts_em(&arquivo);
             if json {
-                let hosts: Vec<Value> = lista.iter().map(|(n, d)| json!({ "nome": n, "destino": d })).collect();
+                let hosts: Vec<Value> = lista.iter().map(json_do_host).collect();
                 println!("{}", json!({ "ok": true, "hosts": hosts }));
             } else if lista.is_empty() {
                 println!("nenhum host (keep host add <nome> <user@host>)");
             }
-            for (nome, destino) in lista.iter().filter(|_| !json) {
-                println!("{nome:<20} {destino}");
+            for h in lista.iter().filter(|_| !json) {
+                let senha = h.senha.as_ref().map(|s| format!("  (entra com a senha “{s}” do Keep)")).unwrap_or_default();
+                println!("{:<20} {}{senha}", h.nome, h.destino);
             }
             0
         }
@@ -673,46 +850,143 @@ pub fn host_cli(args: &[String]) -> i32 {
                 return 2;
             }
             let mut lista = hosts_em(&arquivo);
-            match lista.iter_mut().find(|(n, _)| n == nome) {
-                Some(h) => h.1 = destino.to_string(),
-                None => lista.push((nome.to_string(), destino.to_string())),
+            // Given again, a host keeps the password linked to it.
+            match lista.iter_mut().find(|h| h.nome == *nome) {
+                Some(h) => h.destino = destino.to_string(),
+                None => lista.push(Host { nome: nome.to_string(), destino: destino.to_string(), senha: None }),
             }
-            match grava_hosts_em(&arquivo, &lista) {
-                Ok(()) => {
-                    println!("{nome} → {destino}");
-                    0
-                }
-                Err(e) => {
-                    eprintln!("keep: não consegui gravar {} ({e})", arquivo.display());
-                    1
-                }
+            let feito = grava(&lista);
+            if feito == 0 {
+                println!("{nome} → {destino}");
             }
+            feito
         }
         ["rm", nome] => {
             let mut lista = hosts_em(&arquivo);
             let antes = lista.len();
-            lista.retain(|(n, _)| n != nome);
+            lista.retain(|h| h.nome != *nome);
             if lista.len() == antes {
                 eprintln!("keep: nenhum host “{nome}”");
                 return 3;
             }
-            match grava_hosts_em(&arquivo, &lista) {
-                Ok(()) => 0,
-                Err(e) => {
-                    eprintln!("keep: não consegui gravar {} ({e})", arquivo.display());
-                    1
+            grava(&lista)
+        }
+        ["senha", nome, qual] => {
+            let mut lista = hosts_em(&arquivo);
+            let Some(h) = lista.iter_mut().find(|h| h.nome == *nome) else {
+                eprintln!("keep: nenhum host “{nome}”");
+                return 3;
+            };
+            h.senha = match *qual {
+                "--nenhuma" => None,
+                // Only one that is kept, under the name as it is kept (no difference of case).
+                qual => {
+                    let qual_min = qual.trim().to_lowercase();
+                    match keep_ia::senha::senhas().into_iter().find(|s| s.nome.to_lowercase() == qual_min) {
+                        Some(s) => Some(s.nome),
+                        None => {
+                            eprintln!("keep: o Keep não guarda uma senha “{qual}”: guarde-a no botão Senha (a chave no topo da janela)");
+                            return 3;
+                        }
+                    }
+                }
+            };
+            let dito = match &h.senha {
+                Some(s) => format!("{nome} entra com a senha “{s}” do Keep"),
+                None => format!("{nome} entra sem a senha do Keep"),
+            };
+            // Linked again, the password is tried again.
+            entrou(&h.destino);
+            let feito = grava(&lista);
+            if feito == 0 {
+                if json {
+                    println!("{}", json!({ "ok": true }));
+                } else {
+                    println!("{dito}");
                 }
             }
+            feito
         }
+        ["testar", nome] if destino_valido(nome) => testar(nome, json),
         ["servir", nome] if destino_valido(nome) => servir(nome),
         ["instalar", host] if destino_valido(host) => instalar(host, None),
         ["instalar", host, "--de", pasta] if destino_valido(host) => instalar(host, Some(Path::new(pasta))),
         _ => {
             eprintln!(
                 "uso: keep host [ls] [--json] | keep host add <nome> <user@host> | keep host rm <nome> |\n     \
+                 keep host senha <nome> <nome da senha>|--nenhuma | keep host testar <nome> [--json] |\n     \
                  keep host instalar <host> [--de PASTA]"
             );
             2
+        }
+    }
+}
+
+/// `keep host testar <host> [--json]`: whether the apps get to `host` the way they go — ssh with nobody to answer
+/// it, signing in with the password linked to the host when there is one — and, when they do not, why: `senha` (the
+/// server takes a password, and none is linked or the one linked was refused), `chave-do-host` (a host key ssh does
+/// not know yet, or one that changed), `sem-keep`, `sem-conexao`. Exit codes: 0 gets there; 5 does not.
+fn testar(nome: &str, json: bool) -> i32 {
+    let destino = destino(nome);
+    let senha = senha_de(&destino);
+    let keep = std::env::var("KEEP_REMOTO_KEEP").unwrap_or_else(|_| "keep".into());
+    let saida = ssh_linha(&destino, &comando_remoto(&keep, &["ponte"]), false)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output();
+    let (erro, mensagem) = match saida {
+        Err(e) => ("sem-ssh", format!("não consegui rodar o ssh ({e})")),
+        // The bridge there answered: with its daemon running, or saying it is not, which the apps start (4).
+        Ok(s) if matches!(s.status.code(), Some(0 | 4)) => {
+            entrou(&destino);
+            if json {
+                println!("{}", json!({ "ok": true, "senha": senha }));
+            } else {
+                let com = senha.map(|s| format!(", com a senha “{s}”")).unwrap_or_default();
+                println!("{nome}: o Keep de lá responde{com}");
+            }
+            return 0;
+        }
+        Ok(s) => motivo(nome, &destino, s.status.code(), &String::from_utf8_lossy(&s.stderr), senha.as_deref()),
+    };
+    if json {
+        println!("{}", json!({ "ok": false, "erro": erro, "mensagem": mensagem, "senha": senha }));
+    } else {
+        eprintln!("keep: {mensagem}");
+    }
+    SEM_CONEXAO
+}
+
+/// Why ssh, with nobody to answer it, did not get to a host: from its exit code and what it said.
+fn motivo(nome: &str, destino: &str, codigo: Option<i32>, erros: &str, senha: Option<&str>) -> (&'static str, String) {
+    if matches!(codigo, Some(126 | 127)) {
+        return ("sem-keep", sem_keep(nome));
+    }
+    if erros.contains("Host key verification failed") || erros.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+        let dito = format!("o ssh não conhece a chave de {nome}, ou ela mudou: entre uma vez com `ssh {destino}` e confira");
+        return ("chave-do-host", dito);
+    }
+    // `Permission denied (publickey,password).`: the ways in the server takes, between the parentheses.
+    let com_senha = erros
+        .lines()
+        .filter_map(|l| l.split("Permission denied (").nth(1))
+        .any(|modos| modos.contains("password") || modos.contains("keyboard-interactive"));
+    match (com_senha, senha) {
+        (true, None) => (
+            "senha",
+            format!("{nome} só entra com senha: guarde-a no botão Senha do Keep e ligue-a com `keep host senha {nome} <nome dela>`"),
+        ),
+        (true, Some(s)) => (
+            "senha",
+            format!(
+                "a senha “{s}” do Keep não entrou em {nome}: guarde a certa no botão Senha do Keep e ligue-a de novo com \
+                 `keep host senha {nome} <nome dela>`"
+            ),
+        ),
+        (false, _) => {
+            let ultima = erros.lines().map(str::trim).filter(|l| !l.is_empty()).next_back();
+            ("sem-conexao", format!("o ssh não chegou a {nome}{}", ultima.map(|u| format!(" ({u})")).unwrap_or_default()))
         }
     }
 }
@@ -1401,14 +1675,70 @@ mod testes {
         let pasta = std::env::temp_dir().join(format!("keep-hosts-{}", std::process::id()));
         let arquivo = pasta.join("keep").join("hosts.json");
         assert!(hosts_em(&arquivo).is_empty());
-        let lista = vec![("srv".to_string(), "ana@srv.exemplo.com".to_string()), ("mini".into(), "mac-mini".into())];
+        let host = |nome: &str, destino: &str, senha: Option<&str>| Host {
+            nome: nome.into(),
+            destino: destino.into(),
+            senha: senha.map(str::to_string),
+        };
+        let lista = vec![host("srv", "ana@srv.exemplo.com", Some("servidor x")), host("mini", "mac-mini", None)];
         grava_hosts_em(&arquivo, &lista).unwrap();
         assert_eq!(hosts_em(&arquivo), lista);
+        // The name of the password and nothing of the password; a host without one says nothing of it.
+        let gravado = std::fs::read_to_string(&arquivo).unwrap();
+        assert_eq!(gravado.matches("\"senha\"").count(), 1, "{gravado}");
         // A destination given by hand that ssh would read as an option is left out.
         std::fs::write(&arquivo, r#"{"hosts":[{"nome":"mau","destino":"-oProxyCommand=x"},{"nome":"bom","destino":"b"}]}"#)
             .unwrap();
-        assert_eq!(hosts_em(&arquivo), vec![("bom".to_string(), "b".to_string())]);
+        assert_eq!(hosts_em(&arquivo), vec![host("bom", "b", None)]);
         let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    /// The password goes only to the question of the host it is for: never to a host key to accept, a passphrase, a
+    /// code, a new password, or the host of a `ProxyJump` on the way, whose ssh asks the same program.
+    #[test]
+    fn a_senha_so_responde_a_pergunta_do_host_dela() {
+        let quem = "ana@srv.exemplo.com";
+        assert!(pede_senha("ana@srv.exemplo.com's password: ", quem));
+        assert!(pede_senha("(ana@srv.exemplo.com) Password: ", quem), "a server's own, keyboard-interactive");
+        assert!(pede_senha("(ANA@SRV.exemplo.com) Password:\n", quem));
+        assert!(!pede_senha("ana@salto.exemplo.com's password: ", quem), "the host of a ProxyJump");
+        assert!(!pede_senha("ana@srv.exemplo.com.mau.invalid's password: ", quem));
+        assert!(!pede_senha("(ana@salto.exemplo.com) Password: ", quem));
+        assert!(!pede_senha(
+            "The authenticity of host 'srv.exemplo.com (192.0.2.1)' can't be established.\nED25519 key fingerprint is \
+             SHA256:x.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+            quem
+        ));
+        assert!(!pede_senha("Please type 'yes', 'no' or the fingerprint: ", quem));
+        assert!(!pede_senha("Enter passphrase for key '/home/ana/.ssh/id_ed25519': ", quem));
+        assert!(!pede_senha("(ana@srv.exemplo.com) Verification code: ", quem));
+        assert!(!pede_senha("(ana@srv.exemplo.com) Enter new password: ", quem));
+        assert!(!pede_senha("Enter ana@srv.exemplo.com's old password: ", quem));
+        assert!(!pede_senha("", quem));
+        // Who ssh says it signs in as: the user and the host name of its configuration, or the alias of the host key.
+        let g = "user ana\nhostname SRV.exemplo.com\nport 22\n";
+        assert_eq!(quem_em(g).as_deref(), Some("ana@srv.exemplo.com"));
+        assert_eq!(quem_em(&format!("{g}hostkeyalias apelido\n")).as_deref(), Some("ana@apelido"));
+        assert_eq!(quem_em("hostname srv\n"), None);
+        assert_eq!(quem_em("user ana\nhostnamex srv\n"), None);
+    }
+
+    #[test]
+    fn o_motivo_de_nao_chegar_vem_do_que_o_ssh_disse() {
+        let m = |codigo, erros: &str, senha| motivo("srv", "ana@srv", Some(codigo), erros, senha).0;
+        let negada = "ana@srv: Permission denied (publickey,password).\r\n";
+        assert_eq!(m(255, negada, None), "senha");
+        assert_eq!(m(255, "ana@srv: Permission denied (publickey,keyboard-interactive).\n", None), "senha");
+        assert_eq!(m(255, negada, Some("x")), "senha");
+        assert!(motivo("srv", "ana@srv", Some(255), negada, Some("x")).1.contains("“x” do Keep não entrou"));
+        assert_eq!(m(255, "ana@srv: Permission denied (publickey).\n", None), "sem-conexao", "a password would not help");
+        assert_eq!(m(255, "No ED25519 host key is known for srv and you have requested strict checking.\nHost key verification failed.\n", None), "chave-do-host");
+        assert_eq!(m(255, "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\n", Some("x")), "chave-do-host");
+        assert_eq!(m(255, "ssh: connect to host srv port 22: Connection refused\n", None), "sem-conexao");
+        assert!(motivo("srv", "ana@srv", Some(255), "a\nssh: connect to host srv port 22: Connection refused\n", None)
+            .1
+            .ends_with("(ssh: connect to host srv port 22: Connection refused)"));
+        assert_eq!(m(127, "sh: keep: not found\n", None), "sem-keep");
     }
 
     #[test]

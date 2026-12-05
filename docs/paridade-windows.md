@@ -1057,3 +1057,26 @@ vitest, `tsc` e `cargo test` do app no Mac.
   (`custom-shader`); o xterm.js 6 com o addon WebGL não tem gancho de shader, nem para o cursor. Um efeito pediria uma
   camada WebGL própria sobre cada terminal, seguindo o cursor pela API interna do xterm.js (`_core`), sem aproveitar os
   shaders do Mac: não é pouco código. Não há "Efeito do cursor…" no Windows.
+
+## Servidor que só entra com senha (0.3.142)
+
+Rede e servidores, primeira fatia (pedido de 05/12/2026, "o que falta do Rex"): um host que só entra com senha
+aparece nos apps, com uma senha do Keep ligada a ele (`docs/remoto.md`, "Servidor que só entra com senha"). O núcleo é
+o mesmo nos dois: `keep host senha`, `keep host testar` e o `keep` como `SSH_ASKPASS` do `ssh`, que lê a senha do cofre
+de senhas da IA (Chaveiro no Mac, Gerenciador de Credenciais no Windows).
+
+- [x] Mac: quando um host deixa de responder, `Daemon.swift` pergunta o porquê ao `keep host testar`, e a `Session`
+  abre a folha de senhas numa janela sem folha aberta, com o nome no campo e o teclado na senha; guardada, ela é
+  ligada ao host (`keep host senha`), que é perguntado de novo na hora. A espera entre perguntas a um host fora cresce
+  (5 s até um minuto; dez minutos para um que não entra). O `keep host servir` sobe com o ambiente do núcleo
+  (`KeepCLI.environment`), para ler a senha do mesmo cofre. Provado no KeepDev por `tools/remoto-app-test.sh` (a
+  folha abre sozinha, a senha é ligada ao host e os workspaces de lá aparecem) e, pela linha de comando, por
+  `tools/remoto-test.sh` com o sshd deste Mac; um servidor real com PAM não foi visto.
+- [~] Windows: o mesmo em `daemon.rs` (`host_reason`, `pausa`, `take_password_asks`, `religar`), os comandos
+  `host_password_asks` e `link_host_password` (`lib.rs`) e o cartão de senhas aberto pelo servidor
+  (`ui/Passwords.tsx`, com a fila em `passwords.ts`). Compilado e testado no Mac (`cargo test` do app, com sabotagem;
+  vitest de `passwords.test.ts`, com sabotagem); não visto num Windows de verdade. Não se sabe se o `ssh.exe` do
+  Windows (o OpenSSH portado, que lê senhas do console do seu jeito) chama o `SSH_ASKPASS` como o do Mac: depende de
+  um Windows de verdade.
+- [ ] Cliente Linux: não guarda senhas (`keep ia senha` só existe no macOS e no Windows), então lá um servidor que só
+  entra com senha segue pedindo-a no terminal.

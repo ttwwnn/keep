@@ -650,17 +650,23 @@ extension MainWindowController {
         alert.beginSheetModal(for: window, completionHandler: nil)
     }
 
+    var isAsking: Bool {
+        window?.attachedSheet != nil
+    }
+
     /// The passwords for the AI (pedidos de 04/12/2026): the ones kept, by name, each with Editar and Apagar; what
     /// the password is for (required) and the password, in a field that shows dots. "Guardar" is the default button
     /// (Return), live only with a name and a password — editing, the name alone, an empty password keeping the one
     /// kept; "Cancelar" answers Escape. Apagar ends the sheet with that name.
-    func askPassword(kept: [AIHelper.KeptPassword], note: String?, then: @escaping (PasswordAnswer) -> Void) {
+    func askPassword(kept: [AIHelper.KeptPassword], note: String?, name: String?, then: @escaping (PasswordAnswer) -> Void) {
         let alert = NSAlert()
         alert.messageText = "Senhas para a IA"
         alert.informativeText = (note.map { $0 + "\n\n" } ?? "")
             + "A IA usa estas senhas pelo Keep, sem que passem pelo chat nem apareçam na tela. "
             + "Cada uma fica no Chaveiro deste Mac com o nome que diz de que é, até você apagá-la."
         let form = PasswordForm(kept: kept)
+        if let name { form.name.stringValue = name }
+        let first: NSTextField = name == nil ? form.name : form.password
         alert.accessoryView = form
         form.save = alert.addButton(withTitle: "Guardar")
         alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
@@ -669,9 +675,10 @@ extension MainWindowController {
             guard let sheet = alert?.window else { return }
             if let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: .abort) } else { NSApp.stopModal(withCode: .abort) }
         }
-        // The sheet puts the keyboard on its button: the name takes it once the sheet is up.
+        // The sheet puts the keyboard on its button: the name takes it once the sheet is up — the password, when the
+        // name is given.
         alert.layout()
-        alert.window.initialFirstResponder = form.name
+        alert.window.initialFirstResponder = first
         let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             if let name = form.deleting {
                 then(.delete(name))
@@ -687,7 +694,7 @@ extension MainWindowController {
         }
         guard window.attachedSheet == nil else { return }
         alert.beginSheetModal(for: window, completionHandler: answer)
-        alert.window.makeFirstResponder(form.name)
+        alert.window.makeFirstResponder(first)
     }
 
     /// The e-mail accounts for the AI (pedido de 05/12/2026): the ones kept, each with its switch, the default,

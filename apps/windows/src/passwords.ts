@@ -32,3 +32,52 @@ export function saveRequest(
   if (!typed || (editing === null && !password)) return null;
   return { name: typed, editing, password };
 }
+
+/** A named host whose server takes only a password the Keep has none for, or that refused the one linked (docs/remoto.md). */
+export interface HostPasswordAsk {
+  host: string;
+  /** The password of the Keep's linked to the host, when one is. */
+  linked: string | null;
+}
+
+/** What the card says of a host's ask, and the name its field holds: the refused one's, or the host's. */
+export function hostAskNote(ask: HostPasswordAsk): { note: string; name: string } {
+  if (ask.linked) {
+    return {
+      note: `${ask.host} recusou a senha “${ask.linked}”. Guarde a certa com o mesmo nome para o Keep tentar de novo.`,
+      name: ask.linked,
+    };
+  }
+  return {
+    note: `O servidor ${ask.host} só entra com senha. Guarde-a aqui: o Keep a entrega ao ssh ao entrar lá, sem linha de comando nem log.`,
+    name: ask.host,
+  };
+}
+
+/**
+ * The hosts' asks, one at a time: each host asked once a run, until a password is given for it (`answered`) — a
+ * Cancelar is an answer too — and none while the card is up (`next`).
+ */
+export class HostAsks {
+  private waiting: HostPasswordAsk[] = [];
+  private asked = new Set<string>();
+
+  add(asks: HostPasswordAsk[]): void {
+    for (const ask of asks) {
+      if (!this.asked.has(ask.host) && !this.waiting.some((w) => w.host === ask.host)) this.waiting.push(ask);
+    }
+  }
+
+  /** The next to ask, now taken as asked; none while `cardUp`. */
+  next(cardUp: boolean): HostPasswordAsk | null {
+    if (cardUp) return null;
+    const ask = this.waiting.shift() ?? null;
+    if (ask) this.asked.add(ask.host);
+    return ask;
+  }
+
+  /** A password was given for `host`: a later refusal asks again. */
+  answered(host: string): void {
+    this.asked.delete(host);
+  }
+}
