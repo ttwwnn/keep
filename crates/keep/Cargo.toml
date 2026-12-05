@@ -16,6 +16,8 @@ crossterm = "0.29.0"
 keep-ia = { version = "0.0.1", path = "../keep-ia" }
 keep-proto = { version = "0.0.1", path = "../keep-proto" }
 keep-restauro = { version = "0.0.1", path = "../keep-restauro" }
+# The person's config.lua (src/lua.rs, docs/lua.md): Lua 5.4 built from its sources, with nothing installed.
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
 serde_json = "1"
 
 # The mirror a tab is kept in when the app lets go of its surface
@@ -27,8 +29,11 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]

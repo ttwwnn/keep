@@ -6,6 +6,7 @@ mod controle;
 mod console;
 #[cfg(unix)]
 mod keeper;
+mod lua;
 mod picker;
 mod remoto;
 
@@ -144,6 +145,8 @@ fn run() -> Result<()> {
         Some("links") => std::process::exit(keep_restauro::links::cli(&args[1..])),
         Some("continuar") => std::process::exit(keep_restauro::continuar::cli(&args[1..])),
         Some("geral") => std::process::exit(keep_restauro::geral::cli(&args[1..])),
+        // The person's config.lua, run in a closed Lua and checked (docs/lua.md).
+        Some("lua") => std::process::exit(lua::cli(&args[1..])),
         Some("-h" | "--help" | "help") => {
             print_help();
             Ok(())
@@ -525,6 +528,13 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                                    localhost port of the URL forwarded first,
                                    a file copied over); outside one: opened
                                    here. Only http, https and files
+
+CONFIG (docs/lua.md)
+  keep lua conferir [FILE] [--json]
+                       run config.lua (~/.config/keep, or %APPDATA%\\keep on
+                       Windows) in a Lua that reaches nothing outside, and say
+                       what is wrong in it and the theme, font and shortcuts the
+                       apps will take from it. Exit 1 when something is wrong
 
 IN A TAB
   ctrl-\\               detach, leaving everything running
