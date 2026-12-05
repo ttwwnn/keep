@@ -47,6 +47,9 @@ pub struct Registry {
     /// Where the tabs that died within seconds of opening are written down
     /// (`Server::deaths_log`); none, nothing is.
     log: Option<PathBuf>,
+    /// Where the shell integration of the tabs is kept (`Server::integration`);
+    /// none, the shells start bare.
+    integration: Option<PathBuf>,
 }
 
 impl Registry {
@@ -61,6 +64,12 @@ impl Registry {
     /// The same, writing the tabs that die young to `log`.
     pub fn with_log(self, log: Option<PathBuf>) -> Self {
         Self { log, ..self }
+    }
+
+    /// The same, starting the shells of its tabs with the integration kept in
+    /// `dir` (`zsh.rs`).
+    pub fn with_integration(self, integration: Option<PathBuf>) -> Self {
+        Self { integration, ..self }
     }
 
     /// Which daemon this is.
@@ -212,7 +221,7 @@ impl Registry {
     /// was starting used to drop it, and the tab with it.
     pub fn get_or_create(&self, name: &str) -> Result<Filling> {
         let mut guard = self.workspaces.lock().map_err(|_| anyhow!("registry poisoned"))?;
-        let workspace = guard.entry(name.to_string()).or_insert_with(|| Arc::new(Workspace::new(name)));
+        let workspace = guard.entry(name.to_string()).or_insert_with(|| Arc::new(Workspace::new(name).with_integration(self.integration.clone())));
         Ok(Workspace::hold(workspace))
     }
 

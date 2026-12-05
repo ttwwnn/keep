@@ -393,8 +393,9 @@ CONTROL (from a script or another program; never starts the daemon)
                                   characters (64 KiB at most)
   keep esperar W A [--tempo S] [--ate TEXTO]
                                   wait for the running command to end (its exit
-                                  code when the shell announces it, OSC 133;D),
-                                  or for TEXTO on the screen. --tempo: 300 s
+                                  code when the shell announces it, OSC 133;D,
+                                  as the zsh of a tab does by itself), or for
+                                  TEXTO on the screen. --tempo: 300 s
   keep estado TEXTO [--nivel parado|trabalhando|bloqueado|concluido]
   keep estado --limpar            run inside a tab: say what it is doing, shown
                                   on the tab and in the sidebar (default level

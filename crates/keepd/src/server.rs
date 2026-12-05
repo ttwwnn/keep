@@ -56,7 +56,7 @@ impl Server {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).ok();
         }
 
-        let registry = Registry::new().with_log(Self::deaths_log(path));
+        let registry = Registry::new().with_log(Self::deaths_log(path)).with_integration(Self::integration(path));
         Ok(Self { listener, path: path.to_path_buf(), registry: Arc::new(registry) })
     }
 
@@ -72,6 +72,19 @@ impl Server {
         }
         #[cfg(not(windows))]
         Some(path.with_extension("abas.log"))
+    }
+
+    /// Where a daemon on `path` keeps the shell integration of its tabs
+    /// (`zsh.rs`): beside its socket, as the log above. None on Windows, where
+    /// the shell's hook goes on its command line instead.
+    pub fn integration(path: &Path) -> Option<PathBuf> {
+        #[cfg(windows)]
+        {
+            let _ = path;
+            None
+        }
+        #[cfg(not(windows))]
+        Some(path.with_extension("zsh"))
     }
 
     pub fn registry(&self) -> Arc<Registry> {

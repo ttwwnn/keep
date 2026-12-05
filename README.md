@@ -168,6 +168,11 @@ keep estado --limpar                    # rodados DENTRO de uma aba: o que ela e
   código de saída quando o shell o anuncia (`OSC 133;D`, a integração de shell do Ghostty, do
   iTerm2, do VS Code) ou quando a própria aba acaba; um código diferente de 0 sai com 1. Com
   `--ate`, espera o texto estar na tela. `--tempo` padrão: 300 s.
+- O zsh de uma aba anuncia o código sozinho, sem mexer nos seus arquivos: o daemon abre o zsh com
+  `ZDOTDIR` numa pasta dele, ao lado do socket, cujo `.zshenv` devolve o seu `ZDOTDIR`, lê o seu
+  `.zshenv` e anuncia o fim de cada comando (uma linha vazia não conta); daí o zsh lê o seu
+  `.zprofile`, `.zshrc` e `.zlogin` de onde sempre leu. Pasta que não seja só do usuário não é
+  usada, e o zsh sobe como antes. Bash, fish e o PowerShell do Windows não anunciam.
 - `estado`: o app pinta a aba e a linha dela na barra lateral como pinta uma conversa do Claude
   ou do Codex (trabalhando; bloqueado em laranja, como uma pergunta; concluído em cinza) e mostra
   o texto ao lado do título e na dica. Trabalhando e bloqueado valem enquanto um comando roda na
