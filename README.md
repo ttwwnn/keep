@@ -191,6 +191,9 @@ keep kill nome    # encerrar um workspace
 
 Dentro de um workspace, `Ctrl+\` desanexa e deixa tudo rodando.
 
+Num servidor de várias pessoas, o keepd pode subir no login de cada uma ou por um serviço do sistema, um keepd por
+usuário, cada um rodando como o seu usuário ([`docs/modos-do-servidor.md`](docs/modos-do-servidor.md)).
+
 ## Outro computador, por SSH (cliente no macOS e no Linux, apps no Mac e no Windows)
 
 O `keep` anexa ao Keep de um servidor Linux, FreeBSD ou Windows, ou de um Mac mini, por um túnel sobre o `ssh`: nenhuma porta nova,

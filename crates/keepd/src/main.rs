@@ -5,6 +5,12 @@
 use anyhow::Result;
 
 fn main() -> Result<()> {
+    // The shared mode's service, run by root (docs/modos-do-servidor.md): it starts the users' keepds and holds no tab.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if std::env::args().nth(1).as_deref() == Some("--sistema") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        return keepd::sistema::run(&args);
+    }
     // A session of its own, out of the one of whatever started it: a `keep` in a terminal starts the daemon into
     // that terminal's session and process group, and the terminal closing — a window shut, an `ssh -t` dropped by
     // the network — would hang it up, and every tab with it. (A group leader is refused, and is one already.)

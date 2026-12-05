@@ -191,6 +191,11 @@ um servidor Linux pede os do `tools/build-linux.sh` (`--de dist/linux-x86_64`, o
 gravado ao lado e renomeado por cima, então um `keep` rodando lá segue rodando. Depois, o instalador confere que a
 ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
 
+### Modos do servidor
+
+Num servidor de várias pessoas, o keepd pode subir no login de cada uma ou por um serviço do sistema, um keepd por
+usuário, cada um rodando como o seu usuário: `docs/modos-do-servidor.md`.
+
 ### Servidor FreeBSD
 
 `tools/build-freebsd.sh` compila o `keep` e o `keepd` para o FreeBSD 14 (x86_64 e aarch64) a partir de um Mac, com o
@@ -246,6 +251,8 @@ quando a conexão acaba.
 6. **Servidor FreeBSD e servidor Windows** (0.3.143): `tools/build-freebsd.sh`, o keepd lendo as abas pelo `sysctl`,
    `keep host instalar` sabendo do FreeBSD; a ponte no Windows e `keep host add … --windows`, com a linha para o
    shell de lá.
+7. **Modos do servidor** (0.3.145): pessoal, login e compartilhado (`keepd --sistema`, um keepd por usuário do grupo,
+   cada um como o seu usuário), em `docs/modos-do-servidor.md`.
 
 ## Fora destas fatias
 

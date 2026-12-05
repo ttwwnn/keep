@@ -50,9 +50,9 @@ fn accepts(peer: libc::uid_t, owner: libc::uid_t) -> bool {
     peer == owner || peer == 0
 }
 
-/// The uid of the process at the other end of a unix socket.
+/// The uid of the process at the other end of a unix socket, as the kernel says it.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
+pub fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
     use std::os::fd::AsRawFd;
     let (mut uid, mut gid) = (0 as libc::uid_t, 0 as libc::gid_t);
     // SAFETY: both out-pointers are valid for the call, and the fd is the stream's own.
@@ -63,7 +63,7 @@ fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
 }
 
 #[cfg(target_os = "linux")]
-fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
+pub fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
     use std::os::fd::AsRawFd;
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;

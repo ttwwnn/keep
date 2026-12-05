@@ -1101,3 +1101,18 @@ Windows"). Os dois apps e os dois clientes falam com esses servidores pelo mesmo
   o que fazer (copiar a pasta `bin`; `scp` ou `sftp`).
 - [ ] O cliente `keep` do Windows anexando a um servidor (qualquer um): segue como na seção do remoto acima, sem par de
   sockets nem `ControlMaster`.
+
+## Modos do servidor: pessoal, login e compartilhado (0.3.145)
+
+Rede e servidores, terceira fatia: como o keepd roda num servidor Linux ou FreeBSD (`docs/modos-do-servidor.md`). É
+coisa do servidor; os apps e os clientes do Mac e do Windows falam com ele pela ponte de sempre, sem mudança.
+
+- [~] Compartilhado no Linux: `keepd --sistema [--grupo keep]` (root) sobe um keepd por usuário do grupo, como esse
+  usuário, em `/run/keep/u/<uid>/`; o `keep` e o `keep ponte --subir` pedem a ele quando o `sistema.sock` existe e o
+  usuário pode escrever nele. O teste é `tools/servidor-test.sh`, num contêiner Debian (OrbStack).
+- [~] Compartilhado no FreeBSD: o mesmo código (`getpeereid`, `/var/run/keep`), compilado pelo
+  `tools/build-freebsd.sh`; não rodado num FreeBSD de verdade, nem o `tools/servidor/keep_sistema` (rc.d).
+- [~] Login: `tools/servidor/keepd.service` (systemd do usuário) e, no FreeBSD, uma linha no `~/.profile`; não
+  ligados num servidor de verdade aqui.
+- [ ] Servidor Windows: um usuário por login, como no pessoal; o OpenSSH do Windows não tem um modo compartilhado
+  equivalente que o Keep precise imitar.

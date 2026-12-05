@@ -32,10 +32,10 @@ for ARCH in $ARCHES; do
     TARGET="$ARCH-unknown-freebsd"
     rustup target list --installed | grep -qx "$TARGET" || rustup target add "$TARGET"
     # Zig as the C compiler and the linker. The `--target=<rust triple>` the cc crate adds is dropped: Zig names the
-    # target its own way, given here.
+    # target its own way, given here; so is the erratum fix rustc asks of the linker on aarch64, which Zig refuses.
     cat >"$WORK/cc-$ARCH" <<EOF
 #!/bin/sh
-for a; do shift; case \$a in --target=*) ;; *) set -- "\$@" "\$a" ;; esac; done
+for a; do shift; case \$a in --target=* | -Wl,--fix-cortex-a53-843419) ;; *) set -- "\$@" "\$a" ;; esac; done
 exec zig cc -target $ZIG_TARGET "\$@"
 EOF
     chmod 755 "$WORK/cc-$ARCH"

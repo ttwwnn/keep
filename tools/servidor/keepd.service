@@ -1,0 +1,12 @@
+# The login mode of the Keep on Linux (docs/modos-do-servidor.md): the user's keepd started with their session, with
+# its environment. This file in ~/.config/systemd/user/ and `systemctl --user enable --now keepd`; it stops with the
+# last logout, unless `loginctl enable-linger <user>` keeps it from boot on.
+[Unit]
+Description=Keep (o keepd do usuário)
+
+[Service]
+ExecStart=%h/.local/bin/keepd
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

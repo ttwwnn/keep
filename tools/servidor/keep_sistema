@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# PROVIDE: keep_sistema
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+#
+# The shared mode of the Keep on FreeBSD (docs/modos-do-servidor.md): one keepd per user of the group keep, each as
+# that user. keep and keepd in /usr/local/bin, `pw groupadd keep -M ana,bia`, this file in /usr/local/etc/rc.d/
+# (mode 555), and `sysrc keep_sistema_enable=YES && service keep_sistema start`. Stopping it leaves the users' keepds
+# running.
+
+. /etc/rc.subr
+
+name=keep_sistema
+rcvar=keep_sistema_enable
+
+load_rc_config $name
+: ${keep_sistema_enable:=NO}
+: ${keep_sistema_grupo:=keep}
+
+pidfile=/var/run/${name}.pid
+command=/usr/sbin/daemon
+command_args="-f -p ${pidfile} /usr/local/bin/keepd --sistema --grupo ${keep_sistema_grupo}"
+
+run_rc_command "$1"

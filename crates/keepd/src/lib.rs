@@ -8,6 +8,8 @@
 
 pub mod registry;
 pub mod server;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub mod sistema;
 mod shellhook;
 pub mod workspace;
 #[cfg(unix)]

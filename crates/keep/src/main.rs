@@ -347,6 +347,10 @@ fn ensure_daemon(socket: &Path) -> Result<()> {
     if keep_proto::net::connect(socket.as_ref()).is_ok() {
         return Ok(());
     }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if std::env::var_os("KEEP_SOCKET").is_none() && keep_proto::sistema::em_uso() {
+        return pede_ao_sistema(socket);
+    }
 
     let exe = daemon_binary()?;
     spawn_daemon(&exe).with_context(|| format!("start daemon at {}", exe.display()))?;
@@ -359,6 +363,31 @@ fn ensure_daemon(socket: &Path) -> Result<()> {
         std::thread::sleep(Duration::from_millis(25));
     }
     anyhow::bail!("daemon did not start listening on {}", socket.display())
+}
+
+/// The shared mode of a server (docs/modos-do-servidor.md): this user's keepd started by the service, which runs as
+/// root and starts it as this user — the one the kernel says connected. The service is believed only if it is root's;
+/// the keepd it started, only if it is this user's (`net::connect`).
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn pede_ao_sistema(socket: &Path) -> Result<()> {
+    use std::io::Read;
+    let servico = keep_proto::sistema::socket();
+    let mut conexao = std::os::unix::net::UnixStream::connect(&servico)
+        .with_context(|| format!("o serviço do Keep não responde em {}", servico.display()))?;
+    if keep_proto::net::peer_uid(&conexao)? != 0 {
+        anyhow::bail!("{} não é do root", servico.display());
+    }
+    conexao.set_read_timeout(Some(Duration::from_secs(15)))?;
+    let mut resposta = String::new();
+    conexao.read_to_string(&mut resposta).context("o serviço do Keep não respondeu")?;
+    let resposta = resposta.trim_end();
+    if let Some(motivo) = resposta.strip_prefix("erro ") {
+        anyhow::bail!("o serviço do Keep recusou: {motivo}");
+    }
+    if resposta == "pronto" && keep_proto::net::connect(socket).is_ok() {
+        return Ok(());
+    }
+    anyhow::bail!("o serviço do Keep não subiu o keepd ({})", socket.display())
 }
 
 fn daemon_command(exe: &Path) -> std::process::Command {

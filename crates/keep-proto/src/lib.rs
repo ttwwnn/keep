@@ -1055,7 +1055,51 @@ pub fn socket_path() -> std::path::PathBuf {
         #[cfg(not(windows))]
         return p.into();
     }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if sistema::em_uso() {
+        // SAFETY: geteuid cannot fail.
+        return sistema::socket_do_usuario(unsafe { libc::geteuid() });
+    }
     default_socket_path()
+}
+
+/// The shared mode of a Linux or FreeBSD server (docs/modos-do-servidor.md): one keepd per user, each started by the
+/// service `keepd --sistema`, which root runs, as its user, and listening in a folder only that user enters.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub mod sistema {
+    use std::path::PathBuf;
+
+    /// The service's folder: `KEEP_SISTEMA` when given, else `/run/keep` (`/var/run/keep` on FreeBSD).
+    pub fn pasta() -> PathBuf {
+        match std::env::var_os("KEEP_SISTEMA").filter(|p| !p.is_empty()) {
+            Some(p) => p.into(),
+            None if cfg!(target_os = "freebsd") => "/var/run/keep".into(),
+            None => "/run/keep".into(),
+        }
+    }
+
+    /// Where the service is asked for a user's keepd: open to its group alone.
+    pub fn socket() -> PathBuf {
+        pasta().join("sistema.sock")
+    }
+
+    /// Where the keepd of `uid` listens: `u/<uid>/keep.sock`, in a folder of that user's alone.
+    pub fn socket_do_usuario(uid: u32) -> PathBuf {
+        pasta().join("u").join(uid.to_string()).join("keep.sock")
+    }
+
+    /// Whether this process goes by the shared mode: the service is there and this user may ask it (its socket is
+    /// open to their group). Root keeps the personal mode.
+    pub fn em_uso() -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        // SAFETY: geteuid cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return false;
+        }
+        let Ok(caminho) = std::ffi::CString::new(socket().as_os_str().as_bytes()) else { return false };
+        // SAFETY: a valid C string for the call.
+        unsafe { libc::access(caminho.as_ptr(), libc::W_OK) == 0 }
+    }
 }
 
 /// Where `keep host servir <nome>` answers for a named host (docs/remoto.md): the daemon of that computer, through

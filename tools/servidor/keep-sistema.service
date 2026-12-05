@@ -1,0 +1,16 @@
+# The shared mode of the Keep (docs/modos-do-servidor.md): one keepd per user of the group keep, each as that user.
+#
+# keep and keepd in /usr/local/bin, `groupadd keep`, the users who may use it in the group (`usermod -aG keep ana`),
+# this file in /etc/systemd/system/, and `systemctl enable --now keep-sistema`.
+[Unit]
+Description=Keep, modo compartilhado (um keepd por usuário do grupo keep)
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/keepd --sistema --grupo keep
+Restart=on-failure
+# Stopping or restarting the service leaves the users' keepds and their tabs running: they are the users', not its.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
