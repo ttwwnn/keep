@@ -65,6 +65,13 @@ fn run() -> Result<()> {
         // The named hosts, and putting the Keep on one.
         #[cfg(unix)]
         Some("host") => std::process::exit(remoto::host_cli(&args[1..])),
+        // Files to and from another computer, its ports here and these there, and opening here what it asks to.
+        #[cfg(unix)]
+        Some("cp") => std::process::exit(remoto::cp(&args[1..])),
+        #[cfg(unix)]
+        Some("encaminhar") => std::process::exit(remoto::encaminhar(&args[1..])),
+        #[cfg(unix)]
+        Some("abrir") => std::process::exit(remoto::abrir(&args[1..])),
         // In JSON, for a script: the daemon is asked, never started.
         Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(controle::ls_json()),
         Some("ver") => std::process::exit(controle::ver(&args[1..])),
@@ -173,7 +180,14 @@ fn enter(
         Some(host) => format!("{host}:{name}"),
         None => name.to_string(),
     };
-    match (attach::attach(conecta, name, tab, watching, options)?, host) {
+    // What a program in the tab asks to open (`keep abrir`), opened on this computer.
+    #[cfg(unix)]
+    let destino = host.map(remoto::destino);
+    #[cfg(unix)]
+    let abre = move |alvo: String| remoto::abre_aqui(alvo, destino.clone());
+    #[cfg(not(unix))]
+    let abre = |_: String| {};
+    match (attach::attach(conecta, name, tab, watching, options, &abre)?, host) {
         (attach::Outcome::Detached, _) => {
             println!("detached from {shown}");
         }
@@ -502,6 +516,15 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                        keep and keepd into ~/.local/bin there, without root:
                        this computer's own on the same system and processor,
                        else from DIR (tools/build-linux.sh: dist/linux-<arch>)
+  keep cp [-r] SRC... DEST         to or from <host>:<path>, as a tar stream:
+                                   nothing half-copied ever appears, a file
+                                   there is replaced, a folder there is not
+  keep encaminhar -L|-R SPEC... <host>
+                                   ssh's -L and -R, made again when they drop
+  keep abrir URL|FILE              in a tab: opened where the tab is seen (the
+                                   localhost port of the URL forwarded first,
+                                   a file copied over); outside one: opened
+                                   here. Only http, https and files
 
 IN A TAB
   ctrl-\\               detach, leaving everything running

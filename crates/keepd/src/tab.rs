@@ -124,6 +124,8 @@ impl Said {
                 self.exit_code = code.unwrap_or(EXIT_UNKNOWN);
                 self.exits = self.exits.wrapping_add(1);
             }
+            // The viewers' business: it goes on to them with the rest of the output.
+            Mark::Open(_) => {}
         }
     }
 }

@@ -586,8 +586,15 @@ fn minha_aba(lista: &[WorkspaceInfo]) -> Option<(String, u32)> {
 /// AI's shell has none of its own). Only inside a tab of the Keep (`KEEP_WORKSPACE`), where the daemon reads it.
 #[cfg(unix)]
 fn pelo_terminal(nivel: u8, texto: &str) -> Option<String> {
+    no_terminal(&keep_proto::mark::state_mark(nivel, texto))
+}
+
+/// Write `marca` to the terminal of the tab this process runs in: its own, or else the nearest ancestor's (an AI's
+/// shell has none of its own). Only inside a tab of the Keep (`KEEP_WORKSPACE`), where the daemon and the clients
+/// read it. The terminal's device, when written.
+#[cfg(unix)]
+pub(crate) fn no_terminal(marca: &[u8]) -> Option<String> {
     std::env::var_os("KEEP_WORKSPACE")?;
-    let marca = keep_proto::mark::state_mark(nivel, texto);
     let escreve = |caminho: &str| {
         let mut f = std::fs::OpenOptions::new().write(true).open(caminho).ok()?;
         f.write_all(&marca).ok()?;

@@ -12,7 +12,11 @@
 //!   `done`, `error`, `clear`; keys it does not know are passed over), with
 //!   the text as base64 of UTF-8;
 //! - `ESC ] 133 ; D [; <code>] ST` (and VS Code's `633`), the end of a command
-//!   as shell integration announces it.
+//!   as shell integration announces it;
+//! - `ESC ] 7502 ; open=<base64> ST`, something to open where the tab is
+//!   being looked at — a URL, or a file by its absolute path on the tab's
+//!   computer (`keep abrir`, docs/remoto.md). The daemon passes it on; the
+//!   clients act on it.
 //!
 //! `ST` is `ESC \` or BEL. The marks pass on to the screen untouched: a
 //! terminal that does not know them ignores them. Nothing in them is trusted:
@@ -28,12 +32,18 @@ pub const MARK_MAX: usize = 4096;
 /// The OSC number of the state mark.
 pub const STATE_OSC: u32 = 7501;
 
+/// The OSC number of the mark asking to open something where the tab is seen.
+pub const OPEN_OSC: u32 = 7502;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mark {
     /// A `STATE_*` level ([`STATE_NONE`] clears) and its text, cleaned.
     State { level: u8, text: String },
     /// A command ended, with its exit code when the shell said it.
     Exit(Option<i32>),
+    /// A URL or an absolute path to open where the tab is seen, as the program asked (nothing in it checked yet
+    /// but that it is text without control characters).
+    Open(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,6 +137,11 @@ fn parse(body: &[u8]) -> Option<Mark> {
             }
             Some(Mark::State { level: level?, text: if level == Some(STATE_NONE) { String::new() } else { text } })
         }
+        "7502" => {
+            let target = rest.split(':').find_map(|f| f.strip_prefix("open="))?;
+            let target = String::from_utf8(base64_decode(target)?).ok()?;
+            (!target.is_empty() && !target.chars().any(char::is_control)).then_some(Mark::Open(target))
+        }
         "133" | "633" => {
             let mut fields = rest.split(';');
             (fields.next()? == "D").then(|| Mark::Exit(fields.next().and_then(|c| c.trim().parse().ok())))
@@ -168,6 +183,11 @@ pub fn state_mark(level: u8, text: &str) -> Vec<u8> {
     }
     out.push_str("\x1b\\");
     out.into_bytes()
+}
+
+/// The mark asking to open `target` where the tab is seen, ready to write to a terminal.
+pub fn open_mark(target: &str) -> Vec<u8> {
+    format!("\x1b]{OPEN_OSC};open={}\x1b\\", base64_encode(target.as_bytes())).into_bytes()
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -258,5 +278,22 @@ mod tests {
         // A cancelled sequence, and one cut by another escape, say nothing.
         assert!(s.scan(b"\x1b]7501;state=done\x18\x1b]133;D;1\x1b[0m").is_empty());
         assert_eq!(s.scan(b"\x1b]133;D;0\x1b\x1b]133;D;9\x07"), vec![Mark::Exit(Some(9))]);
+    }
+
+    /// What `keep abrir` writes is what a client reads, however the output is cut; text with controls is no target.
+    #[test]
+    fn the_open_mark_goes_across_whole() {
+        let url = "https://exemplo.invalid/entrar?redirect_uri=http%3A%2F%2Flocalhost%3A8765%2F&ç=1";
+        let mark = open_mark(url);
+        for cut in 0..mark.len() {
+            let mut s = Scanner::default();
+            let mut got = s.scan(&mark[..cut]);
+            got.extend(s.scan(&mark[cut..]));
+            assert_eq!(got, vec![Mark::Open(url.into())], "cut at {cut}");
+        }
+        let mut s = Scanner::default();
+        let bad = format!("\x1b]7502;open={}\x07", base64_encode(b"/tmp/a\nb"));
+        assert!(s.scan(bad.as_bytes()).is_empty());
+        assert!(s.scan(b"\x1b]7502;open=\x07\x1b]7502;nada=QQ==\x07").is_empty());
     }
 }
