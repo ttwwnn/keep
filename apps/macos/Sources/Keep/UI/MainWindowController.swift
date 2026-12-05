@@ -313,6 +313,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         tabStrip.onGoTo = { [weak self] in self?.send(.togglePicker) }
         tabStrip.onCommands = { [weak self] in self?.send(.togglePalette(.root)) }
         tabStrip.onPassword = { [weak self] in self?.send(.askPassword) }
+        tabStrip.onEmail = { [weak self] in self?.send(.askEmail) }
         tabStrip.onReorder = { [weak self] ids in self?.send(.reorderTabs(ids, in: nil)) }
         tabStrip.onChooseAccount = { [weak self] id, key, label in
             self?.send(.chooseAccount(id, key: key, label: label, from: .tabMenu))

@@ -133,6 +133,7 @@ pub fn cli(args: &[String]) -> i32 {
         aviso_do_gancho(&sessao, automatico),
         crate::geral::contexto(&ws, &sessao, automatico),
         crate::senha::aviso_do_gancho(&sessao),
+        crate::email::aviso_do_gancho(&sessao),
     ]
     .into_iter()
     .flatten()

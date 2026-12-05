@@ -141,6 +141,10 @@ Para quem usa o Claude Code e o Codex dentro do Keep, sem nada além do próprio
 - **Lixeira de worktrees**: ao fechar uma aba, as worktrees git que a conversa dela criou vão
   para a Lixeira (com os commits guardados), depois de você confirmar e de passar o minuto em que a
   aba ainda pode ser reaberta.
+- **Senhas e e-mail para a IA**: a chave do topo da janela guarda senhas que a IA usa sem que
+  passem pelo chat; o envelope ao lado cadastra contas de e-mail para ela enviar sozinha, só para
+  quem cada conta permite e dentro dos limites que você define na folha, com TLS conferido e um
+  registro sem o corpo das mensagens. A senha fica no Chaveiro ou no Gerenciador de Credenciais.
 
 O Keep lê os logins que o Claude Code e o Codex já guardam (Chaveiro no macOS, arquivos no
 Windows), nunca os copia nem renova, e mede o consumo nos mesmos endereços que eles usam. O

@@ -783,6 +783,93 @@ keep ia senha usar [--nome N] -- CMD…          CMD com a senha N na entrada e 
 keep ia senha apagar [--nome N]                (ou `esquecer`)
 ```
 
+### E-mail para a IA
+
+Pedido de 05/12/2026: "Quero que no keep seja possível cadastrar um email para a IA usar para enviar quando precisar,
+sem que o usuário precise ficar intervindo". O envelope à direita da chave da Senha (nos mesmos lugares dela, no macOS
+e no Windows) abre a folha das contas de envio: as cadastradas, cada uma com a chavinha (ligada ou desligada), "Usar
+como padrão", "Testar", "Editar" e "Apagar", e embaixo do nome a regra dela (o remetente, para quem pode escrever, os
+limites e o que usou na última hora); os cinco últimos envios do registro; e o formulário de uma conta: o provedor
+(Gmail/Google Workspace, Outlook/Microsoft 365, iCloud, Yahoo ou outro servidor; o domínio do endereço escolhe sozinho
+e preenche servidor, porta e segurança, com a dica de senha de app de cada um), o nome da conta (o rótulo que a IA usa),
+o remetente e o nome de exibição, o servidor SMTP, a porta e a segurança (STARTTLS ou TLS), o usuário (vazio, o próprio
+endereço), a senha de aplicativo (um campo que mostra pontos; ao editar, vazia mantém a guardada), "Pode escrever
+para" (endereços e domínios), "Permitir qualquer destinatário" (desligado de partida) e os limites (30 por hora, 100
+por dia e 10 MB por mensagem, de partida). "Guardar" (o Return) diz o que falta em vez de fechar; o núcleo confere o
+resto e, se recusar, a folha volta com o formulário como estava e o motivo. "Testar" manda uma mensagem ao próprio
+endereço da conta com a folha aberta, mesmo desligada, e diz o que o servidor respondeu. O app manda a conta inteira, a
+senha junto, em JSON pela entrada padrão (`keep ia email guardar`), nunca pela linha de comando; a senha vai a um item
+próprio do Chaveiro do macOS ou do Gerenciador de Credenciais do Windows, `Keep: e-mail para a IA (<nome>)` (pelo
+`security -i`, fora do `ps`), e o resto, sem segredo, a `~/.claude/keep/emails/contas.json` (0600), que a IA presa
+alcança. O cliente SMTP é o `lettre` (só a montagem da mensagem e o transporte síncrono, com o TLS do sistema que o
+`ureq` já usava: nada de OpenSSL nem de `tokio`). O módulo é `email.rs`.
+
+Quem autoriza é a pessoa, na folha; quem confere é o núcleo, a cada envio, e o modelo não tem como pular a conferência
+pelo comando:
+
+- Destinatários: o próprio endereço da conta e os da lista (o endereço exato, ou o domínio exato, sem subdomínios), ou
+  qualquer um com a chavinha da folha. Um só destinatário fora, no Para ou no Cc, recusa a mensagem inteira antes de
+  qualquer conexão (`"motivo": "destinatario"`, os de fora em `recusados`), com o texto que diz que quem libera é a
+  pessoa, na folha, e que não se pede no chat.
+- Limites de cada conta: o que saiu para o servidor na última hora e nas últimas 24 h, enviado ou não (um laço que erra
+  o login também para), contado em `limites.json` sob trava; a recusa (`"limite"`) diz a hora da próxima vaga. Tamanho:
+  o corpo e os anexos até o limite da conta (de 1 a 50 MB); até 50 destinatários por mensagem.
+- Cabeçalhos: CR, LF e qualquer outro controle no assunto, nos nomes e nos endereços são recusados (`"cabecalho"`,
+  `"endereco"`); endereços só em ASCII (domínio com acento, em punycode) e que o `lettre` leia como endereço.
+- TLS obrigatório: STARTTLS (sem ele oferecido, nem o login é tentado) ou TLS desde o primeiro byte, conferido de novo
+  antes do login; o certificado pelo sistema (Security.framework, SChannel), nunca "aceitar qualquer um"; 30 s para
+  conectar e para cada resposta. O EHLO diz `[127.0.0.1]`, não o nome do computador.
+- Anexos: arquivos comuns que o processo lê (o `keep` roda com o acesso da IA que o chamou, presa quando ela está
+  presa), pelo caminho sem links. Recusados os lugares de segredo — o Chaveiro, `~/.ssh`, `~/.gnupg`, os logins das
+  nuvens (`.aws`, `.azure`, `gcloud`, `gh`, `.kube`, `.docker`), `~/.claude/contas`, `~/.claude/presas`,
+  `~/.claude/keep`, `~/.claude.json`, `~/.codex/auth.json`, `.netrc`, `.npmrc`, `.git-credentials` e afins, o
+  Gerenciador de Credenciais e as chaves do Windows —, `.env*`, `credentials*`, `auth.json`, chaves e cofres (`id_rsa`,
+  `.p12`, `.kdbx`, …) e qualquer arquivo com uma chave privada dentro (`PRIVATE KEY-----`), com o nome que tiver.
+- Registro sem o corpo: cada tentativa vira uma linha de `~/.claude/keep/emails/enviados.jsonl` (0600; passado de
+  5 MB, vira `enviados.1.jsonl`): quando, a conta, Para e Cc, o assunto, o tamanho, quantos anexos (sem os nomes), o
+  resultado (`enviado`; `recusado`, pelo Keep; `falhou`, no caminho ou no servidor), o motivo, o id da mensagem e quem o
+  servidor aceitou e recusou.
+- A senha mora só no cofre do sistema e na memória do processo que envia; o texto do servidor e do TLS passa por
+  máscara (a senha pura e em base64, como o AUTH a manda) antes de ir à resposta ou ao registro. `--senha` na linha de
+  comando é recusado.
+- Conta desligada não envia (só o "Testar" da folha) e sai do aviso; apagar tira o item do cofre.
+- Mudar as contas é da folha: de dentro de uma aba do Keep (`KEEP_WORKSPACE`) ou de um comando do Claude Code
+  (`CLAUDECODE`), o `guardar`, o `ligar`, o `padrao` e o `apagar` recusam (`"motivo": "pessoa"`), e a IA barrada pela
+  regra não a afrouxa com um `guardar --editar` (a senha guardada ficaria). Dali valem `contas`, `enviados`, `enviar`,
+  `testar` e `desligar`. O app chama o núcleo sem essas duas variáveis, de onde quer que tenha sido aberto.
+
+O gancho do Claude (`conta-da-aba --gancho`) conta, uma vez por conversa e de novo quando o conjunto muda, as contas
+ligadas (nome e remetente, a padrão marcada), como enviar e a regra, com o caminho do `keep`:
+
+```
+keep ia email [contas]                          as contas (nunca a senha), com a regra, os limites e o uso; os
+                                                provedores; os cinco últimos envios
+keep ia email enviar [--conta N] --para A[,B] [--cc C] [--assunto S] [--anexo CAMINHO]… [--html]
+                                                o corpo pela entrada padrão (texto puro; HTML só com --html)
+keep ia email enviados [--n N]                  as últimas tentativas, a mais nova primeiro
+keep ia email guardar [--editar V]              a conta em JSON pela entrada padrão, com "senha" (o da folha)
+keep ia email apagar|padrao|ligar --conta N     os da folha também: de uma aba ou do Claude Code, recusam
+keep ia email desligar --conta N
+keep ia email testar --conta N                  uma mensagem ao próprio endereço da conta
+```
+
+O `enviar` responde `{"ok": true, "enviado": true, "conta", "id", "tamanho", "aceitos", "recusados", "servidor"}`;
+recusado ou falho, `"enviado": false` com `motivo` (`destinatario`, `limite`, `tamanho`, `anexo`, `cabecalho`,
+`endereco`, `desligada`, `conta`, `senha`, `tls`, `conexao`, `login`, `servidor`, `uso`) e `detalhe`. Um destinatário
+recusado pelo servidor fica em `recusados` e os outros recebem. Sem `--conta`, vale a padrão (ou a única).
+
+O que isto não segura nem provou:
+
+- O núcleo confere o caminho do `keep ia email`; uma IA com shell livre, rodando como a pessoa, alcança o Chaveiro e os
+  arquivos do Keep como alcança os da Senha, e pode tirar as variáveis da aba antes de chamar o `guardar`. A regra e os
+  limites valem para quem envia pelo Keep, não contra uma IA decidida a contorná-los.
+- Sem OAuth (XOAUTH2): o Outlook.com e o Microsoft 365 sem SMTP AUTH liberado pelo administrador não entram; Gmail,
+  iCloud e Yahoo, só com senha de app. Sem Cco, Responder-para e endereços com acento (SMTPUTF8). O Codex não recebe o
+  aviso do gancho (como a Senha).
+- Provado contra o servidor SMTP falso de `tools/email-test/smtp-falso.py` (só em 127.0.0.1, com uma autoridade de teste
+  que só a casa de teste conhece, `KEEP_IA_TESTE_EMAIL_CA`): STARTTLS, TLS direto, servidor sem STARTTLS, certificado
+  de outro, login recusado, servidor mudo, destinatário recusado. Não provado contra um provedor de verdade.
+
 ### Seguir a ordem
 
 "Seguir a ordem de prioridade" no menu manda sempre `claude:ordem`; o núcleo escolhe a primeira conta
@@ -1055,6 +1142,9 @@ keep ia automacao [jev|ponytail|pr-agent ligar|desligar] --json
 keep ia modelos [--aba] --json
 keep ia ajustar-claude [--keep=<caminho>]      (Mac; o caminho padrão é o deste keep)
 keep ia pode-confiar --pasta=<P> --json
+keep ia senha [listar | guardar --nome N [--editar V] | usar [--nome N] -- CMD… | apagar [--nome N]]
+keep ia email [contas | enviados | guardar [--editar V] | apagar|padrao|ligar|desligar|testar --conta N]
+keep ia email enviar [--conta N] --para A[,B] [--cc C] [--assunto S] [--anexo CAMINHO]… [--html]   (corpo na entrada)
 keep worktrees listar [--prazo SEG] <workspace>:<root>[,<painel>…]…
 keep worktrees preparar <caminho>
 keep worktrees concluir <caminho> <destino>
@@ -1151,6 +1241,9 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 | uma vez por abertura (Mac, só o app da pessoa) | `keep links instalar` e `keep ia ajustar-claude` |
 | a pergunta de confiança do Claude Code na tela de uma aba (uma vez por pergunta) | `keep ia pode-confiar --pasta=<P> --json` |
 | a cada 15 s | `keep continuar` |
+| a chave do topo: a folha, Guardar e Apagar | `keep ia senha listar --json`, `keep ia senha guardar --nome=N [--editar=V] --json` (a senha na entrada), `keep ia senha apagar --nome=N --json` |
+| o envelope do topo: a folha, e Guardar (a conta e a senha na entrada) | `keep ia email contas --json`, `keep ia email guardar [--editar=V] --json` |
+| chavinha, "Usar como padrão", "Testar" e "Apagar" de cada conta de e-mail | `keep ia email ligar\|desligar\|padrao\|testar\|apagar --conta=N --json` |
 
 O app passa `KEEP_SOCKET` (o daemon dele). Um app de teste que lê uma casa falsa passa
 `KEEP_IA_HOME` e `KEEP_IA_ESTADO` apontando para ela: o núcleo nunca toca na casa real nesse caso. O app
@@ -1161,7 +1254,8 @@ de testes, com daemon próprio, nunca lê os da pessoa.
 Variáveis para teste: `KEEP_IA_HOME` (casa falsa), `KEEP_IA_ESTADO` (estado), `KEEP_IA_SECURITY`
 (o `security` do macOS), `KEEP_IA_TESTE_ARMAZEM=arquivo` (no macOS, os logins em arquivo, como no
 Windows), `KEEP_IA_CLAUDE_URL`/`KEEP_IA_CODEX_URL`/`KEEP_IA_PERFIL_URL`/`KEEP_IA_TOKEN_URL` (só
-`http://127.0.0.1`), `KEEP_IA_CLAUDE_BIN`, `KEEP_IA_CODEX_BIN`, `KEEP_IA_KEEP_BIN` (o `keep` que uma aba nova roda), `KEEP_SOCKET`.
+`http://127.0.0.1`), `KEEP_IA_CLAUDE_BIN`, `KEEP_IA_CODEX_BIN`, `KEEP_IA_KEEP_BIN` (o `keep` que uma aba nova roda), `KEEP_SOCKET`,
+`KEEP_IA_TESTE_EMAIL_CA` (uma autoridade de certificado a mais para o SMTP, só com `KEEP_IA_HOME`).
 Teste de ponta a ponta: `trocar::ponta_a_ponta`, com um daemon do próprio teste e a IA falsa de
 `examples/ia_falsa.rs` (`cargo build -p keep-ia --examples`); o Claude falso relê o armazém a cada
 pedido e responde `Feito: <pedido>, conta=<token>`, que é como a troca a quente aparece na tela. Os

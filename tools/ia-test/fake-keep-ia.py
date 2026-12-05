@@ -21,6 +21,11 @@ for not. Out of a home and a directory of the test's own, never the real ones:
       handed to the real core (FAKE_IA_CORE), inside the made-up home: the
       passwords for the AI, each kept in the made-up Keychain under its name;
       what is kept comes on standard input, untouched
+  email contas|guardar [--editar=V]|apagar|padrao|ligar|desligar|testar --conta=N --json
+      handed to the real core (FAKE_IA_CORE), inside the made-up home: the
+      e-mail accounts for the AI, each password in the made-up Keychain; the
+      account comes on standard input, untouched, and a test goes to the SMTP
+      server the account names (the test's own, on 127.0.0.1)
   entrar claude|gpt|openrouter --ws=<W> --json
       a new tab in W, opened with the client named in FAKE_IA_KEEP, and the
       login the core would have made there: a slot "nova" in the vault, or a
@@ -428,6 +433,11 @@ def senha(argv):
     sys.exit(2)
 
 
+def email(argv):
+    to_core(argv)
+    sys.exit(2)
+
+
 def main():
     argv = sys.argv[1:]
     group = argv[0] if argv[:1] == ["ia"] else None
@@ -445,7 +455,7 @@ def main():
             pass
     commands = {"ordem": ordem, "entrar": entrar, "trocar": trocar,
                 "abas": abas, "uso": uso, "jev": jev, "sincronizar": sincronizar,
-                "renovar": renovar, "automacao": automacao, "contas": contas, "senha": senha}
+                "renovar": renovar, "automacao": automacao, "contas": contas, "senha": senha, "email": email}
     if argv[0] not in commands:
         sys.exit(2)
     commands[argv[0]](argv)

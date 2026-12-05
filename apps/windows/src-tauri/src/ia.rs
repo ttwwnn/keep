@@ -109,6 +109,11 @@ pub fn deadline(args: &[String]) -> Option<Duration> {
         // The passwords for the AI: their names, and deleting one. Never `guardar`, whose password comes on standard
         // input by `save_password`, nor `usar`, which runs a command with one.
         ("ia", "senha") if matches!(word(2), "listar" | "apagar") => 20.0,
+        // The e-mail accounts for the AI: the list, deleting one, the default, the switch, and a test to the account's
+        // own address (a server that answers slowly, the SMTP's minutes). Never `guardar`, whose password comes on
+        // standard input by `save_email`, nor `enviar`, which is the AI's.
+        ("ia", "email") if matches!(word(2), "contas" | "apagar" | "padrao" | "ligar" | "desligar") => 20.0,
+        ("ia", "email") if word(2) == "testar" => 150.0,
         ("ia", "trocar") => 40.0,
         ("ia", "entrar") => 20.0,
         ("ia", "sincronizar") => 60.0,
@@ -183,6 +188,15 @@ pub fn save_password(
     run(resources, daemon, &args, Duration::from_secs(20), Some(format!("{password}\n").as_bytes()))
 }
 
+/// Keep an e-mail account for the AI: the account, with its password, goes to the core in JSON on standard input.
+pub fn save_email(resources: Option<&Path>, daemon: &Path, account: &Value, editing: Option<&str>) -> Result<Value, String> {
+    let mut args = vec!["ia".to_string(), "email".into(), "guardar".into()];
+    args.extend(editing.map(|e| format!("--editar={e}")));
+    args.push("--json".into());
+    let input = serde_json::to_vec(account).map_err(|e| e.to_string())?;
+    run(resources, daemon, &args, Duration::from_secs(20), Some(&input))
+}
+
 /// Run the core with `args` for at most `within`, with `input` on its standard input (then closed), or none.
 fn run(
     resources: Option<&Path>,
@@ -195,6 +209,10 @@ fn run(
     let mut cmd = Command::new(&exe);
     cmd.args(args)
         .env("KEEP_SOCKET", daemon)
+        // The app asks for itself, never as a tab: the core lets only the app change the e-mail accounts, out of any
+        // tab (`keep ia email`, docs/ia.md), whatever environment the app was started from.
+        .env_remove("KEEP_WORKSPACE")
+        .env_remove("CLAUDECODE")
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -837,7 +855,38 @@ mod tests {
         assert_eq!(saved["ok"], true);
         assert_eq!(calls(), vec!["ia senha guardar --nome=GitHub pessoal --editar=GitHub --json"]);
         assert_eq!(std::fs::read_to_string(&entry).unwrap(), "p4ss w0rd\n");
-        unsafe { std::env::remove_var("KEEP_IA_BIN") };
+        // And an e-mail account the same way: all of it, the password too, in JSON on standard input — asked as the
+        // app, not as the tab or the Claude Code the app may have been started from.
+        std::fs::remove_file(&log).ok();
+        let tab = dir.join("aba");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\necho \"[${{KEEP_WORKSPACE-}}][${{CLAUDECODE-}}]\" > '{}'\ncat > '{}'\n\
+                 echo '{{\"versao\":1,\"ok\":true}}'\n",
+                log.display(),
+                tab.display(),
+                entry.display()
+            ),
+        )
+        .unwrap();
+        // SAFETY: the only test in this binary that runs the core.
+        unsafe {
+            std::env::set_var("KEEP_WORKSPACE", "w1");
+            std::env::set_var("CLAUDECODE", "1");
+        }
+        let account = serde_json::json!({ "nome": "Trabalho", "endereco": "eu@example.com", "senha": "s3nh@ de app" });
+        let saved = save_email(None, Path::new("/tmp/sock"), &account, Some("Antiga")).unwrap();
+        assert_eq!(saved["ok"], true);
+        assert_eq!(calls(), vec!["ia email guardar --editar=Antiga --json"]);
+        let sent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&entry).unwrap()).unwrap();
+        assert_eq!(sent, account);
+        assert_eq!(std::fs::read_to_string(&tab).unwrap(), "[][]\n");
+        unsafe {
+            std::env::remove_var("KEEP_WORKSPACE");
+            std::env::remove_var("CLAUDECODE");
+            std::env::remove_var("KEEP_IA_BIN");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -872,6 +921,14 @@ mod tests {
         assert_eq!(deadline(&args("ia senha guardar --nome=x --json")), None);
         assert_eq!(deadline(&args("ia senha usar --nome=x -- cmd")), None);
         assert_eq!(deadline(&args("ia senha")), None);
+        // The e-mail accounts: the list, the sheet's buttons and the test; keeping one has its own way in, and sending
+        // is the AI's.
+        assert_eq!(deadline(&args("ia email contas --json")), Some(Duration::from_secs(20)));
+        assert_eq!(deadline(&args("ia email desligar --conta=x --json")), Some(Duration::from_secs(20)));
+        assert_eq!(deadline(&args("ia email testar --conta=x --json")), Some(Duration::from_secs(150)));
+        assert_eq!(deadline(&args("ia email guardar --json")), None);
+        assert_eq!(deadline(&args("ia email enviar --para=a@example.com")), None);
+        assert_eq!(deadline(&args("ia email")), None);
         assert_eq!(deadline(&args("ia login openrouter")), None);
         assert_eq!(deadline(&args("worktrees listar --prazo 3.0 a:1")), Some(Duration::from_secs_f64(4.5)));
         assert_eq!(deadline(&args("ia login claude")), None);

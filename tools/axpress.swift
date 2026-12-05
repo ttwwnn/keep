@@ -15,6 +15,9 @@
 //   axpress <app name> menuenabled <menu> <item>  the same, for an item of the menu bar
 //   axpress <app name> default                the title of the button return presses, in a
 //                                             window or a sheet on one; nothing when none is
+//   axpress <app name> set <label> <text>     put the text in a field, as its value (the app hears no
+//                                             typing: a field that answers each key is typed into instead)
+//   axpress <app name> focus <label>          put the keyboard on an element (then sendkey types there)
 //
 // A button is looked for in every window of the app, sheets included, which
 // is where a question before closing lives. Exits 0 when it did what it was
@@ -38,6 +41,7 @@ let usage = """
     usage: axpress <app> menu <menu> <item> | button <title> | press <label> | open <label>
                    | items | pick <title> | cancel | frame <label> | value <label>
                    | title <label> | enabled <label> | menuenabled <menu> <item> | default
+                   | set <label> <text> | focus <label>
 
     """
 guard arguments.count >= 3 else {
@@ -246,6 +250,14 @@ case "value" where arguments.count >= 4:
     guard let target = element(labelled: arguments[3]), let value = attribute(target, "AXValue"),
           value is String || value is NSNumber else { notFound() }
     print(value)
+
+case "set" where arguments.count >= 5:
+    guard let target = element(labelled: arguments[3]) else { notFound() }
+    exit(AXUIElementSetAttributeValue(target, "AXValue" as CFString, arguments[4] as CFString) == .success ? 0 : 1)
+
+case "focus" where arguments.count >= 4:
+    guard let target = element(labelled: arguments[3]) else { notFound() }
+    exit(AXUIElementSetAttributeValue(target, "AXFocused" as CFString, kCFBooleanTrue) == .success ? 0 : 1)
 
 case "title" where arguments.count >= 4:
     guard let target = element(labelled: arguments[3]), let text = title(target) else { notFound() }

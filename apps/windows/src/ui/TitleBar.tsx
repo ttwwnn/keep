@@ -34,6 +34,7 @@ import { InlineEditor, openMenu } from "./common";
 import { Glyph } from "./Glyph";
 import * as icon from "./icons";
 import { PaneMark } from "./paneIcons";
+import { EmailKey } from "./Email";
 import { PasswordKey } from "./Passwords";
 import { startStripDrag, stripMove } from "./tabDrag";
 import { tabLook, useBreath } from "./tabLook";
@@ -183,8 +184,9 @@ export function TitleBar() {
           <icon.Sidebar />
         </button>
       )}
-      {/* The key, in the sidebar's top row while the sidebar is in sight. */}
+      {/* The key and the envelope, in the sidebar's top row while the sidebar is in sight. */}
       {sidebarHidden && <PasswordKey />}
+      {sidebarHidden && <EmailKey />}
       <nav
         class={`strip ${stripMove.value ? "reordering" : ""}`}
         data-tauri-drag-region

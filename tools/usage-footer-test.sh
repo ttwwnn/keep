@@ -85,6 +85,7 @@ cleanup() {
     [ -n "${APP_PID:-}" ] && kill "$APP_PID" 2>/dev/null
     [ -n "${DAEMON_PID:-}" ] && kill "$DAEMON_PID" 2>/dev/null
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null
+    [ -n "${SMTP_PID:-}" ] && kill "$SMTP_PID" 2>/dev/null
     [ -n "${KEEP_WORK:-}" ] && say "kept: $WORK" || rm -rf "$WORK"
     rm -f "$SOCKET"
 }
@@ -321,6 +322,9 @@ cat "$F"
 SH
 chmod +x "$WORK/security"
 export KEEP_IA_SECURITY=$WORK/security
+# The authority of the stand-in SMTP server's certificate (the e-mail accounts, below): the core takes it only in a
+# made-up home.
+export KEEP_IA_TESTE_EMAIL_CA=$WORK/smtp/ca.pem
 # The core, the real one in the bundle, reached through a stand-in that logs
 # what it is asked and plays it where the test needs it slow, refusing or
 # opening a login; its logins' tabs open in this daemon.
@@ -909,6 +913,117 @@ check "Apagar says it was taken away" yes "$(until_text "“GitHub pessoal” fo
 check "out of the Keychain, and nothing left to tell the AI" "no no" \
     "$([ -f "$RENAMED" ] && echo yes || echo no) $([ -f "$FAKE/.claude/contas/.senha.json" ] && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" button "Cancelar"
+sleep 0.5
+
+say ""
+say "e-mail accounts for the AI, from the envelope beside the key"
+EMAILS="$FAKE/.claude/keep/emails"
+MAILKEPT="$CHAVEIRO/Keep: e-mail para a IA (Trabalho)"
+# Where the two are ("x y w h" each): the envelope's middle level with the key's, and right of it. Asked until both
+# answer, and said as measured when they do not agree. What the window server reports for a button of a bare symbol
+# is the symbol's own box (the key's is 19 high, the envelope's 24), so the middles may stand half a point apart.
+pair="no: not found"
+for _ in $(seq 1 30); do
+    k=$(frame automation-senha); m=$(frame automation-email)
+    if [ -n "$k" ] && [ -n "$m" ]; then
+        pair=$(awk -v k="$k" -v m="$m" 'BEGIN { split(k, a, " "); split(m, b, " ")
+            d = (a[2] + a[4] / 2) - (b[2] + b[4] / 2); if (d < 0) d = -d
+            print (d <= 2 && b[1] > a[1]) ? "yes" : "no: key " k ", envelope " m }')
+        [ "$pair" = yes ] && break
+    fi
+    sleep 0.1
+done
+check "the envelope, right of the key, in the same row" yes "$pair"
+ax
+check "said aloud" yes "$(has "E-mail para a IA")"
+# The SMTP server the account names: a stand-in on 127.0.0.1 with a certificate of an authority only this run knows
+# (KEEP_IA_TESTE_EMAIL_CA, which the core honours only in a made-up home). Nothing leaves this Mac.
+python3 tools/email-test/smtp-falso.py certs "$WORK/smtp" >/dev/null 2>&1
+python3 tools/email-test/smtp-falso.py servir "$WORK/smtp" >/dev/null 2>&1 &
+SMTP_PID=$!
+waited=0
+while [ ! -s "$WORK/smtp/porta" ] && [ "$waited" -lt 60 ]; do sleep 0.25; waited=$((waited + 1)); done
+SMTP_PORT=$(cat "$WORK/smtp/porta" 2>/dev/null)
+# A real click, as on the key: under the titlebar, the envelope has to be the one that gets it.
+osascript -e "tell application \"System Events\" to set frontmost of process \"$APP_NAME\" to true" >/dev/null 2>&1
+sleep 0.5
+"$MOUSEDRAG" click $(frame automation-email | awk '{ print int($1 + $3 / 2), int($2 + $4 / 2) }')
+check "clicked, a sheet asks for an account" yes "$(until_text "Nova conta" 100)"
+check "Return is Guardar's" Guardar "$("$AXPRESS" "$APP_NAME" default 2>/dev/null)"
+"$AXPRESS" "$APP_NAME" button "Guardar"
+check "Guardar with nothing filled in says what is missing, and the sheet stays" yes "$(until_text "Dê um nome à conta" 50)"
+check "nothing kept" no "$([ -f "$EMAILS/contas.json" ] && echo yes || echo no)"
+# A service picked fills its server in.
+"$AXPRESS" "$APP_NAME" open "Provedor" >/dev/null 2>&1
+"$AXPRESS" "$APP_NAME" pick "iCloud" >/dev/null 2>&1
+sleep 0.3
+check "iCloud picked: its server, port and advice" "smtp.mail.me.com 587 yes" \
+    "$("$AXPRESS" "$APP_NAME" value "Servidor SMTP" 2>/dev/null) $("$AXPRESS" "$APP_NAME" value "Porta" 2>/dev/null) $(ax; has "senha específica de app")"
+# The test's own server instead, and the rest of the account.
+"$AXPRESS" "$APP_NAME" set "Nome da conta" "Trabalho"
+"$AXPRESS" "$APP_NAME" set "Endereço do remetente" "eu@example.com"
+"$AXPRESS" "$APP_NAME" set "Servidor SMTP" "localhost"
+"$AXPRESS" "$APP_NAME" set "Porta" "$SMTP_PORT"
+"$AXPRESS" "$APP_NAME" set "Pode escrever para" "colega@example.org, @example.net"
+"$AXPRESS" "$APP_NAME" button "Guardar"
+check "without the password, Guardar says so" yes "$(until_text "Digite a senha de aplicativo" 50)"
+# Typed, as a person would (a secure field takes no value from outside): the app in front first, or the keys go
+# nowhere.
+osascript -e "tell application \"System Events\" to set frontmost of process \"$APP_NAME\" to true" >/dev/null 2>&1
+"$AXPRESS" "$APP_NAME" focus "Senha de aplicativo"
+sleep 0.3
+"$SENDKEY" "$APP_PID" text 's3nh@ de app'
+sleep 0.3
+ax
+check "the field shows dots, not the password" no "$(has "s3nh@")"
+emailed() { # $1: how many of the trace's "email: $2 feito" by now
+    for _ in $(seq 1 150); do
+        [ "$(grep -acF "email: $2 feito" "$NARROW_LOG")" -ge "$1" ] && { echo yes; return; }
+        sleep 0.1
+    done
+    echo no
+}
+"$AXPRESS" "$APP_NAME" button "Guardar"
+check "Guardar keeps it: the password in the Keychain, under the account's name" "yes yes" \
+    "$(emailed 1 guardar) $([ -f "$MAILKEPT" ] && echo yes || echo no)"
+check "the password itself, and nothing else" '{"senha":"s3nh@ de app"}' "$(cat "$MAILKEPT" 2>/dev/null)"
+check "the account beside it, without the password" "yes no" \
+    "$(grep -qF '"servidor": "localhost"' "$EMAILS/contas.json" && echo yes || echo no) $(grep -qF s3nh@ "$EMAILS/contas.json" && echo yes || echo no)"
+check "the core was asked to keep it, the account on standard input" "email guardar --json" "$(calls | grep -F "email guardar" | tail -1)"
+check "never on a command line" no "$(grep -qF "s3nh@" "$FAKE_IA_DIR/calls.jsonl" "$FAKE_IA_DIR/reads.jsonl" 2>/dev/null && echo yes || echo no)"
+check "the sheet comes back to say so, the account listed" "yes yes" \
+    "$(until_text "“Trabalho” guardada." 100) $(has "para eu@example.com, colega@example.org, @example.net")"
+check "the only one is the default" 0 "$("$AXPRESS" "$APP_NAME" enabled "Usar “Trabalho” como padrão" 2>/dev/null)"
+# Testar: a message to the account's own address, through the stand-in server, with the sheet up.
+"$AXPRESS" "$APP_NAME" press "Testar “Trabalho”"
+check "Testar says how it went, with the sheet up" yes "$(until_text "o servidor aceitou" 300)"
+check "the server had the login after TLS, and the message to the account's own address" \
+    'true s3nh@ de app ["eu@example.com"]' \
+    "$(python3 -c 'import json,sys; m = json.load(open(sys.argv[1])); print(str(m["tls"]).lower(), m["senha"], json.dumps(m["para"]))' "$WORK/smtp/msg-1.json" 2>/dev/null)"
+check "and the record has it, without the body" "yes no" \
+    "$(grep -qF '"resultado":"enviado"' "$EMAILS/enviados.jsonl" 2>/dev/null && echo yes || echo no) $(grep -qF "Mensagem de teste do Keep" "$EMAILS/enviados.jsonl" 2>/dev/null && echo yes || echo no)"
+# The switch, in place.
+"$AXPRESS" "$APP_NAME" press "Ligar “Trabalho”"
+check "switched off in place: the core keeps it off" "yes 0 yes" \
+    "$(emailed 1 desligar) $("$AXPRESS" "$APP_NAME" value "Ligar “Trabalho”" 2>/dev/null) $(grep -qF '"ligada": false' "$EMAILS/contas.json" && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press "Ligar “Trabalho”"
+check "and on again" "yes 1" "$(emailed 1 ligar) $("$AXPRESS" "$APP_NAME" value "Ligar “Trabalho”" 2>/dev/null)"
+# Editar: the account in the form, the password field empty, which keeps the one kept.
+"$AXPRESS" "$APP_NAME" press "Editar “Trabalho”"
+sleep 0.3
+check "Editar puts the account in the form" "Trabalho localhost" \
+    "$("$AXPRESS" "$APP_NAME" value "Nome da conta" 2>/dev/null) $("$AXPRESS" "$APP_NAME" value "Servidor SMTP" 2>/dev/null)"
+"$AXPRESS" "$APP_NAME" set "Por hora" "5"
+"$AXPRESS" "$APP_NAME" button "Guardar"
+check "kept again, the password as it was and the limit new" "yes {\"senha\":\"s3nh@ de app\"} yes" \
+    "$(emailed 2 guardar) $(cat "$MAILKEPT" 2>/dev/null) $(grep -qF '"por_hora": 5' "$EMAILS/contas.json" && echo yes || echo no)"
+until_text "“Trabalho” guardada." 100 >/dev/null
+"$AXPRESS" "$APP_NAME" press "Apagar “Trabalho”"
+check "Apagar says it was taken away" yes "$(until_text "“Trabalho” foi apagada" 100)"
+check "out of the Keychain and of the list" "no no" \
+    "$([ -f "$MAILKEPT" ] && echo yes || echo no) $(grep -qF Trabalho "$EMAILS/contas.json" && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" button "Cancelar"
+kill "$SMTP_PID" 2>/dev/null
 sleep 0.5
 
 say ""

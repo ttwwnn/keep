@@ -366,6 +366,18 @@ async fn ia_save_password(
     .map_err(|e| e.to_string())?
 }
 
+/// Keep an e-mail account for the AI (the envelope at the top of the window): it goes to the core, its password with
+/// it, on standard input.
+#[tauri::command]
+async fn ia_save_email(app: AppHandle, account: serde_json::Value, editing: Option<String>) -> Answer<serde_json::Value> {
+    let dir = resources(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        ia::save_email(dir.as_deref(), &daemon::address(), &account, editing.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The login files as they stand, to notice a new one without the network.
 #[tauri::command]
 async fn ia_signature() -> Answer<String> {
@@ -742,6 +754,7 @@ pub fn run() {
             memory_monitor,
             ia,
             ia_save_password,
+            ia_save_email,
             ia_signature,
             ia_trash,
             ia_sweep,

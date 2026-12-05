@@ -2292,6 +2292,57 @@ button.danger.primary {
   color: var(--ink);
 }
 
+/* The e-mail accounts for the AI: each account's line of rule under its row, the form in two-column lines. */
+.email {
+  width: min(560px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.email-account {
+  display: flex;
+  flex-direction: column;
+}
+
+.email-rule {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.email-heading {
+  margin: 12px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.email-line {
+  display: flex;
+  gap: 8px;
+}
+
+.email-line .email-field:first-child {
+  flex: 1;
+}
+
+.email input.email-short {
+  width: 64px;
+}
+
+.email-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.email p.passwords-note:empty {
+  display: none;
+}
+
 /* ------------------------------------------------------------ menu */
 
 .context-menu {

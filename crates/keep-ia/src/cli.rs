@@ -73,6 +73,7 @@ pub fn ia(args: &[String]) -> i32 {
         Some("iniciar-com-contexto") => return crate::contexto::cli_iniciar(&args[1..]),
         Some("confiar") => return crate::confiar::cli(&args[1..]),
         Some("senha") => return crate::senha::cli(&args[1..]),
+        Some("email") => return crate::email::cli(&args[1..]),
         _ => {}
     }
     let a = Args::de(args);
@@ -159,7 +160,7 @@ pub fn ia(args: &[String]) -> i32 {
         "pode-confiar" => crate::confiar::cli_pode(&a),
         "reconectar-chrome" => responde(json!({ "ok": true, "reconectadas": crate::quente::reconectar_chrome() })),
         _ => uso_errado(
-            "keep ia contas [excluir] | uso | jev | automacao | ordem [mover] | remote-control | abas | trocar | preparar | entrar | login | sincronizar | renovar | rodar | aba | confinar | statusline | confiar | pode-confiar | ajustar-claude",
+            "keep ia contas [excluir] | uso | jev | automacao | ordem [mover] | remote-control | abas | trocar | preparar | entrar | login | sincronizar | renovar | rodar | aba | confinar | statusline | confiar | pode-confiar | ajustar-claude | senha | email",
         ),
     }
 }
