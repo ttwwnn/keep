@@ -503,6 +503,10 @@ function automationHelp(which: AutomationSwitch, on: boolean): string {
       return on
         ? "PR Agent ligado no Claude e no Codex: revisa o PR antes do merge, pela assinatura do Claude"
         : "PR Agent desligado: as IAs não revisam com ele";
+    case "keep":
+      return on
+        ? "Skill do Keep ligada no Claude e no Codex: as IAs leem, digitam, rodam e esperam nas abas pelo comando keep"
+        : "Skill do Keep desligada: as IAs não dirigem as abas pelo comando keep";
     case "impeccable":
       return on
         ? "Impeccable ligado: critica, audita e acerta as telas que a IA faz, e confere cada arquivo de tela editado"
@@ -520,11 +524,12 @@ function automationHelp(which: AutomationSwitch, on: boolean): string {
 
 /**
  * One row of switches, each on or off — the macOS footer's `switches`. The
- * first, "Jev ⏻  Ponytail ⏻  PR Agent ⏻": who works for the AIs. The Jev
- * chooses each message's model, effort and whether it takes the Ponytail's
+ * first, "Jev ⏻  Ponytail ⏻  PR Agent ⏻  Keep ⏻": who works for the AIs. The
+ * Jev chooses each message's model, effort and whether it takes the Ponytail's
  * rules, and answers the AIs' questions; the Ponytail is the plugin in Claude
  * and Codex, there for the Jev and the AIs; the PR Agent is the skill that
- * reviews a PR before the merge. The second, "Impeccable ⏻  Segurança ⏻
+ * reviews a PR before the merge; the Keep's skill teaches them to drive its
+ * tabs with `keep` (05/12/2026). The second, "Impeccable ⏻  Segurança ⏻
  * Engenharia ⏻" (02/12/2026): the skills the AIs call on by themselves for a
  * screen, a security question or a bug and its tests. Each row always one
  * line: in a narrow sidebar the names shrink (06/11/2026).

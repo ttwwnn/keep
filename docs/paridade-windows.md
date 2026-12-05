@@ -347,8 +347,8 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
 - [ ] `arquivos_abertos` no Windows (id da thread do Codex pelos arquivos abertos): o Restart Manager ou o
   `NtQuerySystemInformation` dariam o dado, mas desde o Codex 0.159 os locks são do daemon dele, não da tela
   (o ganho é pouco) e nada disso se prova daqui; fica como está, dito em `processos.rs`.
-- [~] Botões "Jev", "Ponytail" e "PR-Agent", e na segunda linha "Impeccable", "Segurança" e "Engenharia", embaixo
-  do "Consumo de IA" (14/10/2026, 06/11/2026 e 02/12/2026; docs/ia.md, "Botões do Jev, do Ponytail, do PR-Agent e
+- [~] Botões "Jev", "Ponytail", "PR-Agent" e "Keep", e na segunda linha "Impeccable", "Segurança" e "Engenharia",
+  embaixo do "Consumo de IA" (14/10/2026, 06/11/2026, 02/12/2026 e 05/12/2026; docs/ia.md, "Botões do Jev, do Ponytail, do PR-Agent e
   das skills"): `keep ia automacao`, o mesmo núcleo do Mac; os arquivos de cada um na assinatura do olhar de 2 s
   (o do PR-Agent é o `pr-agent.exe` de `~/.local/bin`, e o `SKILL.md` de cada skill do Keep em cada IA); cada
   linha encolhe os nomes na lateral estreita. Testado no vitest (`readAutomation`) e, no Mac, pelo
@@ -961,8 +961,7 @@ daemon próprio, shells de verdade (sh e zsh) e as sabotagens que derrubam cada 
 - [ ] Windows: `keep rodar --esperar` sai com 0 e `codigo: null`, porque o prompt do PowerShell não anuncia o código
   (o registro do `OSC 133;D`, acima).
 - [x] O `--host` dos comandos novos: feito na 0.3.134 (abaixo).
-- [ ] Botão da skill no rodapé: ela vem ligada e se desliga por `keep ia automacao keep desligar`; os apps ignoram a
-  chave `keep` da resposta.
+- [x] Botão da skill no rodapé: feito na 0.3.148 (abaixo).
 - [ ] OSC 7577 (o "Program Resume Protocol" do Rex): um programa declara, com um código de autenticação por aba
   (SHA-256 sobre um token que o terminal dá ao PTY), como ser reaberto depois de o terminal reiniciar. Não é pequeno —
   uma lista nova no protocolo, o token por aba, regras de confiança, a integração com o keep-restauro e o ConPTY no
@@ -1152,3 +1151,16 @@ outro lado do `keep host parear` da 0.3.146, e `keep host parear --encaminhar`.
   servidores (seção do remoto). Lá vale `keep host add`.
 - [ ] Apps: nem o do Mac nem o do Windows têm um botão para parear; os dois usam o host pareado como qualquer host
   nomeado.
+
+## Botão da skill do Keep no rodapé (0.3.148)
+
+Pedido de 05/12/2026, continuação da 0.3.132. A chavinha "Keep", na primeira linha do rodapé ao lado do "PR Agent",
+liga e desliga a skill `keep` nas duas IAs pelo `keep ia automacao keep ligar|desligar` do núcleo, o mesmo nos dois
+sistemas (docs/ia.md, "Botões do Jev, do Ponytail, do PR-Agent e das skills"). O `SKILL.md` dela em cada IA entra na
+assinatura do olhar de 2 s: a skill tirada ou religada num terminal aparece em segundos.
+
+- [x] Mac: testado pelo `tools/automation-switch-test.sh` (ligada de início, tirada das duas IAs e mantida fora nas
+  leituras seguintes, religada, e mudada num terminal) e pelo `tools/usage-test.sh` (a leitura da chave `keep`, a
+  linha e a assinatura).
+- [~] Windows: a mesma chavinha (`ia.ts`, `UsageFooter.tsx`) e a mesma assinatura (`ia.rs`), testadas pelo vitest e
+  pelo `cargo test` do app no Mac; não vistas num Windows de verdade.

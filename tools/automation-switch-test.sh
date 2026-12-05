@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# The footer's switches, from outside the app: the Jev, the Ponytail and the
-# PR-Agent on the first row; the Impeccable, the Segurança and the Engenharia
-# on the second.
+# The footer's switches, from outside the app: the Jev, the Ponytail, the
+# PR-Agent and the Keep on the first row; the Impeccable, the Segurança and the
+# Engenharia on the second.
 #
 # The Jev decides each message's model, effort and whether it takes the
 # Ponytail's rules; its hooks do nothing while ~/.claude/jev/desligado is
@@ -13,8 +13,10 @@
 # into ~/.claude/skills and ~/.codex/skills, where the `pr-agent` command is
 # installed. The Impeccable is a plugin like the Ponytail; the Segurança and
 # the Engenharia are skills the core writes like the PR-Agent's (security-audit;
-# diagnosing-bugs and tdd), with nothing to install. What this checks:
-#   - the switches are under the footer, each saying whether it is on, three
+# diagnosing-bugs and tdd), with nothing to install; the Keep is the skill
+# `keep`, which the core writes into both until it is turned off (a mark in
+# its state folder). What this checks:
+#   - the switches are under the footer, each saying whether it is on, four
 #     on the first row and three on the second, each row on one line;
 #   - the Jev's switch writes and removes the Jev's "off" file;
 #   - the Ponytail's switch turns the plugin off and on in both AIs, through
@@ -23,8 +25,11 @@
 #   - the Impeccable's turns its plugin off and on, and leaves the Ponytail;
 #   - the Segurança's and the Engenharia's write their skills into both AIs
 #     and take them out;
+#   - the Keep's is on from the start, takes its skill out of both AIs and
+#     keeps it out through the readings after, and writes it back (05/12/2026);
 #   - a switch turned in a terminal (`jev auto desligar`, `keep ia automacao
-#     pr-agent ligar`) shows in the footer within seconds;
+#     pr-agent ligar`, `keep ia automacao keep desligar`) shows in the footer
+#     within seconds;
 #   - a refusal is said, and the switch goes back to what the AI has;
 #   - what is not installed has no switch, and the PR-Agent's shows when the
 #     command is installed;
@@ -183,19 +188,20 @@ say "the switches, each saying whether it is on"
 check "the Jev's switch, on" ligado "$(until_value jev ligado)"
 check "the Ponytail's switch, on" ligado "$(until_value ponytail ligado)"
 check "the PR-Agent's switch, off: the skill is in no AI yet" desligado "$(until_value pr-agent desligado)"
+check "the Keep's switch, on: its skill comes on" ligado "$(until_value keep ligado)"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
-check "named in the footer" yes "$(grep -qF "Ponytail" "$WORK/ax.txt" && grep -qF "PR Agent" "$WORK/ax.txt" && echo yes || echo no)"
+check "named in the footer" yes "$(grep -qF "Ponytail" "$WORK/ax.txt" && grep -qF "PR Agent" "$WORK/ax.txt" && grep -qxF "Keep" "$WORK/ax.txt" && echo yes || echo no)"
 # The sidebar is 200 to 320 points and the font grows with the zoom: the row
-# never runs past the footer's right edge (that of "Medir agora", the last of its header), and the three
+# never runs past the footer's right edge (that of "Medir agora", the last of its header), and the four
 # stay on one line, the names shrinking instead (pedido de 06/11/2026).
 edge=$("$AXPRESS" "$APP_NAME" frame "Medir agora" 2>/dev/null | awk '{ print $1 + $3 }')
-for s in jev ponytail pr-agent; do
+for s in jev ponytail pr-agent keep; do
     right=$("$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print $1 + $3 }')
     check "the $s switch inside the footer ($right <= $edge)" yes \
         "$([ -n "$right" ] && [ -n "$edge" ] && [ "$right" -le $((edge + 2)) ] && echo yes || echo no)"
 done
-rows=$(for s in jev ponytail pr-agent; do "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
-check "the three switches on one line" 1 "$rows"
+rows=$(for s in jev ponytail pr-agent keep; do "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
+check "the four switches on one line" 1 "$rows"
 check "the Impeccable's switch, on" ligado "$(until_value impeccable ligado)"
 check "the Segurança's switch, off: nothing to install" desligado "$(until_value seguranca desligado)"
 check "the Engenharia's switch, off" desligado "$(until_value engenharia desligado)"
@@ -243,6 +249,21 @@ check "and from Codex" yes "$([ ! -e "$FAKE/.codex/skills/pr-agent" ] && echo ye
 check "the switch says off" desligado "$(until_value pr-agent desligado)"
 
 say ""
+say "the Keep's switch is its skill in both AIs, on until turned off"
+check "on: the core wrote the skill into Claude as it read the switches" yes "$(until_true "[ -f '$FAKE/.claude/skills/keep/SKILL.md' ]")"
+check "and into Codex" yes "$(until_true "[ -f '$FAKE/.codex/skills/keep/SKILL.md' ]")"
+"$AXPRESS" "$APP_NAME" press automation-keep >/dev/null 2>&1
+check "pressed, it is gone from both" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/keep' ] && [ ! -e '$FAKE/.codex/skills/keep' ]")"
+check "the switch says off" desligado "$(until_value keep desligado)"
+# The files changed, so the app reads the core again at its next look: off, the core does not write the skill back.
+sleep 4
+check "read again, the skill stays out of both" yes "$([ ! -e "$FAKE/.claude/skills/keep" ] && [ ! -e "$FAKE/.codex/skills/keep" ] && echo yes || echo no)"
+check "the switch still says off" desligado "$(value keep)"
+"$AXPRESS" "$APP_NAME" press automation-keep >/dev/null 2>&1
+check "pressed again, it is back in both" yes "$(until_true "[ -f '$FAKE/.claude/skills/keep/SKILL.md' ] && [ -f '$FAKE/.codex/skills/keep/SKILL.md' ]")"
+check "the switch says on" ligado "$(until_value keep ligado)"
+
+say ""
 say "the Impeccable's switch is its plugin, and the Ponytail stays"
 : >"$WORK/claude.log"
 "$AXPRESS" "$APP_NAME" press automation-impeccable >/dev/null 2>&1
@@ -280,6 +301,10 @@ KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao pr-agent ligar --json >/dev/null
 check "the PR-Agent turned on outside the app" ligado "$(until_value pr-agent ligado)"
 KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao pr-agent desligar --json >/dev/null
 check "and off" desligado "$(until_value pr-agent desligado)"
+KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao keep desligar --json >/dev/null
+check "the Keep's skill turned off outside the app" desligado "$(until_value keep desligado)"
+KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao keep ligar --json >/dev/null
+check "and on" ligado "$(until_value keep ligado)"
 
 say ""
 say "a refusal is said and taken back"

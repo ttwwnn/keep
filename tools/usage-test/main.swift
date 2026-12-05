@@ -234,6 +234,15 @@ do {
     confere(depois != antes && soJev(depois) == soJev(antes),
             "assinatura: uma linha a mais no livro muda só a parte do Jev", "\(antes) \(depois)")
 }
+// A chavinha mudada num terminal aparece: a skill do Keep que `keep ia automacao keep desligar` tira, em cada IA.
+for ia in [".claude", ".codex"] {
+    let skill = casa.appendingPathComponent(ia + "/skills/keep")
+    muda("a skill do Keep gravada em \(ia)") {
+        try! fm.createDirectory(at: skill, withIntermediateDirectories: true)
+        try! "---\nname: keep\n---\n".write(to: skill.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    }
+    muda("e tirada de \(ia)") { try! fm.removeItem(at: skill) }
+}
 muda("uma conta GPT nova") {
     try! fm.createDirectory(at: casa.appendingPathComponent(".codex-contas/nova"), withIntermediateDirectories: true)
     try! "{}".write(to: casa.appendingPathComponent(".codex-contas/nova/auth.json"), atomically: true, encoding: .utf8)
@@ -766,6 +775,19 @@ confere(!ModelSwitch.allows("claude-fable-5-2", in: modelosLidos), "modelos: o F
 confere(ModelSwitch.allows("claude-opus-5-5[1m]", in: modelosLidos), "modelos: o Opus 1M segue o Opus")
 confere(ModelSwitch.allows("claude-haiku-5-5", in: modelosLidos), "modelos: o que o núcleo não lista fica")
 confere(ModelSwitch.allows("claude-fable-5-2", in: nil), "modelos: sem chavinhas, todos")
+
+// --- a chavinha da skill do Keep (`"keep"` no `automacao`), ao lado do PR Agent
+let comKeep = Automation.decode(Data("""
+{"versao":1,"ok":true,"pr-agent":{"instalado":false},"keep":{"instalado":true,"ligado":false,"claude":false,"codex":null}}
+""".utf8))
+confere(comKeep?[.keep] == false && comKeep?[.prAgent] == nil, "keep: a chavinha lida, desligada",
+        "\(String(describing: comKeep?[.keep]))")
+confere(Automation.decode(Data(#"{"versao":1,"ok":true,"keep":{"instalado":true,"ligado":true}}"#.utf8))?[.keep] == true,
+        "keep: ligada")
+confere(Automation.decode(Data(#"{"versao":1,"ok":true}"#.utf8))?[.keep] == nil, "keep: um núcleo de antes, sem chavinha")
+confere(Automation.Switch.keep.row == 1 && Automation.Switch.allCases.firstIndex(of: .keep) == 3,
+        "keep: na primeira linha, depois do PR Agent")
+confere(Automation.Switch.keep.named == "a skill do Keep", "keep: dita como skill, não como o app")
 
 // --- o núcleo de verdade (crates/keep-ia), o que o app vai mesmo ler
 if let nucleo = ambiente["NUCLEO"], fm.isExecutableFile(atPath: nucleo) {
