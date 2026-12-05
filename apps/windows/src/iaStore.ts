@@ -33,6 +33,10 @@ import {
   refusalText as refusal,
   removalQuestion,
   runsAI,
+  switchAnswered,
+  switchRead,
+  switchShowsOff,
+  switchTurned,
   warningSaid,
   warningShown,
   type Automation,
@@ -44,6 +48,7 @@ import {
   type ModelSwitch,
   type ProgramKind,
   type RemovalQuestion,
+  type SwitchHold,
   type TabAI,
   type UsageLine,
 } from "./ia";
@@ -250,7 +255,7 @@ let lastClick = 0;
 const owed = new Set<string>();
 
 /** A round's lines, onto what the footer shows: the accounts worth measuring now are handed back. */
-function applyLines(answer: CoreAnswer): UsageLine[] {
+function applyLines(answer: CoreAnswer, askedAt: number): UsageLine[] {
   if (answer.ok !== true || !Array.isArray(answer.linhas)) return [];
   externalManager.value = answer.gerenteExterno === true;
   const previous = usageLines.value;
@@ -260,7 +265,19 @@ function applyLines(answer: CoreAnswer): UsageLine[] {
     usageLines.value = next;
     remember();
   }
+  // A switch whose turns were all answered before this was asked shows, from now on, what the core read.
+  for (const pending of [offPending, fableOffPending]) pending.value = released(pending.value, askedAt);
   return found;
+}
+
+/** The switches held, once a reading asked at `askedAt` has come in: the ones it settles let go. */
+function released(holds: ReadonlyMap<string, SwitchHold>, askedAt: number): ReadonlyMap<string, SwitchHold> {
+  const next = new Map<string, SwitchHold>();
+  for (const [id, hold] of holds) {
+    const kept = switchRead(hold, askedAt);
+    if (kept) next.set(id, kept);
+  }
+  return next.size === holds.size ? holds : next;
 }
 
 /** One round of readings: every account due, or `only` this one, now. */
@@ -277,7 +294,8 @@ async function measure(clicked: boolean, only?: string): Promise<void> {
     if (clicked) args.push("--agora");
     if (only) args.push(`--conta=${only}`);
     args.push("--json");
-    applyLines(await api.iaAsk(args));
+    const askedAt = Date.now();
+    applyLines(await api.iaAsk(args), askedAt);
     // The Jev's credit in the rounds of everybody's usage, not in one for a
     // login just made: the core keeps its own cadence, as for the accounts.
     if (!only) await askJev(clicked ? ["--agora"] : []);
@@ -312,6 +330,7 @@ export function measureNow(): void {
 
 let signature: string | null = null;
 let looking = false;
+let lookOwed = false;
 
 /**
  * A glance at the files the logins live in. Changed — a login added or
@@ -319,13 +338,20 @@ let looking = false;
  * network, and whatever is new among them measured now.
  */
 async function look(force: boolean, measureFound = true): Promise<void> {
-  if (!iaAvailable.value || looking) return;
+  if (!iaAvailable.value) return;
+  if (looking) {
+    // A reading asked for while another is out (a switch just answered, the order let go) is owed, not dropped: the
+    // one out may have been asked before the core wrote.
+    if (force) lookOwed = true;
+    return;
+  }
   looking = true;
   try {
     const now = await api.iaSignature();
     if (!force && now === signature) return;
     signature = now;
-    const found = applyLines(await api.iaAsk(["ia", "uso", "--cache", "--json"]));
+    const askedAt = Date.now();
+    const found = applyLines(await api.iaAsk(["ia", "uso", "--cache", "--json"]), askedAt);
     if (measureFound) for (const line of found) void measure(false, orderKeyOf(line.account));
     // The Jev as the core has it: a connection just made, or a key gone.
     await askJev(["--cache"]);
@@ -335,6 +361,10 @@ async function look(force: boolean, measureFound = true): Promise<void> {
     /* asked again in two seconds */
   } finally {
     looking = false;
+    if (lookOwed) {
+      lookOwed = false;
+      void look(true, false);
+    }
   }
 }
 
@@ -392,40 +422,55 @@ export function moveOrder(line: UsageLine, step: number): void {
 }
 
 /** The account switches turned and not answered yet, by line: shown at once, the core's word after. */
-export const offPending = signal<ReadonlyMap<string, boolean>>(new Map());
+export const offPending = signal<ReadonlyMap<string, SwitchHold>>(new Map());
 
 /** The same, for each account's Fable switch. */
-export const fableOffPending = signal<ReadonlyMap<string, boolean>>(new Map());
+export const fableOffPending = signal<ReadonlyMap<string, SwitchHold>>(new Map());
 
 /** Whether the account's switch shows on. */
-export const accountOn = (line: UsageLine): boolean => !(offPending.value.get(lineId(line)) ?? line.account.off === true);
+export const accountOn = (line: UsageLine): boolean =>
+  !switchShowsOff(offPending.value.get(lineId(line)), line.account.off === true);
 
 /** Whether the account's Fable switch shows on. */
 export const fableOn = (line: UsageLine): boolean =>
-  !(fableOffPending.value.get(lineId(line)) ?? line.account.fableOff === true);
+  !switchShowsOff(fableOffPending.value.get(lineId(line)), line.account.fableOff === true);
+
+/** One turn of a switch at a time, in the order pressed (the Mac's queue): the core ends with the last one pressed. */
+let turns: Promise<void> = Promise.resolve();
+
+function hold(pending: typeof offPending, id: string, next: SwitchHold | undefined): void {
+  const all = new Map(pending.value);
+  if (next) all.set(id, next);
+  else all.delete(id);
+  pending.value = all;
+}
 
 /**
  * An account's switch, or (`fable`) its Fable's: off keeps it and its measuring, and no conversation outside Fable (or
- * in Fable) uses it (the core moves the tabs off it). Shown at once; what the core refuses is said.
+ * in Fable) uses it (the core moves the tabs off it). Shown at once, and held until the core's word is read
+ * (`SwitchHold`); what the core refuses is said.
  */
-export async function setAccountOff(line: UsageLine, off: boolean, fable = false): Promise<void> {
+export function setAccountOff(line: UsageLine, off: boolean, fable = false): Promise<void> {
   const key = orderKeyOf(line.account);
-  if (!isValidKey(key)) return;
+  if (!isValidKey(key)) return Promise.resolve();
   const id = lineId(line);
   const pending = fable ? fableOffPending : offPending;
-  pending.value = new Map([...pending.value, [id, off]]);
+  hold(pending, id, switchTurned(pending.value.get(id), off));
   const what = fable ? "o Fable da conta" : "a conta";
-  try {
-    const answer = await api.iaAsk(["ia", "ordem", off ? "desligar" : "ligar", key, ...(fable ? ["--fable"] : []), "--json"]);
-    if (answer.ok !== true) throw new Error(refusal(answer, `${off ? "desligar" : "ligar"} ${what}`));
-  } catch (error) {
-    sayInFooter(`Não deu para ${off ? "desligar" : "ligar"} ${what}: ${error instanceof Error ? error.message : String(error)}`);
-  } finally {
-    const next = new Map(pending.value);
-    next.delete(id);
-    pending.value = next;
-    void look(true, false);
-  }
+  turns = turns.then(async () => {
+    let ok = false;
+    try {
+      const answer = await api.iaAsk(["ia", "ordem", off ? "desligar" : "ligar", key, ...(fable ? ["--fable"] : []), "--json"]);
+      if (answer.ok !== true) throw new Error(refusal(answer, `${off ? "desligar" : "ligar"} ${what}`));
+      ok = true;
+    } catch (error) {
+      sayInFooter(`Não deu para ${off ? "desligar" : "ligar"} ${what}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      hold(pending, id, switchAnswered(pending.value.get(id), ok, Date.now()));
+      void look(true, false);
+    }
+  });
+  return turns;
 }
 
 /** Accounts being deleted, by their key in the order: their bin has nothing to press until the core answers. */

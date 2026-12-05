@@ -179,6 +179,10 @@ sabotage "$USAGE" "the footer's warning back at the next round after its ×" \
     'var shown: String? { episode != nil && episode == dismissed ? nil : text }|||var shown: String? { text }' || ok=1
 sabotage "$USAGE" "a warning put away kept away in the core's next episode" \
     'episode = self.text.map { words in until.map { String($0) } ?? words }|||episode = self.text' || ok=1
+sabotage "$USAGE" "a footer switch let go by the answer to an earlier press" \
+    'guard hold.out == 0 else { return hold }|||guard hold.out == 0 else { return nil }' || ok=1
+sabotage "$USAGE" "a footer switch let go by a reading asked before the core answered" \
+    'let answeredAt = hold.answeredAt, askedAt >= answeredAt else { return hold }|||hold.answeredAt != nil else { return hold }' || ok=1
 sabotage "$CHOICE" "the menu saying 'no limite' of an account kept by its ceiling" \
     'line.account.warning ?? line.reservedNote ?? "no limite"|||line.account.warning ?? "no limite"' || ok=1
 sabotage "$USAGE" "the watcher blind to the order" \

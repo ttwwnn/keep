@@ -455,6 +455,17 @@ check "the account's own switch stays on" yes \
 "$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
 check "pressed again, it says on" ligado "$(until_fable ligado)"
 check "and the core has it back" '[]' "$(sem_fable)"
+# Off and straight back on, with the core slow to answer (05/12/2026: seen saying "desligado" for seconds after it was
+# turned on): the first answer lands after the second press, and the core is read again in between. The switch says
+# what was pressed last, all the way through, and the core ends with it.
+echo 1.5 >"$WORK/ia/lento"
+"$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
+sleep 0.3
+"$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
+said_off=$(for _ in $(seq 1 40); do fable_value; echo; sleep 0.1; done | grep -cxE "0|desligado")
+rm -f "$WORK/ia/lento"
+check "off and straight back on, the core slow: it never says off again" 0 "$said_off"
+check "and the core ends with it on" '[]' "$(sem_fable)"
 
 say ""
 say "the order of priority, with the kit's helper"

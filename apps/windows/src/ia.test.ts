@@ -51,7 +51,12 @@ import {
   jevNote,
   warningSaid,
   warningShown,
+  switchAnswered,
+  switchRead,
+  switchShowsOff,
+  switchTurned,
   type Account,
+  type SwitchHold,
   type UsageLine,
 } from "./ia";
 import { describeWorktree, readListing, tilde, worktreeNote, type Listing } from "./worktrees";
@@ -654,5 +659,44 @@ describe("the footer's warning of tabs moved without being asked, and its × (pe
     const said = warningSaid(words, undefined);
     expect(warningShown(said, said.episode)).toBeNull();
     expect(warningShown(warningSaid("outra frase", undefined), said.episode)).toBe("outra frase");
+  });
+});
+
+describe("a footer switch shows what was pressed last until the core's word is read (05/12/2026)", () => {
+  it("shows the press at once, and what the lines say once nobody turns it", () => {
+    expect(switchShowsOff(undefined, true)).toBe(true);
+    expect(switchShowsOff(switchTurned(undefined, false), true)).toBe(false);
+  });
+
+  it("off and straight back on: the first answer does not put the first press back", () => {
+    let hold: SwitchHold | undefined = switchTurned(undefined, true);
+    hold = switchTurned(hold, false);
+    hold = switchAnswered(hold, true, 1_000);
+    expect(switchShowsOff(hold, true)).toBe(false);
+    // A reading asked after the first answer, before the second write: still the last press.
+    hold = switchRead(hold, 1_100);
+    expect(switchShowsOff(hold, true)).toBe(false);
+    hold = switchAnswered(hold, true, 2_000);
+    expect(switchShowsOff(hold, true)).toBe(false);
+  });
+
+  it("answered, it holds until a reading asked after the answer comes in", () => {
+    let hold = switchAnswered(switchTurned(undefined, false), true, 2_000);
+    hold = switchRead(hold, 1_999);
+    expect(switchShowsOff(hold, true)).toBe(false);
+    hold = switchRead(hold, 2_000);
+    expect(hold).toBeUndefined();
+    expect(switchShowsOff(hold, false)).toBe(false);
+  });
+
+  it("refused, it lets go at once: the lines say how things are", () => {
+    const hold = switchAnswered(switchTurned(undefined, false), false, 2_000);
+    expect(hold).toBeUndefined();
+    expect(switchShowsOff(hold, true)).toBe(true);
+  });
+
+  it("an answer with nothing turned changes nothing", () => {
+    expect(switchAnswered(undefined, true, 1)).toBeUndefined();
+    expect(switchRead(undefined, 1)).toBeUndefined();
   });
 });

@@ -302,6 +302,31 @@ do {
     confere(vazio.shown == nil && vazio.dismissed == nil, "aviso: só brancos não é aviso, e não há o que dispensar")
 }
 
+// --- um interruptor do rodapé mostra o último clique até a palavra do núcleo ser lida (05/12/2026: o do Fable dizia
+// "desligado" por segundos depois de ligado)
+do {
+    let t0 = Date(timeIntervalSince1970: 1_796_440_000)
+    confere(SwitchHold.showsOff(nil, linesSay: true), "interruptor: ninguém mexendo, mostra o que as linhas dizem")
+    confere(!SwitchHold.showsOff(SwitchHold.turned(nil, off: false), linesSay: true), "interruptor: o clique aparece na hora")
+    // Desligar e religar logo: a resposta do primeiro não põe o primeiro clique de volta.
+    var h: SwitchHold? = SwitchHold.turned(SwitchHold.turned(nil, off: true), off: false)
+    h = SwitchHold.answered(h, ok: true, at: t0)
+    confere(!SwitchHold.showsOff(h, linesSay: true), "interruptor: a resposta do primeiro clique não desfaz o segundo")
+    h = SwitchHold.read(h, askedAt: t0.addingTimeInterval(0.1))
+    confere(!SwitchHold.showsOff(h, linesSay: true), "interruptor: com um clique ainda sem resposta, a leitura não o solta")
+    h = SwitchHold.answered(h, ok: true, at: t0.addingTimeInterval(2))
+    confere(!SwitchHold.showsOff(h, linesSay: true), "interruptor: respondido, segue o clique até uma leitura nova")
+    h = SwitchHold.read(h, askedAt: t0.addingTimeInterval(1.9))
+    confere(h != nil, "interruptor: uma leitura pedida antes da resposta não o solta")
+    h = SwitchHold.read(h, askedAt: t0.addingTimeInterval(2))
+    confere(h == nil, "interruptor: a leitura pedida depois da resposta o solta")
+    // Recusado: solta na hora, e as linhas dizem como está.
+    let recusado = SwitchHold.answered(SwitchHold.turned(nil, off: false), ok: false, at: t0)
+    confere(recusado == nil && SwitchHold.showsOff(recusado, linesSay: true), "interruptor: recusado, mostra o que as linhas dizem")
+    confere(SwitchHold.answered(nil, ok: true, at: t0) == nil && SwitchHold.read(nil, askedAt: t0) == nil,
+            "interruptor: resposta ou leitura sem clique não muda nada")
+}
+
 // --- disponibilidade
 func linha(_ conta: AIAccountSummary, _ janelas: [(String, Double)] = [], limite: Bool = false, lida: Bool = true) -> AccountUsage {
     AccountUsage(account: conta,
