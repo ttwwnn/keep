@@ -910,6 +910,23 @@ sistemas; os apps passam a aplicar o arquivo na fatia 3.
   MSVC, como o mlua faz no Windows. Compilado no Mac (`cargo check --target x86_64-pc-windows-msvc` do
   núcleo, com o Lua tomado como biblioteca só para a verificação: o Mac não tem o MSVC); não rodado num Windows de verdade.
 
+## Configuração em Lua, fatia 2: layouts, eventos e `keep lua rodar` (0.3.133)
+
+Pedido de 05/12/2026 (desenho em `docs/lua.md`). Tudo no núcleo (`crates/keep/src/lua/`), o mesmo `keep` nos três
+sistemas: `keep.layout`, `keep.ao` e os métodos da `keep api` chamados do Lua, que o `keep lua rodar` executa. A API
+ganhou o `saidas` de cada aba no `ls` e o `estado` de outra aba (`workspace` e `aba`).
+
+- [x] Mac e Linux: os layouts feitos uma vez por keepd, os eventos (`aba_nova`, `comando_terminou`, `estado_mudou`,
+  `host_conectou`, `host_caiu`), os limites por chamada e a trava ao lado do arquivo. Testado no Mac por `cargo test -p
+  keep` (os módulos, com uma API de mentira que conta as chamadas) e por `tools/lua-test.sh` (keepd próprio, abas de zsh
+  de verdade), com sabotagens.
+- [~] Windows: o mesmo código, compilado para o Windows (`cargo check --target x86_64-pc-windows-msvc`); a trava é a do
+  `std` (`LockFileEx` lá), e a pasta passa pela mesma conferência de dono do arquivo. Não rodado num Windows de verdade.
+- [ ] Windows: `comando_terminou` não acontece numa aba de PowerShell, cujo prompt não anuncia o fim do comando (o
+  registro do `OSC 133;D`, acima). Os outros eventos são os mesmos.
+- [ ] Quem sobe o `keep lua rodar`: ainda a pessoa (numa aba, ou num serviço do sistema). Os dois apps passam a subi-lo
+  e a mostrar o que ele diz na fatia 3.
+
 ## Controle completo, API que descreve a si mesma e skill para agentes (0.3.132)
 
 Pedido de 05/12/2026. Tudo é do núcleo — o cliente `keep`, o keepd e o keep-ia —, o mesmo nos dois sistemas (README,

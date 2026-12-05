@@ -1,10 +1,15 @@
 //! The person's `config.lua` (docs/lua.md), run in a Lua that reaches nothing outside the file and its folder, and
-//! checked: `keep lua conferir` says what it found, to a person or, in JSON, to the apps.
+//! checked: `keep lua conferir` says what it found, to a person or, in JSON, to the apps; `keep lua rodar` makes its
+//! layouts and runs its handlers when their events happen.
 //!
 //! The Lua never runs in the daemon or in an app. It runs in this process, and a script that errs, loops or blows up
 //! takes this process down and nothing else.
 
 mod atalhos;
+mod eventos;
+mod layout;
+mod rodar;
+mod valor;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
@@ -20,8 +25,8 @@ use serde_json::{Map, Value, json};
 
 use atalhos::Plataforma;
 
-/// What one run may take: memory; instructions (the whole file); and time on the clock, which also counts what runs in
-/// C — a pattern match, say — where no instruction is counted.
+/// What one run may take: memory; instructions (the whole file, or one call of a handler); and time on the clock, which
+/// also counts what runs in C — a pattern match, say — where no instruction is counted.
 const MEMORIA: usize = 32 << 20;
 const INSTRUCOES: u64 = 20_000_000;
 const PASSO: u32 = 10_000;
@@ -266,10 +271,179 @@ fn mensagem(e: &mlua::Error) -> String {
                 _ => causa,
             }
         }
-        mlua::Error::RuntimeError(m) => m.clone(),
+        // An error a function raised carries the stack it came through: one line is said, the first.
+        mlua::Error::RuntimeError(m) => m.split("\nstack traceback:").next().unwrap_or_default().to_string(),
         mlua::Error::SyntaxError { message, .. } => message.clone(),
         mlua::Error::MemoryError(_) => format!("passou de {} MiB de memória", MEMORIA >> 20),
         outro => outro.to_string(),
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ the file, run
+
+/// A method of the control API (`keep api`), by name and with its input: the answer and its exit code, or what went
+/// wrong. The handlers reach the tabs through it, and through nothing else.
+type Api = dyn Fn(&str, &Value) -> Result<(Value, i32), String>;
+
+/// What a run of the file registered besides `keep.config`.
+#[derive(Default)]
+struct Registro {
+    pub layouts: Vec<layout::Layout>,
+    pub handlers: Vec<(&'static str, mlua::Function)>,
+    pub problemas: Vec<String>,
+}
+
+/// The file, run: its Lua (kept for the handlers), `keep.config` as the file left it, what it registered, the count of
+/// instructions (set back to zero before each handler) and whether the control API may be called — only inside a
+/// handler, never while the file itself runs (`keep lua conferir` runs it too, each time it changes).
+struct Carga {
+    pub lua: Lua,
+    pub config: Lv,
+    pub registro: Rc<RefCell<Registro>>,
+    pub gasto: Rc<Cell<u64>>,
+    pub ativo: Rc<Cell<bool>>,
+}
+
+/// The name the file's lines are said with, and the folder its modules come from.
+fn nome_e_pasta(arquivo: &Path) -> (String, &Path) {
+    let nome = arquivo.file_name().map_or_else(|| "config.lua".into(), |n| n.to_string_lossy().into_owned());
+    (nome, arquivo.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
+}
+
+/// Read the file (if it is the user's alone) and run it.
+fn carrega_arquivo(arquivo: &Path, api: Rc<Api>) -> Result<Carga, String> {
+    let texto = le_do_usuario(arquivo)?;
+    let (nome, pasta) = nome_e_pasta(arquivo);
+    carrega(&texto, &nome, pasta, api)
+}
+
+fn carrega(texto: &[u8], nome: &str, pasta: &Path, api: Rc<Api>) -> Result<Carga, String> {
+    let gasto = Rc::new(Cell::new(0));
+    let lua = lua_fechado(pasta, Rc::clone(&gasto)).map_err(|e| mensagem(&e))?;
+    let registro = Rc::new(RefCell::new(Registro::default()));
+    let ativo = Rc::new(Cell::new(false));
+    let keep = tabela_keep(&lua, &registro, &ativo, api).map_err(|e| mensagem(&e))?;
+    lua.load(texto).set_name(format!("@{nome}")).set_mode(ChunkMode::Text).exec().map_err(|e| mensagem(&e))?;
+    // The table the file was handed, even if it set the global `keep` to something else afterwards.
+    let config: Lv = keep.raw_get("config").map_err(|e| mensagem(&e))?;
+    Ok(Carga { lua, config, registro, gasto, ativo })
+}
+
+/// Where in the file the function that called a Rust one is: `config.lua:7: `.
+fn onde_chamou(lua: &Lua) -> String {
+    lua.inspect_stack(1, |d| match (d.source().short_src, d.current_line()) {
+        (Some(arquivo), Some(linha)) => format!("{arquivo}:{linha}: "),
+        _ => String::new(),
+    })
+    .unwrap_or_default()
+}
+
+/// The `keep` table: `sistema`, `config`, `layout` and `ao`, the methods of the control API (`keep.ver{…}`,
+/// `keep.aba.nova{…}`) and `keep.chamar(método, {…})`.
+fn tabela_keep(lua: &Lua, registro: &Rc<RefCell<Registro>>, ativo: &Rc<Cell<bool>>, api: Rc<Api>) -> mlua::Result<Table> {
+    let keep = lua.create_table()?;
+    keep.raw_set("sistema", std::env::consts::OS)?;
+    let config = lua.create_table()?;
+    config.raw_set("atalhos", lua.create_table()?)?;
+    keep.raw_set("config", config)?;
+
+    let r = Rc::clone(registro);
+    let registra_layout = lua.create_function(move |lua, (ws, spec): (Lv, Lv)| {
+        let onde = onde_chamou(lua);
+        let mut r = r.borrow_mut();
+        match layout::le(&ws, &spec) {
+            Ok(l) if r.layouts.iter().any(|x| x.workspace == l.workspace) => {
+                let ws = crate::plain(&l.workspace);
+                r.problemas.push(format!("{onde}keep.layout(\"{ws}\"): esse workspace já tem um layout no arquivo"));
+            }
+            Ok(l) => r.layouts.push(l),
+            Err(e) => r.problemas.push(format!("{onde}{e}")),
+        }
+        Ok(())
+    })?;
+    keep.raw_set("layout", registra_layout)?;
+
+    let r = Rc::clone(registro);
+    let registra_handler = lua.create_function(move |lua, (evento, f): (Lv, Lv)| {
+        let onde = onde_chamou(lua);
+        let nome = match &evento {
+            Lv::String(s) => crate::plain(&s.to_string_lossy()),
+            outro => format!("[{}]", outro.type_name()),
+        };
+        let mut r = r.borrow_mut();
+        let Some(&evento) = eventos::NOMES.iter().find(|n| **n == nome) else {
+            let todos = eventos::NOMES.join(", ");
+            r.problemas.push(format!("{onde}keep.ao(\"{nome}\"): não há esse evento (são {todos})"));
+            return Ok(());
+        };
+        match f {
+            Lv::Function(f) => r.handlers.push((evento, f)),
+            outro => r.problemas.push(format!(
+                "{onde}keep.ao(\"{evento}\"): o segundo argumento é uma função, não {}",
+                outro.type_name()
+            )),
+        }
+        Ok(())
+    })?;
+    keep.raw_set("ao", registra_handler)?;
+
+    // Each method is a Lua function around the Rust one, so that what goes wrong is raised by `error` itself: a plain
+    // message, with the line of the call, that `pcall` hands back as text.
+    let embrulha: mlua::Function = lua
+        .load(
+            "local error = error return function(f) return function(...) local ok, r, codigo = f(...) \
+             if not ok then error(r, 2) end return r, codigo end end",
+        )
+        .set_name("=keep")
+        .eval()?;
+    for metodo in rodar::metodos() {
+        let (a, api) = (Rc::clone(ativo), Rc::clone(&api));
+        let m = metodo.clone();
+        let cru = lua.create_function(move |lua, args: Lv| chama(lua, &m, &args, &a, &*api))?;
+        let f: mlua::Function = embrulha.call(cru)?;
+        match metodo.split_once('.') {
+            Some((grupo, nome)) => {
+                let t = match keep.raw_get::<Lv>(grupo)? {
+                    Lv::Table(t) => t,
+                    _ => {
+                        let t = lua.create_table()?;
+                        keep.raw_set(grupo, t.clone())?;
+                        t
+                    }
+                };
+                t.raw_set(nome, f)?;
+            }
+            None => keep.raw_set(metodo.as_str(), f)?,
+        }
+    }
+    let (a, api) = (Rc::clone(ativo), Rc::clone(&api));
+    let cru = lua.create_function(move |lua, (metodo, args): (String, Lv)| chama(lua, &metodo, &args, &a, &*api))?;
+    keep.raw_set("chamar", embrulha.call::<mlua::Function>(cru)?)?;
+    lua.globals().raw_set("keep", keep.clone())?;
+    Ok(keep)
+}
+
+/// A method of the control API called from Lua: its input from a table, its answer as one, and its exit code after
+/// it (`local r, codigo = keep.rodar{…}`) — or `false` and what went wrong, which the function around it raises.
+fn chama(lua: &Lua, metodo: &str, args: &Lv, ativo: &Cell<bool>, api: &Api) -> mlua::Result<(bool, Lv, i32)> {
+    let erro = |e: String| -> mlua::Result<(bool, Lv, i32)> {
+        Ok((false, Lv::String(lua.create_string(format!("keep.{}: {e}", crate::plain(metodo)))?), 0))
+    };
+    if !ativo.get() {
+        return erro(
+            "só vale dentro de uma função de keep.ao (o arquivo também roda no keep lua conferir, a cada mudança)".into(),
+        );
+    }
+    let entrada = match args {
+        Lv::Nil => json!({}),
+        v => match valor::para_json(v) {
+            Ok(entrada) => entrada,
+            Err(e) => return erro(e),
+        },
+    };
+    match api(metodo, &entrada) {
+        Ok((resposta, codigo)) => Ok((true, valor::de_json(lua, &resposta)?, codigo)),
+        Err(e) => erro(e),
     }
 }
 
@@ -282,10 +456,24 @@ pub struct Leitura {
     /// What `keep.config` says, with each entry that has a problem left out; `None` when the file did not run to its
     /// end (an app then keeps what it had).
     pub config: Option<Value>,
+    /// The layouts (the workspace, and how many tabs) and how many handlers each event has.
+    pub layouts: Vec<(String, usize)>,
+    pub eventos: BTreeMap<&'static str, usize>,
     pub problemas: Vec<String>,
 }
 
 impl Leitura {
+    fn de(arquivo: &Path) -> Leitura {
+        Leitura {
+            arquivo: arquivo.to_path_buf(),
+            existe: true,
+            config: None,
+            layouts: Vec::new(),
+            eventos: BTreeMap::new(),
+            problemas: Vec::new(),
+        }
+    }
+
     pub fn ok(&self) -> bool {
         self.config.is_some() && self.problemas.is_empty()
     }
@@ -296,54 +484,39 @@ impl Leitura {
             "arquivo": self.arquivo.display().to_string(),
             "existe": self.existe,
             "config": self.config,
+            "layouts": self.layouts.iter().map(|(ws, abas)| json!({ "workspace": ws, "abas": abas })).collect::<Vec<_>>(),
+            "eventos": self.eventos,
             "problemas": self.problemas,
         })
     }
 }
 
-/// Run the file at `arquivo` and check what it put in `keep.config`.
+/// Run the file at `arquivo` and check what it put in `keep.config` and what it registered. The control API is never
+/// called here.
 pub fn ler(arquivo: &Path) -> Leitura {
-    let mut leitura = Leitura { arquivo: arquivo.to_path_buf(), existe: true, config: None, problemas: Vec::new() };
+    let mut leitura = Leitura::de(arquivo);
     if std::fs::symlink_metadata(arquivo).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
         leitura.existe = false;
         leitura.config = Some(json!({}));
         return leitura;
     }
-    let texto = match le_do_usuario(arquivo) {
-        Ok(texto) => texto,
-        Err(e) => {
-            leitura.problemas.push(e);
-            return leitura;
-        }
-    };
-    let nome = arquivo.file_name().map_or_else(|| "config.lua".into(), |n| n.to_string_lossy().into_owned());
-    let pasta = arquivo.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    match roda(&texto, &nome, pasta) {
-        Ok((config, problemas)) => {
+    let nunca: Rc<Api> = Rc::new(|_, _| Err("a API de controle só é chamada pelo keep lua rodar".into()));
+    match carrega_arquivo(arquivo, nunca) {
+        Ok(carga) => {
+            let (config, mut problemas) = valida(&carga.config, Plataforma::daqui());
+            let r = carga.registro.borrow();
+            problemas.extend(r.problemas.iter().cloned());
+            problemas.sort();
+            leitura.layouts = r.layouts.iter().map(|l| (l.workspace.clone(), l.abas())).collect();
+            for (evento, _) in &r.handlers {
+                *leitura.eventos.entry(evento).or_default() += 1;
+            }
             leitura.config = Some(config);
             leitura.problemas = problemas;
         }
         Err(e) => leitura.problemas.push(e),
     }
     leitura
-}
-
-fn roda(texto: &[u8], nome: &str, pasta: &Path) -> Result<(Value, Vec<String>), String> {
-    let lua = lua_fechado(pasta, Rc::default()).map_err(|e| mensagem(&e))?;
-    let keep = || -> mlua::Result<Table> {
-        let keep = lua.create_table()?;
-        keep.raw_set("sistema", std::env::consts::OS)?;
-        let config = lua.create_table()?;
-        config.raw_set("atalhos", lua.create_table()?)?;
-        keep.raw_set("config", config)?;
-        lua.globals().raw_set("keep", keep.clone())?;
-        Ok(keep)
-    };
-    let keep = keep().map_err(|e| mensagem(&e))?;
-    lua.load(texto).set_name(format!("@{nome}")).set_mode(ChunkMode::Text).exec().map_err(|e| mensagem(&e))?;
-    // The table the file was handed, even if it set the global `keep` to something else afterwards.
-    let config: Lv = keep.raw_get("config").map_err(|e| mensagem(&e))?;
-    Ok(valida(&config, Plataforma::daqui()))
 }
 
 /// A key as the person wrote it, for saying where a problem is.
@@ -506,14 +679,18 @@ fn teclas(v: &Lv, onde: &str, plataforma: Option<Plataforma>, problemas: &mut Ve
 
 // ------------------------------------------------------------------------------------------------ the command
 
-const USO_TEXTO: &str = "uso: keep lua conferir [ARQUIVO] [--json]";
+const USO_TEXTO: &str = "uso: keep lua conferir [ARQUIVO] [--json] | keep lua rodar [ARQUIVO]";
 
 /// `keep lua …`.
 pub fn cli(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         Some("conferir") => conferir(&args[1..]),
+        Some("rodar") => rodar::cli(&args[1..]),
         Some("-h" | "--help" | "help") => {
-            println!("{USO_TEXTO}\n\nRoda o config.lua num Lua fechado e diz o que há de errado nele (docs/lua.md).");
+            println!(
+                "{USO_TEXTO}\n\nconferir: roda o config.lua num Lua fechado e diz o que há de errado nele.\n\
+                 rodar: faz os layouts dele e roda as funções de keep.ao quando os eventos acontecem (docs/lua.md)."
+            );
             0
         }
         _ => {
@@ -565,12 +742,8 @@ fn vigia(json: bool, arquivo: PathBuf) -> Arc<Mutex<bool>> {
         if *dito {
             return;
         }
-        let leitura = Leitura {
-            problemas: vec![format!("{}: passou de {} s rodando, e o Keep o parou", arquivo.display(), RELOGIO.as_secs())],
-            arquivo,
-            existe: true,
-            config: None,
-        };
+        let mut leitura = Leitura::de(&arquivo);
+        leitura.problemas.push(format!("{}: passou de {} s rodando, e o Keep o parou", arquivo.display(), RELOGIO.as_secs()));
         if json {
             println!("{}", leitura.json());
         } else {
@@ -610,6 +783,12 @@ fn texto(leitura: &Leitura) -> String {
     for (comando, tecla) in config["atalhos"].as_object().into_iter().flatten() {
         let tecla = tecla.as_str().filter(|t| !t.is_empty()).unwrap_or("(sem tecla)");
         vale.push(format!("atalho: {comando} {tecla}"));
+    }
+    for (ws, abas) in &leitura.layouts {
+        vale.push(format!("layout: {} ({abas} {})", crate::plain(ws), if *abas == 1 { "aba" } else { "abas" }));
+    }
+    for (evento, n) in &leitura.eventos {
+        vale.push(format!("ao {evento}: {n} {}", if *n == 1 { "função" } else { "funções" }));
     }
     if !vale.is_empty() {
         s += if leitura.problemas.is_empty() { "" } else { "o resto vale:\n" };

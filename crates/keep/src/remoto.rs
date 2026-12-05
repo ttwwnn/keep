@@ -457,7 +457,8 @@ fn grava_hosts_em(arquivo: &Path, lista: &[(String, String)]) -> io::Result<()> 
     std::fs::rename(&temp, arquivo)
 }
 
-fn hosts() -> Vec<(String, String)> {
+/// The named hosts (`keep host add`): each name, and the destination ssh is given for it.
+pub(crate) fn hosts() -> Vec<(String, String)> {
     arquivo_hosts().map(|a| hosts_em(&a)).unwrap_or_default()
 }
 

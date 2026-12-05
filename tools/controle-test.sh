@@ -108,6 +108,7 @@ out=$("$KEEP" esperar w 1 --tempo 10 --json); status=$?
 check "the code the shell announced" "5" "$(field "$out" "j['codigo']")"
 check "a failed command ends esperar with 1" 1 "$status"
 check "ls --json says it too" "5" "$(tab_field "['codigoDeSaida']")"
+check "and how many ends the shell said" "1" "$(tab_field "['saidas']")"
 
 say "exit codes"
 check "no such tab: 3" 3 "$(code "$KEEP" ver w 9)"
@@ -130,6 +131,9 @@ check "and in the plain list" "1" "$("$KEEP" ls | grep -c '· deploy em produç�
 "$KEEP" enviar w 1 --texto "KEEP_SOCKET=$WORK/negado.sock $KEEP estado pelo terminal --nivel concluido" --tecla enter
 sleep 1
 check "with the socket out of reach: through the terminal" "pelo terminal" "$(tab_field "['estadoDaAba']['texto']")"
+"$KEEP" enviar w 1 --texto "KEEP_SOCKET=$WORK/negado.sock $KEEP estado de-outra --workspace w --aba 1 --nivel concluido" --tecla enter
+sleep 1
+check "another tab's, named, never through this terminal" "pelo terminal" "$(tab_field "['estadoDaAba']['texto']")"
 "$KEEP" enviar w 1 --texto "KEEP_SOCKET=$WORK/negado.sock python3 -c 'import os,sys; pid=os.fork(); (os.setsid(), os.execv(sys.argv[1], sys.argv[1:])) if pid == 0 else os.waitpid(pid, 0)' $KEEP estado sem tty --nivel concluido" --tecla enter
 sleep 1.5
 check "and with no terminal of its own: its ancestor's" "sem tty" "$(tab_field "['estadoDaAba']['texto']")"
@@ -144,6 +148,13 @@ tab_field "['estado']" >/dev/null; sleep 2.2
 check "and gone once the prompt is back" "None" "$(tab_field "['estadoDaAba']")"
 check "outside a tab: 3" 3 "$(code env -u KEEP_WORKSPACE "$KEEP" estado nada)"
 check "a level nobody knows: 2" 2 "$(code "$KEEP" estado x --nivel talvez)"
+out=$(env -u KEEP_WORKSPACE "$KEEP" estado falhou --nivel parado --workspace w --aba 1 --json); status=$?
+check "another tab's, named, from outside: over the socket" "keepd|0" "$(field "$out" "j['via']")|$status"
+check "marked on that tab" "parado|falhou" "$(tab_field "['estadoDaAba']['nivel']")|$(tab_field "['estadoDaAba']['texto']")"
+check "a workspace without the tab: 2" 2 "$(code env -u KEEP_WORKSPACE "$KEEP" estado x --workspace w)"
+check "a tab nobody has: 3" 3 "$(code env -u KEEP_WORKSPACE "$KEEP" estado x --workspace w --aba 9)"
+env -u KEEP_WORKSPACE "$KEEP" estado --limpar --workspace w --aba 1
+check "and cleared the same way" "None" "$(tab_field "['estadoDaAba']")"
 
 say "quem"
 out=$(env -u KEEP_WORKSPACE "$KEEP" quem --json)
@@ -266,6 +277,9 @@ if [ -x /bin/zsh ]; then
     out=$("$KEEP" rodar z 1 --esperar --tempo 10 --json -- '(exit 7)'); status=$?
     check "rodar --esperar ends with the command's own code" "7|7" "$(field "$out" "j['codigo']")|$status"
     check "and with 0 for one that did not fail" 0 "$(code "$KEEP" rodar z 1 --esperar --tempo 10 -- true)"
+    n=$(of z 1 saidas)
+    "$KEEP" rodar z 1 --esperar --tempo 10 -- true >/dev/null
+    check "each command that ends is one more in saidas, the same code or not" "$((n + 1))" "$(of z 1 saidas)"
 fi
 
 say ""

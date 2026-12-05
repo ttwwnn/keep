@@ -210,6 +210,8 @@ keep quem                               # versão, daemon, socket, usuário, com
                                         # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]
 keep estado --limpar                    # rodados DENTRO de uma aba: o que ela está fazendo
+keep estado 'falhou' --workspace W --aba A
+                                        # o de outra aba, de onde for
 keep api listar | descrever M | chamar M '<json>' | llms
 ```
 
@@ -291,18 +293,31 @@ ia automacao keep desligar` a tira, e ela não volta até `keep ia automacao kee
 ## Configuração em Lua (macOS, Windows e Linux)
 
 Um `config.lua` em `~/.config/keep/` (no Windows, `%APPDATA%\keep\`) diz o tema, a fonte e os atalhos (os comandos e as
-teclas de [`docs/atalhos.md`](docs/atalhos.md)). O desenho, a segurança e as próximas fatias (workspaces prontos ao
-subir, eventos, os apps aplicando o arquivo) estão em [`docs/lua.md`](docs/lua.md).
+teclas de [`docs/atalhos.md`](docs/atalhos.md)), os workspaces prontos ao subir e o que fazer quando algo acontece nas
+abas. O desenho, a segurança e a próxima fatia (os apps aplicando o arquivo) estão em [`docs/lua.md`](docs/lua.md).
 
 ```lua
 keep.config.tema = "Catppuccin Mocha"                -- ou { escuro = "…", claro = "…" }
 keep.config.fonte = { familia = "JetBrains Mono", tamanho = 14 }
 keep.config.atalhos.splitRight = "cmd+e"             -- false: sem tecla
+
+keep.layout("api", { pasta = "~/code/api", abas = {  -- feito uma vez, se o workspace não existir
+  { nome = "servidor", rodar = "npm run dev" },
+  { nome = "testes", rodar = "npm test", dividir = { direita = { rodar = "git status" } } },
+} })
+
+keep.ao("comando_terminou", function(ev)             -- e aba_nova, estado_mudou, host_conectou, host_caiu
+  if ev.codigo ~= 0 then
+    keep.estado{ workspace = ev.workspace, aba = ev.aba, texto = "falhou com " .. ev.codigo, nivel = "parado" }
+  end
+end)
 ```
 
 `keep lua conferir [ARQUIVO] [--json]` roda o arquivo num Lua que não alcança nada fora dele (sem arquivos, rede nem
 processos; `require` só da mesma pasta; limites de memória, instruções e tempo) e diz o que há de errado e o que os
-apps vão tomar dele. O arquivo só é lido se for do usuário e ninguém mais puder gravá-lo.
+apps vão tomar dele. O arquivo só é lido se for do usuário e ninguém mais puder gravá-lo. `keep lua rodar [ARQUIVO]`
+faz os layouts e chama as funções de `keep.ao`, que mexem nas abas pelos métodos da `keep api` (`keep.rodar{…}`,
+`keep.estado{…}`, `keep.chamar(método, {…})`); roda até o arquivo sumir, e lê de novo o que for salvo.
 
 ## Compilar o app do Windows
 
