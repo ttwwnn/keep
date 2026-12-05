@@ -43,7 +43,9 @@ for not. Out of a home and a directory of the test's own, never the real ones:
       the real core's answer when FAKE_IA_CORE names a `keep` (the switches of
       the made-up home); else no switch at all
   sincronizar --json
-      a round that moved nothing
+      a round that moved nothing, with the warning of tabs moved without
+      being asked that $FAKE_IA_DIR/aviso.json holds ({"aviso", "aviso_ate"}),
+      or none
   renovar --json
       a round that renewed nothing
 
@@ -398,7 +400,9 @@ def jev(argv):
 
 
 def sincronizar(argv):
-    answer({"estado": "feito", "alvo": None, "alteradas": [], "pendentes": []})
+    said = read_json(flag("aviso.json")) or {}
+    answer({"estado": "feito", "alvo": None, "alteradas": [], "pendentes": [],
+            "aviso": said.get("aviso"), "aviso_ate": said.get("aviso_ate")})
 
 
 def renovar(argv):

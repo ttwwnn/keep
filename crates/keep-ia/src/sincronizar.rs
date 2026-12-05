@@ -265,14 +265,14 @@ pub fn rodada() -> Value {
         return json!({ "ok": true, "estado": "em-andamento", "alteradas": [], "pendentes": [] });
     }
     let anterior: Registro = std::fs::read_to_string(arquivo()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let aviso_vigente = anterior.aviso.as_ref().filter(|a| a.ate > agora()).map(|a| a.texto.clone());
+    let aviso_vigente = anterior.aviso.clone().filter(|a| a.ate > agora());
     // O login que não se lê com o Chaveiro trancado (ou o securityd fora do ar) não é conta que acabou: nenhuma aba sai
     // da conta em que está; a próxima rodada olha de novo.
     if let Some(por) = crate::contas::credencial::chaveiro_indisponivel() {
-        return json!({ "ok": true, "estado": "chaveiro-trancado", "detalhe": format!("{por}: nenhuma aba troca de conta até ele voltar"), "alteradas": [], "pendentes": [], "aviso": aviso_vigente });
+        return com_aviso(json!({ "ok": true, "estado": "chaveiro-trancado", "detalhe": format!("{por}: nenhuma aba troca de conta até ele voltar"), "alteradas": [], "pendentes": [] }), aviso_vigente.as_ref());
     }
     let Ok(r) = daemon::listar() else {
-        return json!({ "ok": true, "estado": "sem-keepd", "alteradas": [], "pendentes": [], "aviso": aviso_vigente });
+        return com_aviso(json!({ "ok": true, "estado": "sem-keepd", "alteradas": [], "pendentes": [] }), aviso_vigente.as_ref());
     };
     let contas = contas::listar(true);
     // O availableModels do Claude Code segue as chavinhas das contas, também quando uma conta entra ou sai. Uma lista
@@ -621,14 +621,25 @@ pub fn rodada() -> Value {
         }
     }
     let _ = trava.unlock();
-    json!({
-        "ok": true,
-        "estado": "feito",
-        "alvo": alvo.map(|c| c.order_key.clone()),
-        "alteradas": alteradas,
-        "pendentes": pendentes,
-        "aviso": aviso.map(|a| a.texto),
-    })
+    com_aviso(
+        json!({
+            "ok": true,
+            "estado": "feito",
+            "alvo": alvo.map(|c| c.order_key.clone()),
+            "alteradas": alteradas,
+            "pendentes": pendentes,
+        }),
+        aviso.as_ref(),
+    )
+}
+
+/// O aviso na resposta: o texto e `aviso_ate`, quando ele deixa de valer. Cada troca sem pedido faz um aviso com outro
+/// `aviso_ate`, e é por ele que os apps lembram o aviso que a pessoa dispensou no "x" do rodapé: o mesmo fica fora
+/// nas rodadas seguintes, e o de uma troca nova aparece.
+fn com_aviso(mut resposta: Value, aviso: Option<&Aviso>) -> Value {
+    resposta["aviso"] = json!(aviso.map(|a| &a.texto));
+    resposta["aviso_ate"] = json!(aviso.map(|a| a.ate));
+    resposta
 }
 
 /// `keep ia sincronizar`.

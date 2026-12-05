@@ -835,13 +835,33 @@ button {
   stroke-width: 1.8;
 }
 
-.usage-notice {
+/* A yellow warning and its × (UsageFooter.tsx, `Dismissable`): the × on the first line's right, faint at rest and
+   sharp with the pointer over the warning. */
+.usage-notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   margin: 0 0 6px;
+}
+
+.usage-notice {
+  flex: 1;
+  min-width: 0;
   color: var(--attention);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
+}
+
+.usage-dismiss {
+  flex: none;
+  margin-top: max(0px, calc((1lh - 12px * var(--s)) / 2));
+}
+
+.usage-notice-row:hover .usage-dismiss,
+.usage-dismiss:focus-visible {
+  color: var(--ink);
 }
 
 .usage-lines {

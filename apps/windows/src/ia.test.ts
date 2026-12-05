@@ -49,6 +49,8 @@ import {
   cambioHelp,
   jevHelp,
   jevNote,
+  warningSaid,
+  warningShown,
   type Account,
   type UsageLine,
 } from "./ia";
@@ -619,5 +621,38 @@ describe("the footer's switches", () => {
     expect(modelAllowed("claude-opus-5-5[1m]", switches)).toBe(true);
     expect(modelAllowed("claude-haiku-5-5", switches)).toBe(true);
     expect(modelAllowed("claude-fable-5-2", null)).toBe(true);
+  });
+});
+
+describe("the footer's warning of tabs moved without being asked, and its × (pedido de 04/12/2026)", () => {
+  const words = "1 aba saiu da IA·2 para a IA·1 sem pedido seu: a fila de prioridade foi reordenada. Para desfazer: suba a IA·2.";
+
+  it("put away, it stays away while the core says the same episode, even after a restart", () => {
+    const said = warningSaid(`  ${words}\n`, 1_796_440_000.25);
+    expect(warningShown(said, null)).toBe(words);
+    const dismissed = said.episode;
+    expect(warningShown(said, dismissed)).toBeNull();
+    // The next round, and the first after a restart: the same episode, and only the mark was kept.
+    expect(warningShown(warningSaid(words, 1_796_440_000.25), dismissed)).toBeNull();
+    expect(dismissed).not.toContain("IA·");
+  });
+
+  it("comes back when the situation changes: another account or reason, the same words in a new episode", () => {
+    const dismissed = warningSaid(words, 1_796_440_000.25).episode;
+    const other = "1 aba saiu da IA·1 para a IA·3 sem pedido seu: a IA·1 passou do teto.";
+    expect(warningShown(warningSaid(other, 1_796_443_000), dismissed)).toBe(other);
+    expect(warningShown(warningSaid(words, 1_796_446_000), dismissed)).toBe(words);
+  });
+
+  it("nothing said is no warning, and nothing to put away", () => {
+    expect(warningSaid(null, null)).toEqual({ text: null, episode: null });
+    expect(warningSaid("   ", 1)).toEqual({ text: null, episode: null });
+    expect(warningShown(warningSaid(undefined, undefined), null)).toBeNull();
+  });
+
+  it("from a core without the mark, the words are the episode", () => {
+    const said = warningSaid(words, undefined);
+    expect(warningShown(said, said.episode)).toBeNull();
+    expect(warningShown(warningSaid("outra frase", undefined), said.episode)).toBe("outra frase");
   });
 });

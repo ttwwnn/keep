@@ -867,3 +867,30 @@ export function modelAllowed(model: string, switches: readonly ModelSwitch[] | n
   const item = family === null ? undefined : switches?.find((s) => s.family === family);
   return item === undefined || item.on;
 }
+
+// ------------------------------------------------------------------ a warning put away
+
+/**
+ * The footer's warning of tabs moved off their account without being asked (`keep ia sincronizar`), as the core said
+ * it in its last round, and which episode it is — the macOS footer's `FooterWarning` (pedido de 04/12/2026: the yellow
+ * warnings of the footer get an × to put them away). The core says it every round for an hour; put away, it stays
+ * away for as long as the core says the same episode — its `aviso_ate`, which every move made anew changes — and the
+ * next one shows. Putting it away hides the words, never the cause: the tabs stay where the core put them.
+ */
+export interface FooterWarning {
+  text: string | null;
+  /** `aviso_ate`; from a core older than the app, without it, the words. */
+  episode: string | null;
+}
+
+/** A round of `sincronizar`: its `aviso` and `aviso_ate`, as it answered them. */
+export function warningSaid(text: unknown, until: unknown): FooterWarning {
+  const words = typeof text === "string" ? text.trim() : "";
+  if (!words) return { text: null, episode: null };
+  return { text: words, episode: typeof until === "number" && Number.isFinite(until) ? String(until) : words };
+}
+
+/** The words to show: none, or none while they are the ones put away (`dismissed`, an episode). */
+export function warningShown(said: FooterWarning, dismissed: string | null): string | null {
+  return said.episode !== null && said.episode === dismissed ? null : said.text;
+}

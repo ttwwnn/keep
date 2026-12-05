@@ -1639,11 +1639,16 @@ mod ponta_a_ponta {
         let aviso = r["aviso"].as_str().unwrap_or_default().to_string();
         assert!(aviso.starts_with("1 aba saiu da IA·1 para a IA·2 sem pedido seu: a IA·1 passou do teto de 80% da semana"), "{r}");
         assert!(aviso.contains("Para desfazer: tire ou suba o teto7d da IA·1"), "{r}");
+        // E a marca do episódio, por onde os apps lembram o aviso dispensado no "x": daqui a uma hora.
+        let ate = r["aviso_ate"].as_f64().unwrap_or_default();
+        let agora_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        assert!(ate > agora_s + 3500.0 && ate <= agora_s + 3600.0, "{r}");
         let eventos = std::fs::read_to_string(crate::caminhos::restauro().join(crate::geral::EVENTOS)).unwrap_or_default();
         assert!(eventos.contains(r#""tipo":"conta""#) && eventos.contains("saiu da IA·1 para a IA·2 sem pedido seu"), "{eventos}");
         let r = crate::sincronizar::rodada();
         assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "e fica na Bia: {r}");
         assert_eq!(r["aviso"].as_str(), Some(aviso.as_str()), "o aviso segue no rodapé por uma hora: {r}");
+        assert_eq!(r["aviso_ate"].as_f64(), Some(ate), "o mesmo episódio: o aviso dispensado não volta: {r}");
 
         // Quem passa a seguir a ordem agora também vai para a Bia.
         let outra = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();

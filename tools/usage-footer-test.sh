@@ -42,6 +42,10 @@
 #     the made-up Keychain under its name; "Cancelar" keeps nothing; the kept ones are listed by name, never their
 #     values; Editar renames one keeping its value, and Apagar takes one away, the sheet coming back to say so
 #     (pedidos de 04/12/2026);
+#   - each yellow warning has an × ("Dispensar aviso"; pedido de 04/12/2026), at the right of its first line: a
+#     refusal's word goes at once; the core's warning of tabs moved without being asked goes, asks the core
+#     nothing, and stays away in its next round, but a new episode of the same words, or another account and
+#     reason, shows again; the trace says it was put away, never its words;
 #   - without a `keep` to ask, there is no footer.
 #
 #   tools/usage-footer-test.sh
@@ -54,7 +58,7 @@
 # tools/ia-test/fake-keep-ia.py, which plays it only where a test needs to
 # make it slow, refuse or open a login. A daemon of its own on a scratch
 # socket, KeepDev, read through the accessibility tree (tools/axtext.swift,
-# tools/axpress.swift). About two minutes.
+# tools/axpress.swift). About three and a half minutes.
 #
 # Your app, your daemon and your logins are never touched.
 
@@ -597,6 +601,62 @@ for _ in $(seq 1 150); do
     sleep 0.1
 done
 check "the refusal's word goes away by itself" yes "$gone"
+
+say ""
+say "the yellow warnings, and the × that puts each away"
+# The word of a refusal, again: its × takes it now, not in twelve seconds.
+touch "$WORK/ia/falha"
+"$AXPRESS" "$APP_NAME" press usage-up-claude:principal
+check "a refusal said again" yes "$(until_text "Não deu para mudar a ordem: falha simulada do keep ia" 60)"
+rm -f "$WORK/ia/falha"
+check "beside it, an × named for what it does" "yes yes" "$(shown usage-dismiss-notice) $(has "Dispensar aviso")"
+on_first_line() {  # on_first_line <×> <words>: yes if the × stands right of the words, by their first line
+    local words
+    words=$(frame "$2")
+    frame "$1" | awk -v w="$words" '{ split(w, f, " ")
+        print ($1 >= f[1] + f[3] - 1 && $2 + $4 / 2 >= f[2] && $2 + $4 / 2 <= f[2] + 24) ? "yes" : "no" }'
+}
+check "the × at the right of the warning's first line" yes "$(on_first_line usage-dismiss-notice usage-notice)"
+asked=$(calls | wc -l)
+"$AXPRESS" "$APP_NAME" press usage-dismiss-notice
+check "pressed, the refusal's word goes at once" no "$(sleep 0.5; ax; has "Não deu para mudar a ordem")"
+check "and its × with it" no "$(shown usage-dismiss-notice)"
+
+# The core's warning of tabs moved without being asked, said every round for an hour (`keep ia sincronizar`).
+rounds() { cat "$WORK/ia/reads.jsonl" 2>/dev/null | grep -c '"sincronizar"'; }
+next_round() {  # next_round: wait for a round of the core after this moment, and a moment for its answer
+    local before deadline=$((SECONDS + 45))
+    before=$(rounds)
+    while [ "$(rounds)" -le "$before" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 0.25; done
+    sleep 1
+    ax
+}
+WARNING="1 aba saiu da IA·2 para a IA·1 sem pedido seu: a fila de prioridade foi reordenada. Para desfazer: suba a IA·2."
+printf '{"aviso": "%s", "aviso_ate": 1796440000.5}\n' "$WARNING" >"$WORK/ia/aviso.json"
+check "the core's warning of tabs moved without being asked shows" yes "$(until_text_by "$WARNING" $((SECONDS + 45)))"
+check "with its own ×, at the right of its first line" "yes yes" \
+    "$(shown usage-dismiss-account-warning) $(on_first_line usage-dismiss-account-warning usage-account-warning)"
+"$AXPRESS" "$APP_NAME" press usage-dismiss-account-warning
+check "pressed, the warning goes" no "$(sleep 0.5; ax; has "$WARNING")"
+check "the × asks nothing of the core: it hides words, the tabs stay where they are" "$asked" "$(calls | wc -l)"
+next_round
+check "and the core's next round, the same episode, does not bring it back" no "$(has "$WARNING")"
+check "nor its ×" no "$(shown usage-dismiss-account-warning)"
+check "the trace says it was put away, never its words" "yes no" \
+    "$(grep -aqF "aviso de troca de conta dispensado" "$WORK/app.log" && echo yes || echo no) \
+$(grep -aqF "sem pedido seu" "$WORK/app.log" && echo yes || echo no)"
+# The same words, from another episode (another move, after the first was resolved): back.
+printf '{"aviso": "%s", "aviso_ate": 1796447200.5}\n' "$WARNING" >"$WORK/ia/aviso.json"
+next_round
+check "a new episode of the same words shows again" yes "$(has "$WARNING")"
+OTHER="1 aba saiu da IA·1 para a IA·3 sem pedido seu: a IA·1 passou do teto de 80% da semana."
+"$AXPRESS" "$APP_NAME" press usage-dismiss-account-warning
+printf '{"aviso": "%s", "aviso_ate": 1796447300.5}\n' "$OTHER" >"$WORK/ia/aviso.json"
+next_round
+check "another account and another reason show again" "yes no" "$(has "$OTHER") $(has "$WARNING")"
+rm -f "$WORK/ia/aviso.json"
+next_round
+check "the core with nothing to say: no warning, no ×" "no no" "$(has "$OTHER") $(shown usage-dismiss-account-warning)"
 
 say ""
 say "under the list, and on the floor"

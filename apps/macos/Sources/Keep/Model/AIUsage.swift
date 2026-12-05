@@ -598,3 +598,31 @@ enum UsageText {
         return .normal
     }
 }
+
+// MARK: - a warning put away
+
+/// The footer's warning of tabs moved off their account without being asked (`keep ia sincronizar`), and its ×
+/// (pedido de 04/12/2026: the yellow warnings of the footer get an × to put them away). The core says it every round
+/// for an hour; put away, it stays away for as long as the core says the same episode — its `aviso_ate`, which every
+/// move made anew changes — and the next one shows. Putting it away hides the words, never the cause: the tabs stay
+/// where the core put them, and undoing it is what the words said.
+struct FooterWarning: Equatable {
+    /// What the core says now, and which episode it is.
+    private(set) var text: String?
+    private(set) var episode: String?
+    /// The episode put away: kept across relaunches, in the app's defaults (`UsageMonitor`).
+    var dismissed: String?
+
+    /// The words to show: none, or none while they are the ones put away.
+    var shown: String? { episode != nil && episode == dismissed ? nil : text }
+
+    /// A round of the core: what it says, and until when (its episode). Without the mark (a core older than the
+    /// app), the words are the episode.
+    mutating func said(_ text: String?, until: Double?) {
+        let words = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.text = (words?.isEmpty ?? true) ? nil : words
+        episode = self.text.map { words in until.map { String($0) } ?? words }
+    }
+
+    mutating func dismiss() { dismissed = episode }
+}

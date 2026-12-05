@@ -175,6 +175,10 @@ sabotage "$USAGE" "the ceiling read off the session rather than the week" \
     '$0.label == "7d" && $0.percent >= cap|||$0.label == "5h" && $0.percent >= cap' || ok=1
 sabotage "$USAGE" "the ceiling still counted after the week started over" \
     '$0.percent >= cap && ($0.resetsAt.map { $0 > now } ?? true)|||$0.percent >= cap' || ok=1
+sabotage "$USAGE" "the footer's warning back at the next round after its ×" \
+    'var shown: String? { episode != nil && episode == dismissed ? nil : text }|||var shown: String? { text }' || ok=1
+sabotage "$USAGE" "a warning put away kept away in the core's next episode" \
+    'episode = self.text.map { words in until.map { String($0) } ?? words }|||episode = self.text' || ok=1
 sabotage "$CHOICE" "the menu saying 'no limite' of an account kept by its ceiling" \
     'line.account.warning ?? line.reservedNote ?? "no limite"|||line.account.warning ?? "no limite"' || ok=1
 sabotage "$USAGE" "the watcher blind to the order" \
