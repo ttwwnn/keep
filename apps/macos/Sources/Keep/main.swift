@@ -40,14 +40,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// before anything sees them — the menus, the sidebar's fields, and the
     /// terminal, where libghostty would otherwise act on them or type them.
     /// Closing stays in the menus and on the tabs' buttons.
+    ///
+    /// The same look at every key press answers the keys the person chose for the palette's commands
+    /// (`ShortcutsFile`), before libghostty can, and hands the palette the key it is waiting for when it is
+    /// choosing one.
     private func swallowUnwantedKeys() {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.modifierFlags.contains(.command),
-                  let key = event.charactersIgnoringModifiers?.lowercased(),
-                  key == "w" || key == "z"
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let shortcuts = ShortcutsFile.shared
+            // ⌘W and ⌘Z included, so the palette can say why they cannot be a command's.
+            if let recorder = shortcuts.recorder, recorder(event) { return nil }
+            if event.modifierFlags.contains(.command),
+               let key = event.charactersIgnoringModifiers?.lowercased(),
+               key == "w" || key == "z"
+            { return nil }
+            // In a window of the app's, with no sheet over it: a sheet's keys are the sheet's.
+            guard let self,
+                  let controller = self.controllers.first(where: { $0.window === event.window }),
+                  controller.window?.attachedSheet == nil,
+                  let command = shortcuts.command(for: event, menuCommands: Set(self.commandItems.keys))
             else { return event }
+            controller.perform(command)
             return nil
         }
+    }
+
+    /// The menu items that run one of the palette's commands, so each can carry the key in force.
+    private var commandItems: [Command: NSMenuItem] = [:]
+
+    /// The keys in force on the menu items, and the palette's rows drawn again with them.
+    private func applyShortcuts() {
+        let shortcuts = ShortcutsFile.shared.current
+        for (command, item) in commandItems {
+            let key = shortcuts.chord(for: command)?.menuKey
+            item.keyEquivalent = key?.key ?? ""
+            item.keyEquivalentModifierMask = key?.modifiers ?? []
+        }
+        for controller in controllers { controller.shortcutsChanged() }
     }
 
     /// The window a menu item means.
@@ -249,6 +277,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Keeper.sweepOrphans()
         buildMenu()
         swallowUnwantedKeys()
+        ShortcutsFile.shared.onChange.append { [weak self] in self?.applyShortcuts() }
+        ShortcutsFile.shared.start()
+        applyShortcuts()
 
         // What a window carries is written down as it changes, not only at
         // quit: see `WindowStateStore`.
@@ -396,6 +427,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func previousTab(_ sender: Any?) { send(.previousTab) }
     @objc func nextWorkspace(_ sender: Any?) { send(.nextWorkspace) }
     @objc func previousWorkspace(_ sender: Any?) { send(.previousWorkspace) }
+    @objc func focusBack(_ sender: Any?) { send(.focusBack) }
+    @objc func focusForward(_ sender: Any?) { send(.focusForward) }
 
     @objc func showTab(_ sender: Any?) {
         guard let tag = (sender as? NSMenuItem)?.tag else { return }
@@ -492,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenu = NSMenu()
         // The app's one setting of this kind, where a Mac app keeps them; also in
         // the menu of a tab's AI and in the palette.
-        appMenu.addItem(
+        commandItems[.toggleNotifications] = appMenu.addItem(
             withTitle: "Notificações", action: #selector(toggleNotifications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(
@@ -503,7 +536,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(withTitle: "New Tab", action: #selector(newTab(_:)), keyEquivalent: "t")
+        // The keys of the items that run a palette command are the ones in force (`applyShortcuts`): these are the
+        // app's own, which `Shortcuts.defaults` says too.
+        commandItems[.newTab] = fileMenu.addItem(
+            withTitle: "New Tab", action: #selector(newTab(_:)), keyEquivalent: "t")
         // ⌘N stays with New Workspace: a workspace outlives every window that
         // ever showed it, and the primary key belongs to the thing that lasts.
         let newWindowItem = NSMenuItem(
@@ -511,29 +547,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         newWindowItem.keyEquivalentModifierMask = [.command, .shift]
         newWindowItem.target = self
         fileMenu.addItem(newWindowItem)
-        fileMenu.addItem(
+        commandItems[.newWindow] = newWindowItem
+        commandItems[.newWorkspace] = fileMenu.addItem(
             withTitle: "New Workspace…", action: #selector(newWorkspace(_:)), keyEquivalent: "n")
         fileMenu.addItem(.separator())
-        fileMenu.addItem(
+        commandItems[.splitRight] = fileMenu.addItem(
             withTitle: "Split Right", action: #selector(splitRight(_:)), keyEquivalent: "d")
         let splitDownItem = NSMenuItem(
             title: "Split Down", action: #selector(splitDown(_:)), keyEquivalent: "d")
         splitDownItem.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(splitDownItem)
+        commandItems[.splitDown] = splitDownItem
         // A pane taken out of the split to float over its tab, and back; put away as a capsule at the tab's foot.
         let floatItem = NSMenuItem(
             title: "Float Pane", action: #selector(toggleFloat(_:)), keyEquivalent: "\r")
         floatItem.keyEquivalentModifierMask = [.command, .option]
         fileMenu.addItem(floatItem)
+        commandItems[.toggleFloat] = floatItem
         let minimizeFloatItem = NSMenuItem(
             title: "Minimize Floating Pane", action: #selector(toggleMinimizeFloat(_:)), keyEquivalent: "m")
         minimizeFloatItem.keyEquivalentModifierMask = [.command, .option]
         fileMenu.addItem(minimizeFloatItem)
+        commandItems[.minimizeFloat] = minimizeFloatItem
         fileMenu.addItem(.separator())
         // No keys: closing is a click, never a chord. See `swallowUnwantedKeys`.
-        fileMenu.addItem(
+        commandItems[.closePane] = fileMenu.addItem(
             withTitle: "Close Pane", action: #selector(closePane(_:)), keyEquivalent: "")
-        fileMenu.addItem(
+        commandItems[.closeTab] = fileMenu.addItem(
             withTitle: "Close Tab", action: #selector(closeTab(_:)), keyEquivalent: "")
         // Closing has no chord; taking it back does, as in a browser: the
         // daemon holds a closed tab for a minute (`Daemon.closedHold`).
@@ -541,6 +581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             title: "Reopen Closed Tab", action: #selector(reopenClosedTab(_:)), keyEquivalent: "t")
         reopenItem.keyEquivalentModifierMask = [.command, .shift]
         fileMenu.addItem(reopenItem)
+        commandItems[.reopenClosedTab] = reopenItem
         // AppKit's own, so the routing to the key window is the system's and
         // not ours to get wrong.
         fileMenu.addItem(
@@ -570,6 +611,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             withTitle: "Copy Mode",
             action: #selector(TerminalSurfaceView.toggleCopyMode(_:)), keyEquivalent: "c")
         copyModeItem.keyEquivalentModifierMask = [.command, .shift]
+        commandItems[.copyMode] = copyModeItem
+        // Files picked in a sheet, their paths typed where the cursor is (a path on the server, in a remote tab).
+        let insertPathItem = editMenu.addItem(
+            withTitle: "Insert Path…",
+            action: #selector(TerminalSurfaceView.insertPath(_:)), keyEquivalent: "i")
+        insertPathItem.keyEquivalentModifierMask = [.command, .control]
+        commandItems[.insertPath] = insertPathItem
         editMenu.addItem(.separator())
         editMenu.addItem(
             withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
@@ -590,6 +638,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             title: "Find Everywhere…", action: #selector(findGlobal(_:)), keyEquivalent: "f")
         findAllItem.keyEquivalentModifierMask = [.command, .shift]
         goMenu.addItem(findAllItem)
+        goMenu.addItem(.separator())
+        // Where the keyboard was, as a browser's Back and Forward: panes, tabs and workspaces, in the order visited
+        // in this window (`FocusHistory`) — not ⌘P's recents, which are tabs by when each was last entered.
+        let backItem = goMenu.addItem(
+            withTitle: "Back", action: #selector(focusBack(_:)), keyEquivalent: "[")
+        backItem.keyEquivalentModifierMask = [.command, .option]
+        commandItems[.focusBack] = backItem
+        let forwardItem = goMenu.addItem(
+            withTitle: "Forward", action: #selector(focusForward(_:)), keyEquivalent: "]")
+        forwardItem.keyEquivalentModifierMask = [.command, .option]
+        commandItems[.focusForward] = forwardItem
         goItem.submenu = goMenu
         main.addItem(goItem)
 
@@ -599,10 +658,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             withTitle: "Toggle Sidebar",
             action: #selector(toggleSidebar(_:)), keyEquivalent: "b")
         toggleSidebarItem.target = self
+        commandItems[.toggleSidebar] = toggleSidebarItem
         let verticalTabsItem = viewMenu.addItem(
             withTitle: "Vertical Tabs",
             action: #selector(toggleVerticalTabs(_:)), keyEquivalent: "")
         verticalTabsItem.target = self
+        commandItems[.toggleVerticalTabs] = verticalTabsItem
         // In the menu for discoverability; the hotkey itself is global and
         // works with the app in the background, which a key equivalent
         // cannot.
@@ -619,9 +680,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let zoomInItem = viewMenu.addItem(
             withTitle: "Zoom In", action: #selector(zoomIn(_:)), keyEquivalent: "+")
         zoomInItem.target = self
+        commandItems[.fontBigger] = zoomInItem
         let zoomOutItem = viewMenu.addItem(
             withTitle: "Zoom Out", action: #selector(zoomOut(_:)), keyEquivalent: "-")
         zoomOutItem.target = self
+        commandItems[.fontSmaller] = zoomOutItem
         let actualSizeItem = viewMenu.addItem(
             withTitle: "Actual Size", action: #selector(actualSize(_:)), keyEquivalent: "0")
         actualSizeItem.target = self

@@ -552,6 +552,9 @@ enum Intent {
     case previousTab
     case nextWorkspace
     case previousWorkspace
+    /// ⌥⌘[ and ⌥⌘]: the pane, tab or workspace the keyboard was in before, or after (`FocusHistory`).
+    case focusBack
+    case focusForward
     case newTab(in: String?)          // nil = the active workspace
     case newWorkspace(named: String)
     case closeTab(TabID?)             // nil = the active tab, panes and all
@@ -655,155 +658,6 @@ enum Intent {
     case askEmail
 }
 
-/// Everything the palette can run.
-///
-/// A closed list rather than a scrape of the menu bar. The menu is built for
-/// the mouse — it nests, it repeats itself, and half of it is AppKit's — and
-/// a palette that mirrored it would inherit that shape. This is the set of
-/// things worth typing three letters to reach.
-enum Command: Hashable, CaseIterable {
-    // Where things are.
-    case toggleSidebar
-    case toggleVerticalTabs
-    case splitRight
-    case splitDown
-    case toggleFloat
-    case minimizeFloat
-    case copyMode
-    case closePane
-    case newWindow
-
-    // What is running.
-    case newTab
-    case newWorkspace
-    case closeTab
-    case reopenClosedTab
-    case removeWorkspace
-    case killWorkspace
-    case toggleNotifications
-
-    // How it looks.
-    case chooseTheme
-    case chooseFont
-    case fontBigger
-    case fontSmaller
-    case fontReset
-    case clearTheme
-
-    /// The group it is listed under. Also what it is matched on, so `look`
-    /// finds the theme commands without their titles having to say it.
-    var group: String {
-        switch self {
-        case .toggleSidebar, .toggleVerticalTabs, .splitRight, .splitDown, .toggleFloat, .minimizeFloat, .copyMode,
-             .closePane, .newWindow, .toggleNotifications:
-            return "window"
-        case .newTab, .newWorkspace, .closeTab, .reopenClosedTab, .removeWorkspace, .killWorkspace:
-            return "workspace"
-        case .chooseTheme, .chooseFont, .fontBigger, .fontSmaller, .fontReset,
-             .clearTheme:
-            return "appearance"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .toggleSidebar: return "Toggle the sidebar"
-        case .toggleVerticalTabs: return "Toggle vertical tabs"
-        case .splitRight: return "Split right"
-        case .splitDown: return "Split down"
-        case .toggleFloat: return "Float this pane, or put it back in the split"
-        case .minimizeFloat: return "Put the floating pane away, or show it again"
-        case .copyMode: return "Copy mode: select with the keyboard"
-        case .closePane: return "Close this pane"
-        case .newWindow: return "New window"
-        case .newTab: return "New tab"
-        case .newWorkspace: return "New workspace…"
-        case .closeTab: return "Close this tab"
-        case .reopenClosedTab: return "Reopen the closed tab"
-        case .toggleNotifications: return "Turn notifications on or off"
-        case .removeWorkspace: return "Remove this workspace from the window"
-        case .killWorkspace: return "Kill this workspace"
-        case .chooseTheme: return "Change the theme…"
-        case .chooseFont: return "Change the font…"
-        case .fontBigger: return "Bigger text"
-        case .fontSmaller: return "Smaller text"
-        case .fontReset: return "Reset the text size"
-        case .clearTheme: return "Use the Ghostty config's own theme"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .toggleSidebar: return "sidebar.left"
-        case .toggleVerticalTabs: return "list.bullet.rectangle"
-        case .splitRight: return "rectangle.split.2x1"
-        case .splitDown: return "rectangle.split.1x2"
-        case .toggleFloat: return "rectangle.on.rectangle"
-        case .minimizeFloat: return "rectangle.bottomhalf.inset.filled"
-        case .copyMode: return "text.cursor"
-        case .closePane: return "xmark.rectangle"
-        case .newWindow: return "macwindow.badge.plus"
-        case .newTab: return "plus.rectangle"
-        case .newWorkspace: return "folder.badge.plus"
-        case .closeTab: return "xmark"
-        case .reopenClosedTab: return "arrow.uturn.left.square"
-        case .toggleNotifications: return "bell"
-        case .removeWorkspace: return "eye.slash"
-        case .killWorkspace: return "bolt.slash"
-        case .chooseTheme: return "paintpalette"
-        case .chooseFont: return "textformat"
-        case .fontBigger: return "textformat.size.larger"
-        case .fontSmaller: return "textformat.size.smaller"
-        case .fontReset: return "arrow.counterclockwise"
-        case .clearTheme: return "arrow.uturn.backward"
-        }
-    }
-
-    /// The chord that does the same thing without the palette, as keys.
-    var keys: [String] {
-        switch self {
-        case .toggleSidebar: return ["⌘", "B"]
-        case .splitRight: return ["⌘", "D"]
-        case .splitDown: return ["⇧", "⌘", "D"]
-        case .toggleFloat: return ["⌥", "⌘", "↩"]
-        case .minimizeFloat: return ["⌥", "⌘", "M"]
-        case .copyMode: return ["⇧", "⌘", "C"]
-        case .closePane: return ["⌘", "W"]
-        case .closeTab: return ["⇧", "⌘", "W"]
-        case .reopenClosedTab: return ["⇧", "⌘", "T"]
-        case .newTab: return ["⌘", "T"]
-        case .newWindow: return ["⇧", "⌘", "N"]
-        // ⌘N belongs to the workspace, not the window: a workspace outlives
-        // every window that ever showed it.
-        case .newWorkspace: return ["⌘", "N"]
-        // Bigger and Smaller text are the zoom's steps, the same as ⌘+ and
-        // ⌘− (View ▸ Zoom In and Zoom Out, and the buttons above the
-        // sidebar). Resetting the text size advertises nothing: it puts the
-        // face back as well, which ⌘0 does not.
-        case .fontBigger: return ["⌘", "+"]
-        case .fontSmaller: return ["⌘", "−"]
-        default: return []
-        }
-    }
-
-    /// Whether choosing it opens another list rather than doing something.
-    var opens: PickerModel.Catalog? {
-        switch self {
-        case .chooseTheme: return .themes
-        case .chooseFont: return .fonts
-        default: return nil
-        }
-    }
-
-    /// Said out loud in the row, because these do not undo.
-    var isDestructive: Bool {
-        switch self {
-        case .killWorkspace, .closeTab, .closePane, .removeWorkspace: return true
-        default: return false
-        }
-    }
-}
-
 /// The flat "go to" list.
 ///
 /// Modelled on the picker this replaces, and on the reason its author gave
@@ -822,11 +676,7 @@ struct PickerModel: Hashable {
     /// one gesture — type, move, choose — and splitting it in two would mean
     /// two of everything to keep in step.
     /// A list a command opened, rather than one the palette starts on.
-    enum Catalog: Hashable {
-        case root
-        case themes
-        case fonts
-    }
+    typealias Catalog = PaletteCatalog
 
     enum Mode: Hashable {
         /// Filtering happens locally: the list is already in hand.
@@ -856,6 +706,8 @@ struct PickerModel: Hashable {
             case theme(String)
             /// A face to set the terminal in, by family name.
             case fontFamily(String)
+            /// An effect for the cursor, by `CursorEffect` name; empty for none.
+            case cursorEffect(String)
         }
         let kind: Kind
         /// Whose row this is. Empty for a folder, which belongs to nobody yet.
@@ -898,6 +750,7 @@ struct PickerModel: Hashable {
             case .command(let command): return "cmd:\(command)"
             case .theme(let name): return "theme:\(name)"
             case .fontFamily(let name): return "font:\(name)"
+            case .cursorEffect(let name): return "cursor:\(name)"
             }
         }
         /// A place to start something, rather than something already running.

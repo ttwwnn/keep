@@ -12,13 +12,24 @@ import { filterActions, type ActionEntry, type ActionId } from "../palette/actio
 import { Glyph } from "./Glyph";
 import { KeyCaps } from "./KeyCaps";
 
-/** What Enter does and where the rest of it is; gone when nothing is highlighted, rather than offering to open a row that is not there. */
-export function Footer(props: { onOpen(): void; onActions(): void }) {
+/**
+ * What Enter does and where the rest of it is; gone when nothing is highlighted, rather than offering to open a row that
+ * is not there. On a command whose key the person may change, how to change it (`onKey`, docs/atalhos.md).
+ */
+export function Footer(props: { onOpen(): void; onActions(): void; onKey?: () => void }) {
   return (
     <div class="pk-footer">
       <button class="pk-chip" type="button" onMouseDown={(e) => e.preventDefault()} onClick={props.onOpen}>
         Abrir <KeyCaps keys={["↩"]} />
       </button>
+      {props.onKey && (
+        <>
+          <span class="pk-divider" />
+          <button class="pk-chip" type="button" onMouseDown={(e) => e.preventDefault()} onClick={props.onKey}>
+            Tecla <KeyCaps keys={["Ctrl", "↩"]} />
+          </button>
+        </>
+      )}
       <span class="pk-divider" />
       <button class="pk-chip" type="button" onMouseDown={(e) => e.preventDefault()} onClick={props.onActions}>
         Ações <KeyCaps keys={["Ctrl", "K"]} />

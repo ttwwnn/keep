@@ -4,6 +4,7 @@
 //! below is one question to the daemon or one attached tab, and the page —
 //! sidebar, tab strip, terminals — is in `../src`.
 
+mod atalhos;
 mod chat_files;
 mod claude_settings;
 mod clipboard;
@@ -520,6 +521,30 @@ async fn names_write(text: String) -> Answer<Option<String>> {
     .map_err(|e| e.to_string())?
 }
 
+/// The keys the person gave the palette's commands (`atalhos`), when the file
+/// is not the version `known`: the same answer as the names file's.
+#[tauri::command]
+async fn atalhos_read(known: Option<String>) -> Answer<Names> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = atalhos::file() else { return Names { stamp: None, text: None } };
+        let (stamp, text) = atalhos::read(&path, known.as_deref());
+        Names { stamp, text }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Write atalhos.json whole; the stamp of what was written.
+#[tauri::command]
+async fn atalhos_write(text: String) -> Answer<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = atalhos::file().ok_or_else(|| "sem pasta para o atalhos.json".to_string())?;
+        atalhos::write(&path, &text).map_err(crate::text)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// A line for the app's log (`settings::log_file`): what the page did that
 /// nobody sees, such as a status line left alone or a picker backed out of.
 #[tauri::command]
@@ -764,6 +789,8 @@ pub fn run() {
             codex_models,
             names_read,
             names_write,
+            atalhos_read,
+            atalhos_write,
             app_log,
             confinement::confinement_all,
             confinement::confinement_set,

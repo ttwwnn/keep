@@ -233,7 +233,8 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+/// `bytes` as the file at `path`, written beside it and moved over it: a reader finds the old file or the new one, whole.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     write_file(&tmp, bytes)?;
     std::fs::rename(&tmp, path)?;

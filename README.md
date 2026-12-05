@@ -64,6 +64,8 @@ Cada plataforma tem o seu app nativo por cima (`apps/macos`, `apps/windows`).
 | Ctrl+Alt+Enter | o painel flutua sobre a aba; de novo, volta à divisão |
 | Ctrl+Shift+Alt+M | guarda o painel flutuante numa cápsula no canto; de novo, o mostra |
 | Ctrl+Shift+Alt+C | modo de cópia: selecionar pelo teclado, como no vim |
+| Ctrl+Alt+[ / Ctrl+Alt+] | voltar / avançar por onde o teclado passou (painéis, abas, workspaces) |
+| Ctrl+Shift+Alt+I | inserir o caminho de um arquivo |
 | Ctrl+= / Ctrl+− / Ctrl+0 | zoom |
 | F2 | renomear |
 | Ctrl+Shift+Alt+T | reabrir a última aba fechada (até 1 min depois; repetido, as anteriores) |
@@ -82,7 +84,8 @@ temas do Ghostty) tem barra lateral de workspaces, abas na barra de título, div
 seletor (⌘P), comandos (⌘⇧P), zoom, cores de estado do Claude Code e do Codex, e a IA no
 Keep (abaixo). ⇧⌘T (File > Reopen Closed Tab) reabre a última aba fechada, até 1 minuto
 depois, como no Windows. ⌥⌘↩ põe o painel para flutuar, ⌥⌘M o guarda numa cápsula e ⇧⌘C é
-o modo de cópia (abaixo).
+o modo de cópia; ⌥⌘[ e ⌥⌘] voltam e avançam por onde o teclado passou e ⌃⌘I insere um caminho
+(abaixo).
 
 ## Painéis flutuantes e modo de cópia (macOS e Windows)
 
@@ -115,6 +118,29 @@ cd apps/macos && xcodebuild -project Keep.xcodeproj -scheme Keep -configuration 
 O Xcode não copia `keep` e `keepd` para dentro do app: copie `target/release/keep` e
 `target/release/keepd` para `Keep.app/Contents/Resources/` e assine. No Mac do autor isso
 é feito pelo instalador do kit (`instalar-keep-app.sh`), que compila do ramo `main`.
+
+## Navegação e teclado (macOS e Windows)
+
+**Voltar e avançar.** ⌥⌘[ e ⌥⌘] no Mac, Ctrl+Alt+[ e Ctrl+Alt+] no Windows (ou os comandos na paleta): o
+teclado volta ao painel, à aba ou ao workspace em que estava antes e avança de novo, como num navegador, cada
+janela com o seu caminho. O que fechou é pulado. Não é o ⌘P, que lista as abas pela última vez em que se entrou
+nelas.
+
+**Inserir caminho.** ⌃⌘I no Mac, Ctrl+Shift+Alt+I no Windows: o seletor de arquivos do sistema, aberto na pasta da
+aba, e os caminhos escolhidos entram onde está o cursor, escapados para o shell, como ao soltar arquivos no
+terminal. Numa aba de outro computador (SSH), cujo disco o seletor não vê, um campo pede o caminho de lá, começando
+pela pasta da aba.
+
+**A tecla de cada comando.** Na paleta de comandos, com a linha de um comando marcada, ⌘↩ (Ctrl+Enter no Windows)
+grava a próxima tecla apertada; ⌫ (Backspace) volta ao padrão e Esc desiste. A tecla de outro comando pede
+confirmação (↩ a passa, e o outro fica sem tecla); as do sistema e as do programa do terminal são recusadas, com o
+motivo. O que se grava fica no `atalhos.json` (`~/.config/keep/` no Mac, `%APPDATA%\keep\` no Windows), que também
+se edita à mão e é lido de novo quando muda; o formato e a lista dos comandos estão em
+[`docs/atalhos.md`](docs/atalhos.md).
+
+**Efeitos de cursor (só no Mac).** "Cursor effect…" na paleta: Warp, Sweep, Comet, Blaze, Tapered, Rainbow, Gradient
+ou Frozen, um rastro curto quando o cursor salta, só no painel com o teclado. Desligados por padrão; "None" volta ao
+cursor de sempre. São shaders do libghostty; o terminal do Windows (xterm.js) não tem onde pô-los.
 
 ## Notificações (macOS e Windows)
 

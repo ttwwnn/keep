@@ -431,6 +431,35 @@
   background: rgba(var(--ink-rgb), 0.15);
 }
 
+/* While a command's key is being chosen (docs/atalhos.md) the chip says what
+   the next key does, in its place: the same object, now asking. It grows up
+   from the corner as the sentence needs. */
+.pk-record {
+  height: auto;
+  min-height: 34px;
+  max-width: calc(58% - 24px);
+  padding: 8px 14px;
+  font: 12px/1.45 var(--ui-font);
+  color: var(--ink-resting);
+}
+
+/* Keys the file gave that were left out, and why: something to fix, so in the
+   colour of one, over the chip's corner, three lines at most (the whole of it
+   in the tooltip). */
+.pk-note {
+  position: absolute;
+  z-index: 4;
+  left: calc(42% + 12px);
+  right: 12px;
+  bottom: 54px;
+  font: 12px/1.45 var(--ui-font);
+  color: var(--attention);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
 /* ------------------------------------------------------------ the actions panel */
 
 /* It rises from the corner the chip is in, over it, at the same margin, so the

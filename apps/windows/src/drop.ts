@@ -70,6 +70,24 @@ export function dropText(paths: string[], shell: ShellKind): string {
     .join(" ");
 }
 
+/**
+ * What inserting a path (Ctrl+Shift+Alt+I, the Mac's ⌃⌘I) does in a tab: in
+ * one of this computer, the system's picker, opened at the tab's folder, and
+ * the paths typed as dropped ones are; in one of another computer (`host`,
+ * docs/remoto.md), whose disk the picker here does not see, the path is asked
+ * for as that computer writes it, starting from the tab's folder there.
+ */
+export function insertPathWay(host: string | null | undefined, folder: string): { pick: string | undefined } | { ask: string; start: string } {
+  if (host) return { ask: host, start: folder === "" || folder.endsWith("/") ? folder : `${folder}/` };
+  return { pick: folder || undefined };
+}
+
+/** A path of another computer as its shell reads it, escaped the POSIX way, and a space after, as a dropped one; nothing for a blank. */
+export function remotePathText(path: string): string {
+  const trimmed = path.trim();
+  return trimmed === "" ? "" : `${escapePosix(trimmed)} `;
+}
+
 let lit: HTMLElement | null = null;
 
 /** Light the pane a dragged file is over, which is where its path will be typed, and put out the light on the one before. */

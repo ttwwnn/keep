@@ -49,6 +49,7 @@ import { defaultState, tabKey, type GuiState } from "./state";
 import { refile } from "./hibernation";
 import { keepShares, moveShares } from "./splits";
 import { listed, neighbour, stillRunning } from "./putAway";
+import { FocusHistory } from "./focusHistory";
 import { arrangeTabs, generalFirst, heirsOf, insertBefore, memberIds, pruneOrders, substitute } from "./tabOrder";
 import { TerminalManager, viewKey, type TermView } from "./terminals";
 import { TrustWatch, type TrustPane } from "./trust";
@@ -1082,6 +1083,58 @@ export function focusPane(workspace: string, root: number, pane: number): void {
   focusedPane.value = { ...focusedPane.value, [key]: pane };
 }
 
+// ------------------------------------------------------------------ the focus history
+
+/** Where the keyboard has been in this window — a pane of a tab of a workspace —, to step back and forth through (focusHistory.ts). */
+const trail = new FocusHistory<string>();
+
+/** The place in front, as the history writes it; none while there is no pane. */
+function placeHere(): string | null {
+  const ws = activeWorkspace.value;
+  const tab = activeTab.value;
+  const pane = activePane.value;
+  return ws && tab && pane ? [ws, tab.root.id, pane.id].join("\u0000") : null;
+}
+
+function placeOf(place: string): { workspace: string; root: number; pane: number } {
+  const [workspace, root, pane] = place.split("\u0000");
+  return { workspace, root: Number(root), pane: Number(pane) };
+}
+
+/** A place is still there while its tab is, with the pane in it — and not put away as a capsule, which holds no keyboard until it is shown again (as on the Mac). */
+function placeAlive(place: string): boolean {
+  const { workspace, root, pane } = placeOf(place);
+  return (tabsByWorkspace.value.get(workspace) ?? []).some(
+    (t) => t.root.id === root && t.panes.some((p) => p.id === pane && p.float?.mode !== api.FLOAT_MINIMIZED),
+  );
+}
+
+/** Every place the keyboard comes to is a visit, the workspace, tab or pane changed by any means; the history leaves out the one it is at, so a step back or forth, which lands on its own entry, is not one. */
+function watchFocus(): void {
+  effect(() => {
+    const here = placeHere();
+    if (here) trail.visit(here);
+  });
+}
+
+/** Whether there is somewhere to step back (-1) or forward (1) to: the palette's two commands are dim when not. */
+export function canStepFocus(direction: -1 | 1): boolean {
+  return trail.can(direction, placeHere(), placeAlive);
+}
+
+/** One step back (-1) or forward (1) through where the keyboard has been, over what has closed since; nothing where there is nowhere to go. */
+export function stepFocus(direction: -1 | 1): void {
+  const here = placeHere();
+  const place = direction < 0 ? trail.back(here, placeAlive) : trail.forward(here, placeAlive);
+  if (!place) return;
+  const { workspace, root, pane } = placeOf(place);
+  // At once, so the history sees the place arrived at and not the tab's other pane on the way.
+  batch(() => {
+    select(workspace, root);
+    focusPane(workspace, root, pane);
+  });
+}
+
 /** The tabs of the workspace in front, for moving through them. */
 function activeTabs(): RootTab[] {
   const ws = activeWorkspace.value;
@@ -1904,6 +1957,7 @@ export async function start(options: StartOptions): Promise<api.WindowBoot> {
   effect(() => terminals.setLook(look()));
   // The tabs' titles grow with the zoom, as the terminals' text does.
   effect(() => document.documentElement.style.setProperty("--zoom", String(gui.value.zoom)));
+  watchFocus();
   setInterval(() => (now.value = Date.now()), 1000);
 
   const win = getCurrentWindow();

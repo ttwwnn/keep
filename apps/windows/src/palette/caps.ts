@@ -11,3 +11,8 @@ const MAC: Readonly<Record<string, string>> = { Ctrl: "⌘", Shift: "⇧", Alt: 
 export function capsFor(keys: readonly string[], mac: boolean): string[] {
   return keys.map((key) => (mac ? MAC[key] ?? key : key));
 }
+
+/** A chord in a sentence or beside a menu's entry: "Ctrl+Shift+K", or "⌘⇧K" on a Mac. */
+export function capsText(keys: readonly string[], mac: boolean): string {
+  return capsFor(keys, mac).join(mac ? "" : "+");
+}

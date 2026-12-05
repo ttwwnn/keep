@@ -9,13 +9,18 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { SPLIT_DOWN, SPLIT_RIGHT } from "./api";
-import { SHIFT_ENTER_SEQUENCE, imagePasteSequence, isPlainCopy, isPlainCut, isShiftEnter, shortcut, type Action } from "./keys";
+import { chordFor } from "./atalhos";
+import { commandKeys } from "./atalhosStore";
+import { runCommand } from "./commands";
+import { COMMAND_OF, SHIFT_ENTER_SEQUENCE, imagePasteSequence, isPlainCopy, isPlainCut, isShiftEnter, type Action, type Chord } from "./keys";
 import { activeTabHasPanes, focusBeside, resizeBeside } from "./paneActions";
 import {
   activeTab,
   activeView,
   activeWorkspace,
+  ask,
   copySelection,
   dialog,
   findOpen,
@@ -27,6 +32,7 @@ import {
   reopenClosedTab,
   split,
   startRename,
+  stepFocus,
   stepTab,
   stepWorkspace,
   toggleFloat,
@@ -40,13 +46,25 @@ import {
 import { toggleOverlay } from "./palette/overlay";
 import type { TermView } from "./terminals";
 import { ARROW_LEFT, ARROW_RIGHT, arrowStep, keysToCut, markSpan, promptBoxRows, type BoxCell } from "./cut";
-import { dropText, lightPane, paneAt, shellKind } from "./drop";
+import { dropText, insertPathWay, lightPane, paneAt, remotePathText, shellKind } from "./drop";
 import { kittyKey, watchLayout } from "./kittyKeys";
 import { openNewWindow } from "./windowSync";
 import { copyModeKey, inCopyMode, toggleCopyMode } from "./copyModeView";
 
-export function perform(action: Action): void {
+export function perform(action: Chord): void {
   switch (action.kind) {
+    case "command":
+      runCommand(action.id);
+      break;
+    case "focusBack":
+      stepFocus(-1);
+      break;
+    case "focusForward":
+      stepFocus(1);
+      break;
+    case "insertPath":
+      void insertPath();
+      break;
     case "newTab":
       void newTab();
       break;
@@ -165,14 +183,16 @@ export function perform(action: Action): void {
 }
 
 /**
- * The window's own chord for a key, if it is one just now. The arrows between
- * panes are the window's only in a tab that has panes: in any other the
- * program has them, and Alt and an arrow is a word's distance in a shell.
+ * The window's own chord for a key, if it is one just now. A key the person
+ * gave a command runs it; a command's default chord, once the command has
+ * another key or none, is the program's again. The arrows between panes are
+ * the window's only in a tab that has panes: in any other the program has
+ * them, and Alt and an arrow is a word's distance in a shell.
  */
-function chordOf(event: KeyboardEvent): Action | null {
-  const action = shortcut(event, isMac.value);
-  if ((action?.kind === "focusPane" || action?.kind === "resizePane") && !activeTabHasPanes()) return null;
-  return action;
+function chordOf(event: KeyboardEvent): Chord | null {
+  const chord = chordFor(event, isMac.value, commandKeys.value);
+  if ((chord?.kind === "focusPane" || chord?.kind === "resizePane") && !activeTabHasPanes()) return null;
+  return chord;
 }
 
 /**
@@ -364,6 +384,12 @@ const EVERYWHERE = new Set<Action["kind"]>([
   "settings",
 ]);
 
+/** Whether a chord acts while a field has the keyboard: a command given another key does where its default chord does. */
+function actsEverywhere(chord: Chord): boolean {
+  if (chord.kind !== "command") return EVERYWHERE.has(chord.kind);
+  return [...EVERYWHERE].some((kind) => COMMAND_OF[kind] === chord.id);
+}
+
 export function installInput(): void {
   // What the layout types on each key, for a program that asks for the keys themselves (kittyKeys.ts).
   watchLayout();
@@ -374,7 +400,7 @@ export function installInput(): void {
     const inField = isFieldTarget(event.target);
     const action = chordOf(event);
     if (action) {
-      if (inField && !EVERYWHERE.has(action.kind)) return;
+      if (inField && !actsEverywhere(action)) return;
       // In a terminal, Ctrl+V is the browser's own paste, which xterm.js
       // takes as a paste — bracketed, if the program asked for that. The
       // terminal's own listener for it (TermView) is where files copied in
@@ -448,8 +474,42 @@ export function typeDropped(paths: string[], under: HTMLElement | null): void {
     (under?.dataset.workspace && under.dataset.pane
       ? terminals.existing(under.dataset.workspace, Number(under.dataset.pane))
       : undefined) ?? activeView();
-  if (!view) return;
+  if (view) typePaths(view, paths);
+}
+
+/** Paths typed where the pane's cursor is, said as its shell reads them, and the keyboard given to it. */
+function typePaths(view: TermView, paths: string[]): void {
   const command = workspaces.value.find((w) => w.name === view.workspace)?.tabs.find((t) => t.id === view.tab)?.command ?? "";
-  view.paste(dropText(paths, shellKind(command)) + " ");
+  if (paths.length > 0) view.paste(dropText(paths, shellKind(command)) + " ");
   view.focus();
+}
+
+/**
+ * Paths typed where the cursor is (Ctrl+Shift+Alt+I, the Mac's ⌃⌘I), as
+ * dropped files are: picked in the system's dialog in a tab of this computer;
+ * in a tab of another computer, whose disk the dialog does not see, asked for
+ * as that computer writes it (drop.ts `insertPathWay`).
+ */
+async function insertPath(): Promise<void> {
+  const view = activeView();
+  if (!view) return;
+  const workspace = workspaces.value.find((w) => w.name === view.workspace);
+  const way = insertPathWay(workspace?.host, workspace?.tabs.find((t) => t.id === view.tab)?.cwd ?? "");
+  if ("ask" in way) {
+    const answer = await ask({
+      title: "Inserir um caminho",
+      message: `O caminho em ${way.ask}, como ele é escrito lá.`,
+      fields: [{ name: "path", label: "Caminho", value: way.start, placeholder: "~/pasta/arquivo" }],
+      buttons: [
+        { label: "Cancelar", value: "cancel" },
+        { label: "Inserir", value: "insert", primary: true },
+      ],
+    });
+    const text = answer?.button === "insert" ? remotePathText(answer.values.path ?? "") : "";
+    if (text) view.paste(text);
+    view.focus();
+    return;
+  }
+  const picked = await openDialog({ multiple: true, title: "Inserir caminhos", defaultPath: way.pick }).catch(() => null);
+  typePaths(view, picked ?? []);
 }

@@ -2555,6 +2555,53 @@ final class TerminalSurfaceView: NSView {
         return queue
     }()
 
+    /// ⌃⌘I: files or folders picked in a sheet, their paths put where the cursor is as a drop puts them — escaped
+    /// for the shell, a space after. A tab on another machine has nothing here to pick: the sheet asks for the path
+    /// there instead, starting from the folder its shell last said it was in.
+    @objc func insertPath(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        if let host = Daemon.remote(workspace)?.host {
+            askRemotePath(on: host, in: window)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Insert"
+        panel.message = "The paths go where the cursor is, escaped for the shell."
+        if let currentDirectory { panel.directoryURL = URL(fileURLWithPath: currentDirectory, isDirectory: true) }
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            window.makeFirstResponder(self)
+            guard response == .OK else { return }
+            self.typePaths(panel.urls.map(\.path))
+        }
+    }
+
+    private func askRemotePath(on host: String, in window: NSWindow) {
+        let alert = NSAlert()
+        alert.messageText = "Insert a path on \(host)"
+        alert.informativeText = "This tab runs on \(host), whose files this Mac cannot browse. "
+            + "Type the path there; it goes where the cursor is, escaped for the shell."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = currentDirectory.map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
+        field.placeholderString = "/path/on/\(host)"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Insert")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.layout()
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            window.makeFirstResponder(self)
+            let path = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard response == .alertFirstButtonReturn, !path.isEmpty else { return }
+            self.typePaths([path])
+        }
+        alert.window.makeFirstResponder(field)
+    }
+
     /// Paste the paths, with a space after them.
     ///
     /// Pasted, not typed: a program that asked for bracketed paste gets them

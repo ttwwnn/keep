@@ -18,12 +18,17 @@
 		301FC7FCBC5FCEE57D947FFA /* Daemon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B1FC2433A269BA7AA8510FD /* Daemon.swift */; };
 		37E566353DB718B0FE901831 /* WorkspaceSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05581E4C489CBFCB9EE0FC63 /* WorkspaceSidebar.swift */; };
 		38DFD5E48BF89D0DFF2D3606 /* TabContentContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FDC62FD5F9E5BB0275F688A /* TabContentContainer.swift */; };
+		ECDE7DC4B9A4962BF769DCAD /* ShortcutsFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 063F9ACB85656E0D5D9D312F /* ShortcutsFile.swift */; };
 		88DA8B674B2F3EE3A9914B54 /* CopyModeOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */; };
 		F8D761A2F5B281B507B288F3 /* FloatingPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D263321A3ECCB1E86272B2 /* FloatingPane.swift */; };
 		395692A2EBB054F85205F0CB /* Zoxide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02DE3503066299BDBBF6E5E8 /* Zoxide.swift */; };
 		B2D0FFEE0000000000000001 /* Worktrees.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D0FFEE0000000000000002 /* Worktrees.swift */; };
 		42C317891120DD2DE4CC07E0 /* MainWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39D911C7DB5BAD50525CD8D4 /* MainWindowController.swift */; };
 		43B96FF24E38E0F3B1F6D06A /* TabEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5461D3D1159F36613F895FA2 /* TabEntity.swift */; };
+		F04E07C315EFFF59C98179DA /* Command.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F2079985ADB0A7F44A176A7 /* Command.swift */; };
+		098967C0315F879B1B52F475 /* FocusHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EC745A6E9301CB382038663 /* FocusHistory.swift */; };
+		6C6D0CB61D03A90879104978 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6FF370C378B318EDE151E6 /* Shortcuts.swift */; };
+		A2459AB7389EC197173ADFD8 /* CursorEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 881EED1795D44EF420481A64 /* CursorEffect.swift */; };
 		9A04E8B7F4079D19C17761AC /* CopyMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361302BAEF54B26459834DAB /* CopyMode.swift */; };
 		FA349FA5CD33C91D5AE4CC86 /* PaneLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34A94229164FEF023D3FB73 /* PaneLayout.swift */; };
 		455019EEBA12AFF62782ABC6 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62F12BE65464B5D829B95B5 /* Session.swift */; };
@@ -71,6 +76,7 @@
 		1493E76B2245010775C7CC76 /* GhosttyKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = GhosttyKit.xcframework; path = ../../vendor/GhosttyKit.xcframework; sourceTree = "<group>"; };
 		1621ED87636A9ED661051FFE /* TerminalPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPrefs.swift; sourceTree = "<group>"; };
 		1FDC62FD5F9E5BB0275F688A /* TabContentContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabContentContainer.swift; sourceTree = "<group>"; };
+		063F9ACB85656E0D5D9D312F /* ShortcutsFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsFile.swift; sourceTree = "<group>"; };
 		5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyModeOverlay.swift; sourceTree = "<group>"; };
 		85D263321A3ECCB1E86272B2 /* FloatingPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPane.swift; sourceTree = "<group>"; };
 		21F9A16ACB41B05219BCFCA5 /* SidebarHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarHost.swift; sourceTree = "<group>"; };
@@ -100,6 +106,10 @@
 		C3E0FFEE0000000000000006 /* AccountMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountMenu.swift; sourceTree = "<group>"; };
 		455B3F87550E85E26FFD249F /* WorkspaceEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEntity.swift; sourceTree = "<group>"; };
 		5461D3D1159F36613F895FA2 /* TabEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabEntity.swift; sourceTree = "<group>"; };
+		1F2079985ADB0A7F44A176A7 /* Command.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Command.swift; sourceTree = "<group>"; };
+		0EC745A6E9301CB382038663 /* FocusHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusHistory.swift; sourceTree = "<group>"; };
+		6D6FF370C378B318EDE151E6 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
+		881EED1795D44EF420481A64 /* CursorEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorEffect.swift; sourceTree = "<group>"; };
 		361302BAEF54B26459834DAB /* CopyMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyMode.swift; sourceTree = "<group>"; };
 		F34A94229164FEF023D3FB73 /* PaneLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneLayout.swift; sourceTree = "<group>"; };
 		5B1FC2433A269BA7AA8510FD /* Daemon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Daemon.swift; sourceTree = "<group>"; };
@@ -154,6 +164,7 @@
 				A1C0FFEE0000000000000008 /* BatteryIndicator.swift */,
 				C3E0FFEE0000000000000006 /* AccountMenu.swift */,
 				1FDC62FD5F9E5BB0275F688A /* TabContentContainer.swift */,
+				063F9ACB85656E0D5D9D312F /* ShortcutsFile.swift */,
 				5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */,
 				85D263321A3ECCB1E86272B2 /* FloatingPane.swift */,
 				D4F0FFEF0000000000000104 /* ClaudeStatusBar.swift */,
@@ -183,6 +194,10 @@
 				A1C0FFEE0000000000000002 /* AIUsage.swift */,
 				C3E0FFEE0000000000000002 /* AIChoice.swift */,
 				5461D3D1159F36613F895FA2 /* TabEntity.swift */,
+				1F2079985ADB0A7F44A176A7 /* Command.swift */,
+				0EC745A6E9301CB382038663 /* FocusHistory.swift */,
+				6D6FF370C378B318EDE151E6 /* Shortcuts.swift */,
+				881EED1795D44EF420481A64 /* CursorEffect.swift */,
 				361302BAEF54B26459834DAB /* CopyMode.swift */,
 				F34A94229164FEF023D3FB73 /* PaneLayout.swift */,
 				1621ED87636A9ED661051FFE /* TerminalPrefs.swift */,
@@ -357,9 +372,14 @@
 				D4F0FFEF0000000000000F15 /* Keeper.swift in Sources */,
 				C14A34D9BAC90E62DE4B0FBD /* SurfaceView.swift in Sources */,
 				38DFD5E48BF89D0DFF2D3606 /* TabContentContainer.swift in Sources */,
+				ECDE7DC4B9A4962BF769DCAD /* ShortcutsFile.swift in Sources */,
 				88DA8B674B2F3EE3A9914B54 /* CopyModeOverlay.swift in Sources */,
 				F8D761A2F5B281B507B288F3 /* FloatingPane.swift in Sources */,
 				43B96FF24E38E0F3B1F6D06A /* TabEntity.swift in Sources */,
+				F04E07C315EFFF59C98179DA /* Command.swift in Sources */,
+				098967C0315F879B1B52F475 /* FocusHistory.swift in Sources */,
+				6C6D0CB61D03A90879104978 /* Shortcuts.swift in Sources */,
+				A2459AB7389EC197173ADFD8 /* CursorEffect.swift in Sources */,
 				9A04E8B7F4079D19C17761AC /* CopyMode.swift in Sources */,
 				FA349FA5CD33C91D5AE4CC86 /* PaneLayout.swift in Sources */,
 				B59464F3438BD1075E780F68 /* TabStripView.swift in Sources */,

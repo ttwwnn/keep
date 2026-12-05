@@ -158,6 +158,15 @@ final class Session {
     private var renderers: [WindowID: WeakRenderer] = [:]
     private var lastSnapshots: [WindowID: SessionSnapshot] = [:]
     private var windowOrder: [WindowID] = []
+    /// Where the keyboard has been in each window, for ⌥⌘[ and ⌥⌘]. Written in `publish`, the one place every
+    /// change of tab and pane passes, so a visit cannot be missed by one of the many ways of making it.
+    private var focusHistories: [WindowID: FocusHistory<FocusPlace>] = [:]
+
+    /// A place the keyboard can be: a pane of a tab.
+    struct FocusPlace: Equatable {
+        let tab: TabID
+        let pane: UInt32
+    }
 
     /// What each window carries, in its order, together with the workspaces
     /// it carried that are not running right now because the daemon holding
@@ -263,6 +272,7 @@ final class Session {
         remembered[id] = nil
         renderers[id] = nil
         lastSnapshots[id] = nil
+        focusHistories[id] = nil
         windowOrder.removeAll { $0 == id }
     }
 
@@ -697,6 +707,31 @@ final class Session {
             // Through the intent rather than around it: entering an empty
             // workspace has to open a tab in it, and that rule lives there.
             dispatch(.activateWorkspace(view.workspaces[next]), from: window)
+
+        case .focusBack, .focusForward:
+            // Over what closed since, and over where the keyboard already is. Arriving records nothing: the path
+            // says that place is the one it is at (`FocusHistory.visit`).
+            let here = shownTab(in: window).map { FocusPlace(tab: $0.id, pane: focusedPane(of: $0, in: window)) }
+            let step = { if case .focusBack = intent { return -1 } else { return 1 } }()
+            guard let place = focusHistories[window]?.step(step, from: here, alive: { [workspaces] place in
+                guard let tab = workspaces.first(where: { $0.name == place.tab.workspace })?
+                    .tabs.first(where: { $0.id == place.tab }), tab.owns(pane: place.pane)
+                else { return false }
+                // A floating pane put away holds no keyboard until it is shown again (⌥⌘M).
+                return tab.floats[place.pane]?.mode != .minimized
+            }), let tab = workspaces.first(where: { $0.name == place.tab.workspace })?
+                .tabs.first(where: { $0.id == place.tab })
+            else {
+                Trace.log("history", "\(step < 0 ? "back" : "forward"): nowhere to go")
+                renderer(window)?.refuse()
+                return
+            }
+            Trace.log("history", "\(step < 0 ? "back" : "forward") to \(place.tab)/\(place.pane)")
+            activate(place.tab, in: window)
+            views[window]?.focusedPane[place.tab] = place.pane
+            tab.noteFocus(pane: place.pane)
+            publish()
+            renderer(window)?.focusActiveTerminal()
 
         case .newTab(let name):
             // A window carrying no workspaces has nowhere to put a tab, and
@@ -1215,7 +1250,7 @@ final class Session {
                 // root of a split shows something the search never looked at.
                 case .hit(let tab, let pane, _, _):
                     self.loadPreview(of: tab, pane: pane, for: id, in: window)
-                case .destination, .command, .theme, .fontFamily: break
+                case .destination, .command, .theme, .fontFamily, .cursorEffect: break
                 }
             }
 
@@ -1240,7 +1275,7 @@ final class Session {
                 Trace.log("scroll", "hit \(tab.workspace)/\(pane) back \(fromEnd)")
                 SurfacePool.shared.existing(window: window, workspace: tab.workspace, tab: pane)?
                     .scrollBack(lines: Int(fromEnd))
-            case .command, .theme, .fontFamily:
+            case .command, .theme, .fontFamily, .cursorEffect:
                 // Run by the layer that can: a window is opened by AppKit and
                 // a theme is worn by libghostty, and neither is anything this
                 // one holds.
@@ -2203,6 +2238,17 @@ final class Session {
                     kind: .fontFamily($0), context: "", title: $0,
                     detail: $0 == worn ? "worn" : "")
             }
+        case .cursorEffects:
+            // None first: it is where Keep starts, and the way back.
+            let worn = GhosttyApp.prefs.cursorEffect ?? ""
+            let none = item(
+                kind: .cursorEffect(""), context: "", title: "None",
+                detail: worn.isEmpty ? "worn · the cursor as the terminal draws it" : "the cursor as the terminal draws it")
+            return [none] + CursorEffect.allCases.map {
+                item(
+                    kind: .cursorEffect($0.rawValue), context: "", title: $0.title,
+                    detail: $0.rawValue == worn ? "worn · \($0.detail)" : $0.detail)
+            }
         }
     }
 
@@ -2586,6 +2632,10 @@ final class Session {
 
     private func publish() {
         for id in windowOrder {
+            if let tab = shownTab(in: id) {
+                focusHistories[id, default: FocusHistory()]
+                    .visit(FocusPlace(tab: tab.id, pane: focusedPane(of: tab, in: id)))
+            }
             guard let renderer = renderer(id) else { continue }
             let snapshot = makeSnapshot(for: id)
             guard snapshot != lastSnapshots[id] else { continue }

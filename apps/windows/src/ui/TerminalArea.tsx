@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { floatFrame, type PaneTree } from "../layout";
 import { trackDrag } from "../drag";
+import { keyHint } from "../atalhosStore";
 import { isPathTitle } from "../layout";
 import { awake } from "../hibernation";
 import { shareOf, splitKey } from "../splits";
@@ -94,7 +95,7 @@ function PaneHost(props: {
             },
             {
               label: "Colar imagem",
-              hint: "Ctrl+Shift+V",
+              hint: keyHint("pasteImage", isMac.value),
               action: () => void view?.type(imagePasteSequence(isMac.value)).catch(() => {}),
             },
             { label: "Selecionar tudo", action: () => view?.term.selectAll() },
@@ -103,8 +104,8 @@ function PaneHost(props: {
             { label: "Buscar neste painel…", hint: "Ctrl+F", action: () => toggleOverlay("find") },
             { label: "Procurar na tela", hint: "Ctrl+Alt+F", action: () => (findOpen.value = true) },
             "separator",
-            { label: "Dividir à direita", hint: "Ctrl+Shift+D", action: () => (focusPane(workspace, root, pane), void split(SPLIT_RIGHT)) },
-            { label: "Dividir abaixo", hint: "Ctrl+Shift+E", action: () => (focusPane(workspace, root, pane), void split(SPLIT_DOWN)) },
+            { label: "Dividir à direita", hint: keyHint("splitRight", isMac.value), action: () => (focusPane(workspace, root, pane), void split(SPLIT_RIGHT)) },
+            { label: "Dividir abaixo", hint: keyHint("splitDown", isMac.value), action: () => (focusPane(workspace, root, pane), void split(SPLIT_DOWN)) },
             ...(multi
               ? ([
                   "separator",

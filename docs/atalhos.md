@@ -22,7 +22,8 @@ Windows), com a linha de um comando marcada, ⌘↩ (Ctrl+Enter no Windows) grav
 ```
 
 - Precedência: o padrão do app, depois `keep.config.atalhos` do `config.lua`, depois este arquivo (o que se grava pela
-  paleta vence).
+  paleta vence). Os apps só passam a ler o `config.lua` na fatia 3 dele; até lá valem o padrão e este arquivo, e o
+  `keep lua conferir` já confere a tabela.
 
 ## A tecla, em texto
 

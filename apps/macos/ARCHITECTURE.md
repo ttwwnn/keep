@@ -81,6 +81,11 @@ apps/macos/Sources/Keep/
 │   ├── PaneLayout.swift          PaneFloat, PaneLayout: the split without the
 │   │                              floating panes, by the daemon's rule
 │   ├── CopyMode.swift            the keyboard's copy mode, vim's keys (pure)
+│   ├── Command.swift             the palette's commands: names, marks, catalogs
+│   ├── Shortcuts.swift           a command's key: atalhos.json's grammar, the
+│   │                              keys no command takes, the table in force
+│   ├── FocusHistory.swift        back and forward through where the keyboard was
+│   ├── CursorEffect.swift        the cursor's effects, each a libghostty shader
 │   ├── TabEntity.swift           layer 4: one per daemon root tab
 │   ├── WorkspaceEntity.swift     layer 5: tab order, active tab, status
 │   ├── Session.swift             layer-5 root: single writer, replaces Store
@@ -98,6 +103,7 @@ apps/macos/Sources/Keep/
     ├── TabContentContainer.swift   mounted tab hosts; exactly one visible
     ├── FloatingPane.swift          a pane over its tab: bar, edges, capsules
     ├── CopyModeOverlay.swift       copy mode's cursor, selection, indicator
+    ├── ShortcutsFile.swift         atalhos.json, read at the start and on change
     ├── SidebarHost.swift           flat sidebar host + backdrop + state applier
     └── WorkspaceSidebar.swift      SwiftUI workspace list (snapshot in, intent out)
 ```
@@ -245,6 +251,26 @@ over them by vim's keys, the terminal is scrolled to the cursor
 (`scroll_to_row`), and `CopyModeOverlay` draws the cursor, the selection and
 the indicator over the live terminal. No key reaches the program while it is
 on; a click, the keyboard going elsewhere or the pane hiding leave it.
+
+**Back and forward** (⌥⌘[ and ⌥⌘]): every publish records, per window, the
+tab shown and the pane with the keyboard in a `FocusHistory`, a browser's: a
+visit made after going back cuts what lay ahead, and a step passes over places
+that closed, left the tab or went away as a capsule. Arriving is a switch like
+any other (`activate`, then the pane's focus); with nowhere to go, a beep.
+
+**A command's key**: the defaults stay on the menu items. `ShortcutsFile`
+reads `atalhos.json` at the start and whenever its date, size or inode change
+(a look every 2 s), and `applyShortcuts` puts the keys in force on the items.
+A key other than the command's own, or one whose command has no menu item, is
+matched by the local key monitor before anything else, by the character it
+types, as menus match.
+⌘↩ in the palette hands the next key to the picker (`ShortcutsFile.recorder`),
+which writes it to the file; the file's change does the rest.
+
+**Cursor effects** are libghostty custom shaders: choosing one writes its GLSL
+beside Keep's config, with a `custom-shader` line in it, and the reload that
+follows wears it in every terminal. Each draws only for a moment after the
+cursor jumps, and only in the pane with the keyboard.
 
 **Return to the previous tab**: identical dispatch; every step is a cache hit.
 The host is still mounted, surfaces alive, Metal layers holding their last
