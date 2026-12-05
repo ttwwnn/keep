@@ -58,7 +58,12 @@ Host keep-teste
   BatchMode yes
 EOF
 
-printf '#!/bin/sh\nexec /usr/bin/ssh -F "%s/ssh_config" "$@"\n' "$T" >"$T/ssh"
+# The pid of each connection is noted, as the test's own ssh notes it: killing one drops that connection.
+cat >"$T/ssh" <<EOF
+#!/bin/sh
+printf '%s %s\n' "\$\$" "\$*" >> "\${KEEP_TESTE_LOG:-/dev/null}"
+exec /usr/bin/ssh -F "$T/ssh_config" "\$@"
+EOF
 chmod 755 "$T/ssh"
 
 echo "==> sshd on 127.0.0.1:$PORT"

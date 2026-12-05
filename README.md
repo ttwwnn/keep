@@ -143,13 +143,12 @@ nenhum login além do SSH, e o daemon de lá só atende o próprio usuário. O d
 (reconexão, hosts nomeados, `cp`, `encaminhar`, `abrir`, os apps) estão em [`docs/remoto.md`](docs/remoto.md).
 
 ```sh
-keep srv:projeto                 # anexar a "projeto" em srv (user@host ou um Host do ~/.ssh/config)
-keep srv:                        # escolher entre os workspaces de srv
-keep ls --host srv [--json]      # a lista de srv, como o keep ls diz lá
+keep host add srv ana@srv.exemplo.com   # um nome para o host (ou use user@host, ou um Host do ~/.ssh/config)
+keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, sem root (Linux: --de dist/linux-<arch>)
+keep srv:projeto                        # anexar a "projeto" em srv; a conexão que cai é refeita sozinha
+keep srv:                               # escolher entre os workspaces de srv
+keep ls --host srv [--json]             # a lista de srv; ver, enviar e esperar também aceitam --host
 ```
-
-No servidor, o `keep` e o `keepd` vão para `~/.local/bin`, sem root (`tools/build-linux.sh`, ou links para os do
-Keep.app num Mac).
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 

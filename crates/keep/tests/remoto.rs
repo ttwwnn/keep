@@ -24,16 +24,18 @@ fn keepd_bin() -> PathBuf {
     keep_bin().with_file_name("keepd")
 }
 
-/// Stands in for ssh: notes its arguments, skips the options and the destination, and has a shell read the
-/// command line, as sshd does — against the test's daemon. The bridge's run gets a line of a server's startup noise
-/// before it, which the client skips.
+/// Stands in for ssh: notes its pid and its arguments, skips the options and the destination, and has a shell read
+/// the command line, as sshd does — against the test's daemon, in a home of the test's. The pid is the bridge's (each
+/// shell execs the next), so killing it drops the connection as the network would. The bridge's run gets a line of a
+/// server's startup noise before it, which the client skips.
 const FALSO_SSH: &str = r#"#!/bin/sh
-printf '%s\n' "$*" >> "$KEEP_TESTE_LOG"
+printf '%s %s\n' "$$" "$*" >> "$KEEP_TESTE_LOG"
 while [ "$1" != "--" ]; do shift; done
 shift 2
 case "$*" in *ponte*) echo "bem-vindo ao servidor de teste" ;; esac
 KEEP_SOCKET="$KEEP_TESTE_SOCKET_REMOTO"
-export KEEP_SOCKET
+HOME="$KEEP_TESTE_HOME"
+export KEEP_SOCKET HOME
 exec /bin/sh -c "$*"
 "#;
 
@@ -67,17 +69,38 @@ impl Lado {
                 (ssh, "servidor-teste".to_string(), dir.join("remoto.sock"))
             }
         };
+        std::fs::create_dir_all(dir.join("home")).unwrap();
         Lado { local: dir.join("local.sock"), dir, ssh, host, remoto, log }
     }
 
+    /// The environment of a `keep` here: its own socket (with no daemon), the ssh, the `keep` there, the hosts file.
+    fn variaveis(&self) -> Vec<(&'static str, std::ffi::OsString)> {
+        vec![
+            ("KEEP_SOCKET", self.local.clone().into()),
+            ("KEEP_SSH", self.ssh.clone().into()),
+            ("KEEP_REMOTO_KEEP", keep_bin().into()),
+            ("KEEP_TESTE_SOCKET_REMOTO", self.remoto.clone().into()),
+            ("KEEP_TESTE_LOG", self.log.clone().into()),
+            ("KEEP_TESTE_HOME", self.dir.join("home").into()),
+            ("XDG_CONFIG_HOME", self.dir.join("config").into()),
+            ("KEEPD_BIN", keepd_bin().into()),
+            ("SHELL", "/bin/sh".into()),
+        ]
+    }
+
     fn env(&self, cmd: &mut Command) {
-        cmd.env("KEEP_SOCKET", &self.local)
-            .env("KEEP_SSH", &self.ssh)
-            .env("KEEP_REMOTO_KEEP", keep_bin())
-            .env("KEEP_TESTE_SOCKET_REMOTO", &self.remoto)
-            .env("KEEP_TESTE_LOG", &self.log)
-            .env("KEEPD_BIN", keepd_bin())
-            .env("SHELL", "/bin/sh");
+        for (k, v) in self.variaveis() {
+            cmd.env(k, v);
+        }
+    }
+
+    /// The pid of the last connection to a bridge: the bridge itself through the ssh of the test, the local ssh
+    /// through a real one — either way, killing it drops that connection.
+    fn ultima_ponte(&self) -> Option<(usize, i32)> {
+        let log = std::fs::read_to_string(&self.log).ok()?;
+        let pontes: Vec<&str> = log.lines().filter(|l| l.contains(" ponte")).collect();
+        let pid = pontes.last()?.split_whitespace().next()?.parse().ok()?;
+        Some((pontes.len(), pid))
     }
 
     fn keep(&self, args: &[&str]) -> Output {
@@ -93,17 +116,9 @@ impl Lado {
             .expect("openpty");
         let mut cmd = CommandBuilder::new(keep_bin());
         cmd.args(args);
-        for (k, v) in [
-            ("KEEP_SOCKET", self.local.as_os_str()),
-            ("KEEP_SSH", self.ssh.as_os_str()),
-            ("KEEP_REMOTO_KEEP", keep_bin().as_os_str()),
-            ("KEEP_TESTE_SOCKET_REMOTO", self.remoto.as_os_str()),
-            ("KEEP_TESTE_LOG", self.log.as_os_str()),
-            ("KEEPD_BIN", keepd_bin().as_os_str()),
-        ] {
+        for (k, v) in self.variaveis() {
             cmd.env(k, v);
         }
-        cmd.env("SHELL", "/bin/sh");
         let child = pty.slave.spawn_command(cmd).expect("spawn keep");
         drop(pty.slave);
         let writer = pty.master.take_writer().expect("writer");
@@ -140,8 +155,21 @@ impl Drop for Lado {
             .filter(|p| *p > 1)
         {
             let _ = Command::new("kill").arg(pid.to_string()).status();
+            // Gone before its folder is: its tabs' shells write their history into the home there as they end.
+            let fim = Instant::now() + Duration::from_secs(5);
+            let vivo = || Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status();
+            while vivo().is_ok_and(|s| s.success())
+                && Instant::now() < fim
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.dir).is_ok() || !self.dir.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
@@ -281,6 +309,62 @@ fn um_workspace_de_outro_computador_se_anexa_e_se_lista() {
             assert!(log.lines().all(|l| l.contains(opcao)), "{opcao} missing: {log}");
         }
     }
+}
+
+/// A host with a name of its own; a connection dropped under an attach, made again with the tab as it was there; the
+/// screen there read from here; the Keep put there; the name taken away.
+#[test]
+fn a_conexao_que_cai_e_refeita_e_o_host_tem_nome() {
+    let lado = Lado::novo("refaz");
+    let real = std::env::var_os("KEEP_TESTE_SSH").is_some();
+    assert!(lado.keep(&["host", "add", "teste", &lado.host]).status.success());
+    let hosts = json(&lado.keep(&["host", "ls", "--json"]));
+    assert_eq!(hosts["hosts"][0]["destino"], lado.host.as_str(), "{hosts}");
+
+    let (mut tela, mut cliente) = lado.pty(&["teste:refaz"]);
+    assert!(tela.espera(30, |t| t.contains('$') || t.contains('#')), "no prompt there: {:?}", tela.texto());
+    tela.manda(b"echo antes-$((1+1))\r");
+    assert!(tela.espera(20, |t| t.contains("antes-2")), "{:?}", tela.texto());
+
+    // The connection drops, as the network would drop it.
+    let (pontes, pid) = lado.ultima_ponte().expect("the attach's connection in the ssh log");
+    assert!(Command::new("kill").args(["-9", &pid.to_string()]).status().unwrap().success());
+    let fim = Instant::now() + Duration::from_secs(30);
+    while lado.ultima_ponte().is_none_or(|(n, _)| n == pontes) && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(lado.ultima_ponte().is_some_and(|(n, _)| n > pontes), "the connection was not made again");
+    assert!(tela.espera(20, |t| t.contains("antes-2") && !t.contains("refazendo")), "{:?}", tela.texto());
+    assert!(cliente.try_wait().ok().flatten().is_none(), "the client gave up on the tab");
+    tela.manda(b"echo depois-$((2+1))\r");
+    assert!(tela.espera(20, |t| t.contains("depois-3")), "the tab did not come back: {:?}", tela.texto());
+
+    // The screen there, read from here through the host's name.
+    let ver = lado.keep(&["ver", "--host", "teste", "refaz", "1"]);
+    assert!(String::from_utf8_lossy(&ver.stdout).contains("depois-3"), "{ver:?}");
+    tela.manda(b"\x1c");
+    assert!(tela.espera(10, |t| t.contains("detached from teste:refaz")), "{:?}", tela.texto());
+    assert!(sai(&mut cliente));
+
+    // The Keep put there (a home of the test's, through the ssh of the test only: a real one would write in yours),
+    // and the bridge answering from what was put there.
+    if !real {
+        let mut cmd = Command::new(keep_bin());
+        cmd.args(["host", "instalar", "teste"]).stdin(std::process::Stdio::null());
+        lado.env(&mut cmd);
+        let instalado = cmd.env_remove("KEEP_REMOTO_KEEP").output().unwrap();
+        let dito = String::from_utf8_lossy(&instalado.stdout);
+        assert!(instalado.status.success() && dito.contains("a ponte de teste responde"), "{instalado:?}");
+        for nome in ["keep", "keepd"] {
+            use std::os::unix::fs::PermissionsExt;
+            let la = std::fs::metadata(lado.dir.join("home/.local/bin").join(nome)).unwrap();
+            assert_eq!(la.len(), std::fs::metadata(keep_bin().with_file_name(nome)).unwrap().len(), "{nome}");
+            assert_eq!(la.permissions().mode() & 0o777, 0o755, "{nome}");
+        }
+    }
+
+    assert!(lado.keep(&["host", "rm", "teste"]).status.success());
+    assert_eq!(lado.keep(&["host", "rm", "teste"]).status.code(), Some(3));
 }
 
 #[test]

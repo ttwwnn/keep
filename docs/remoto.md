@@ -36,12 +36,26 @@ keep srv:projeto ── par de sockets ── ssh ══ conexão compartilhada 
   conversa com ela como conversa com o socket local, e o anexo, a lista e o seletor não mudam.
 - Cada conexão ao daemon (uma lista, um anexo) é uma sessão a mais sobre a mesma conexão SSH (`ControlMaster=auto`,
   `ControlPersist` de 10 minutos depois da última): custa um canal, não um aperto de mão. Conexão morta é notada em
-  menos de um minuto (`ServerAliveInterval=15`, 3 tentativas); host que não responde é largado em 20 s.
+  uns 15 s (`ServerAliveInterval=5`, 3 tentativas); host que não responde é largado em 20 s.
 - A linha remota é `sh -c 'PATH="$HOME/.local/bin:$PATH"; export PATH; exec "$0" "$@"' keep ponte`: o `keep` vem de
   `~/.local/bin` (onde ele fica sem root) ou do PATH. `KEEP_REMOTO_KEEP` dá o caminho completo quando ele está em
   outro lugar; `KEEP_SSH` troca o programa `ssh`.
 - Códigos que o cliente traduz: 255 (o `ssh` não chegou), 126 e 127 (não há um `keep` que rode lá), 4 (o keepd de
   lá não está rodando, quando nada pediu para subi-lo).
+
+## Reconexão
+
+- O anexo passa por um revezador (`conecta_refazendo`) que guarda o pedido de anexo, o último tamanho do terminal e a
+  aba que o keepd deu. Quando a conexão cai com a aba aberta e o cliente ainda ali, ele mostra uma linha dizendo que
+  caiu, refaz a conexão (1 s, 2 s, 4 s… até 10 s entre tentativas) e pede a mesma aba de novo. O keepd responde a
+  todo anexo com a tela inteira, e o cliente a pinta como pinta um ressincronismo: a tela volta como está lá.
+- As teclas digitadas durante a queda não vão a lugar nenhum: mandadas depois, fariam o que ninguém quer mais. O
+  `Ctrl+\` desanexa a qualquer momento, também durante a queda.
+- As tentativas não pedem senha (`BatchMode`) nem escrevem na tela: com chave ou agente, a volta é sozinha; com
+  senha, a linha de queda fica até o `Ctrl+\`, e `keep srv:projeto` reconecta pedindo a senha.
+- Uma aba que acabou enquanto a conexão estava fora volta como erro ("no tab N"), e o cliente sai.
+- O lado de lá da conexão velha só sai quando o sshd nota a queda; até lá ele conta como mais um espectador da aba,
+  com o tamanho que tinha. `ClientAliveInterval` no `sshd_config` do servidor encurta isso.
 
 ## O socket sobrevive ao logout
 
@@ -59,48 +73,43 @@ keep srv:projeto ── par de sockets ── ssh ══ conexão compartilhada 
 ## Usar
 
 ```sh
-keep srv:projeto                 # anexa a "projeto" em srv (cria se precisar); Ctrl+\ desanexa
-keep srv:                        # escolhe entre os workspaces de srv
-keep ls --host srv [--json]      # a lista de srv, como o keep ls diz lá
+keep host add srv ana@srv.exemplo.com   # dá um nome ao host (~/.config/keep/hosts.json)
+keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, sem root
+keep srv:projeto                        # anexa a "projeto" em srv (cria se precisar); Ctrl+\ desanexa
+keep srv:                               # escolhe entre os workspaces de srv
+keep ls --host srv [--json]             # a lista de srv, como o keep ls diz lá
+keep ver --host srv projeto 1           # ver, enviar e esperar rodam lá (README, controle)
+keep host [ls] [--json] | keep host rm srv
 ```
 
-- `srv` é um destino do `ssh`: `usuario@host` ou um `Host` do `~/.ssh/config` (porta, chave, `ProxyJump` e Tailscale
-  ficam lá). Um workspace deste computador com o nome exato `srv:projeto` continua sendo deste computador.
-- `keep ls --host` sai com 5 quando o `ssh` não chega ou não acha um `keep` lá (com `--json`, `erro` é
-  `sem-conexao` ou `sem-keep`); os outros códigos são os do `keep ls` de lá.
-- Se a conexão cai durante o anexo, o cliente diz que caiu e como voltar: `keep srv:projeto` reabre a tela como
-  estava, porque o workspace seguiu rodando lá (a reconexão automática é a fatia 2).
+- `srv` é um host nomeado ou um destino do `ssh`: `usuario@host` ou um `Host` do `~/.ssh/config` (porta, chave,
+  `ProxyJump` e Tailscale ficam lá). Um workspace deste computador com o nome exato `srv:projeto` continua sendo
+  deste computador. O nome dado com `keep host add` vale antes de um `Host` do `~/.ssh/config` com o mesmo nome.
+- Com `--host`, `ls`, `ver`, `enviar` e `esperar` rodam lá e saem com os códigos de lá, ou com 5 quando o `ssh` não
+  chega ou não acha um `keep` lá (com `--json`, `erro` é `sem-conexao` ou `sem-keep`).
 
 ### Instalar no servidor (sem root)
 
-O `keep` e o `keepd` da mesma versão do cliente vão para `~/.local/bin` do servidor:
-
-```sh
-tools/build-linux.sh                                   # dist/linux-x86_64 e dist/linux-aarch64
-ssh srv 'mkdir -p ~/.local/bin'
-scp dist/linux-x86_64/keep dist/linux-x86_64/keepd srv:.local/bin/   # aarch64 se `uname -m` disser
-```
-
-Num Mac mini com o Keep instalado, bastam links: `ln -s /Applications/Keep.app/Contents/Resources/keep{,d}
-~/.local/bin/`. A fatia 2 faz isso sozinha (`keep host instalar`).
+`keep host instalar srv [--de PASTA]` põe o `keep` e o `keepd` em `~/.local/bin` de lá. Sem `--de`, vão os deste
+computador, quando o de lá roda o mesmo sistema no mesmo processador (`uname -sm`: um Mac mini a partir deste Mac);
+um servidor Linux pede os do `tools/build-linux.sh` (`--de dist/linux-x86_64`, ou `aarch64`). Cada arquivo é
+gravado ao lado e renomeado por cima, então um `keep` rodando lá segue rodando. Depois, o instalador confere que a
+ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
 
 ## TERM e terminfo
 
 - O keepd de lá chama o terminal de `xterm-ghostty` só se a descrição estiver instalada lá; sem ela, de
   `xterm-256color` (`term_name` em `crates/keepd/src/workspace.rs`), e nada quebra num servidor sem a entrada.
-- Instalar a descrição lá dá aos programas o teclado e as cores completos: `infocmp -x xterm-ghostty | ssh srv tic -x -`
-  (a fatia 2 faz isso no `keep host instalar`).
-- O `ssh` comum, rodado de dentro de uma aba do Keep, leva o `TERM` da aba ao servidor. A guarda do Rex (um
-  `~/.ssh/config` com `SetEnv TERM=xterm-256color` para os hosts sem a entrada) entra na fatia 2, junto dos hosts
-  nomeados.
+- `keep host instalar` instala a descrição lá (`infocmp -x xterm-ghostty | tic -x -`, em `~/.terminfo`) quando este
+  computador a tem e o de lá não; daí os programas de lá têm o teclado e as cores completos.
 
 ## Fatias
 
 1. **Este desenho, o transporte por SSH, anexar e listar** (0.3.122): `keep <host>:<workspace>`, `keep <host>:`,
    `keep ls --host`, a ponte, o par conferido, o socket fora do `/run/user` e o keepd em sessão própria.
-2. **Reconexão e hosts nomeados:** o anexo que se refaz sozinho depois de uma queda, com a tela restaurada pelo
-   repintar do keepd; `keep host add <nome> <user@host>`, `keep host instalar` (binário pela arquitetura, terminfo,
-   versão igual à do cliente); a guarda do TERM; `ver`, `enviar` e `esperar` com `--host`.
+2. **Reconexão e hosts nomeados** (0.3.123): o anexo que se refaz sozinho depois de uma queda, com a tela restaurada
+   pelo repintar do keepd; `keep host add|rm|ls`; `keep host instalar` (binários pelo sistema e processador,
+   terminfo); `ver`, `enviar` e `esperar` com `--host`.
 3. **`keep cp [-r]`, `keep encaminhar -L/-R` e `keep abrir`:** cópia como fluxo tar atômico (grava ao lado e
    renomeia); encaminhamento pela conexão compartilhada (`ssh -O forward`), refeito depois de uma queda; `keep abrir
    URL|ARQUIVO` rodado no servidor (ou `BROWSER="keep abrir"`) abre no Mac por uma sequência na saída da aba que o
@@ -108,6 +117,11 @@ Num Mac mini com o Keep instalado, bastam links: `ln -s /Applications/Keep.app/C
 4. **Os apps:** o seletor (⌘P) e a barra lateral listam os hosts com um selo, e o estado da conexão aparece na aba.
 
 ## Fora destas fatias
+
+- **Guarda do TERM para o `ssh` comum** (a do Rex: um `Include` no `~/.ssh/config` com `SetEnv TERM=xterm-256color`
+  para os hosts sem a descrição): as abas do Keep só se dizem `xterm-ghostty` quando a descrição está instalada neste
+  computador (neste Mac, hoje, dizem `xterm-256color`, e o `ssh` comum já leva esse), e a guarda pede mexer no
+  `~/.ssh/config` da pessoa. Fica para quando houver o caso.
 
 - **Cliente no Windows:** a biblioteca padrão do Rust não tem par de sockets no Windows e o OpenSSH do Windows não
   tem `ControlMaster`; `keep ls --host` diz isso e sai com 2 (`docs/paridade-windows.md`).
