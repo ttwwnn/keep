@@ -756,8 +756,9 @@ pub fn responder(ws: &str, aba: u32, opcao: Option<u32>, texto: Option<&str>) ->
     Ok(json!({ "versao": crate::VERSAO, "ok": true, "workspace": ws, "aba": aba }))
 }
 
-/// Fecha a aba `aba` de `ws`: a conversa sai pelo `/exit` (a worktree dela fica para a varredura das órfãs) e a
-/// aba fecha. Nunca a aba geral, nem a que trabalha, espera a pessoa ou tem texto na caixa.
+/// Fecha a aba `aba` de `ws`: a conversa sai do Claude (pelo SIGTERM ao processo dele, sem nada digitado; no Windows,
+/// pelo `/exit`; a worktree dela fica para a varredura das órfãs) e a aba fecha. Nunca a aba geral, nem a que
+/// trabalha, espera a pessoa, tem texto na caixa ou trabalho em segundo plano (que a saída pararia).
 pub fn fechar(ws: &str, aba: u32) -> Result<Value, String> {
     if geral_de(ws) == Some(aba) {
         return Err("esta é a aba geral do workspace; ela não se fecha por aqui".into());

@@ -106,19 +106,23 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
 
     let claude = format!("{} --effort max", bin.join("claude").display());
     // O título que o Claude dá à aba (OSC 0), posto pelo shell antes da IA falsa, que não diz nenhum.
-    let abre = || {
-        let aba = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
+    // `ambiente`: as variáveis do Claude falso, na frente dele; `linhas`: a altura da aba.
+    let abre_alta = |ambiente: &str, linhas: u16| {
+        let aba = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, linhas).unwrap();
         assert!(tela_tem("A", aba, "$", 15), "o prompt");
-        let linha = format!(r"printf '\033]0;✳ Conversa {aba}\007'; {claude}");
+        let linha = format!(r"printf '\033]0;✳ Conversa {aba}\007'; {ambiente}{claude}");
         assert!(keep_ia::trocar::digita("A", aba, &linha, true).unwrap());
         assert!(tela_tem("A", aba, "FALSO claude", 15));
         assert!(tela_tem("A", aba, "Pronto.", 15));
         (aba, conversa_da_aba(aba))
     };
-    let (parada, id) = abre();
-    let (vista, id_vista) = abre();
-    let (recente, _) = abre();
-    let (ocupada, id_ocupada) = abre();
+    let abre = |ambiente: &str| abre_alta(ambiente, 30);
+    // A parada tem o menu que engole o Enter (o Claude que ainda subia, o Enter colado ao texto): o `/exit` digitado
+    // ficaria na caixa, sem sair; o sinal sai sem digitar nada.
+    let (parada, id) = abre("FALSA_MENU_ENGOLE=1 ");
+    let (vista, id_vista) = abre("");
+    let (recente, _) = abre("");
+    let (ocupada, id_ocupada) = abre("");
     for c in [&id, &id_vista, &id_ocupada] {
         envelhece(&casa, c);
     }
@@ -141,7 +145,9 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(situacao(&r, vista), "à vista", "{r:#}");
     assert!(situacao(&r, recente).starts_with("parada há 0 min"), "{r:#}");
     assert!(situacao(&r, ocupada).contains("trabalhando"), "{r:#}");
-    assert!(tela_tem("A", parada, &format!("claude --resume {id}"), 10), "saiu pelo /exit");
+    // O 2.1.337 sai pelo SIGTERM imprimindo as opções com que subiu: `claude --effort max --resume <id>`.
+    assert!(tela_tem("A", parada, &format!("claude --effort max --resume {id}"), 10), "saiu pelo sinal");
+    assert!(!daemon::tela("A", parada).unwrap_or_default().contains("/exit"), "nada digitado na caixa");
     let l = daemon::listar().unwrap();
     assert!(matches!(keep_ia::tela::programa(&l.aba("A", parada).unwrap().info.command), keep_ia::tela::Programa::Shell(_)));
     let k1 = retrato::keepd_da_lista(&l, &keep_ia::worktrees::ambiente::Ambiente::do_sistema());
@@ -229,7 +235,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(situacao(&r, ocupada).contains("trabalhando"), "{r:#}");
     assert_eq!(situacao(&r, vista), "à vista", "{r:#}");
-    assert!(tela_tem("A", recente, "Resume this session", 10), "a recente saiu pelo /exit");
+    assert!(tela_tem("A", recente, "Resume this session", 10), "a recente saiu pelo sinal");
     assert_eq!(adormecer::do_keepd(&k1).len(), 2);
     assert_eq!(adormecer::acordar("A", recente).unwrap()["acordadas"], 1);
     assert!(tela_tem("A", recente, "Pronto.", 15));
@@ -243,9 +249,9 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(nome_no_app(parada), None, "o nome posto sai: o Claude diz o título de novo");
     assert_eq!(adormecer::acordar("A", parada).unwrap()["acordadas"], 0, "nada em dobro");
 
-    // ---- rascunho de feedback na fila: o /exit pararia na pergunta dele, que só sai enviando ou descartando o
-    // rascunho, e a conversa que saísse dali depois ficaria sem a entrada de adormecida. Ela fica no Claude.
-    let (com_rascunho, id_rascunho) = abre();
+    // ---- rascunho de feedback na fila: o Claude pergunta por ele ao sair (enviar ou descartar), e essa escolha é da
+    // pessoa. Ela fica no Claude.
+    let (com_rascunho, id_rascunho) = abre("");
     envelhece(&casa, &id_rascunho);
     let fila = casa.join(".claude/feedback/drafts");
     std::fs::create_dir_all(&fila).unwrap();
@@ -263,7 +269,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     let r = adormecer::adormecer_agora("A", Some(com_rascunho), &vistas).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert!(situacao(&r, com_rascunho).starts_with("a conversa tem rascunho de feedback na fila"), "{r:#}");
-    assert!(!tela_tem("A", com_rascunho, "unsent feedback draft", 1), "nem mandou o /exit");
+    assert!(!tela_tem("A", com_rascunho, "unsent feedback draft", 1), "nem tentou sair");
     assert!(!adormecer::do_keepd(&k1).iter().any(|a| a.aba == com_rascunho));
     // Enviado (ou descartado), o rascunho sai da fila, e a conversa dorme como as outras.
     grava("submitted");
@@ -271,23 +277,38 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(tela_tem("A", com_rascunho, "Resume this session", 10));
 
-    // ---- a pergunta na tela sem o rascunho à vista do Keep: ele para ao vê-la, sem esperar os 20 s do /exit e
-    // sem responder; a resposta é da pessoa.
-    let saida = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
-    assert!(tela_tem("A", saida, "$", 15), "o prompt");
-    let linha = format!(r"printf '\033]0;✳ Conversa {saida}\007'; FALSA_RASCUNHO_NA_SAIDA=1 {claude}");
-    assert!(keep_ia::trocar::digita("A", saida, &linha, true).unwrap());
-    assert!(tela_tem("A", saida, "Pronto.", 15));
-    let _ = conversa_da_aba(saida);
-    let inicio = std::time::Instant::now();
+    // ---- a pergunta do rascunho é do `/exit`: o sinal sai sem ela (o 2.1.337 só a faz no `/exit`), e o rascunho que
+    // o Keep não vê fica onde estava, sem ninguém o descartar.
+    let (saida, _) = abre("FALSA_RASCUNHO_NA_SAIDA=1 ");
     let r = adormecer::adormecer_agora("A", Some(saida), &vistas).unwrap();
-    assert_eq!(r["adormecidas"], 0, "{r:#}");
-    assert!(situacao(&r, saida).contains("parou na pergunta do rascunho de feedback"), "{r:#}");
-    assert!(inicio.elapsed() < Duration::from_secs(15), "parou ao ver a pergunta: {:?}", inicio.elapsed());
-    assert!(tela_tem("A", saida, "Esc to discard and exit", 1), "o Keep não respondeu a pergunta");
-    keep_ia::trocar::tecla("A", saida, b"\x1b").unwrap();
+    assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(tela_tem("A", saida, "Resume this session", 10));
-    for t in [com_rascunho, saida] {
+    assert!(!tela_tem("A", saida, "Esc to discard and exit", 1), "nenhuma pergunta");
+    assert_eq!(adormecer::acordar("A", saida).unwrap()["acordadas"], 1);
+    assert!(tela_tem("A", saida, "Pronto.", 15));
+
+    // ---- uma tarefa agendada só da sessão (`CronCreate`): nem a sessão nem o rodapé a mostram, e a saída a mataria.
+    // Ela fica, sem nada digitado, até a tarefa sair; e a worktree da dica de retomada (a forma curta do 2.1.337,
+    // `-w "X" -r <id>`) vai junto para o acordar. A aba é alta e a conversa curta, como numa aba nova: a dica fica no
+    // alto da tela, acima de linhas em branco (com o Claude de verdade numa aba de 40 linhas, ela não era lida).
+    let (agendada, _) = abre_alta("FALSA_WORKTREE=caminho-x ", 70);
+    assert!(keep_ia::trocar::digita("A", agendada, "/agendar bbbb0001 recorrente", true).unwrap());
+    assert!(tela_tem("A", agendada, "Agendado.", 10));
+    let r = adormecer::adormecer_agora("A", Some(agendada), &vistas).unwrap();
+    assert_eq!(r["adormecidas"], 0, "{r:#}");
+    assert_eq!(situacao(&r, agendada), "em segundo plano: 1 tarefa agendada", "{r:#}");
+    assert!(!daemon::tela("A", agendada).unwrap_or_default().contains("/exit"), "nem tentou sair");
+    assert!(!adormecer::do_keepd(&k1).iter().any(|a| a.aba == agendada));
+    assert!(keep_ia::trocar::digita("A", agendada, "/desagendar bbbb0001", true).unwrap());
+    assert!(tela_tem("A", agendada, "Cancelado.", 10));
+    let r = adormecer::adormecer_agora("A", Some(agendada), &vistas).unwrap();
+    assert_eq!(r["adormecidas"], 1, "{r:#}");
+    assert!(tela_tem("A", agendada, "-w \"caminho-x\" -r", 10));
+    let guardada = adormecer::do_keepd(&k1).into_iter().find(|a| a.aba == agendada).expect("a agendada dorme");
+    assert!(guardada.ia.parametros.windows(2).any(|w| w == ["--worktree", "caminho-x"]), "{:?}", guardada.ia.parametros);
+    assert_eq!(adormecer::acordar("A", agendada).unwrap()["acordadas"], 1);
+    assert!(tela_tem("A", agendada, r#""--worktree", "caminho-x", "--resume""#, 15), "acorda na worktree");
+    for t in [com_rascunho, saida, agendada] {
         daemon::fecha_aba("A", t).unwrap();
     }
 

@@ -289,7 +289,7 @@ pub fn situacao(prog: &Programa, linhas: &[String], limpas: &[String]) -> (Estad
 pub fn segundo_plano_no_rodape(linhas: &[String]) -> Vec<String> {
     static R: OnceLock<Regex> = OnceLock::new();
     let pilula = re(
-        r"(?i)(?:^|·)\s*(\d+)\s+((?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job)s?)\b",
+        r"(?i)(?:^|·)\s*(\d+)\s+((?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?)\b",
         &R,
     );
     let com_texto: Vec<&String> = linhas.iter().filter(|l| !l.trim().is_empty()).collect();
@@ -364,12 +364,14 @@ pub fn worktree_na_saida(linhas: &[String]) -> Option<String> {
     })
 }
 
-/// A worktree em que a conversa volta, como o Claude a ensina ao sair dela ("claude --worktree "X" --resume <id>"):
-/// sem o `--worktree`, o `--resume` subiria na pasta do repositório, fora dela.
+/// A worktree em que a conversa volta, como o Claude a ensina ao sair dela: `claude --worktree "X" --resume <id>`,
+/// ou, sem caber na largura, `claude -w "X" -r <id>`, com as opções com que ele subiu entre o `claude` e a worktree
+/// (2.1.337). Sem o `--worktree`, o `--resume` subiria na pasta do repositório, fora dela. Contam as 30 linhas até a
+/// última com texto: numa aba alta com a conversa curta, a dica fica no alto da tela, acima de linhas em branco.
 pub fn worktree_ao_retomar(linhas: &[String]) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(r#"claude\s+--worktree\s+"?([^"\s]+)"?\s+--resume\s"#, &R);
-    let texto = linhas[linhas.len().saturating_sub(30)..].join(" ");
+    let r = re(r#"\bclaude\s(?:[^\n]*?\s)?(?:--worktree|-w)\s+"?([^"\s]+)"?\s+(?:--resume|-r)\s"#, &R);
+    let texto = fim_da_conversa(linhas, 30).join(" ");
     r.captures_iter(&texto).last().map(|c| c[1].to_string())
 }
 
@@ -377,7 +379,7 @@ pub fn worktree_ao_retomar(linhas: &[String]) -> Option<String> {
 pub fn jobs_na_tela(linhas: &[String]) -> Vec<String> {
     static R: OnceLock<Regex> = OnceLock::new();
     let job = re(r"backgrounded\s+·\s+([0-9a-f]{6,})", &R);
-    let texto = linhas[linhas.len().saturating_sub(40)..].join(" ");
+    let texto = fim_da_conversa(linhas, 40).join(" ");
     job.captures_iter(&texto).map(|c| c[1].to_string()).collect()
 }
 
@@ -388,17 +390,17 @@ pub fn e_uuid(s: &str) -> bool {
     re(r"^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", &R).is_match(s)
 }
 
-/// O id que o Claude (`claude --resume <id>`) ou o Codex (`codex resume
-/// <id>`) imprime ao sair, o último das 30 linhas de baixo.
+/// O id que o Claude (`claude --resume <id>`, com as opções com que subiu no meio e a forma curta `-r <id>`) ou o
+/// Codex (`codex resume <id>`) imprime ao sair, o último das 30 linhas até a última com texto.
 pub fn id_na_tela(linhas: &[String], agente: &str) -> Option<String> {
     static C: OnceLock<Regex> = OnceLock::new();
     static X: OnceLock<Regex> = OnceLock::new();
     let r = if agente == "claude" {
-        C.get_or_init(|| Regex::new(&format!(r"claude(?:\s+--worktree\s+\S+)?\s+--resume\s+({UUID})")).unwrap())
+        C.get_or_init(|| Regex::new(&format!(r"\bclaude\s(?:[^\n]*?\s)?(?:--resume|-r)\s+({UUID})")).unwrap())
     } else {
         X.get_or_init(|| Regex::new(&format!(r"codex\s+resume\s+({UUID})")).unwrap())
     };
-    let texto = linhas[linhas.len().saturating_sub(30)..].join(" ");
+    let texto = fim_da_conversa(linhas, 30).join(" ");
     r.captures_iter(&texto).last().map(|c| c[1].to_string())
 }
 
@@ -515,6 +517,9 @@ mod testes {
     fn segundo_plano_e_a_pergunta_do_exit() {
         let rodape = l("❯ \n  ⏵⏵ bypass permissions on · 2 shells · ← for agents · ↓ to manage");
         assert_eq!(segundo_plano_no_rodape(&rodape), ["2 shells"]);
+        // O 2.1.337 com duas tarefas do Bash em segundo plano (medido numa aba de rascunho, 05/12/2026).
+        let rodape = l("❯ \n\n  ⏵⏵ bypass permissions on · 2 shells · ↓ to manage");
+        assert_eq!(segundo_plano_no_rodape(&rodape), ["2 shells"]);
         let pergunta = l(
             "Background work is running\nThe following will stop when you exit:\nshell · sleep 900\n❯ 1. Exit and stop tasks\n  2. Move to background and exit\n  3. Stay\nEnter to confirm · Esc to cancel",
         );
@@ -561,15 +566,38 @@ mod testes {
         let saida = l("Resume this session with:\nclaude --worktree \"ferias-trava-30-dias-2311\" --resume 3026fe32-56c0-4502-a570-eb68d3c1e7c0\nWorktree kept.");
         assert_eq!(worktree_ao_retomar(&saida).as_deref(), Some("ferias-trava-30-dias-2311"));
         assert_eq!(worktree_ao_retomar(&l("claude --resume 3026fe32-56c0-4502-a570-eb68d3c1e7c0")), None);
+        // O 2.1.337, saindo pelo SIGTERM numa aba de 120 colunas: as opções com que subiu no meio e a forma curta.
+        let curta = l("Resume this session with:\nclaude --allow-dangerously-skip-permissions --effort max -w \"teste-sinal\" -r 879384e5-3590-4040-ba02-91194fdaf772\n% ");
+        assert_eq!(worktree_ao_retomar(&curta).as_deref(), Some("teste-sinal"));
+        let longa = l("claude --effort max --worktree \"teste-sinal\" --resume 879384e5-3590-4040-ba02-91194fdaf772");
+        assert_eq!(worktree_ao_retomar(&longa).as_deref(), Some("teste-sinal"));
+        assert_eq!(worktree_ao_retomar(&l("claude --effort max --resume 879384e5-3590-4040-ba02-91194fdaf772")), None);
     }
 
     #[test]
     fn o_id_que_os_clis_imprimem_ao_sair() {
         let t = l("Resume this session with:\nclaude --resume 9e2fff2d-f449-4d5f-998f-1b3495689c61\n$ ");
         assert_eq!(id_na_tela(&t, "claude").as_deref(), Some("9e2fff2d-f449-4d5f-998f-1b3495689c61"));
+        // O 2.1.337: as opções com que subiu entre o `claude` e o `--resume`; numa worktree estreita, `-w` e `-r`.
+        let t = l("Resume this session with:\nclaude --allow-dangerously-skip-permissions --effort max --resume c21fe50a-17ca-4010-9908-5d6de01ff73c\n% ");
+        assert_eq!(id_na_tela(&t, "claude").as_deref(), Some("c21fe50a-17ca-4010-9908-5d6de01ff73c"));
+        let t = l("claude --effort max -w \"teste-sinal\" -r 879384e5-3590-4040-ba02-91194fdaf772");
+        assert_eq!(id_na_tela(&t, "claude").as_deref(), Some("879384e5-3590-4040-ba02-91194fdaf772"));
         let t = l("To continue this session, run codex resume 01a103e9-cc76-75b1-b919-7702b666146a");
         assert_eq!(id_na_tela(&t, "codex").as_deref(), Some("01a103e9-cc76-75b1-b919-7702b666146a"));
         assert!(e_uuid("01a103e9-cc76-75b1-b919-7702b666146a"));
+    }
+
+    #[test]
+    fn a_dica_no_alto_de_uma_aba_alta() {
+        // O Claude de verdade numa aba nova de 40 linhas, com a conversa curta: a dica fica no alto, e o fim é branco.
+        let mut alta = l("% claude -w teste-sinal2 --effort low\n\nResume this session with:\nclaude --effort low -w \"teste-sinal2\" -r b1b6994d-3a84-4743-bb72-18ffab268762\n% ");
+        alta.extend(vec![String::new(); 35]);
+        assert_eq!(worktree_ao_retomar(&alta).as_deref(), Some("teste-sinal2"));
+        assert_eq!(id_na_tela(&alta, "claude").as_deref(), Some("b1b6994d-3a84-4743-bb72-18ffab268762"));
+        let mut jobs = l("✻ Worked · backgrounded · 7fb66140");
+        jobs.extend(vec![String::new(); 45]);
+        assert_eq!(jobs_na_tela(&jobs), vec!["7fb66140".to_string()]);
     }
 
     #[test]

@@ -155,7 +155,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     assert_eq!(situacao(&r, b), "adormecida pela memória (pressão de memória em alerta; parada há 30 min; volta pela fila de memória)", "{r:#}");
     assert_eq!(situacao(&r, g), "parada há 55 min", "a geral fica: aliviou antes dela: {r:#}");
     assert_eq!(situacao(&r, v), "à vista", "{r:#}");
-    assert!(tela_tem("A", a, &format!("claude --resume {id_a}"), 10), "saiu pelo /exit");
+    assert!(tela_tem("A", a, &format!("--resume {id_a}"), 10), "saiu pelo sinal");
     assert!(dormindo(a) && dormindo(b) && !dormindo(g));
 
     // ---- a acordada não volta a dormir antes da mensagem que a acordou

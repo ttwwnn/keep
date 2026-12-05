@@ -27,6 +27,20 @@
 //! segundos unix). Com `-` no recomeço, só a frase, como as versões antigas. `/espera` mostra a espera do
 //! limite no rodapé ("continuing automatically"), sem gravar nada; `/limpar` limpa a tela; `/fundo`
 //! deixa a sessão ociosa com um shell em segundo plano (status "shell").
+//!
+//! O que se mediu no 2.1.337 (05/12/2026) e o Claude falso repete:
+//! - O SIGTERM é o mesmo encerramento do `/exit`, sem pergunta nenhuma: as tarefas em segundo plano morrem, a
+//!   sessão sai do disco, o terminal volta e a dica de retomada fica na tela, com as opções com que ele subiu
+//!   (`claude --effort max --resume <id>`; numa worktree, `FALSA_WORKTREE=<nome>`, a forma curta
+//!   `claude -w "<nome>" -r <id>`); o código de saída é 143. `FALSA_SAIDA_LENTA_MS` demora para sair (os ganchos de
+//!   fim de sessão); com `FALSA_SURDA=1`, ele não ouve o SIGTERM.
+//! - `/tarefa` deixa um comando rodando em segundo plano como o Bash dele deixa (um filho que sobe pelo retrato do
+//!   shell, `shell-snapshots`), com a sessão ociosa e nada no rodapé; `/agendar <id> <unica|recorrente>` grava no
+//!   transcrito uma tarefa agendada só da sessão (`CronCreate`), que `/desagendar <id>` cancela e `/disparar <id>`
+//!   dispara. Com alguma das duas, o `/exit` para na pergunta "Background work is running" (1 sai e para tudo; 2 ou
+//!   Esc fica).
+//! - Com `FALSA_MENU_ENGOLE=1`, o primeiro Enter de uma linha com barra só fecha o menu de comandos, e o texto fica
+//!   na caixa, como no Claude que ainda subia ou com o Enter colado ao texto; o Backspace apaga.
 
 #[cfg(unix)]
 fn main() {
@@ -40,6 +54,100 @@ fn main() {}
 mod falsa {
     use std::io::{Read, Write};
     use std::path::PathBuf;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    /// O que o tratador do SIGTERM usa, preparado antes: num sinal, só chamadas seguras (nada de alocar).
+    struct NoSinal {
+        despedida: Vec<u8>,
+        sessao: std::ffi::CString,
+        termios: Option<libc::termios>,
+        lento_ms: u64,
+    }
+
+    static NO_SINAL: OnceLock<NoSinal> = OnceLock::new();
+    /// O grupo do comando em segundo plano (`/tarefa`), que morre com a saída.
+    static TAREFA: AtomicI32 = AtomicI32::new(0);
+
+    fn para_a_tarefa() {
+        let t = TAREFA.swap(0, Ordering::SeqCst);
+        if t > 0 {
+            unsafe { libc::kill(-t, libc::SIGKILL) };
+        }
+    }
+
+    extern "C" fn no_sigterm(_: libc::c_int) {
+        if let Some(s) = NO_SINAL.get() {
+            unsafe {
+                if s.lento_ms > 0 {
+                    let t = libc::timespec { tv_sec: (s.lento_ms / 1000) as _, tv_nsec: ((s.lento_ms % 1000) * 1_000_000) as _ };
+                    libc::nanosleep(&t, std::ptr::null_mut());
+                }
+                let t = TAREFA.load(Ordering::SeqCst);
+                if t > 0 {
+                    libc::kill(-t, libc::SIGKILL);
+                }
+                libc::unlink(s.sessao.as_ptr());
+                if let Some(t) = &s.termios {
+                    libc::tcsetattr(0, libc::TCSANOW, t);
+                }
+                libc::write(1, s.despedida.as_ptr().cast(), s.despedida.len());
+            }
+        }
+        unsafe { libc::_exit(143) };
+    }
+
+    /// Prepara o SIGTERM: a despedida com a dica de retomada como o 2.1.337 a imprime (as opções com que subiu entre
+    /// o `claude` e o `--resume`; numa worktree, a forma curta).
+    fn ouve_o_sigterm(id: &str, args: &[String], sessao: &std::path::Path, termios: Option<libc::termios>) {
+        let mut opcoes: Vec<&str> = Vec::new();
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--resume" || args[i] == "-r" {
+                i += 2;
+                continue;
+            }
+            opcoes.push(&args[i]);
+            i += 1;
+        }
+        let mut linha = String::from("claude");
+        for o in opcoes {
+            linha.push(' ');
+            linha.push_str(o);
+        }
+        match std::env::var("FALSA_WORKTREE") {
+            Ok(w) if !w.is_empty() => linha.push_str(&format!(" -w \"{w}\" -r {id}")),
+            _ => linha.push_str(&format!(" --resume {id}")),
+        }
+        let despedida = format!("\r\n\r\nResume this session with:\r\n{linha}\r\n").into_bytes();
+        let lento_ms = std::env::var("FALSA_SAIDA_LENTA_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let sessao = std::ffi::CString::new(sessao.as_os_str().as_encoded_bytes()).unwrap_or_default();
+        let _ = NO_SINAL.set(NoSinal { despedida, sessao, termios, lento_ms });
+        let tratador = if std::env::var("FALSA_SURDA").as_deref() == Ok("1") {
+            libc::SIG_IGN
+        } else {
+            no_sigterm as extern "C" fn(libc::c_int) as libc::sighandler_t
+        };
+        unsafe { libc::signal(libc::SIGTERM, tratador) };
+    }
+
+    /// Um registro no transcrito, com a data de agora.
+    fn grava(transcrito: &std::path::Path, mut v: serde_json::Value) {
+        v["timestamp"] = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true).into();
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(transcrito) {
+            let _ = writeln!(f, "{v}");
+        }
+    }
+
+    fn uso(nome: &str, id_uso: &str, entrada: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({"type": "assistant", "message": {"role": "assistant",
+            "content": [{"type": "tool_use", "id": id_uso, "name": nome, "input": entrada}]}})
+    }
+
+    fn resultado(id_uso: &str, texto: &str) -> serde_json::Value {
+        serde_json::json!({"type": "user", "message": {"role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": id_uso, "content": texto}]}})
+    }
 
     fn casa() -> PathBuf {
         PathBuf::from(std::env::var("KEEP_IA_HOME").or_else(|_| std::env::var("HOME")).unwrap_or_default())
@@ -209,6 +317,9 @@ mod falsa {
             }
         }
         let _bruto = Bruto::liga();
+        if !codex {
+            ouve_o_sigterm(&id, &argv[1..], &sessao, _bruto.as_ref().map(|b| b.0));
+        }
         let mut out = std::io::stdout();
         if !codex && retomada.is_some() && var("FALSA_CONFIANCA") == "1" && !confia(&mut out) {
             let _ = std::fs::remove_file(&sessao);
@@ -233,6 +344,9 @@ mod falsa {
         let mut buf = String::new();
         let mut byte = [0u8; 1];
         let mut trabalhando = false;
+        let engole = var("FALSA_MENU_ENGOLE") == "1";
+        let mut menu_fechado = false;
+        let mut agendadas: Vec<String> = Vec::new();
         while std::io::stdin().read(&mut byte).unwrap_or(0) == 1 {
             match byte[0] {
                 0x1b => {
@@ -242,9 +356,55 @@ mod falsa {
                         caixa(&mut out, "\r\n⎿ Interrompido.");
                     }
                 }
+                0x7f | 0x08 => {
+                    if buf.pop().is_some() {
+                        let _ = write!(out, "\x08 \x08");
+                        let _ = out.flush();
+                    }
+                    menu_fechado = false;
+                }
+                b'\r' | b'\n' if engole && buf.starts_with('/') && !menu_fechado => {
+                    // O Enter só fecha o menu de comandos; o texto fica na caixa.
+                    menu_fechado = true;
+                }
                 b'\r' | b'\n' => {
+                    menu_fechado = false;
                     let cmd = std::mem::take(&mut buf);
                     match cmd.trim() {
+                        "/exit" if !codex && (TAREFA.load(Ordering::SeqCst) > 0 || !agendadas.is_empty()) => {
+                            // Como o 2.1.337: a lista do que pararia, e a escolha.
+                            let mut lista = String::new();
+                            if TAREFA.load(Ordering::SeqCst) > 0 {
+                                lista.push_str("shell · sleep 600\r\n");
+                            }
+                            for a in &agendadas {
+                                lista.push_str(&format!("scheduled task · runs once in 3h · tarefa {a}\r\n"));
+                            }
+                            let _ = write!(
+                                out,
+                                "\r\nBackground work is running\r\nThe following will stop when you exit:\r\n{lista}❯ 1. Exit and stop tasks\r\n  2. Stay\r\nEnter to confirm · Esc to cancel\r\n"
+                            );
+                            let _ = out.flush();
+                            let mut sai = false;
+                            while std::io::stdin().read(&mut byte).unwrap_or(0) == 1 {
+                                match byte[0] {
+                                    b'1' | b'\r' => {
+                                        sai = true;
+                                        break;
+                                    }
+                                    b'2' | 0x1b => break,
+                                    _ => {}
+                                }
+                            }
+                            if sai {
+                                para_a_tarefa();
+                                let _ = std::fs::remove_file(&sessao);
+                                let _ = write!(out, "\r\n\r\nResume this session with:\r\nclaude --resume {id}\r\n");
+                                let _ = out.flush();
+                                return;
+                            }
+                            caixa(&mut out, "\r\n");
+                        }
                         "/exit" if !codex => {
                             let rascunhos = rascunhos_na_fila(&id);
                             if !rascunhos.is_empty() || var("FALSA_RASCUNHO_NA_SAIDA") == "1" {
@@ -304,6 +464,53 @@ mod falsa {
                         "/fundo" if !codex => {
                             anota("shell");
                             caixa(&mut out, "\r\n● Rodando em segundo plano · 1 shell");
+                        }
+                        // Um comando em segundo plano como o Bash do Claude o deixa: um filho num grupo dele, que sobe
+                        // pelo retrato do shell; a sessão segue ociosa e o rodapé, limpo.
+                        "/tarefa" if !codex => {
+                            use std::os::unix::process::CommandExt;
+                            let retrato = casa().join(".claude/shell-snapshots/snapshot-zsh-falso.sh");
+                            let filho = std::process::Command::new("/bin/sh")
+                                .args(["-c", &format!("sleep 600; : {}", retrato.display())])
+                                .stdin(std::process::Stdio::null())
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null())
+                                .process_group(0)
+                                .spawn();
+                            if let Ok(f) = filho {
+                                TAREFA.store(f.id() as i32, Ordering::SeqCst);
+                            }
+                            caixa(&mut out, "\r\n● Comando em segundo plano.");
+                        }
+                        outro if !codex && outro.starts_with("/agendar ") => {
+                            let mut partes = outro["/agendar ".len()..].split_whitespace();
+                            let (tarefa, tipo) = (partes.next().unwrap_or("0000aaaa").to_string(), partes.next().unwrap_or("unica"));
+                            let recorrente = tipo == "recorrente";
+                            let id_uso = format!("uso-cria-{tarefa}");
+                            grava(&transcrito, uso("CronCreate", &id_uso, serde_json::json!({"cron": "5 20 5 12 *", "recurring": recorrente, "prompt": "tarefa de teste"})));
+                            let texto = if recorrente {
+                                format!("Scheduled recurring job {tarefa} (5 20 5 12 *). Next run: Dec 5 8:05pm. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.")
+                            } else {
+                                format!("Scheduled one-shot task {tarefa} (5 20 5 12 *). Next run: Dec 5 8:05pm. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.")
+                            };
+                            grava(&transcrito, resultado(&id_uso, &texto));
+                            agendadas.push(tarefa);
+                            caixa(&mut out, "\r\n● Agendado.");
+                        }
+                        outro if !codex && outro.starts_with("/desagendar ") => {
+                            let tarefa = outro["/desagendar ".len()..].trim().to_string();
+                            let id_uso = format!("uso-apaga-{tarefa}");
+                            grava(&transcrito, uso("CronDelete", &id_uso, serde_json::json!({"id": tarefa})));
+                            grava(&transcrito, resultado(&id_uso, &format!("Cancelled job {tarefa}.")));
+                            agendadas.retain(|a| *a != tarefa);
+                            caixa(&mut out, "\r\n● Cancelado.");
+                        }
+                        outro if !codex && outro.starts_with("/disparar ") => {
+                            let tarefa = outro["/disparar ".len()..].trim().to_string();
+                            grava(&transcrito, serde_json::json!({"type": "system", "subtype": "scheduled_task_fire",
+                                "content": "Running scheduled task", "taskId": tarefa, "cron": "5 20 5 12 *", "prompt": "tarefa de teste"}));
+                            agendadas.retain(|a| *a != tarefa);
+                            caixa(&mut out, "\r\n● Disparou.");
                         }
                         // Limpa a tela (o que estava à vista some; o transcrito fica).
                         "/limpar" => {

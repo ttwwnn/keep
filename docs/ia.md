@@ -294,7 +294,7 @@ máquina (`disableRemoteControl`), e as abas de várias contas dividem a máquin
   do `--settings` é o da subida (regravar o arquivo, com ou sem mudança no `settings.json`, não muda nada num Claude
   aberto); e a chave não derruba uma ponte já aberta. Por isso a troca a quente para uma conta da lista só vale para
   um Claude que subiu com a trava (`remote_control::travado`, pela linha do processo). Nos outros a troca reabre a
-  conversa: sai pelo `/exit` e volta com `--resume`, os mesmos parâmetros e a trava, só com a aba parada (sem turno,
+  conversa: sai do Claude (abaixo, em Sair do Claude) e volta com `--resume`, os mesmos parâmetros e a trava, só com a aba parada (sem turno,
   pergunta, rascunho ou trabalho em segundo plano); enquanto não dá, ela fica na conta em que está. Com a lista
   ilegível, um Claude sem a trava não troca de conta.
 - Um Claude com a trava troca a quente para qualquer conta, e fica sem o Remote Control até ser reaberto.
@@ -639,14 +639,57 @@ perguntas de decisão, no Claude Code e no Codex) gasta crédito do OpenRouter a
 - Os parâmetros com que a pessoa abriu a IA (modelo, esforço, permissões…) seguem para a próxima vez
   que ela subir na aba; a conversa, o texto inicial e os modos de rodar (`--print`, `--bg`…) não.
 
+### Sair do Claude
+
+A hibernação, o `keep geral fechar` e a troca que reabre a conversa saem do Claude da aba pela mesma porta,
+`trocar::sai_do_claude`. Pedido de 05/12/2026: "o keep fica mandando /exit mas isso não funciona para hibernar
+nem para fechar a aba".
+
+- **Antes de sair, o que pararia trabalho é recusa** (`ocupada`), sem nada digitado: o que o rodapé conta
+  ("2 shells"), os comandos que o Claude deixou rodando (as tarefas do Bash e os monitores, filhos dele que sobem
+  pelo retrato do shell, `shell-snapshots`) e as tarefas agendadas só da sessão (`CronCreate`, o `/loop`), que
+  não têm processo nem aparecem no rodapé ou na sessão: saem do transcrito, desde o nascimento do processo
+  (`sessoes::trabalho_de_fundo`). Só a troca com `--interromper` sai mesmo assim, e o trabalho para.
+- **Com rascunho de feedback na fila da conversa, também não sai** (`rascunho-de-feedback`), nem com
+  `--interromper`: o `/exit` pergunta por ele (enviar ou descartar), e essa escolha é da pessoa; o SIGTERM sairia
+  sem a pergunta.
+- **No macOS e no Linux, a saída é o SIGTERM ao processo do Claude da frente** (o pid que o keepd diz, com a
+  sessão anotada). É o mesmo encerramento do `/exit` (grava a conversa, devolve o terminal, imprime o `--resume`,
+  mantém a worktree), sem nada digitado na caixa, sem pergunta de saída e sem como a conversa ir para segundo plano
+  com outro id. Sem sair em 20 s, o SIGKILL, só com o transcrito parado há 3 s e o processo ainda o mesmo.
+- **O `/exit` digitado ficou para o Windows**, que não tem o sinal, e para o keepd antigo, que não diz o processo
+  da frente. Ele não deixa mais o `/exit` na caixa: o que não pegou sai pelo Backspace.
+
+Medido no Claude Code 2.1.337 numa aba de rascunho (05/12/2026):
+
+| Caso | `/exit` digitado | SIGTERM |
+| --- | --- | --- |
+| Aba parada, logo depois de um turno | sai em 1,2 s | sai em 1,5 s, código 143, mesma conversa |
+| Digitado enquanto o Claude ainda sobe | o texto fica na caixa com o menu aberto, o Enter se perde | sai |
+| Texto e Enter no mesmo pacote | o Enter vira linha nova dentro da caixa | sai |
+| Com `--worktree` | pergunta se mantém a worktree | sai em 1,4 s, worktree mantida, dica `claude … -w "X" -r <id>` |
+| Tarefa agendada só da sessão | para na pergunta "Background work is running" | a tarefa morre sem aviso |
+| Tarefa do Bash em segundo plano | para na mesma pergunta | o comando morre sem aviso |
+
+Os dois últimos são a razão da recusa prévia. Antes desta versão, a rodada de memória digitava o `/exit` a
+cada minuto numa aba de trabalho com tarefa agendada, que nunca saía: mais de 30 vezes numa tarde. O fechar
+direto da aba (o CloseTab do keepd) também encerra o Claude de forma limpa, pelo SIGHUP, mas mataria o mesmo
+trabalho; o `keep geral fechar` sai pelo sinal depois das recusas e só então fecha a aba.
+
+A dica de retomada do 2.1.337 traz as opções com que o Claude subiu entre o `claude` e o `--resume`, e numa
+worktree estreita usa a forma curta (`-w "X" -r <id>`): `tela::id_na_tela` e `tela::worktree_ao_retomar` leem as
+duas formas, contando as linhas de baixo a partir da última com texto. Numa aba alta com a conversa curta, a dica fica
+no alto da tela, acima de linhas em branco: medido com o Claude de verdade numa aba de 40 linhas, as 30 de baixo
+estavam em branco, e a conversa da worktree acordava fora dela.
+
 ### Trocar
 
 `trocar` (aba, para): de uma conta do Claude para outra com o Claude aberto, a troca a quente (acima):
 nada sai, nada é digitado, vale com a aba trabalhando. Nos outros casos, confere a tela (trabalhando,
 diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; conversa do Claude com
-rascunho de feedback na fila = `rascunho-de-feedback`, porque o `/exit` pararia na pergunta dele, que só sai
-enviando ou descartando o rascunho), sai do programa
-(`/exit` ou `/quit`), espera o shell, e digita a linha do shell da aba (zsh/bash/fish, PowerShell, cmd)
+rascunho de feedback na fila = `rascunho-de-feedback`, porque o Claude pergunta por ele ao sair, e enviar ou
+descartar é da pessoa), sai do programa
+(o Claude como em Sair do Claude, abaixo; o Codex pelo `/quit`), espera o shell, e digita a linha do shell da aba (zsh/bash/fish, PowerShell, cmd)
 com o ambiente da conta (para o Claude, o armazém da aba) e a retomada
 (`claude --resume <id>` / `codex resume <id>`). Se a pasta da aba sumiu (uma worktree apagada), a
 linha entra antes na pasta em que a conversa do Claude começou (ou na casa): a IA não sobe numa pasta
