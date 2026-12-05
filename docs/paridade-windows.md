@@ -965,3 +965,13 @@ conheça (antes da 0.3.132, ou da 0.3.133 para `estado`) não recebe o comando (
 - [x] Mac e Linux.
 - [~] Windows: compilado (`cargo check --target x86_64-pc-windows-msvc`), não visto num Windows de verdade. Sem o
   `ControlMaster` no OpenSSH de lá, a pergunta da versão é uma conexão a mais (com senha, são duas perguntas).
+
+## Conta de destino só com folga (0.3.135)
+
+Pedido de 05/12/2026: a aba saía da conta acima do teto para uma em 100%. A regra é do núcleo (`keep ia sincronizar`,
+`uso::Linha::folga_para`, `quente::conta_da_ordem`, `trocar::destino`, `restaurar::escolha_ao_subir`), a mesma nos dois
+sistemas, sobre o mesmo estado (`uso.json` e `ia-prioridade.json` na pasta do Keep de cada sistema, `caminhos::estado`).
+O aviso de "nenhuma conta com folga" chega ao rodapé pelo `aviso` e pelo `aviso_ate` que os dois apps já mostram
+(`UsageMonitor.warnOfAccounts` no Mac, `warningSaid` em `iaStore.ts`), e à aba geral pelas novidades (`conta`).
+
+- [x] Mac e Windows: sem mudança nos apps.

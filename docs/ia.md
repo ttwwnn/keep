@@ -120,9 +120,11 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
 - Teto da semanal: depois da chave, na mesma linha, `teto7d=<0 a 100>` (ex.: `claude:x teto7d=80`).
   Com a janela 7d no teto ou acima (e antes do recomeço dela), a conta conta como cheia: aba nova,
   aba aberta que segue a ordem, troca no limite e restauração vão para a próxima da fila, e o
-  resto da semana fica para quem divide a conta. Nem com todas no limite ela fica com quem segue a
-  ordem: a aba nova, a troca e a aba aberta vão para a primeira que roda sem passar do teto (no
-  limite, a aba espera ali); a conta acima do teto só recebe aba se não houver outra que rode. O
+  resto da semana fica para quem divide a conta. A aba aberta que segue a ordem só sai dela para
+  uma conta com folga: sem nenhuma, fica, trabalhando (0.3.135; antes ia para a primeira que roda
+  sem passar do teto, mesmo no limite). A aba nova e a troca pelo menu a partir do shell, que
+  precisam de uma conta para subir o Claude, vão, com todas no limite, para a primeira que roda
+  sem passar do teto; a conta acima do teto só recebe aba nova se não houver outra que rode. O
   núcleo dá o teto em `weeklyCap` (`null` sem teto); o rodapé e o menu dizem "reservada: passou do
   teto de 80% da semana". Reordenar ou acrescentar conta regrava o teto junto. Linha sem teto vale
   como antes.
@@ -131,14 +133,19 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   desligada por inteiro, passa a seguir a ordem e o rodapé e a aba geral recebem o aviso "passou do teto"
   (`sincronizar::rodada`, `uso::Linha::acima_do_teto`). O teto é da semanal, uma só para todos os modelos: vale com
   a conversa no Fable ou fora dele, com as chavinhas como estiverem. Para onde ela vai (`sincronizar::destino`): a
-  primeira conta livre para o modelo da conversa; sem nenhuma, o refúgio desse modelo (a primeira que roda sem estar
-  reservada, mesmo no limite); e a conversa no Fable sem nenhum dos dois vai à conta das outras famílias, livre ou de
-  refúgio, e o Jev troca o modelo na mensagem seguinte (antes ela ficava na conta acima do teto quando só essa tinha
-  o Fable ligado). A conversa fora do Fable nunca vai sozinha a uma conta só com o Fable. Sem nenhuma conta abaixo do
-  teto que rode, a aba fica onde está ("todas-no-limite"). A escolha da conta pelo menu não é recusada: acima do
-  teto, a rodada seguinte a tira de novo, com o aviso. Para usar a conta além do teto, suba ou tire o `teto7d`.
-- Disponível = sem aviso no login, sem `limitReached`, janelas 5h e 7d abaixo de 100% e a 7d abaixo do
-  teto, quando há (sem medição = disponível).
+  primeira conta com folga para o modelo da conversa; e a conversa no Fable sem nenhuma vai à primeira com folga fora
+  dele, e o Jev troca o modelo na mensagem seguinte (antes ela ficava na conta acima do teto quando só essa tinha o
+  Fable ligado). A conversa fora do Fable nunca vai sozinha a uma conta só com o Fable. Sem nenhuma conta com folga, a
+  aba fica onde está ("todas-no-limite") e a pessoa é avisada uma vez (ver "Seguir a ordem"). A escolha da conta pelo
+  menu não é recusada: acima do teto, a rodada seguinte a tira de novo, para uma conta com folga, com o aviso. Para
+  usar a conta além do teto, suba ou tire o `teto7d`.
+- Folga (`uso::Linha::folga_para`, 0.3.135): tem folga a conta sem aviso no login, ligada para o modelo da conversa,
+  abaixo do teto, sem `limitReached` e sem janela no fim (5h, 7d e, na conversa no Fable, a barra dele) antes do
+  recomeço, medida há no máximo 15 min. No fim é a partir de 99%: o serviço dá o gasto em inteiros, e em 05/12/2026 a
+  semanal medida em 99% já recusava as abas ("You've hit your weekly limit"). Sem medição, ou com ela mais velha (um
+  HTTP 429 do serviço segura a leitura por até uma hora), não se sabe: a conta não recebe aba, nem a aba sai dela por
+  isso. Disponível (`disponivel` no `keep ia uso`, e o `keep continuar`) = não se sabe cheia: sem medição, o benefício
+  da dúvida.
 
 ### Gerente externo
 
@@ -736,17 +743,28 @@ keep ia senha apagar [--nome N]                (ou `esquecer`)
 ### Seguir a ordem
 
 "Seguir a ordem de prioridade" no menu manda sempre `claude:ordem`; o núcleo escolhe a primeira conta
-do Claude disponível da fila em que uma aba pode rodar, e a aba leva a marca de que segue a ordem. O
-GPT nunca entra sozinho: só quando a pessoa o escolhe no menu da aba. Sem nenhuma conta do Claude
-disponível, a aba fica onde está e aparece como pendente (`todas-no-limite`). `sincronizar` (o app chama a cada 30 s): a aba que segue a ordem e está numa conta que não pode
-trabalhar (no limite, login recusado, parada na tela de limite) vai para a primeira do Claude disponível da
-fila — com o Claude aberto num armazém de aba, a quente e mesmo trabalhando; sem ele, quando está livre;
+do Claude com folga da fila em que uma aba pode rodar (ver "Folga" acima), e a aba leva a marca de que segue a
+ordem; com o Claude aberto e nenhuma conta com folga, a aba fica na conta em que está (`quente::conta_da_ordem`).
+`sincronizar` (o app chama a cada 30 s): a aba que segue a ordem e está numa conta que não pode trabalhar (no
+limite, login recusado, parada na tela de limite, acima do teto, desligada) vai para a primeira do Claude com folga
+da fila, descendo por ela — com o Claude aberto num armazém de aba, a quente e mesmo trabalhando; sem ele, quando está livre;
 com o Claude aberto no login global, nunca (`claude-global`) —; a que está numa conta abaixo dela, e que ainda
 trabalha, sobe para ela depois de 2 min sem uso e com o cache da conversa vencido (última fala há 1 h: o cache é de cada
 conta, e subir antes relê a conversa inteira sem ele, até US$ 7 numa conversa grande; medido em 28/11/2026). Com a fila
 reordenada há menos de 1 h, só os 2 min: foi a pessoa que pediu. Com o kit, a sincronização não faz nada, e a renovação leva as abas
 de armazém próprio que seguem a ordem para a conta da `.ativa`. No máximo 3 abas por rodada; uma aba que recusou espera 30 s (5 min se for trabalho em
 segundo plano). Uma janela cheia cujo recomeço já passou não conta.
+
+Sem nenhuma conta com folga (pedido de 05/12/2026, 0.3.135: as abas saíam da conta acima do teto para uma em 100% e
+paravam no limite da semana), a aba não se move: a que trabalha continua, a parada no limite espera a janela, e o
+`keep continuar` a retoma. Ela aparece em `pendentes` (`todas-no-limite`), e a pessoa é avisada uma vez, enquanto a
+aba segue assim (`sem_folga` no `ia-prioridade.json`), no rodapé dos dois apps (`aviso`) e na aba geral (`conta`):
+"1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora. A que trabalha continua; a parada no
+limite volta quando a janela recomeçar." O GPT entra na fila só depois de todas do Claude, onde quer que esteja nela, e
+só ligado e com folga; mas a aba não vai sozinha para ele: a troca de motor abre outra conversa, só com um resumo da
+anterior (o contexto em arquivo privado), e a volta ao Claude abre outra ainda, sem retomar a de antes. O aviso então
+acrescenta "A IA·3 (GPT) tem folga, mas o Keep não leva a aba ao GPT sozinho: a troca de motor abre outra conversa, só
+com um resumo desta. Para ir, escolha a IA·3 no menu da aba.", e a pendência leva `detalhe: "só o GPT tem folga"`.
 
 Nunca sem consentimento (pedido de 25/11/2026):
 

@@ -120,21 +120,53 @@ impl Linha {
         self.disponivel_para(agora, false)
     }
 
-    /// O mesmo para uma conversa no Fable (`fable`) ou fora dele (`reservada_para`).
+    /// O mesmo para uma conversa no Fable (`fable`) ou fora dele (`reservada_para`): sem saber que está cheia
+    /// (`folga_para`), a conta ganha o benefício da dúvida. Para escolher para onde levar uma aba, só `Folga::Tem`.
     pub fn disponivel_para(&self, agora: f64, fable: bool) -> bool {
+        self.folga_para(agora, fable) != Folga::Cheia
+    }
+
+    /// O que a última medição diz da folga da conta para uma conversa no Fable (`fable`) ou fora dele. Cheia: o login
+    /// com aviso, desligada pela chavinha do modelo, acima do teto da semanal, o serviço dizendo que está no limite,
+    /// ou uma janela no fim (5 h, semanal e, no Fable, a barra dele) antes do recomeço. Sem nada disso, tem folga se a
+    /// medição é de agora; sem medição, ou com ela velha (o HTTP 429 do serviço segura a leitura por até uma hora),
+    /// não se sabe.
+    pub fn folga_para(&self, agora: f64, fable: bool) -> Folga {
         if self.account.warning.is_some() || self.reservada_para(agora, fable) {
-            return false;
+            return Folga::Cheia;
         }
-        let Some(l) = &self.reading else { return true };
-        let cheias: Vec<&Janela> =
-            l.windows.iter().filter(|j| (j.label == "5h" || j.label == "7d") && j.percent >= 100.0).collect();
+        let Some(l) = &self.reading else { return Folga::Desconhecida };
+        let conta = |j: &&Janela| j.label == "5h" || j.label == "7d" || (fable && j.label == "Fable");
+        let cheias: Vec<&Janela> = l.windows.iter().filter(conta).filter(|j| j.percent >= NO_FIM).collect();
         if cheias.iter().any(|j| j.resets_at.is_none_or(|r| r > agora)) {
-            return false;
+            return Folga::Cheia;
         }
-        let recente = self.measured_at.is_some_and(|m| agora - m <= 20.0 * 60.0);
-        !(l.limit_reached && recente && cheias.is_empty())
+        let idade = self.measured_at.map(|m| agora - m);
+        if l.limit_reached && idade.is_some_and(|i| i <= 20.0 * 60.0) && cheias.is_empty() {
+            return Folga::Cheia;
+        }
+        if idade.is_some_and(|i| i <= MEDIDA_VALE) { Folga::Tem } else { Folga::Desconhecida }
     }
 }
+
+/// A folga de uma conta pela última medição (`Linha::folga_para`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Folga {
+    /// Recebe abas.
+    Tem,
+    /// Não recebe, e a aba nela sai se houver para onde.
+    Cheia,
+    /// Sem medição ou com ela velha: não recebe aba, nem é motivo para tirar uma aba dela.
+    Desconhecida,
+}
+
+/// Até quanto uma medição diz que a conta tem folga (s): a cadência é de 5 min.
+const MEDIDA_VALE: f64 = 15.0 * 60.0;
+
+/// A partir de quanto uma janela está no fim. O serviço dá o gasto em inteiros, e o limite chega antes de ele dizer
+/// 100: em 05/12/2026 a semanal da IA·1 medida em 99% já recusava as abas levadas para ela ("You've hit your weekly
+/// limit").
+const NO_FIM: f64 = 99.0;
 
 fn agora() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
@@ -438,6 +470,13 @@ pub fn em_cache_de(lista: &[Conta]) -> Vec<Linha> {
 /// medição, entre as dadas — sem ir à rede nem reler os logins.
 pub fn disponiveis_de(lista: &[Conta]) -> Vec<String> {
     linhas(lista.to_vec(), &le_cache()).into_iter().filter(Linha::disponivel).map(|l| l.account.key).collect()
+}
+
+/// As contas (o `key`) com folga de verdade (`Folga::Tem`) para uma conversa fora do Fable, pela última medição,
+/// entre as dadas: as únicas para onde levar uma aba.
+pub fn com_folga_de(lista: &[Conta]) -> Vec<String> {
+    let t = agora();
+    linhas(lista.to_vec(), &le_cache()).into_iter().filter(|l| l.folga_para(t, false) == Folga::Tem).map(|l| l.account.key).collect()
 }
 
 /// As contas (o `key`) acima do teto da semanal, pela última medição, entre
@@ -852,6 +891,47 @@ pub(crate) mod testes {
         assert_eq!((json[1]["disponivel"].as_bool(), json[1]["reservada"].as_bool()), (Some(true), Some(false)));
         assert_eq!(json[0]["account"]["weeklyCap"].as_f64(), Some(80.0));
         assert!(json[0]["reading"]["windows"].is_array(), "o resto da linha segue como era");
+    }
+
+    #[test]
+    fn folga_so_com_medicao_recente_e_sem_janela_no_fim() {
+        let t = 1_900_000_000.0;
+        let com = |janelas: &[(&str, f64)], medida_ha: Option<f64>| {
+            let mut l = crate::abas::testes::linha(Motor::Claude, "claude:x", &[]);
+            l.reading.as_mut().unwrap().windows = janelas
+                .iter()
+                .map(|(rotulo, pct)| Janela { label: (*rotulo).into(), title: String::new(), percent: *pct, resets_at: Some(t + 3600.0) })
+                .collect();
+            l.measured_at = medida_ha.map(|ha| t - ha);
+            l
+        };
+        assert_eq!(com(&[("5h", 10.0), ("7d", 50.0)], Some(60.0)).folga_para(t, false), Folga::Tem);
+        // A janela no fim, medida há pouco ou há muito: cheia. O 99% também: o serviço dá inteiros.
+        assert_eq!(com(&[("5h", 10.0), ("7d", 100.0)], Some(60.0)).folga_para(t, false), Folga::Cheia);
+        assert_eq!(com(&[("5h", 100.0)], Some(7200.0)).folga_para(t, false), Folga::Cheia);
+        assert_eq!(com(&[("7d", 99.0)], Some(60.0)).folga_para(t, false), Folga::Cheia);
+        assert_eq!(com(&[("7d", 98.0)], Some(60.0)).folga_para(t, false), Folga::Tem);
+        // Sem medição, ou com ela velha (um 429 segura a leitura): não se sabe.
+        assert_eq!(com(&[("7d", 10.0)], Some(MEDIDA_VALE + 1.0)).folga_para(t, false), Folga::Desconhecida);
+        assert_eq!(com(&[("7d", 10.0)], None).folga_para(t, false), Folga::Desconhecida);
+        let mut sem_leitura = com(&[], Some(60.0));
+        sem_leitura.reading = None;
+        assert_eq!(sem_leitura.folga_para(t, false), Folga::Desconhecida);
+        assert!(sem_leitura.disponivel_em(t), "a disponibilidade segue com o benefício da dúvida");
+        // A barra do Fable vale só para a conversa no Fable.
+        let fable_cheio = com(&[("7d", 10.0), ("Fable", 100.0)], Some(60.0));
+        assert_eq!((fable_cheio.folga_para(t, true), fable_cheio.folga_para(t, false)), (Folga::Cheia, Folga::Tem));
+        // O serviço dizendo que está no limite, numa leitura recente.
+        let mut no_limite = com(&[("7d", 10.0)], Some(60.0));
+        no_limite.reading.as_mut().unwrap().limit_reached = true;
+        assert_eq!(no_limite.folga_para(t, false), Folga::Cheia);
+        // O login com aviso e a chavinha desligada: cheia, com qualquer medição.
+        let mut aviso = com(&[("7d", 10.0)], Some(60.0));
+        aviso.account.warning = Some("login recusado".into());
+        assert_eq!(aviso.folga_para(t, false), Folga::Cheia);
+        let mut desligada = com(&[("7d", 10.0)], None);
+        desligada.account.off = true;
+        assert_eq!(desligada.folga_para(t, false), Folga::Cheia);
     }
 
     #[test]
