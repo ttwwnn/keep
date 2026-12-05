@@ -291,6 +291,23 @@ export function plainTitle(title: string, fallback: string): string {
 }
 
 /** Whether a tab is doing something rather than having something open. */
+/**
+ * The colour a tab's own state (`keep estado`) gives it, as an AI's turn would: at work, waiting on you, over.
+ * Stopped colours nothing; its text still shows.
+ */
+export function saidActivity(state: number): ClaudeActivity | undefined {
+  return state === 2 ? "working" : state === 3 ? "waitingForYou" : state === 4 ? "done" : undefined;
+}
+
+const SAID_LEVELS = ["", "parado", "trabalhando", "bloqueado", "concluído"];
+
+/** The line the row shows for a tab's own state: its text and its level; nothing when it said nothing. */
+export function saidLine(state: number, text: string): string | undefined {
+  const level = SAID_LEVELS[state];
+  if (!level) return undefined;
+  return text ? `${text} (${level})` : level;
+}
+
 export function isAtWork(activity: ClaudeActivity | undefined, busy: boolean): boolean {
   switch (activity) {
     case "working":

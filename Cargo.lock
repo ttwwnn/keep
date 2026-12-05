@@ -587,6 +587,7 @@ dependencies = [
  "keep-vt",
  "libc",
  "portable-pty",
+ "serde_json",
  "windows-sys",
 ]
 

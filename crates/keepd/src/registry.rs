@@ -55,6 +55,9 @@ impl Registry {
                     .into_iter()
                     .map(|t| {
                         let (cols, rows) = t.tab.size();
+                        let busy = t.tab.is_busy();
+                        let (state, state_text, state_since) = t.tab.state(busy);
+                        let (exit_code, exits) = t.tab.exit();
                         TabInfo {
                             id: t.id,
                             cols,
@@ -62,7 +65,7 @@ impl Registry {
                             clients: t.tab.attached_clients() as u32,
                             finished: t.tab.is_finished(),
                             title: t.tab.title(),
-                            busy: t.tab.is_busy(),
+                            busy,
                             split_of: t.split_of,
                             split_dir: t.split_dir,
                             cwd: t.tab.cwd(),
@@ -70,6 +73,11 @@ impl Registry {
                             command: t.tab.command(),
                             shell_pid: t.tab.shell_pid().unwrap_or(0),
                             pid: t.tab.foreground().unwrap_or(0),
+                            state,
+                            state_text,
+                            state_since,
+                            exit_code,
+                            exits,
                         }
                     })
                     .collect(),

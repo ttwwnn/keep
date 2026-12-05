@@ -197,6 +197,12 @@ pub struct Tab {
     /// The tab's shell, which names the file Claude Code's status line writes
     /// for it (`status::read`). Zero from a daemon that predates `List3`.
     pub shell_pid: u32,
+    /// What the tab said about itself (`keep estado`): a level (0 none, 1
+    /// stopped, 2 at work, 3 waiting on someone, 4 done), its text, and since
+    /// when in unix milliseconds. Nothing from a daemon that predates `List4`.
+    pub state: u8,
+    pub state_text: String,
+    pub state_since: u64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -221,6 +227,9 @@ impl From<TabInfo> for Tab {
             last_active: t.last_active,
             command: t.command,
             shell_pid: t.shell_pid,
+            state: t.state,
+            state_text: t.state_text,
+            state_since: t.state_since,
         }
     }
 }
@@ -231,17 +240,21 @@ impl From<WorkspaceInfo> for Workspace {
     }
 }
 
-/// The tabs, with the shell of each. `List3` carries it; a daemon from before
-/// `List3` — they outlive the apps, so one can be running still — closes the
-/// connection on it, and is asked the older question, which does not.
+/// The tabs, with the shell and the state of each. `List4` carries both; a
+/// daemon from before it — they outlive the apps, so one can be running still
+/// — closes the connection on it, and is asked the older questions.
 pub fn list() -> Result<Vec<Workspace>> {
-    let list = match ask(ClientMsg::List3) {
-        Ok(ServerMsg::Workspaces3(_, list)) => list,
+    let list = match ask(ClientMsg::List4) {
+        Ok(ServerMsg::Workspaces4(_, list)) => list,
         Ok(ServerMsg::Error(e)) => bail!(e),
-        _ => match ask(ClientMsg::List2)? {
-            ServerMsg::Workspaces2(list) | ServerMsg::Workspaces(list) => list,
-            ServerMsg::Error(e) => bail!(e),
-            other => bail!("resposta inesperada: {other:?}"),
+        _ => match ask(ClientMsg::List3) {
+            Ok(ServerMsg::Workspaces3(_, list)) => list,
+            Ok(ServerMsg::Error(e)) => bail!(e),
+            _ => match ask(ClientMsg::List2)? {
+                ServerMsg::Workspaces2(list) | ServerMsg::Workspaces(list) => list,
+                ServerMsg::Error(e) => bail!(e),
+                other => bail!("resposta inesperada: {other:?}"),
+            },
         },
     };
     Ok(list.into_iter().map(Workspace::from).collect())

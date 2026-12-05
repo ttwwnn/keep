@@ -34,6 +34,9 @@ const tab = (id: number, splitOf = 0): TabInfo => ({
   lastActive: 0,
   command: "",
   shellPid: 0,
+  state: 0,
+  stateText: "",
+  stateSince: 0,
 });
 
 const ids = (items: { id: number }[]) => items.map((i) => i.id);

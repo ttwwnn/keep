@@ -30,6 +30,11 @@ export interface TabInfo {
   command: string;
   /** The tab's shell, which names its Claude Code status file; 0 from a daemon that predates it. */
   shellPid: number;
+  /** What the tab said about itself (`keep estado`): 0 nothing, 1 stopped, 2 at work, 3 waiting on someone, 4 done. */
+  state: number;
+  stateText: string;
+  /** Since when, in unix milliseconds; 0 when nothing was said. */
+  stateSince: number;
 }
 
 export interface WorkspaceInfo {

@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use keep_proto::mark::{Mark, Scanner};
+use keep_proto::{EXIT_UNKNOWN, STATE_BLOCKED, STATE_DONE, STATE_NONE, STATE_WORKING, clean_state_text};
 use keep_vt::{Format, Terminal};
 use portable_pty::{Child, CommandBuilder, ExitStatus, MasterPty, PtySize, native_pty_system};
 
@@ -79,6 +81,51 @@ pub struct Tab {
     /// When the shell was started, in unix milliseconds (`now_ms`), to tell a
     /// tab that died as it opened.
     born: u64,
+    /// What the tab said about itself and how its last command ended:
+    /// written by `set_state` and by the marks the reader finds in the
+    /// output (`keep_proto::mark`).
+    said: Arc<Mutex<Said>>,
+}
+
+/// How long a working or blocked state outlives the command that said it:
+/// the shell must be seen back at its prompt this long. Twice, so the moment
+/// between two commands of one line (`keep estado … && ./deploy`) never ends
+/// it — only a prompt that stays does.
+const STATE_QUIET_MS: u64 = 2000;
+
+struct Said {
+    level: u8,
+    text: String,
+    since: u64,
+    /// When the shell was first found at its prompt under a working or
+    /// blocked state; see `Tab::state`.
+    quiet_since: Option<u64>,
+    exit_code: i32,
+    exits: u32,
+}
+
+impl Said {
+    fn new() -> Self {
+        Said { level: STATE_NONE, text: String::new(), since: 0, quiet_since: None, exit_code: EXIT_UNKNOWN, exits: 0 }
+    }
+
+    fn set(&mut self, level: u8, text: &str) {
+        let level = if level > STATE_DONE { STATE_NONE } else { level };
+        self.level = level;
+        self.text = if level == STATE_NONE { String::new() } else { clean_state_text(text) };
+        self.since = if level == STATE_NONE { 0 } else { now_ms() };
+        self.quiet_since = None;
+    }
+
+    fn note(&mut self, mark: Mark) {
+        match mark {
+            Mark::State { level, text } => self.set(level, &text),
+            Mark::Exit(code) => {
+                self.exit_code = code.unwrap_or(EXIT_UNKNOWN);
+                self.exits = self.exits.wrapping_add(1);
+            }
+        }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -352,6 +399,8 @@ impl Tab {
         // the screen.
         let last_active = Arc::new(AtomicU64::new(now_ms()));
 
+        let said = Arc::new(Mutex::new(Said::new()));
+        let heard = Arc::clone(&said);
         let sink = Arc::clone(&inner);
         let done = Arc::clone(&finished);
         let touched = Arc::clone(&last_active);
@@ -361,6 +410,7 @@ impl Tab {
             .name("keepd-pty-reader".into())
             .spawn(move || {
                 let mut buf = vec![0u8; READ_CHUNK];
+                let mut marks = Scanner::default();
                 loop {
                     let n = match reader.read(&mut buf) {
                         Ok(0) | Err(_) => break,
@@ -369,6 +419,12 @@ impl Tab {
                     // Before the lock: this is the tab saying something, and
                     // it is true whether or not the parse gets its turn.
                     touched.store(now_ms(), Ordering::Relaxed);
+                    let found = marks.scan(&buf[..n]);
+                    if !found.is_empty() {
+                        if let Ok(mut said) = heard.lock() {
+                            found.into_iter().for_each(|m| said.note(m));
+                        }
+                    }
                     let Ok(mut guard) = sink.lock() else { break };
                     guard.terminal.write(&buf[..n]);
                     // What the grid answered, and what goes on to the clients.
@@ -442,6 +498,7 @@ impl Tab {
             shell_pid,
             last_active,
             born: now_ms(),
+            said,
         })
     }
 
@@ -732,6 +789,46 @@ impl Tab {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// Say what the tab is doing: a `STATE_*` level (`STATE_NONE` clears)
+    /// and a text, kept cleaned and cut (`clean_state_text`).
+    pub fn set_state(&self, level: u8, text: &str) {
+        if let Ok(mut said) = self.said.lock() {
+            said.set(level, text);
+        }
+    }
+
+    /// What the tab said it is doing: level, text, since when.
+    ///
+    /// Working and blocked are about a command, and end with it: once the
+    /// shell is found back at its prompt (`busy` false) twice, `STATE_QUIET_MS`
+    /// apart, they are gone — a script that failed halfway does not leave a
+    /// tab saying "deploying" forever. Idle and done stand until replaced.
+    pub fn state(&self, busy: bool) -> (u8, String, u64) {
+        let Ok(mut said) = self.said.lock() else { return (STATE_NONE, String::new(), 0) };
+        if matches!(said.level, STATE_WORKING | STATE_BLOCKED) {
+            let now = now_ms();
+            match (busy, said.quiet_since) {
+                (true, _) => said.quiet_since = None,
+                (false, None) => said.quiet_since = Some(now),
+                (false, Some(t)) if now.saturating_sub(t) >= STATE_QUIET_MS => said.set(STATE_NONE, ""),
+                (false, Some(_)) => {}
+            }
+        }
+        (said.level, said.text.clone(), said.since)
+    }
+
+    /// The exit code the shell last announced (OSC 133;D) and how many it
+    /// has announced; once the tab has finished, the shell's own code.
+    pub fn exit(&self) -> (i32, u32) {
+        let (code, exits) = self.said.lock().map(|s| (s.exit_code, s.exits)).unwrap_or((EXIT_UNKNOWN, 0));
+        if self.is_finished() {
+            if let Some(status) = self.exit_status() {
+                return (status.exit_code() as i32, exits);
+            }
+        }
+        (code, exits)
     }
 
     pub fn kill(&self) -> Result<()> {

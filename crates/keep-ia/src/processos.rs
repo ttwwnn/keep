@@ -661,6 +661,12 @@ pub fn terminal(pid: u32) -> Option<Terminal> {
     extra::terminal(pid)
 }
 
+/// O dispositivo do terminal de um processo (`/dev/ttys016`), onde há
+/// terminal (macOS e Linux).
+pub fn dispositivo_do_terminal(pid: u32) -> Option<String> {
+    extra::dispositivo(pid)
+}
+
 /// Que programa o processo é, como uma pessoa o chamaria: `claude`, `codex`,
 /// `zsh`. Pela linha de comando, não pelo executável: o Claude Code nativo
 /// roda de um arquivo com o nome da versão (`…/versions/2.1.289`), e quem
@@ -837,14 +843,21 @@ mod extra {
             return None;
         }
         let tpgid = i32_em(&k, KINFO_TPGID);
-        let nome = unsafe { libc::devname(dev as libc::dev_t, libc::S_IFCHR) };
-        let (colunas, linhas) = if nome.is_null() {
-            (0, 0)
-        } else {
-            let nome = unsafe { CStr::from_ptr(nome) }.to_string_lossy().into_owned();
-            super::tamanho_do_tty(&format!("/dev/{nome}")).unwrap_or((0, 0))
-        };
+        let (colunas, linhas) = dispositivo_de(dev).and_then(|d| super::tamanho_do_tty(&d)).unwrap_or((0, 0));
         Some(Terminal { frente: (tpgid > 0).then_some(tpgid as u32), colunas, linhas })
+    }
+
+    pub fn dispositivo(pid: u32) -> Option<String> {
+        let dev = i32_em(&kinfo(pid)?, KINFO_TDEV);
+        if dev == -1 || dev == 0 {
+            return None;
+        }
+        dispositivo_de(dev)
+    }
+
+    fn dispositivo_de(dev: i32) -> Option<String> {
+        let nome = unsafe { libc::devname(dev as libc::dev_t, libc::S_IFCHR) };
+        (!nome.is_null()).then(|| format!("/dev/{}", unsafe { CStr::from_ptr(nome) }.to_string_lossy()))
     }
 }
 
@@ -876,15 +889,19 @@ mod extra {
             return None;
         }
         let tpgid: i64 = c.get(5).and_then(|v| v.parse().ok()).unwrap_or(-1);
+        let (colunas, linhas) = pts(tty).and_then(|d| super::tamanho_do_tty(&d)).unwrap_or((0, 0));
+        Some(Terminal { frente: (tpgid > 0).then_some(tpgid as u32), colunas, linhas })
+    }
+
+    pub fn dispositivo(pid: u32) -> Option<String> {
+        pts(campos(pid)?.get(4)?.parse().ok()?)
+    }
+
+    /// Os pseudoterminais: maiores 136 a 143, numerados em sequência.
+    fn pts(tty: i64) -> Option<String> {
         let maior = (tty >> 8) & 0xfff;
         let menor = (tty & 0xff) | ((tty >> 12) & 0xfff00);
-        // Os pseudoterminais: maiores 136 a 143, numerados em sequência.
-        let (colunas, linhas) = if (136..=143).contains(&maior) {
-            super::tamanho_do_tty(&format!("/dev/pts/{}", menor + (maior - 136) * 256)).unwrap_or((0, 0))
-        } else {
-            (0, 0)
-        };
-        Some(Terminal { frente: (tpgid > 0).then_some(tpgid as u32), colunas, linhas })
+        (tty > 0 && (136..=143).contains(&maior)).then(|| format!("/dev/pts/{}", menor + (maior - 136) * 256))
     }
 }
 
@@ -915,6 +932,10 @@ mod extra {
     }
 
     pub fn terminal(_pid: u32) -> Option<Terminal> {
+        None
+    }
+
+    pub fn dispositivo(_pid: u32) -> Option<String> {
         None
     }
 }

@@ -8,6 +8,7 @@
 use std::io::{self, IoSlice, Read, Write};
 
 pub mod ground;
+pub mod mark;
 pub mod net;
 #[cfg(windows)]
 mod pipe;
@@ -36,6 +37,11 @@ const T_LIST2: u8 = 0x0d;
 // stand behind each tab and which daemon is answering — what the app needs to
 // tell which conversation runs in which tab without guessing from timestamps.
 const T_LIST3: u8 = 0x0e;
+// The same question once more, from a client that also wants what each tab
+// said about itself (`keep estado`, OSC 7501) and the exit code its shell
+// last announced.
+const T_LIST4: u8 = 0x0f;
+const T_SET_STATE: u8 = 0x10;
 
 const T_WORKSPACES: u8 = 0x81;
 const T_ERROR: u8 = 0x84;
@@ -52,6 +58,9 @@ const T_WORKSPACES2: u8 = 0x9b;
 /// The answer to [`T_LIST3`]: the daemon first, then the list with each tab's
 /// shell and foreground process.
 const T_WORKSPACES3: u8 = 0x9c;
+/// The answer to [`T_LIST4`]: [`T_WORKSPACES3`] with the state and the exit
+/// code of each tab.
+const T_WORKSPACES4: u8 = 0x9d;
 
 // Blob frames carry their payload raw, with no length inside it — the frame
 // header already has one. They were renumbered when that redundant length was
@@ -72,6 +81,20 @@ pub const SPLIT_NONE: u8 = 0;
 pub const SPLIT_RIGHT: u8 = 1;
 pub const SPLIT_DOWN: u8 = 2;
 
+/// What a tab says it is doing ([`TabInfo::state`]): nothing said, stopped,
+/// at work, waiting on someone, finished. Anything else read off the wire is
+/// nothing said.
+pub const STATE_NONE: u8 = 0;
+pub const STATE_IDLE: u8 = 1;
+pub const STATE_WORKING: u8 = 2;
+pub const STATE_BLOCKED: u8 = 3;
+pub const STATE_DONE: u8 = 4;
+/// The longest state text kept, in characters. It is shown in a tooltip and
+/// a list, not read as a document.
+pub const STATE_TEXT_MAX: usize = 200;
+/// [`TabInfo::exit_code`] when no exit has been announced.
+pub const EXIT_UNKNOWN: i32 = i32::MIN;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientMsg {
     List,
@@ -83,6 +106,8 @@ pub enum ClientMsg {
     /// behind each tab and the daemon's identity. Refused by a daemon that
     /// predates it, like `List2` before it.
     List3,
+    /// [`ClientMsg::List3`] with each tab's state and last exit code.
+    List4,
     /// Attach to a tab. `tab` may be [`TAB_ANY`], meaning "the first live tab,
     /// creating one if the workspace has none". The workspace itself is
     /// created on demand.
@@ -131,9 +156,13 @@ pub enum ClientMsg {
     /// it carry on untouched; only the filing changes. Answered with
     /// [`ServerMsg::TabCreated`] carrying the tab's id in its new home.
     MoveTab { workspace: String, tab: u32, to: String },
+    /// Say what a tab is doing (`keep estado`): one of the `STATE_*` levels
+    /// ([`STATE_NONE`] clears it) and a short text. The daemon keeps it
+    /// cleaned of control characters and cut to [`STATE_TEXT_MAX`].
+    SetState { workspace: String, tab: u32, level: u8, text: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabInfo {
     pub id: u32,
     pub cols: u16,
@@ -167,6 +196,56 @@ pub struct TabInfo {
     /// at a prompt). Zero when unknown — always, on the older answers.
     pub shell_pid: u32,
     pub pid: u32,
+    /// What the tab said it is doing: a `STATE_*` level, its text, and when
+    /// it said it (unix milliseconds). Only travels on [`T_WORKSPACES4`].
+    pub state: u8,
+    pub state_text: String,
+    pub state_since: u64,
+    /// The exit code its shell last announced (OSC 133;D), or the shell's
+    /// own once the tab has finished; [`EXIT_UNKNOWN`] when neither. `exits`
+    /// counts the announcements, so a waiter can tell a new one from the last.
+    pub exit_code: i32,
+    pub exits: u32,
+}
+
+impl Default for TabInfo {
+    fn default() -> Self {
+        TabInfo {
+            id: 0,
+            cols: 0,
+            rows: 0,
+            clients: 0,
+            finished: false,
+            title: String::new(),
+            busy: false,
+            split_of: TAB_ANY,
+            split_dir: SPLIT_NONE,
+            cwd: String::new(),
+            last_active: 0,
+            command: String::new(),
+            shell_pid: 0,
+            pid: 0,
+            state: STATE_NONE,
+            state_text: String::new(),
+            state_since: 0,
+            // Zero would say "exited cleanly", which nobody said.
+            exit_code: EXIT_UNKNOWN,
+            exits: 0,
+        }
+    }
+}
+
+/// A tab's state text as it may be kept and shown: written by whatever runs
+/// in the tab, so trusted for nothing. Control characters (C0, C1) go, and
+/// so do the invisible ones that reorder or hide text (bidi overrides, zero
+/// widths), whitespace runs become one space, and it is cut to
+/// [`STATE_TEXT_MAX`] characters.
+pub fn clean_state_text(text: &str) -> String {
+    let hidden = |c: char| {
+        matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let kept: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).filter(|&c| !hidden(c)).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(STATE_TEXT_MAX).collect()
 }
 
 /// Which daemon answered: its process and when it started, in unix
@@ -238,6 +317,8 @@ pub enum ServerMsg {
     Workspaces2(Vec<WorkspaceInfo>),
     /// The answer to [`ClientMsg::List3`].
     Workspaces3(DaemonInfo, Vec<WorkspaceInfo>),
+    /// The answer to [`ClientMsg::List4`].
+    Workspaces4(DaemonInfo, Vec<WorkspaceInfo>),
     /// Which tab the attach landed on. Sent before the repaint, because a
     /// client that asked for [`TAB_ANY`] does not know yet.
     Attached { tab: u32 },
@@ -357,6 +438,13 @@ fn write_workspaces(b: &mut Buf, list: &[WorkspaceInfo], level: u8) {
                 b.u32(t.shell_pid);
                 b.u32(t.pid);
             }
+            if level >= 4 {
+                b.u8(t.state);
+                b.str(&t.state_text);
+                b.u64(t.state_since);
+                b.u32(t.exit_code as u32);
+                b.u32(t.exits);
+            }
         }
     }
 }
@@ -389,6 +477,13 @@ fn read_workspaces(c: &mut Cursor, level: u8) -> io::Result<Vec<WorkspaceInfo>> 
             if level >= 3 {
                 tab.shell_pid = c.u32()?;
                 tab.pid = c.u32()?;
+            }
+            if level >= 4 {
+                tab.state = c.u8()?;
+                tab.state_text = c.str()?;
+                tab.state_since = c.u64()?;
+                tab.exit_code = c.u32()? as i32;
+                tab.exits = c.u32()?;
             }
             tabs.push(tab);
         }
@@ -462,6 +557,7 @@ impl ClientMsg {
             ClientMsg::List => T_LIST,
             ClientMsg::List2 => T_LIST2,
             ClientMsg::List3 => T_LIST3,
+            ClientMsg::List4 => T_LIST4,
             ClientMsg::Attach { workspace, tab, cols, rows } => {
                 b.str(workspace);
                 b.u32(*tab);
@@ -529,6 +625,13 @@ impl ClientMsg {
                 b.str(to);
                 T_MOVE_TAB
             }
+            ClientMsg::SetState { workspace, tab, level, text } => {
+                b.str(workspace);
+                b.u32(*tab);
+                b.u8(*level);
+                b.str(text);
+                T_SET_STATE
+            }
         };
         write_frame(w, tag, &b.0)
     }
@@ -545,6 +648,7 @@ impl ClientMsg {
             T_LIST => ClientMsg::List,
             T_LIST2 => ClientMsg::List2,
             T_LIST3 => ClientMsg::List3,
+            T_LIST4 => ClientMsg::List4,
             T_ATTACH => ClientMsg::Attach {
                 workspace: c.str()?,
                 tab: c.u32()?,
@@ -590,6 +694,12 @@ impl ClientMsg {
             }
             T_RESIZE => ClientMsg::Resize { cols: c.u16()?, rows: c.u16()? },
             T_KILL => ClientMsg::Kill { workspace: c.str()? },
+            T_SET_STATE => ClientMsg::SetState {
+                workspace: c.str()?,
+                tab: c.u32()?,
+                level: c.u8()?,
+                text: c.str()?,
+            },
             _ => return Err(bad("unknown client tag")),
         };
         Ok(Some(msg))
@@ -623,6 +733,12 @@ impl ServerMsg {
                 b.u64(daemon.started_ms);
                 write_workspaces(&mut b, list, 3);
                 T_WORKSPACES3
+            }
+            ServerMsg::Workspaces4(daemon, list) => {
+                b.u32(daemon.pid);
+                b.u64(daemon.started_ms);
+                write_workspaces(&mut b, list, 4);
+                T_WORKSPACES4
             }
             ServerMsg::Attached { tab } => {
                 b.u32(*tab);
@@ -686,6 +802,10 @@ impl ServerMsg {
             T_WORKSPACES3 => {
                 let daemon = DaemonInfo { pid: c.u32()?, started_ms: c.u64()? };
                 ServerMsg::Workspaces3(daemon, read_workspaces(&mut c, 3)?)
+            }
+            T_WORKSPACES4 => {
+                let daemon = DaemonInfo { pid: c.u32()?, started_ms: c.u64()? };
+                ServerMsg::Workspaces4(daemon, read_workspaces(&mut c, 4)?)
             }
             T_ATTACHED => ServerMsg::Attached { tab: c.u32()? },
             T_TAB_CREATED => ServerMsg::TabCreated { tab: c.u32()? },
@@ -876,6 +996,7 @@ mod tests {
                         command: String::new(),
                         shell_pid: 0,
                         pid: 0,
+                        ..TabInfo::default()
                     },
                     TabInfo {
                         id: 2,
@@ -892,6 +1013,7 @@ mod tests {
                         command: String::new(),
                         shell_pid: 0,
                         pid: 0,
+                        ..TabInfo::default()
                     },
                 ],
             },
@@ -921,6 +1043,7 @@ mod tests {
                 command: "claude".into(),
                 shell_pid: 0,
                 pid: 0,
+                ..TabInfo::default()
             },
             TabInfo {
                 id: 2,
@@ -937,6 +1060,7 @@ mod tests {
                 command: String::new(),
                 shell_pid: 0,
                 pid: 0,
+                ..TabInfo::default()
             },
         ];
         let list = vec![WorkspaceInfo { name: "projeto".into(), tabs: tabs.clone() }];
@@ -950,9 +1074,28 @@ mod tests {
         }
         roundtrip_server(ServerMsg::Workspaces3(
             DaemonInfo { pid: 696, started_ms: 1_791_000_000_000 },
-            with_pids,
+            with_pids.clone(),
         ));
         roundtrip_client(ClientMsg::List3);
+        let mut with_state = with_pids.clone();
+        with_state[0].tabs[0].state = STATE_BLOCKED;
+        with_state[0].tabs[0].state_text = "deploy: confirmar?".into();
+        with_state[0].tabs[0].state_since = 1_791_000_000_500;
+        with_state[0].tabs[0].exit_code = -3;
+        with_state[0].tabs[0].exits = 7;
+        roundtrip_server(ServerMsg::Workspaces4(DaemonInfo { pid: 696, started_ms: 9 }, with_state));
+        roundtrip_client(ClientMsg::List4);
+        roundtrip_client(ClientMsg::SetState {
+            workspace: "projeto".into(),
+            tab: 2,
+            level: STATE_WORKING,
+            text: "testes longos".into(),
+        });
+        // Down the third tag the state is not said: what arrives is "nothing said", not a stale zero exit.
+        let mut buf = Vec::new();
+        ServerMsg::Workspaces3(DaemonInfo::default(), with_pids.clone()).write(&mut buf).unwrap();
+        let Some(ServerMsg::Workspaces3(_, back)) = ServerMsg::read(&mut &buf[..]).unwrap() else { panic!() };
+        assert_eq!((back[0].tabs[0].state, back[0].tabs[0].exit_code), (STATE_NONE, EXIT_UNKNOWN));
 
         // Down the old tag, the same tabs come back stripped of both.
         let mut buf = Vec::new();
@@ -970,6 +1113,14 @@ mod tests {
             assert_eq!(tab.cwd, "");
             assert_eq!(tab.last_active, 0);
         }
+    }
+
+    #[test]
+    fn a_state_text_is_kept_as_text_and_nothing_else() {
+        assert_eq!(clean_state_text("  deploy\u{1b}]52;c;AAAA\u{7} em\n\tprodução "), "deploy ]52;c;AAAA em produção");
+        assert_eq!(clean_state_text("a\u{202e}b\u{200b}c\u{9b}31m"), "abc 31m");
+        assert_eq!(clean_state_text(&"x".repeat(STATE_TEXT_MAX + 50)).chars().count(), STATE_TEXT_MAX);
+        assert_eq!(clean_state_text("日本語 ação"), "日本語 ação");
     }
 
     #[test]
@@ -992,6 +1143,7 @@ mod tests {
                     command: String::new(),
                     shell_pid: 0,
                     pid: 0,
+                    ..TabInfo::default()
                 },
                 TabInfo {
                     id: 2,
@@ -1008,6 +1160,7 @@ mod tests {
                     command: String::new(),
                     shell_pid: 0,
                     pid: 0,
+                    ..TabInfo::default()
                 },
             ],
         };

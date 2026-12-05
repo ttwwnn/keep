@@ -169,6 +169,7 @@ mod tests {
                 command: String::new(),
                 shell_pid: 0,
                 pid: 0,
+                ..keep_proto::TabInfo::default()
             }],
         }
     }

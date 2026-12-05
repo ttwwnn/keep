@@ -427,7 +427,20 @@ button {
   white-space: nowrap;
 }
 
+/* What the tab said about itself (`keep estado`): after the title, giving way before it does. */
+.tab-said {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-faint);
+  font-size: calc(11px * var(--t));
+}
+
 .tab-row.wants .tab-program,
+.tab-row.wants .tab-said,
+.tab-row.unseen .tab-said,
 .tab-row.unseen .tab-program {
   color: rgba(33, 22, 12, 0.62);
 }

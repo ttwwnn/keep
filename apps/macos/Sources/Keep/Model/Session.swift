@@ -1928,7 +1928,7 @@ final class Session {
     /// work it handed off, idle once it is over or waiting on you. Where it
     /// has not, the daemon's answer stands, as it always has.
     private func isAtWork(_ tab: TabEntity) -> Bool {
-        switch claudeActivities[tab.id] {
+        switch tab.said?.activity ?? claudeActivities[tab.id] {
         case .working, .waitingForWorkflow: return true
         case .done, .doneUnseen, .waitingForYou: return false
         case nil: return tab.busy
@@ -2060,9 +2060,21 @@ final class Session {
     }
 
     /// The turn as the rows draw it: an ended one nobody has entered since is `.doneUnseen`.
+    /// What the tab said about itself (`keep estado`) comes first: it is said on purpose.
     private func shownActivity(_ id: TabID) -> ClaudeActivity? {
+        if let activity = said(id)?.activity { return activity }
         let activity = claudeActivities[id]
         return activity == .done && unseenDone.contains(id) ? .doneUnseen : activity
+    }
+
+    private func said(_ id: TabID) -> TabSaid? {
+        workspaces.first { $0.name == id.workspace }?.tabs.first { $0.id == id }?.said
+    }
+
+    /// Since when the tab waits on you: an AI's question, or a state saying so.
+    private func wantsYouSince(_ id: TabID) -> Date? {
+        if let said = said(id), said.activity != nil { return said.level == 3 ? said.since ?? waitingSince[id] : nil }
+        return waitingSince[id]
     }
 
     private func isAsleep(_ tab: TabEntity) -> Bool {
@@ -2247,8 +2259,8 @@ final class Session {
                 running: workspace.tabs.flatMap(\.busyTitles),
                 place: workspace.place,
                 dot: workspace.dot,
-                needsYou: workspace.tabs.filter { claudeActivities[$0.id] == .waitingForYou }.count,
-                needsYouSince: workspace.tabs.compactMap { waitingSince[$0.id] }.max(),
+                needsYou: workspace.tabs.filter { shownActivity($0.id) == .waitingForYou }.count,
+                needsYouSince: workspace.tabs.compactMap { wantsYouSince($0.id) }.max(),
                 isActive: workspace.name == view.workspace,
                 tabRows: workspace.tabs.map { tab in
                     SessionSnapshot.SidebarTab(
@@ -2262,9 +2274,10 @@ final class Session {
                         },
                         claudeMode: claudeModes[tab.id],
                         claudeActivity: shownActivity(tab.id),
-                        wantsYouSince: waitingSince[tab.id],
+                        wantsYouSince: wantsYouSince(tab.id),
                         account: aiAccount(of: tab),
                         offersAccounts: aiHelperPresent,
+                        said: tab.said?.line,
                         asleep: isAsleep(tab),
                         general: general.contains(tab.id),
                         canSleep: aiProgram(of: tab) == "claude",
@@ -2292,11 +2305,12 @@ final class Session {
                 isElsewhere: views.contains { $0.key != window && $0.value.tab == tab.id },
                 claudeMode: claudeModes[tab.id],
                 claudeActivity: shownActivity(tab.id),
-                wantsYouSince: waitingSince[tab.id],
+                wantsYouSince: wantsYouSince(tab.id),
                 command: aiProgram(of: tab),
                 account: aiAccount(of: tab),
                 offersAccounts: aiHelperPresent,
                 runningAccount: aiRunning(of: tab),
+                said: tab.said?.line,
                 asleep: isAsleep(tab)
             )
         }

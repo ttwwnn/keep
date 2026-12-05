@@ -1304,6 +1304,8 @@ final class TabCellView: NSView {
             ofSize: Self.titleFontSize, weight: item.isActive ? .semibold : .regular)
         label.font = font
         label.setAccessibilityIdentifier("strip-title-\(item.id)")
+        // What the tab said about itself (`keep estado`): the colour says the level, this says what.
+        toolTip = item.said
         let editFont = NSFont.systemFont(ofSize: Self.titleFontSize, weight: .medium)
         if editor.font != editFont {
             editor.font = editFont

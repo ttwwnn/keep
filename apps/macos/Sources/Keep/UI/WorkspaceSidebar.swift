@@ -710,6 +710,16 @@ struct WorkspaceSidebar: View {
                     // name is the word that tells you what the tab is.
                     .layoutPriority(-1)
                     .onHover { inside in notePointer(inside, onNameOf: .tab(tab.id)) }
+                // What the tab said about itself (`keep estado`), after its title and before it.
+                if let said = tab.said {
+                    Text(said)
+                        .font(.system(size: 11 * textZoom))
+                        .foregroundStyle(onBadge ? RestingInk(Palette.attentionInk.opacity(0.62)) : Palette.inkFaint)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-2)
+                        .accessibilityIdentifier("sidebar-said-\(tab.id)")
+                }
                 // The program — "— bash" —, or for an AI only the number of
                 // the account it runs on, its place in the footer's list:
                 // "(IA·3)". Read, not watched (see `accountGlyph`): the
@@ -751,6 +761,7 @@ struct WorkspaceSidebar: View {
                 unseen: tab.claudeActivity == .doneUnseen))
         }
         .buttonStyle(.plain)
+        .help(tab.said ?? "")
         // The chevron that opens the menu of the tab's AI and account, where
         // its place in the label is, and over the row rather than in it for
         // the close button's reason. There on the chosen tab and under the

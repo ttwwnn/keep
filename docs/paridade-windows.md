@@ -747,3 +747,13 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
   `main.swift`; no Windows, 0.3.116, `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` no `setup` de
   `lib.rs`). docs/restauro.md, "Com a tela bloqueada ou a tampa fechada". A tampa fechada no Windows segue a opção de
   energia "Ao fechar a tampa". No Windows só compilado.
+- [~] CLI de controle (`keep ls --json`, `ver`, `enviar`, `esperar`, `estado`; README, "Controle pela linha de
+  comando"): o CLI e o daemon são o núcleo, os mesmos nos dois sistemas. O app do Windows lê o estado de cada aba
+  pelo `List4` (`daemon.rs`), pinta a aba como a vez de uma IA (`saidActivity` em `claude.ts`, aplicado em
+  `tabActivity` de `store.ts`, testado no vitest) e mostra o texto ao lado do título na barra lateral (`tab-said`) e na
+  dica da aba. Compilado e no vitest; não visto no app do Windows. Fica de fora no Windows: o `keep estado` pela
+  sequência no terminal (OSC 7501), o caminho de quem não alcança o daemon. Lá o `keep estado` chega pelo pipe; a IA
+  presa a uma pasta roda com token restrito (`confinar_win.rs`), que provavelmente não abre o pipe (não conferido), e
+  nesse caso o estado dela não chega. A sequência não foi feita lá porque o ConPTY só repassa uma OSC desconhecida
+  conforme a versão dele, e não há um Windows para conferir; por isso o teste dela
+  (`a_program_says_its_state_and_its_exit_through_the_terminal` em `crates/keepd/tests/state.rs`) é só do unix.

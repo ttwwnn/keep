@@ -157,6 +157,9 @@ const tab = (id: number, splitOf = 0, splitDir = 0): TabInfo => ({
   lastActive: 0,
   command: "",
   shellPid: 0,
+  state: 0,
+  stateText: "",
+  stateSince: 0,
 });
 
 describe("splits", () => {

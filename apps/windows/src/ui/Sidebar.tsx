@@ -37,6 +37,7 @@ import {
   tabActivity,
   tabBusy,
   tabLabel,
+  tabSaid,
   tabMode,
   tabsByWorkspace,
   toggleFolded,
@@ -85,6 +86,8 @@ function TabRow(props: { workspace: string; tab: RootTab; tabs: RootTab[]; index
   const offered = carry !== null && carry.into === workspace && carry.before === tab.root.id;
   const shown = mine ? carry.slid[index] : 0;
   const where = homeRelative(tab.root.cwd, info.value?.home ?? "");
+  // What the tab said about itself (`keep estado`), after its title, and in its tooltip.
+  const said = tabSaid(tab);
   // An AI says only the number of the account it runs on, its place in the
   // footer's list — "(IA·3)" —, and follows that list's order; any other
   // program says its name — "— pwsh" —, unless the title already is it.
@@ -104,7 +107,7 @@ function TabRow(props: { workspace: string; tab: RootTab; tabs: RootTab[]; index
       ref={badge as never}
       class={`tab-row ${selected ? "selected" : ""} ${look.wantsYou ? "wants" : ""} ${carried ? "carried" : ""} ${offered ? "offered" : ""} ${offersSleep ? "has-zzz" : ""} ${look.unseen ? "unseen" : ""}`}
       style={look.wantsYou || look.unseen || shown ? { background: look.wantsYou ? look.fill : look.unseen ? LIME_GREEN : undefined, transform: shown ? `translateY(${shown}px)` : undefined } : undefined}
-      title={where || undefined}
+      title={[said, where].filter(Boolean).join("\n") || undefined}
       data-row={tabKey(workspace, tab.root.id)}
       onPointerDown={(e) => startSidebarTabDrag(e, workspace, tabs, index)}
       onClick={(e) => {
@@ -161,6 +164,7 @@ function TabRow(props: { workspace: string; tab: RootTab; tabs: RootTab[]; index
             {look.label}
           </span>
           {tab.panes.length > 1 && <PaneMark />}
+          {said && <span class="tab-said">{said}</span>}
           {suffix}
           <AccountChevron workspace={workspace} tab={tab} label={look.label} />
           {elsewhere && <WindowMark />}
