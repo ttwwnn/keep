@@ -249,6 +249,10 @@ quando a conexão acaba.
 
 ## Fora destas fatias
 
+- **Tailscale embutido e pareamento por código:** embutir não é viável hoje (`docs/tailscale.md`); o Keep usa o
+  Tailscale do sistema, pelo sshd no endereço da tailnet ou pelo Tailscale SSH, sem mudança. O pareamento
+  (`keep host parear` e `keep host adicionar`) tem o desenho no mesmo documento e chega com o app do Android, que
+  usa o mesmo código.
 - **Guarda do TERM para o `ssh` comum** (a do Rex: um `Include` no `~/.ssh/config` com `SetEnv TERM=xterm-256color`
   para os hosts sem a descrição): as abas do Keep só se dizem `xterm-ghostty` quando a descrição está instalada neste
   computador (neste Mac, hoje, dizem `xterm-256color`, e o `ssh` comum já leva esse), e a guarda pede mexer no
