@@ -178,7 +178,8 @@ desenho completo está em [`docs/ia.md`](docs/ia.md).
 
 ## Linux
 
-O daemon e o cliente rodam no Linux (`tools/build-linux.sh` compila a partir de um Mac).
+O daemon e o cliente rodam no Linux e no FreeBSD 14 (`tools/build-linux.sh` e `tools/build-freebsd.sh` compilam a
+partir de um Mac).
 Lá o cliente `keep` é o produto, como o tmux:
 
 ```sh
@@ -192,13 +193,14 @@ Dentro de um workspace, `Ctrl+\` desanexa e deixa tudo rodando.
 
 ## Outro computador, por SSH (cliente no macOS e no Linux, apps no Mac e no Windows)
 
-O `keep` anexa ao Keep de um servidor Linux ou de um Mac mini por um túnel sobre o `ssh`: nenhuma porta nova,
+O `keep` anexa ao Keep de um servidor Linux, FreeBSD ou Windows, ou de um Mac mini, por um túnel sobre o `ssh`: nenhuma porta nova,
 nenhum login além do SSH, e o daemon de lá só atende o próprio usuário. O desenho, a segurança e as próximas fatias
 (reconexão, hosts nomeados, `cp`, `encaminhar`, `abrir`, os apps) estão em [`docs/remoto.md`](docs/remoto.md).
 
 ```sh
 keep host add srv ana@srv.exemplo.com   # um nome para o host (ou use user@host, ou um Host do ~/.ssh/config)
 keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, sem root (Linux: --de dist/linux-<arch>)
+keep host add win ana@pc --windows      # um servidor Windows (OpenSSH; guia em docs/remoto.md)
 keep srv:projeto                        # anexar a "projeto" em srv; a conexão que cai é refeita sozinha
 keep srv:                               # escolher entre os workspaces de srv
 keep ls --host srv [--json]             # a lista de srv; o resto do controle também aceita --host

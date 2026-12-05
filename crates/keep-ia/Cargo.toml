@@ -27,6 +27,15 @@ ureq = { version = "3", default-features = false, features = ["native-tls", "jso
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Linux and FreeBSD: the native-tls of ureq and lettre is OpenSSL there. A build made on a Mac for them has none of
+# the target's to link, and turns on `openssl-vendido`, which compiles it from source (tools/build-freebsd.sh,
+# tools/build-linux.sh); a build made there links the system's.
+[target.'cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))'.dependencies]
+openssl = { version = "0.10", optional = true }
+
+[features]
+openssl-vendido = ["dep:openssl", "openssl/vendored"]
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Wdk_Foundation",

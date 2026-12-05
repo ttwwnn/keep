@@ -34,7 +34,8 @@ for ARCH in $ARCHES; do
     TARGET="$ARCH-unknown-linux-gnu"
     rustup target list --installed | grep -q "$TARGET" || rustup target add "$TARGET"
     echo "==> building keep + keepd for $TARGET"
-    cargo zigbuild --release --target "$TARGET" -p keep -p keepd
+    # OpenSSL, the TLS of keep-ia on Linux, compiled from source: a Mac has none of the target's to link.
+    cargo zigbuild --release --target "$TARGET" -p keep -p keepd --features keep-ia/openssl-vendido
     DIST="dist/linux-$ARCH"
     mkdir -p "$DIST"
     cp "target/$TARGET/release/keep" "target/$TARGET/release/keepd" "$DIST/"

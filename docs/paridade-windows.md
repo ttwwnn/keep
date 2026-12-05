@@ -1080,3 +1080,24 @@ de senhas da IA (Chaveiro no Mac, Gerenciador de Credenciais no Windows).
   um Windows de verdade.
 - [ ] Cliente Linux: não guarda senhas (`keep ia senha` só existe no macOS e no Windows), então lá um servidor que só
   entra com senha segue pedindo-a no terminal.
+
+## Servidor FreeBSD e servidor Windows (0.3.143)
+
+Rede e servidores, segunda fatia: o servidor em mais sistemas (`docs/remoto.md`, "Servidor FreeBSD" e "Servidor
+Windows"). Os dois apps e os dois clientes falam com esses servidores pelo mesmo `keep`, então a paridade é a do núcleo.
+
+- [~] Servidor FreeBSD 14 (x86_64 e aarch64): `tools/build-freebsd.sh` compila o `keep` e o `keepd` a partir de um Mac
+  (Zig 0.16 como compilador de C e linker); o keepd lê a pasta e o nome do programa de cada aba pelo `sysctl`
+  (`tab.rs`), e `keep host instalar` reconhece o `uname -sm` de lá e diz qual `dist/` passar. Compilado e conferido
+  como executável do FreeBSD (`file`); não rodado num FreeBSD de verdade.
+- [~] Servidor Windows: o `keep ponte` agora existe no Windows (o pipe nomeado do keepd no lugar do socket), e um host
+  `keep host add … --windows` recebe a linha para o shell do OpenSSH de lá (`.local\bin\keep.exe ponte --subir`, sem
+  `sh` e sem aspas; palavras que o `cmd` ou o PowerShell leriam a seu modo são recusadas antes de conectar).
+  `cargo check` do `keep` para Windows feito no Mac; a linha provada pelo `tests/remoto.rs` com o ssh de teste. Não
+  visto num Windows de verdade: se o OpenSSH de lá começa a sessão na pasta do usuário, se o PowerShell lê
+  `.local\bin\keep.exe` como caminho, se a ponte passa bytes sem mudança pelo canal e se o keepd sai do Job da
+  sessão (`CREATE_BREAKAWAY_FROM_JOB`) para seguir depois da conexão.
+- [ ] `keep host instalar` e `keep cp` com um servidor Windows: os dois mandam `sh` e `tar` para lá; recusam e dizem
+  o que fazer (copiar a pasta `bin`; `scp` ou `sftp`).
+- [ ] O cliente `keep` do Windows anexando a um servidor (qualquer um): segue como na seção do remoto acima, sem par de
+  sockets nem `ControlMaster`.
