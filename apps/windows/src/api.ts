@@ -5,6 +5,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { GlassBlur } from "./glass";
+import type { HostPasswordAsk } from "./passwords";
 import { withoutQuick, withoutQuickHits } from "./quickWorkspace";
 
 export interface TabInfo {
@@ -256,6 +257,10 @@ export const iaSavePassword = (name: string, editing: string | null, password: s
  * standard input, never in `args`. */
 export const iaSaveEmail = (account: Record<string, unknown>, editing: string | null) =>
   invoke<CoreAnswer>("ia_save_email", { account, editing });
+/** Link the kept password `name` to the named host `host` (`keep host senha`), which is asked again at once. */
+export const linkHostPassword = (host: string, name: string) => invoke<CoreAnswer>("link_host_password", { host, name });
+/** The named hosts whose server takes only a password, to ask the person for it (docs/remoto.md), each handed once. */
+export const hostPasswordAsks = () => invoke<HostPasswordAsk[]>("host_password_asks");
 /** The login files as they stand: a change is a login made or an order rewritten. */
 export const iaSignature = () => invoke<string>("ia_signature");
 /** Send listed worktrees to the Recycle Bin, once these processes are gone; what did not go. */

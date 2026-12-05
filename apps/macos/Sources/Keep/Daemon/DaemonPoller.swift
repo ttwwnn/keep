@@ -39,6 +39,8 @@ final class DaemonPoller {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight = false
+                // A host that takes only a password the Keep has none for: asked of the person (docs/remoto.md).
+                self.session.askHostPassword(Daemon.takePasswordAsk())
                 if let listing {
                     Self.lastAnswer = Date()
                     self.session.reconcile(listing, asOf: generation)

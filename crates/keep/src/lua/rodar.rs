@@ -179,7 +179,7 @@ fn vigia_hosts() -> Arc<Mutex<Option<BTreeMap<String, bool>>>> {
     std::thread::spawn(move || {
         loop {
             let agora: BTreeMap<String, bool> =
-                crate::remoto::hosts().into_iter().map(|(nome, _)| (nome.clone(), responde(&nome))).collect();
+                crate::remoto::hosts().into_iter().map(|h| (h.nome.clone(), responde(&h.nome))).collect();
             *guarda.lock().unwrap_or_else(|e| e.into_inner()) = Some(agora);
             std::thread::sleep(VOLTA_DOS_HOSTS);
         }

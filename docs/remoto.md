@@ -51,8 +51,9 @@ keep srv:projeto ── par de sockets ── ssh ══ conexão compartilhada 
   todo anexo com a tela inteira, e o cliente a pinta como pinta um ressincronismo: a tela volta como está lá.
 - As teclas digitadas durante a queda não vão a lugar nenhum: mandadas depois, fariam o que ninguém quer mais. O
   `Ctrl+\` desanexa a qualquer momento, também durante a queda.
-- As tentativas não pedem senha (`BatchMode`) nem escrevem na tela: com chave ou agente, a volta é sozinha; com
-  senha, a linha de queda fica até o `Ctrl+\`, e `keep srv:projeto` reconecta pedindo a senha.
+- As tentativas não pedem senha a ninguém nem escrevem na tela: com chave, agente ou uma senha do Keep ligada ao
+  host (`keep host senha`, abaixo), a volta é sozinha; com outra senha, a linha de queda fica até o `Ctrl+\`, e
+  `keep srv:projeto` reconecta pedindo a senha.
 - Uma aba que acabou enquanto a conexão estava fora volta como erro ("no tab N"), e o cliente sai.
 - O lado de lá da conexão velha só sai quando o sshd nota a queda; até lá ele conta como mais um espectador da aba,
   com o tamanho que tinha. `ClientAliveInterval` no `sshd_config` do servidor encurta isso.
@@ -135,10 +136,12 @@ keep abrir https://… | keep abrir a.pdf      # numa aba de lá: abre no Mac qu
 - Para os apps, um host é mais um keepd: `keep host servir <nome>` atende o keepd do host num endereço local (no Mac e
   no Linux, `/tmp/keep-ssh-<uid>/host-<nome>.sock`, 0600, conferindo o usuário de cada conexão; no Windows, um pipe
   do usuário), e cada pergunta do app sobre `host:workspace` vai para lá com o nome `workspace`. O app sobe o `keep
-  host servir` quando precisa; ele sai sozinho depois de 10 minutos sem conexão. Sem senha (`BatchMode`): o host
-  precisa entrar por chave ou agente.
+  host servir` quando precisa; ele sai sozinho depois de 10 minutos sem conexão. Ninguém responde ao `ssh` dele: o
+  host entra por chave, agente ou uma senha do Keep ligada a ele (a seção seguinte).
 - O app pergunta a cada host em segundo plano, a cada volta da consulta, e a lista que ele usa leva o último retrato
-  de cada um: uma mudança feita aqui, que relista na hora, não tira da janela as abas de lá.
+  de cada um: uma mudança feita aqui, que relista na hora, não tira da janela as abas de lá. Um host que não responde
+  é perguntado de novo depois de 5 s, 10 s, 20 s… até um minuto; um que não consegue entrar (a senha, a chave do
+  host), a cada dez minutos, porque cada tentativa seria um login falho lá.
 - Enquanto um host não responde, as abas dele dizem `sem conexão com <host>` no estado da aba (a cor e o texto de uma
   aba esperando alguém, ao lado do título e na dica), e as ações sobre elas falham na hora em vez de esperar a rede.
   Quando ele volta, o estado de lá volta.
@@ -147,6 +150,37 @@ keep abrir https://… | keep abrir a.pdf      # numa aba de lá: abre no Mac qu
   anexo vai pelo `keep host servir`, sem reconexão: a aba que cai fecha, e o seletor a abre de novo.
 - As abas de lá não carregam processos daqui (o pid do shell vai zerado), e a Lixeira das worktrees não olha para
   elas. O ⇧⌘T reabre a última aba fechada no computador dela; a busca em tudo é só deste computador.
+
+### Servidor que só entra com senha
+
+- `keep host senha <nome> <senha do Keep>` liga ao host uma das senhas que o Keep guarda (o botão Senha, a chave no
+  topo da janela, ou `keep ia senha guardar`); `--nenhuma` desliga. O `hosts.json` guarda só o nome dela.
+- Quando não há ninguém para responder (os apps, `keep host servir`, a reconexão, `keep host testar`), o `ssh` pede a
+  senha ao próprio `keep` (`SSH_ASKPASS` com `SSH_ASKPASS_REQUIRE=force`, OpenSSH 8.4 ou mais novo), que a lê do
+  Chaveiro (no Windows, do Gerenciador de Credenciais) e a escreve no cano que o `ssh` lê: nunca na linha de comando
+  nem num log. O ambiente do `ssh` leva o nome dela, não o valor.
+- O `keep` só responde à pergunta da senha deste host, como o `ssh` a faz (`user@host's password:`, ou `(user@host)
+  Password:` no keyboard-interactive), com o usuário e o host que `ssh -G` dá ao destino. A senha de um `ProxyJump` no
+  caminho, a frase de uma chave, um código de verificação, uma senha nova e a chave de um host que o `ssh` não conhece
+  ficam sem resposta: a chave do host precisa ser aceita antes, num `ssh` da pessoa.
+- Uma tentativa por conexão (`NumberOfPasswordPrompts=1`) e duas por senha: recusada duas vezes, o `ssh` volta a não
+  perguntar (`BatchMode`) até a senha ser ligada de novo, ou guardada de novo noutro minuto. Cada tentativa errada é
+  um login falho lá, e servidores fecham a porta a um endereço que insiste (o fail2ban; o `PerSourcePenalties` do
+  próprio OpenSSH, ligado desde o 9.8, depois de uns três). Um askpass que só recusasse não bastaria: o login falha lá
+  do mesmo jeito (o OpenSSH 10 o registra como `Failed none`).
+- `keep host testar <nome> [--json]` diz se o Keep de lá responde e, se não, por quê: `senha` (o servidor só entra com
+  senha e não há uma ligada, ou a ligada não entrou), `chave-do-host`, `sem-keep` ou `sem-conexao`.
+- Nos apps: quando um host deixa de responder, o app pergunta o porquê ao `keep host testar`; se é a senha, abre a
+  folha de senhas (no Windows, o cartão) dizendo de que servidor é, com o nome do host (ou o da senha recusada) no
+  campo e o teclado na senha. Guardada, ela é ligada ao host, que é perguntado de novo na hora. Um Cancelar vale até o
+  app abrir de novo.
+- A senha ligada a um host é uma das senhas da IA: as abas também a veem pelo nome e podem usá-la (`keep ia senha
+  usar`). Uma senha que a IA não deve ter não se guarda no Keep.
+- Provado com o OpenSSH 10.3 deste Mac: contra um sshd do teste sem PAM, que recusa toda senha
+  (`tools/remoto-test.sh`: o `ssh` pede ao `keep` e manda a senha uma vez; recusada duas vezes, não manda mais, e o
+  sshd não fecha a porta), e contra um servidor SSH de rascunho que aceita a senha (o `keep host testar` entra, e o
+  `keep host servir` lista e cria lá). Não provado: um servidor real com PAM, o `ssh.exe` do Windows com o
+  `SSH_ASKPASS`, e um cliente Linux, que não guarda senhas (`keep ia senha` só existe no macOS e no Windows).
 
 ### Instalar no servidor (sem root)
 
@@ -176,6 +210,8 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
    encaminhado antes.
 4. **Os apps** (0.3.128): o seletor (⌘P) e a barra lateral listam os workspaces dos hosts nomeados com o selo de um
    servidor, e a aba de um host fora do ar diz `sem conexão com <host>`; `keep host servir`.
+5. **Servidor que só entra com senha** (0.3.142): `keep host senha` e `keep host testar`, o `keep` como askpass do
+   `ssh`, a folha de senhas aberta pelo servidor nos apps, e a espera crescente entre as perguntas a um host fora.
 
 ## Fora destas fatias
 

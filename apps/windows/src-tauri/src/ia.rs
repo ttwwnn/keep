@@ -197,6 +197,21 @@ pub fn save_email(resources: Option<&Path>, daemon: &Path, account: &Value, edit
     run(resources, daemon, &args, Duration::from_secs(20), Some(&input))
 }
 
+/// Why a named host stopped answering (`keep host testar`, docs/remoto.md), for daemon.rs: the core's `erro`, and the
+/// password of the Keep's linked to the host, when one is.
+pub fn host_reason(host: &str) -> Option<(String, Option<String>)> {
+    let args = ["host", "testar", host, "--json"].map(String::from);
+    let answer = run(None, &crate::daemon::address(), &args, Duration::from_secs(45), None).ok()?;
+    let erro = answer.get("erro")?.as_str()?.to_string();
+    Some((erro, answer.get("senha").and_then(Value::as_str).map(str::to_string)))
+}
+
+/// Link the Keep's password `name` to `host` (`keep host senha`): ssh signs in to it with that one from then on.
+pub fn link_host_password(resources: Option<&Path>, daemon: &Path, host: &str, name: &str) -> Result<Value, String> {
+    let args = ["host", "senha", host, name, "--json"].map(String::from);
+    run(resources, daemon, &args, Duration::from_secs(10), None)
+}
+
 /// Run the core with `args` for at most `within`, with `input` on its standard input (then closed), or none.
 fn run(
     resources: Option<&Path>,
