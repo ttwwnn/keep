@@ -43,7 +43,7 @@ import { nameToKeep } from "./ia";
 import { sameDaemon } from "./names";
 import { noTabNumbers, remapTabNumbers, type Restored, type TabNumbers } from "./restauro";
 import { chooseClaudeEffort, chooseClaudeModel, chooseCodex, type PickerIO } from "./pickers";
-import { baseName, isPathTitle, rootTabs, type RootTab } from "./layout";
+import { baseName, isPathTitle, leaves, minimizeTarget, rootTabs, type RootTab } from "./layout";
 import { noteVisit } from "./recent";
 import { defaultState, tabKey, type GuiState } from "./state";
 import { refile } from "./hibernation";
@@ -1293,6 +1293,56 @@ export async function closePane(workspace: string, pane: number): Promise<boolea
   await refresh();
   trashWhenEnded(ending, worktrees);
   return true;
+}
+
+// ------------------------------------------------------------------ floating panes
+
+const NO_FLOAT: api.Float = { mode: api.FLOAT_NONE, x: 0, y: 0, w: 0, h: 0 };
+
+/** Ctrl+Alt+Enter: the pane in front taken out of the split to float over its tab, or a floating one put back where
+ * it was. The pane that is the whole of a split does not float: something has to be under what floats. */
+export async function toggleFloat(pane = activePane.value?.id): Promise<void> {
+  const ws = activeWorkspace.value;
+  const tab = activeTab.value;
+  const info = tab?.panes.find((p) => p.id === pane);
+  if (!ws || !tab || !info) return;
+  const now = info.float ?? NO_FLOAT;
+  const floats = now.mode !== api.FLOAT_NONE;
+  if (!floats && leaves(tab.tree).length <= 1) return;
+  await placeFloat(ws, tab.root.id, info.id, { ...now, mode: floats ? api.FLOAT_NONE : api.FLOAT_SHOWN }, info.id);
+}
+
+/** Ctrl+Shift+Alt+M: the floating pane put away as a capsule at the tab's foot, or the one put away shown again
+ * (`minimizeTarget`). Put away, the keyboard goes back to the split; shown again, to the pane. */
+export async function toggleMinimizeFloat(): Promise<void> {
+  const ws = activeWorkspace.value;
+  const tab = activeTab.value;
+  if (!ws || !tab) return;
+  const focused = activePane.value?.id ?? tab.root.id;
+  const target = minimizeTarget(tab, focused);
+  const info = tab.panes.find((p) => p.id === target);
+  if (target === null || !info?.float) return;
+  const putAway = info.float.mode !== api.FLOAT_MINIMIZED;
+  const next = putAway ? (target === focused ? leaves(tab.tree)[0] : focused) : target;
+  await placeFloat(ws, tab.root.id, target, { ...info.float, mode: putAway ? api.FLOAT_MINIMIZED : api.FLOAT_SHOWN }, next);
+}
+
+/** A pane's new float, as the daemon keeps it — moved, sized, put away, shown or put back — and the keyboard to
+ * `focus` after. A daemon from before floating panes is said so in words; its refusal leaves things as they were. */
+export async function placeFloat(workspace: string, root: number, pane: number, float: api.Float, focus: number | null): Promise<void> {
+  try {
+    if (!(await api.setFloat(workspace, pane, float))) {
+      say("O painel flutuante precisa do keepd novo, que começa a valer quando o Windows reiniciar.");
+      return;
+    }
+  } catch {
+    return;
+  }
+  await refresh();
+  if (focus !== null) {
+    focusPane(workspace, root, focus);
+    requestAnimationFrame(() => focusActive());
+  }
 }
 
 // ------------------------------------------------------------------ closed tabs held for Ctrl+Shift+Alt+T

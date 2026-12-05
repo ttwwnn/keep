@@ -28,6 +28,9 @@ protocol SessionRendering: AnyObject {
     func askPassword(kept: [AIHelper.KeptPassword], note: String?, then: @escaping (PasswordAnswer) -> Void)
     /// ⇧⌘T with no closed tab left to bring back.
     func nothingToReopen()
+    /// A key asked for something there is nothing to do it on — ⌥⌘↩ on the one pane of a split, ⌥⌘M with nothing
+    /// floating: a beep, from the window.
+    func refuse()
 }
 
 /// What the passwords sheet asks for.
@@ -792,6 +795,36 @@ final class Session {
                 renderer(window)?.present(error: error.localizedDescription)
             }
 
+        case .toggleFloat(let requested):
+            guard let tab = shownTab(in: window) else { return }
+            let focused = focusedPane(of: tab, in: window)
+            let pane = requested.flatMap { tab.owns(pane: $0) ? $0 : nil } ?? focused
+            let now = tab.floats[pane] ?? PaneFloat()
+            Trace.log("float", "toggle \(tab.id)/\(pane) (focused \(focused)): \(now.mode)")
+            // Something stays in the split: a pane that is the whole of it does not float.
+            guard now.floats || tab.layout.split.count > 1 else {
+                renderer(window)?.refuse()
+                return
+            }
+            setFloat(now.with(now.floats ? .none : .shown), of: pane, in: tab, focusing: pane, for: window)
+
+        case .toggleMinimizeFloat:
+            guard let tab = shownTab(in: window) else { return }
+            let layout = tab.layout
+            let focused = focusedPane(of: tab, in: window)
+            guard let pane = layout.minimizeTarget(focused: focused), let now = tab.floats[pane] else {
+                renderer(window)?.refuse()
+                return
+            }
+            let putAway = now.mode != .minimized
+            // Put away, the keyboard goes back to the split; shown again, it goes to the pane.
+            let next = putAway ? (pane == focused ? layout.root : focused) : pane
+            setFloat(now.with(putAway ? .minimized : .shown), of: pane, in: tab, focusing: next, for: window)
+
+        case .placeFloat(let id, let pane, let float):
+            guard views[window]?.tab == id, let tab = shownTab(in: window), tab.owns(pane: pane) else { return }
+            setFloat(float, of: pane, in: tab, focusing: float.mode == .minimized ? nil : pane, for: window)
+
         case .focusPane(let tab, let pane):
             // Only the tab on screen can report focus. A hidden tab's surface
             // taking the responder is AppKit tidying up, not the person
@@ -799,7 +832,11 @@ final class Session {
             // another tab, which is where the new pane would then appear.
             guard views[window]?.tab == tab, let entity = shownTab(in: window),
                   entity.owns(pane: pane)
-            else { return }
+            else {
+                Trace.log("focus", "pane \(tab)/\(pane) not taken")
+                return
+            }
+            Trace.log("focus", "pane \(tab)/\(pane)")
             views[window]?.focusedPane[tab] = pane
             entity.noteFocus(pane: pane)
             publish()
@@ -1773,6 +1810,32 @@ final class Session {
             .currentDirectory(workspace: workspace, tab: pane) ?? ""
     }
 
+    /// Float a pane, put it away, move it or put it back, as the daemon keeps it, and the keyboard to `next`. A
+    /// daemon from before floating panes is said so in words; its refusal — the last pane of a split — is a beep.
+    private func setFloat(
+        _ float: PaneFloat, of pane: UInt32, in tab: TabEntity, focusing next: UInt32?, for window: WindowID
+    ) {
+        do {
+            guard try Daemon.setFloat(float, of: pane, in: tab.id.workspace) else {
+                renderer(window)?.present(
+                    problem: "O painel flutuante precisa do keepd novo",
+                    detail: "O keepd que está rodando é de antes dele; o novo começa a valer no próximo reinício do Mac.")
+                return
+            }
+        } catch {
+            Trace.log("float", "\(tab.id)/\(pane): \(error.localizedDescription)")
+            renderer(window)?.refuse()
+            return
+        }
+        refreshFromDaemon()
+        if let next, let tab = shownTab(in: window), tab.owns(pane: next) {
+            tab.noteFocus(pane: next)
+            views[window]?.focusedPane[tab.id] = next
+        }
+        publish()
+        renderer(window)?.focusActiveTerminal()
+    }
+
     /// The moves that let a pane leave without taking anything with it.
     ///
     /// Panes record what they were split from, so the ones hanging off the
@@ -2522,6 +2585,8 @@ final class Session {
                 title: displayTitle(of: tab),
                 panes: tab.panes,
                 focusedPane: focusedPane(of: tab, in: window),
+                floats: tab.floats,
+                floatTitles: tab.floatTitles,
                 status: claudeStatuses[tab.id]
             )
         }

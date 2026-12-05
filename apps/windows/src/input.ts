@@ -29,6 +29,8 @@ import {
   startRename,
   stepTab,
   stepWorkspace,
+  toggleFloat,
+  toggleMinimizeFloat,
   toggleSidebar,
   terminals,
   workspaces,
@@ -41,6 +43,7 @@ import { ARROW_LEFT, ARROW_RIGHT, arrowStep, keysToCut, markSpan, promptBoxRows,
 import { dropText, lightPane, paneAt, shellKind } from "./drop";
 import { kittyKey, watchLayout } from "./kittyKeys";
 import { openNewWindow } from "./windowSync";
+import { copyModeKey, inCopyMode, toggleCopyMode } from "./copyModeView";
 
 export function perform(action: Action): void {
   switch (action.kind) {
@@ -129,6 +132,17 @@ export function perform(action: Action): void {
     case "resizePane":
       resizeBeside(action.direction);
       break;
+    case "toggleFloat":
+      void toggleFloat();
+      break;
+    case "minimizeFloat":
+      void toggleMinimizeFloat();
+      break;
+    case "copyMode": {
+      const view = activeView();
+      if (view) toggleCopyMode(view);
+      break;
+    }
     case "rename": {
       const ws = activeWorkspace.value;
       const tab = activeTab.value;
@@ -171,6 +185,13 @@ function chordOf(event: KeyboardEvent): Action | null {
  */
 export function terminalKey(view: TermView, event: KeyboardEvent): boolean {
   const mac = isMac.value;
+  // In copy mode the keys move its cursor and never reach the program: plain keys and Ctrl with a letter (Ctrl+V, a
+  // block; Ctrl+F, a page) are the mode's; the window keeps its other chords (Ctrl+Shift+Alt+C leaves the mode).
+  if (inCopyMode(view)) {
+    const letter = event.ctrlKey && !event.shiftKey && !event.altKey && /^Key[A-Z]$/.test(event.code);
+    if (!event.metaKey && (!event.ctrlKey || letter || !chordOf(event))) copyModeKey(view, event);
+    return false;
+  }
   if (chordOf(event)) return false;
   const shiftSide =
     (event.key === "ArrowLeft" || event.key === "ArrowRight") && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;

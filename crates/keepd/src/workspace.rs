@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
+use keep_proto::{FLOAT_NONE, Float};
 use portable_pty::{CommandBuilder, ExitStatus};
 
 use crate::Tab;
@@ -22,6 +23,9 @@ struct Entry {
     /// Kept here, not in the app: the layout must survive every client.
     split_of: u32,
     split_dir: u8,
+    /// Whether it floats over its tab instead, and where. Its place above
+    /// stays: putting it back in the split is putting it there.
+    float: Float,
 }
 
 /// A snapshot of one tab and its place in the layout.
@@ -29,15 +33,20 @@ pub struct TabRef {
     pub id: u32,
     pub split_of: u32,
     pub split_dir: u8,
+    pub float: Float,
     pub tab: Arc<Tab>,
 }
+
+/// A tab and its panes on their way to another workspace (`take_tree`):
+/// (id, tab, split_of, split_dir, float), the root first.
+pub type Tree = Vec<(u32, Arc<Tab>, u32, u8, Float)>;
 
 /// Tabs closed so that they can come back (`Registry::close_later`): the
 /// entries as they stood, where in the order each stood, and what the close
 /// did to the panes that stayed — so that taking it back undoes exactly that.
 pub(crate) struct Aside {
-    /// (id, tab, split_of, split_dir, index in the order), in order.
-    entries: Vec<(u32, Arc<Tab>, u32, u8, usize)>,
+    /// (id, tab, split_of, split_dir, index in the order, float), in order.
+    entries: Vec<(u32, Arc<Tab>, u32, u8, usize, Float)>,
     /// The panes the close handed to an heir: (id, before, after).
     rehomed: Vec<(u32, (u32, u8), (u32, u8))>,
 }
@@ -155,6 +164,35 @@ fn rehome(tabs: &mut [Entry], departed: &HashMap<u32, (u32, u8)>) {
             inherit(tabs, id, heir, own_dir);
         } else if let Some(heir) = inherit(tabs, id, 0, 0) {
             promoted.insert(top, heir);
+        }
+    }
+}
+
+/// The tab a pane belongs to: up its chain of parents to the one that hangs
+/// off nothing still here.
+fn root_of(tabs: &[Entry], id: u32) -> u32 {
+    let mut current = id;
+    // Ids only ever point backwards, but a record is not trusted to be well
+    // formed: never more hops than there are tabs.
+    for _ in 0..=tabs.len() {
+        match tabs.iter().find(|e| e.id == current) {
+            Some(e) if e.split_of != 0 && tabs.iter().any(|o| o.id == e.split_of) => current = e.split_of,
+            _ => break,
+        }
+    }
+    current
+}
+
+/// Something has to be under what floats. A tab whose every pane floats —
+/// the panes left in its split closed, moved away or ended at once — gets its
+/// root back into the split, and the rest float over it as before.
+fn ground(tabs: &mut [Entry]) {
+    let roots: Vec<u32> = tabs.iter().map(|e| root_of(tabs, e.id)).collect();
+    let mut grounded: std::collections::HashSet<u32> =
+        tabs.iter().zip(&roots).filter(|(e, _)| !e.float.floats()).map(|(_, r)| *r).collect();
+    for (entry, root) in tabs.iter_mut().zip(roots) {
+        if entry.id == root && grounded.insert(root) {
+            entry.float.mode = FLOAT_NONE;
         }
     }
 }
@@ -520,8 +558,27 @@ impl Workspace {
         if split_of != 0 && !guard.iter().any(|e| e.id == split_of) {
             return Err(anyhow!("no tab {split_of} to split"));
         }
-        guard.push(Entry { id, tab: Arc::clone(&tab), split_of, split_dir });
+        guard.push(Entry { id, tab: Arc::clone(&tab), split_of, split_dir, float: Float::default() });
         Ok((id, tab))
+    }
+
+    /// Float a pane over its tab, put it away as a capsule, move it, or put
+    /// it back in its split. The last pane of a tab left in the split cannot
+    /// float: something has to be under what floats.
+    pub fn set_float(&self, id: u32, float: Float) -> Result<()> {
+        let mut guard = self.tabs.lock().map_err(|_| anyhow!("workspace poisoned"))?;
+        let float = float.fitted();
+        let at = guard.iter().position(|e| e.id == id).ok_or_else(|| anyhow!("no tab {id}"))?;
+        if float.floats() {
+            let root = root_of(&guard, id);
+            let stays =
+                guard.iter().any(|e| e.id != id && !e.float.floats() && root_of(&guard, e.id) == root);
+            if !stays {
+                return Err(anyhow!("tab {id} is the last pane in its split: it cannot float"));
+            }
+        }
+        guard[at].float = float;
+        Ok(())
     }
 
     /// Take a tab and its whole pane tree out of this workspace.
@@ -530,7 +587,7 @@ impl Workspace {
     /// shells behind them — and it is the receiving workspace that renames
     /// them, because ids are per-workspace counters and only the receiver
     /// knows which numbers it has not used.
-    pub fn take_tree(&self, root: u32) -> Result<Vec<(u32, Arc<Tab>, u32, u8)>> {
+    pub fn take_tree(&self, root: u32) -> Result<Tree> {
         let mut guard = self.tabs.lock().map_err(|_| anyhow!("workspace poisoned"))?;
         if !guard.iter().any(|e| e.id == root) {
             return Err(anyhow!("no tab {root}"));
@@ -552,7 +609,7 @@ impl Workspace {
         let mut taken = Vec::new();
         guard.retain_mut(|e| {
             if member.contains(&e.id) {
-                taken.push((e.id, Arc::clone(&e.tab), e.split_of, e.split_dir));
+                taken.push((e.id, Arc::clone(&e.tab), e.split_of, e.split_dir, e.float));
                 false
             } else {
                 true
@@ -564,15 +621,15 @@ impl Workspace {
     /// Adopt a tree taken from another workspace. Every tab gets an id of this
     /// workspace's own, the pane links are rewritten to match, and the new
     /// root id comes back so the caller can say where the tab went.
-    pub fn adopt_tree(&self, tree: Vec<(u32, Arc<Tab>, u32, u8)>) -> Result<u32> {
+    pub fn adopt_tree(&self, tree: Tree) -> Result<u32> {
         let mut renamed: Vec<(u32, u32)> = Vec::new();
-        for (old, _, _, _) in &tree {
+        for (old, _, _, _, _) in &tree {
             renamed.push((*old, self.next_id.fetch_add(1, Ordering::Relaxed)));
         }
         let rename = |old: u32| renamed.iter().find(|(o, _)| *o == old).map(|(_, n)| *n);
         let root = renamed.first().map(|(_, n)| *n).ok_or_else(|| anyhow!("empty tree"))?;
         let mut guard = self.tabs.lock().map_err(|_| anyhow!("workspace poisoned"))?;
-        for (old, tab, split_of, split_dir) in tree {
+        for (old, tab, split_of, split_dir, float) in tree {
             guard.push(Entry {
                 id: rename(old).unwrap_or(root),
                 tab,
@@ -580,8 +637,10 @@ impl Workspace {
                 // stays 0. A pane's parent came along, renamed.
                 split_of: rename(split_of).unwrap_or(0),
                 split_dir,
+                float,
             });
         }
+        ground(&mut guard);
         Ok(root)
     }
 
@@ -616,6 +675,7 @@ impl Workspace {
                 // reconstructible from what this returns.
                 split_of: if live.contains(&e.split_of) { e.split_of } else { 0 },
                 split_dir: e.split_dir,
+                float: e.float,
                 tab: Arc::clone(&e.tab),
             })
             .collect()
@@ -676,6 +736,7 @@ impl Workspace {
         }
 
         settle(&mut guard);
+        ground(&mut guard);
         Ok(())
     }
 
@@ -685,6 +746,7 @@ impl Workspace {
             let pos = guard.iter().position(|e| e.id == id).ok_or_else(|| anyhow!("no tab {id}"))?;
             let closed = guard.remove(pos);
             rehome(&mut guard, &HashMap::from([(closed.id, (closed.split_of, closed.split_dir))]));
+            ground(&mut guard);
             closed.tab
         };
         tab.kill()
@@ -700,7 +762,7 @@ impl Workspace {
         let mut departed = HashMap::new();
         for (at, e) in guard.iter().enumerate() {
             if ids.contains(&e.id) {
-                entries.push((e.id, Arc::clone(&e.tab), e.split_of, e.split_dir, at));
+                entries.push((e.id, Arc::clone(&e.tab), e.split_of, e.split_dir, at, e.float));
                 departed.insert(e.id, (e.split_of, e.split_dir));
             }
         }
@@ -716,6 +778,7 @@ impl Workspace {
             .filter(|(e, (_, was))| (e.split_of, e.split_dir) != *was)
             .map(|(e, (id, was))| (id, was, (e.split_of, e.split_dir)))
             .collect();
+        ground(&mut guard);
         Ok(Aside { entries, rehomed })
     }
 
@@ -739,12 +802,12 @@ impl Workspace {
             self.next_id.fetch_max(top + 1, Ordering::Relaxed);
         }
         let mut back = Vec::new();
-        for (old, tab, split_of, split_dir, at) in aside.entries {
+        for (old, tab, split_of, split_dir, at, float) in aside.entries {
             let id = rename(old).unwrap_or(old);
             // Hung off one of its own, or off a tab still here; else on its own.
             let parent = rename(split_of).or_else(|| (split_of != 0 && taken(split_of, &guard)).then_some(split_of));
             let at = at.min(guard.len());
-            guard.insert(at, Entry { id, tab, split_of: parent.unwrap_or(0), split_dir });
+            guard.insert(at, Entry { id, tab, split_of: parent.unwrap_or(0), split_dir, float });
             back.push((id, parent.is_none_or(|p| !renamed.iter().any(|(_, n)| *n == p))));
         }
         if !renumbered {
@@ -755,6 +818,7 @@ impl Workspace {
             }
         }
         settle(&mut guard);
+        ground(&mut guard);
         // The root first: the one not hanging off another of the group.
         back.sort_by_key(|(_, root)| !*root);
         Ok(back.into_iter().map(|(id, _)| id).collect())
@@ -797,6 +861,7 @@ impl Workspace {
             // group: panes whose own shell exited must not take the panes
             // below them out of the arrangement.
             rehome(&mut guard, &departed);
+            ground(&mut guard);
         }
         // How each ended, read outside the lock: the terminal's end can come a
         // moment before the shell's own, and the log would say it still runs.

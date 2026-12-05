@@ -73,6 +73,8 @@ export function anchorPane(workspace: string, root: number, focused: number | un
 function boxesOnScreen(): Map<number, Box> {
   const boxes = new Map<number, Box>();
   for (const el of document.querySelectorAll<HTMLElement>(".tab-view.shown .pane[data-pane]")) {
+    // A pane put away is nowhere on screen to be beside.
+    if (el.closest(".floating-pane.away")) continue;
     const r = el.getBoundingClientRect();
     boxes.set(Number(el.dataset.pane), { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
   }

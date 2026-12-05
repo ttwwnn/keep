@@ -63,6 +63,11 @@ pub fn listar() -> Result<Retrato, String> {
 /// conexão, e o início, do processo — é por ele que `vinculo` acha os shells
 /// das abas.
 pub fn listar_em(endereco: &Path, espera: Option<Duration>) -> Result<Retrato, String> {
+    // A quinta primeiro, com o painel flutuante de cada aba (o retrato da restauração o guarda); o keepd de antes
+    // dela fecha a conexão, e a terceira responde.
+    if let Ok((ServerMsg::Workspaces5(daemon, lista), _)) = pergunta_em(endereco, ClientMsg::List5, espera) {
+        return Ok(Retrato { daemon, abas: achata(lista), exato: true });
+    }
     match pergunta_em(endereco, ClientMsg::List3, espera) {
         Ok((ServerMsg::Workspaces3(daemon, lista), _)) => Ok(Retrato { daemon, abas: achata(lista), exato: true }),
         Ok(_) => Err("resposta inesperada do Keep".into()),
@@ -258,15 +263,20 @@ mod testes {
         vec![WorkspaceInfo { name: "W".into(), tabs: vec![TabInfo { id: 1, cwd: "/x".into(), ..TabInfo::default() }] }]
     }
 
-    /// Um daemon de mentira neste processo: o novo responde o `List3`; o
-    /// antigo fecha a conexão nele, como o keepd de antes dele.
-    fn daemon(endereco: &Path, novo: bool) {
+    /// Um daemon de mentira neste processo, que responde até a pergunta `nivel` (5: `List5`, 3: `List3`, 2: só
+    /// `List2`) e fecha a conexão nas que não conhece, como o keepd de antes delas.
+    fn daemon(endereco: &Path, nivel: u8) {
         let l = Listener::bind(endereco).unwrap();
         std::thread::spawn(move || {
             for _ in 0..4 {
                 let Ok((mut s, _)) = l.accept() else { return };
                 match ClientMsg::read(&mut s) {
-                    Ok(Some(ClientMsg::List3)) if novo => {
+                    Ok(Some(ClientMsg::List5)) if nivel >= 5 => {
+                        let mut l = lista();
+                        l[0].tabs[0].float = keep_proto::Float { mode: keep_proto::FLOAT_SHOWN, ..keep_proto::Float::FIRST };
+                        ServerMsg::Workspaces5(DaemonInfo { pid: 5, started_ms: 6 }, l).write(&mut s).ok();
+                    }
+                    Ok(Some(ClientMsg::List3)) if nivel >= 3 => {
                         ServerMsg::Workspaces3(DaemonInfo { pid: 7, started_ms: 9 }, lista()).write(&mut s).ok();
                     }
                     Ok(Some(ClientMsg::List2)) => {
@@ -281,9 +291,14 @@ mod testes {
     #[test]
     fn o_daemon_novo_diz_quem_e_e_o_antigo_e_achado_pela_conexao() {
         let d = tempfile::tempdir().unwrap();
-        let (novo, antigo) = (d.path().join("novo.sock"), d.path().join("antigo.sock"));
-        daemon(&novo, true);
-        daemon(&antigo, false);
+        let (quinto, novo, antigo) = (d.path().join("quinto.sock"), d.path().join("novo.sock"), d.path().join("antigo.sock"));
+        daemon(&quinto, 5);
+        daemon(&novo, 3);
+        daemon(&antigo, 2);
+        let r = listar_em(&quinto, Some(Duration::from_secs(5))).unwrap();
+        assert!(r.exato);
+        assert_eq!((r.daemon.pid, r.daemon.started_ms), (5, 6));
+        assert_eq!(r.aba("W", 1).map(|a| a.info.float.mode), Some(keep_proto::FLOAT_SHOWN), "o painel flutuante se perdeu");
         let r = listar_em(&novo, Some(Duration::from_secs(5))).unwrap();
         assert!(r.exato);
         assert_eq!((r.daemon.pid, r.daemon.started_ms), (7, 9));

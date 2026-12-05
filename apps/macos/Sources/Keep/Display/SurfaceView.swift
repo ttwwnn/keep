@@ -137,6 +137,7 @@ final class TerminalSurfaceView: NSView {
         super.viewDidMoveToWindow()
         observeOcclusion()
         if isShowing { releaseTextSize() }
+        followSight()
         guard window != nil, surface == nil else { return }
         createSurface()
     }
@@ -267,9 +268,13 @@ final class TerminalSurfaceView: NSView {
     /// back and forth for nothing. What counts is being mounted and not
     /// hidden — the state the tab switch flips.
     private func noteShowing() {
+        shownNoted = isShowing
         guard let watchFile else { return }
         try? (isShowing ? "1" : "0").write(to: watchFile, atomically: true, encoding: .utf8)
     }
+
+    /// What the client was last told (`noteShowing`): on screen, or not.
+    private var shownNoted = true
 
     /// On screen, the way the client counts it: mounted and not hidden.
     var isShowing: Bool {
@@ -441,12 +446,21 @@ final class TerminalSurfaceView: NSView {
     /// hold no matter who toggled what.
     override func viewDidHide() {
         super.viewDidHide()
-        suspendDrawing()
-        noteShowing()
+        wentOutOfSight()
     }
 
     override func viewDidUnhide() {
         super.viewDidUnhide()
+        cameIntoSight()
+    }
+
+    private func wentOutOfSight() {
+        suspendDrawing()
+        noteShowing()
+        endCopyMode()
+    }
+
+    private func cameIntoSight() {
         noteShowing()
         if isShowing { releaseTextSize() }
         flushPendingSize()
@@ -455,6 +469,21 @@ final class TerminalSurfaceView: NSView {
             ghostty_surface_draw(surface)
         }
         syncDisplayLink()
+    }
+
+    /// Moved, rather than hidden or shown: a floating pane put away as a capsule is moved into a view that is hidden,
+    /// and shown again into one that is not, and AppKit calls neither `viewDidHide` nor `viewDidUnhide` for a move.
+    /// Where it lands decides, against what its client was last told: told nothing, its client would go on keeping
+    /// out of the size vote — the pane stuck at the size it had — and its drawing stay stopped. On the way, out of a
+    /// window, nothing is told: it is the place it lands that counts.
+    private func followSight() {
+        guard window != nil, surface != nil, isShowing != shownNoted else { return }
+        if isShowing { cameIntoSight() } else { wentOutOfSight() }
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        followSight()
     }
 
     private func observeOcclusion() {
@@ -863,6 +892,9 @@ final class TerminalSurfaceView: NSView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        if Trace.enabled, newSize.width < 2 || newSize.height < 2, frame.width >= 2 {
+            Trace.log("layout", "\(workspace)/\(tab) to no size by \(Thread.callStackSymbols.dropFirst().prefix(12).joined(separator: " | "))")
+        }
         super.setFrameSize(newSize)
         updateSize()
     }
@@ -889,6 +921,8 @@ final class TerminalSurfaceView: NSView {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned, let surface { ghostty_surface_set_focus(surface, false) }
+        // The keyboard went elsewhere: so does copy mode, rather than stay drawn over a pane no key reaches.
+        if resigned { endCopyMode() }
         return resigned
     }
 
@@ -964,6 +998,11 @@ final class TerminalSurfaceView: NSView {
     /// as alt-b.
     override func keyDown(with event: NSEvent) {
         guard surface != nil else { return }
+        // In copy mode the keys move its cursor and never reach the program.
+        if copyMode != nil {
+            copyModeKey(event)
+            return
+        }
         // A selection the program copied lasts until the next key: an arrow
         // or a letter lets Claude Code's go, and typing later must not erase it.
         defer { pasteboardAtPress = nil }
@@ -1443,6 +1482,8 @@ final class TerminalSurfaceView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         arrowMarking = false
+        // The mouse selects as it always does: copy mode steps aside for it.
+        endCopyMode()
         noteActivity()
         let now = CACurrentMediaTime()
         pressed = (
@@ -1914,12 +1955,173 @@ final class TerminalSurfaceView: NSView {
         isScrolledBack = back
     }
 
+    /// The screen as the runtime last said it (`GHOSTTY_ACTION_SCROLLBAR`): how many rows it holds, history
+    /// included, which is the first on screen, and how many are on screen.
+    private(set) var scrollbar: (total: Int, offset: Int, len: Int)?
+
+    func noteScrollbar(total: Int, offset: Int, len: Int) {
+        scrollbar = (total, offset, len)
+        // Scrolled by hand while in copy mode: the cursor and the selection are drawn where the rows now are.
+        if copyMode != nil, copyMode?.top != offset {
+            copyMode?.scrolled(to: offset, height: len)
+            copyOverlay?.needsDisplay = true
+        }
+    }
+
+    // MARK: - copy mode
+
+    /// The keyboard's copy mode while it is on (`CopyMode`, ⇧⌘C): its keys move a cursor over this pane's text and
+    /// select from it; the program hears none of them.
+    private(set) var copyMode: CopyMode?
+    private var copyOverlay: CopyModeOverlay?
+
+    @objc func toggleCopyMode(_ sender: Any?) {
+        if copyMode != nil { endCopyMode() } else { startCopyMode() }
+    }
+
+    private func startCopyMode() {
+        guard let surface else { return }
+        let size = ghostty_surface_size(surface)
+        let columns = Int(size.columns), height = Int(size.rows)
+        guard columns > 0, height > 0, size.cell_width_px > 0, size.cell_height_px > 0 else { return }
+        commitComposition()
+        let rows = copyModeRows(columns: columns, height: height)
+        // Where the terminal's own cursor is: on the active screen, the rows at the bottom of the history.
+        let active = max(0, rows.count - height)
+        let cursor = cursorCell().map { CopyMode.Point(row: active + $0.row, col: $0.column) }
+            ?? CopyMode.Point(row: rows.count - 1, col: 0)
+        let top = scrollbar.map { min($0.offset, active) } ?? active
+        copyMode = CopyMode(rows: rows, columns: columns, height: height, cursor: cursor, top: top)
+        let overlay = CopyModeOverlay(frame: bounds)
+        overlay.autoresizingMask = [.width, .height]
+        overlay.geometry = copyGeometry()
+        addSubview(overlay)
+        copyOverlay = overlay
+        showCopyMode()
+        Trace.log("copy", "on: \(rows.count) rows, cursor \(cursor.row),\(cursor.col), top \(top)")
+    }
+
+    /// Out of copy mode: the overlay goes, and the screen back to the bottom, where typing goes on.
+    func endCopyMode() {
+        guard copyMode != nil else { return }
+        copyMode = nil
+        copyOverlay?.removeFromSuperview()
+        copyOverlay = nil
+        _ = perform("scroll_to_bottom")
+        Trace.log("copy", "off")
+    }
+
+    /// The pane's rows, history first. Read whole and cut into rows by how many cells each character takes, which
+    /// is one call; when that does not come to the rows the terminal says it holds, read row by row instead — the
+    /// terminal's own rows, each said to run on into the next when it reaches the last column.
+    private func copyModeRows(columns: Int, height: Int) -> [CopyMode.Row] {
+        var cut = CopyMode.rows(of: screenText() ?? "", columns: columns)
+        // A last line break leaves an empty row after it that the screen does not have.
+        if cut.count > 1, cut.last?.cells.isEmpty == true { cut.removeLast() }
+        let total = scrollbar?.total ?? cut.count
+        if cut.count == total { return cut }
+        // Rows of nothing at the foot of the screen may not come back in the text.
+        if cut.count < total, total - cut.count <= height {
+            return cut + Array(repeating: CopyMode.Row(cells: []), count: total - cut.count)
+        }
+        Trace.log("copy", "rows by hand: the text came to \(cut.count), the screen holds \(total)")
+        return (0..<total).map { y in
+            let cells = CopyMode.rows(of: screenRow(y) ?? "", columns: columns).first?.cells ?? []
+            return CopyMode.Row(cells: cells, wrapped: cells.count >= columns)
+        }
+    }
+
+    /// One row of the screen, history counted, read off that row alone.
+    private func screenRow(_ y: Int) -> String? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        let selection = ghostty_selection_s(
+            top_left: ghostty_point_s(
+                tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: UInt32(y)),
+            bottom_right: ghostty_point_s(
+                tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_EXACT,
+                x: UInt32(max(1, size.columns)) - 1, y: UInt32(y)),
+            rectangle: false)
+        var text = ghostty_text_s()
+        guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let raw = text.text else { return nil }
+        return String(cString: raw).components(separatedBy: "\n").first ?? ""
+    }
+
+    /// Where the cells are, in points from the top left: the cell's size, and where the first one starts — read
+    /// off the cursor's own cell, which the runtime places (its point is the middle of that cell, along its bottom).
+    private func copyGeometry() -> CopyModeOverlay.Geometry? {
+        guard let surface, let cursor = cursorCell() else { return nil }
+        var x = 0.0, y = 0.0, width = 0.0, height = 0.0
+        ghostty_surface_ime_point(surface, &x, &y, &width, &height)
+        let size = ghostty_surface_size(surface)
+        let scale = Double(window?.backingScaleFactor ?? 2.0)
+        let cell = CGSize(width: Double(size.cell_width_px) / scale, height: Double(size.cell_height_px) / scale)
+        let left = x - cell.width / 2 - Double(cursor.column) * cell.width
+        let top = y - Double(cursor.row + 1) * cell.height
+        return .init(cell: cell, origin: CGPoint(x: max(0, left), y: max(0, top)))
+    }
+
+    /// A key in copy mode, or `key` said outright (⌘C is `y`).
+    private func copyModeKey(_ event: NSEvent?, as key: CopyMode.Key? = nil) {
+        guard var mode = copyMode, let key = key ?? event.flatMap(Self.copyKey) else { return }
+        let effect = mode.press(key)
+        copyMode = mode
+        switch effect {
+        case .none:
+            showCopyMode()
+        case .exit:
+            endCopyMode()
+        case .copy(let text):
+            if !text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            endCopyMode()
+        }
+    }
+
+    /// The screen scrolled to where the cursor is, and the cursor, the selection and the indicator drawn.
+    private func showCopyMode() {
+        guard let mode = copyMode else { return }
+        if scrollbar?.offset != mode.top { _ = perform("scroll_to_row:\(mode.top)") }
+        copyOverlay?.mode = mode
+    }
+
+    /// What a key press is to copy mode. Command chords are the menu's, not the mode's.
+    private static func copyKey(_ event: NSEvent) -> CopyMode.Key? {
+        let flags = event.modifierFlags.intersection([.command, .control, .option])
+        if flags.contains(.command) { return nil }
+        switch event.keyCode {
+        case 53: return .escape
+        case 36, 76: return .enter
+        case 51: return .backspace
+        case 123: return .left
+        case 124: return .right
+        case 125: return .down
+        case 126: return .up
+        case 116: return .pageUp
+        case 121: return .pageDown
+        case 115: return .home
+        case 119: return .end
+        default: break
+        }
+        if flags.contains(.control) {
+            guard let letter = event.charactersIgnoringModifiers?.lowercased(), !letter.isEmpty else { return nil }
+            return .control(letter)
+        }
+        guard let text = event.characters, !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.value >= 0x20 })
+        else { return nil }
+        return .text(text)
+    }
+
     /// Something the person is in the middle of that lives only here — a
     /// selection, a composition not yet committed (an accent, an input
     /// method's word), a place scrolled back to — and that the daemon could
     /// not give back if this surface were let go of (`Hibernation`).
     var holdsUnsavedState: Bool {
-        if markedText.length > 0 || isScrolledBack { return true }
+        if markedText.length > 0 || isScrolledBack || copyMode != nil { return true }
         guard let surface else { return false }
         if ghostty_surface_has_selection(surface) { return true }
         // What its client could not keep: an image, which a handover
@@ -2016,7 +2218,14 @@ final class TerminalSurfaceView: NSView {
     /// Edit menu, which is where a Mac app is expected to keep them. Each is
     /// the ghostty binding of the same name: the terminal owns the selection
     /// and the scrollback, so it is the only thing that can answer.
-    @objc func copy(_ sender: Any?) { perform("copy_to_clipboard") }
+    @objc func copy(_ sender: Any?) {
+        // ⌘C in copy mode copies what it selected, as y does.
+        if copyMode != nil {
+            copyModeKey(nil, as: .text("y"))
+            return
+        }
+        perform("copy_to_clipboard")
+    }
     @objc func paste(_ sender: Any?) {
         // ⌘V is the menu's, so keyDown never sees it: a quote left waiting
         // would otherwise land after the pasted text instead of before it.

@@ -24,6 +24,8 @@ import {
   shownWorkspaces,
   split,
   tabLabel,
+  toggleFloat,
+  toggleMinimizeFloat,
   tabsByWorkspace,
   toggleSidebar,
   toggleVerticalTabs,
@@ -40,6 +42,23 @@ export function bindCommands(): void {
   registerDefault("toggleVerticalTabs", { run: toggleVerticalTabs });
   registerDefault("splitRight", { run: () => void split(SPLIT_RIGHT), enabled: hasPane });
   registerDefault("splitDown", { run: () => void split(SPLIT_DOWN), enabled: hasPane });
+  // A pane floats when the split keeps another; one that floats goes back.
+  registerDefault("toggleFloat", {
+    run: () => void toggleFloat(),
+    enabled: () => {
+      const tab = activeTab.value;
+      const pane = activePane.value;
+      return !!tab && !!pane && ((pane.float?.mode ?? 0) !== 0 || tab.panes.length - tab.floating.length - tab.minimized.length > 1);
+    },
+  });
+  registerDefault("minimizeFloat", {
+    run: () => void toggleMinimizeFloat(),
+    enabled: () => (activeTab.value?.floating.length ?? 0) + (activeTab.value?.minimized.length ?? 0) > 0,
+  });
+  registerDefault("copyMode", {
+    run: () => perform({ kind: "copyMode" }),
+    enabled: () => activeView() !== undefined,
+  });
   registerDefault("closePane", {
     run: () => {
       const workspace = activeWorkspace.value;

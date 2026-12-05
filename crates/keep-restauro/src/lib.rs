@@ -57,6 +57,41 @@ pub struct Ia {
     pub parametros: Vec<String>,
 }
 
+/// Um painel que flutuava sobre a aba (`keep_proto::Float`): o quadro, em décimos de milésimo da aba, e se estava
+/// guardado na cápsula do canto. O lugar dele na divisão é o `split_of`/`split_dir` de sempre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flutuante {
+    #[serde(default)]
+    pub minimizado: bool,
+    pub x: u16,
+    pub y: u16,
+    pub largura: u16,
+    pub altura: u16,
+}
+
+impl Flutuante {
+    /// O do keepd, se o painel flutua.
+    pub fn do_keepd(f: &keep_proto::Float) -> Option<Flutuante> {
+        f.floats().then_some(Flutuante {
+            minimizado: f.mode == keep_proto::FLOAT_MINIMIZED,
+            x: f.x,
+            y: f.y,
+            largura: f.w,
+            altura: f.h,
+        })
+    }
+
+    pub fn para_o_keepd(&self) -> keep_proto::Float {
+        keep_proto::Float {
+            mode: if self.minimizado { keep_proto::FLOAT_MINIMIZED } else { keep_proto::FLOAT_SHOWN },
+            x: self.x,
+            y: self.y,
+            w: self.largura,
+            h: self.altura,
+        }
+    }
+}
+
 /// Uma aba como ela estava.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AbaGuardada {
@@ -69,6 +104,9 @@ pub struct AbaGuardada {
     pub split_of: u32,
     #[serde(default)]
     pub split_dir: u8,
+    /// O painel flutuava sobre a aba: volta flutuando, no mesmo quadro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flutuante: Option<Flutuante>,
     pub cols: u16,
     pub rows: u16,
     /// O nome que a pessoa deu à aba no app.

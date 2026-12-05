@@ -35,7 +35,10 @@ export type Action =
   | { kind: "fullscreen" }
   | { kind: "settings" }
   | { kind: "focusPane"; direction: PaneWay }
-  | { kind: "resizePane"; direction: PaneWay };
+  | { kind: "resizePane"; direction: PaneWay }
+  | { kind: "toggleFloat" }
+  | { kind: "minimizeFloat" }
+  | { kind: "copyMode" };
 
 /** The way an arrow points between panes. */
 export type PaneWay = "left" | "right" | "up" | "down";
@@ -76,8 +79,14 @@ export function shortcut(ev: KeyLike, mac = false): Action | null {
     // Ctrl+Shift+Alt+T brings back the tab closed last (the Mac's ⇧⌘T; Ctrl+Shift+T is the new tab here).
     if (ev.shiftKey) {
       if (ev.code === "KeyT") return { kind: "reopenTab" };
+      // The floating pane put away or shown again (the Mac's ⌥⌘M; Ctrl+Alt+M is a character with AltGr on some
+      // layouts), and copy mode (the Mac's ⇧⌘C; Ctrl+Shift+C is the copy here).
+      if (ev.code === "KeyM") return { kind: "minimizeFloat" };
+      if (ev.code === "KeyC") return { kind: "copyMode" };
       return ev.code === "KeyP" ? { kind: "palette" } : ev.code === "KeyN" ? { kind: "newWindow" } : null;
     }
+    // The pane in front floats over its tab, or goes back to the split (the Mac's ⌥⌘↩).
+    if (ev.code === "Enter" || ev.code === "NumpadEnter") return { kind: "toggleFloat" };
     if (ev.code === "PageDown") return { kind: "nextWorkspace" };
     if (ev.code === "PageUp") return { kind: "previousWorkspace" };
     if (ev.code === "KeyF") return { kind: "findOnScreen" };

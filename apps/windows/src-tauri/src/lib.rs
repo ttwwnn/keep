@@ -210,6 +210,17 @@ async fn rearrange(app: AppHandle, workspace: String, moves: Vec<Move>) -> Answe
     done
 }
 
+/// Float a pane, put it away, move it or put it back in the split; false from a daemon that predates floating panes.
+#[tauri::command]
+async fn set_float(app: AppHandle, workspace: String, tab: u32, float: daemon::Float) -> Answer<bool> {
+    let done = tauri::async_runtime::spawn_blocking(move || daemon::set_float(&workspace, tab, float))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(text);
+    windows::daemon_changed(&app);
+    done
+}
+
 #[tauri::command]
 async fn preview(workspace: String, tab: u32) -> Answer<String> {
     tauri::async_runtime::spawn_blocking(move || daemon::preview(&workspace, tab))
@@ -707,6 +718,7 @@ pub fn run() {
             kill_workspace,
             move_tab,
             rearrange,
+            set_float,
             preview,
             preview_vt,
             directories,

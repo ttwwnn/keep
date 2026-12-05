@@ -799,6 +799,7 @@ final class GhosttyApp {
                     let view = GhosttyApp.shared.view(for: surface)
                     view?.noteActivity()
                     view?.noteScrolled(back: bar.offset + bar.len < bar.total)
+                    view?.noteScrollbar(total: Int(bar.total), offset: Int(bar.offset), len: Int(bar.len))
                 }
                 return false
 

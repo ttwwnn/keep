@@ -517,7 +517,8 @@ mod testes {
     fn daemon(endereco: &std::path::Path, novo: bool) {
         let l = Listener::bind(endereco).unwrap();
         std::thread::spawn(move || {
-            for _ in 0..2 {
+            // A quinta pergunta, que ele não conhece, a terceira e a segunda.
+            for _ in 0..3 {
                 let Ok((mut s, _)) = l.accept() else { return };
                 match ClientMsg::read(&mut s) {
                     Ok(Some(ClientMsg::List3)) if novo => {

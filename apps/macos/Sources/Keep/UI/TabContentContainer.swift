@@ -45,6 +45,8 @@ final class TabContentContainer: NSView {
     var onPaneTitle: ((TabID, UInt32, String) -> Void)?
     var onPaneDrop: ((TabID, UInt32, UInt32, Intent.DropSide) -> Void)?
     var onPaneDetach: ((TabID, UInt32) -> Void)?
+    /// A floating pane was moved, sized, put away, shown again or put back in the split from its own bar.
+    var onFloatPlace: ((TabID, UInt32, PaneFloat) -> Void)?
     /// Where the pointer is while a pane is being carried, in window
     /// coordinates, and nil when it is put down. The controller answers this
     /// by springing open whatever tab is hovered.
@@ -68,6 +70,7 @@ final class TabContentContainer: NSView {
         host.onPaneCarry = { [weak self] id, pane, event in
             self?.carry(from: id, pane: pane, beginning: event)
         }
+        host.onFloatPlace = { [weak self] id, pane, float in self?.onFloatPlace?(id, pane, float) }
         host.frame = bounds
         host.autoresizingMask = [.width, .height]
         host.isHidden = true
@@ -226,9 +229,22 @@ final class TabHostView: NSView {
     /// The window this host hangs in, for borrowing surfaces.
     let windowID: WindowID
     private var tree: PaneTree?
+    /// The split and what floats over it, as last applied (`PaneLayout`).
+    private var layoutShown: PaneLayout?
+    /// Where each floating pane sits and what it is called, as last applied.
+    private var floats: [UInt32: PaneFloat] = [:]
+    private var floatTitles: [UInt32: String] = [:]
     private var focusedPane: UInt32?
     private var splitViews: [NSSplitView] = []
     private var surfaces: [UInt32: TerminalSurfaceView] = [:]
+    /// The split's own view: the one surface, or the outermost split view.
+    private var splitContent: NSView?
+    /// The floating panes, shown or put away (hidden, so their surfaces draw nothing and do not size the tab).
+    private var floatViews: [UInt32: FloatingPaneView] = [:]
+    /// The capsules of the panes put away, at the tab's foot.
+    private var capsules: CapsuleRow?
+    /// A floating pane was moved, sized, put away, shown again or put back from its own bar or capsule.
+    var onFloatPlace: ((TabID, UInt32, PaneFloat) -> Void)?
     /// The surfaces were let go of. `tree` is kept: it says what to build
     /// again, and where a pane dropped on this tab should hang.
     private(set) var isHibernated = false
@@ -316,7 +332,9 @@ final class TabHostView: NSView {
         guard let from = surfaces[origin] else { return nil }
         let source = from.convert(from.bounds, to: self)
         var best: (pane: UInt32, gap: CGFloat, offset: CGFloat)?
-        for (id, view) in surfaces where id != origin {
+        // A pane put away is nowhere on screen to be beside.
+        let away = Set(layoutShown?.minimized ?? [])
+        for (id, view) in surfaces where id != origin && !away.contains(id) {
             let frame = view.convert(view.bounds, to: self)
             let gap: CGFloat
             let alongside: Bool
@@ -355,7 +373,8 @@ final class TabHostView: NSView {
 
     override func layout() {
         super.layout()
-        subviews.first?.frame = bounds
+        splitContent?.frame = bounds
+        placeFloats()
     }
 
     /// Rebuild the arrangement when its shape changed. Surfaces come from the
@@ -365,11 +384,24 @@ final class TabHostView: NSView {
     /// Returns whether it rebuilt. A rebuild takes the focused surface out of
     /// the responder chain, and AppKit answers that by handing the keyboard
     /// to something of its own choosing — so the caller has to put it back.
+    ///
+    /// A floating pane that only moved, or a title that changed, moves a view and rebuilds nothing.
     @discardableResult
-    func apply(root: UInt32, panes: [PaneState]) -> Bool {
-        let next = PaneTree.build(root: root, panes: panes)
-        guard next != tree || isHibernated else { return false }
-        let dividers = isHibernated && next == tree ? restingDividers : []
+    func apply(
+        root: UInt32, panes: [PaneState], floats: [UInt32: PaneFloat] = [:], titles: [UInt32: String] = [:]
+    ) -> Bool {
+        let next = PaneLayout(root: root, panes: panes, floats: floats)
+        self.floats = floats
+        floatTitles = titles
+        let sameShape = next.tree == tree && next.floating == layoutShown?.floating
+            && next.minimized == layoutShown?.minimized
+        guard !sameShape || isHibernated else {
+            for (pane, view) in floatViews { view.title = titles[pane] ?? view.title }
+            capsules?.titles = titles
+            placeFloats()
+            return false
+        }
+        let dividers = isHibernated && sameShape ? restingDividers : []
         rebuild(next, dividers: dividers)
         return true
     }
@@ -379,25 +411,50 @@ final class TabHostView: NSView {
     /// drawing an image, which only a surface can keep. As showing the tab
     /// would, from the arrangement kept; the clients take the panes over.
     func wake() {
-        guard isHibernated, let tree else { return }
+        guard isHibernated, let layoutShown else { return }
         Trace.log("hibernate", "\(id) woken: a kept pane asked for a surface")
-        rebuild(tree, dividers: restingDividers)
+        rebuild(layoutShown, dividers: restingDividers)
         for surface in surfaces.values { surface.takeSizeOutOfSight() }
     }
 
-    private func rebuild(_ next: PaneTree, dividers: [CGFloat]) {
-        tree = next
+    private func rebuild(_ next: PaneLayout, dividers: [CGFloat]) {
+        layoutShown = next
+        tree = next.tree
         isHibernated = false
         restingDividers = []
 
         splitViews.removeAll()
         surfaces.removeAll()
+        floatViews.removeAll()
+        capsules = nil
         for view in subviews { view.removeFromSuperview() }
 
-        let content = build(next)
+        let content = build(next.tree)
         content.frame = bounds
         content.autoresizingMask = [.width, .height]
         addSubview(content)
+        splitContent = content
+
+        // Over the split, in daemon order; the ones put away hidden, so their surfaces draw nothing and do not
+        // size the tab (a hidden viewer does not vote), with a capsule each at the tab's foot.
+        for pane in next.floating + next.minimized {
+            // Placed once it is in the window (`placeFloats`, below): a frame given before AppKit has it is undone.
+            // Until then it lays nothing out, and its terminal keeps the size it had, never none.
+            let view = FloatingPaneView(pane: pane, surface: surface(made: pane))
+            view.title = floatTitles[pane] ?? "Painel \(pane)"
+            view.isHidden = next.minimized.contains(pane)
+            view.onPlace = { [weak self] rect, final in self?.floatMoved(pane, to: rect, final: final) }
+            view.onMinimize = { [weak self] in self?.put(pane, .minimized) }
+            view.onDock = { [weak self] in self?.put(pane, .none) }
+            addSubview(view)
+            floatViews[pane] = view
+        }
+        if !next.minimized.isEmpty {
+            let row = CapsuleRow(panes: next.minimized, titles: floatTitles)
+            row.onOpen = { [weak self] pane in self?.put(pane, .shown) }
+            addSubview(row)
+            capsules = row
+        }
 
         // Outermost first, laying out between levels: a nested split has no
         // size of its own until its parent has given it one, and halving zero
@@ -411,8 +468,65 @@ final class TabHostView: NSView {
             }
             split.layoutSubtreeIfNeeded()
         }
+        placeFloats()
         applyResting()
     }
+
+    // MARK: - floating panes
+
+    /// Every floating pane where its float says, in this tab's size, and the capsules at the foot.
+    private func placeFloats() {
+        for (pane, view) in floatViews where !view.isTracking && floats[pane] != nil {
+            let frame = floatFrame(pane, in: bounds.size)
+            if view.frame != frame { view.frame = frame }
+        }
+        let size = bounds.size
+        if let capsules {
+            let fit = capsules.fittingSize
+            capsules.frame = NSRect(
+                x: max(0, size.width - fit.width - 10), y: 10, width: min(fit.width, size.width), height: fit.height)
+        }
+        traceFloatHits()
+    }
+
+    /// For the tests: which view a click in the middle of each floating pane reaches, asked of the window as a
+    /// click is.
+    private func traceFloatHits() {
+        guard Trace.enabled, let window, let content = window.contentView?.superview else { return }
+        for (pane, view) in floatViews where !view.isHidden {
+            let middle = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            let hit = content.hitTest(middle)
+            let surface = (hit as? TerminalSurfaceView).map { "surface \($0.tab)" }
+            Trace.log("float", "hit \(id)/\(pane) middle → \(surface ?? hit.map { String(describing: type(of: $0)) } ?? "nil") frame=\(view.frame) surface=\(view.surface.frame)")
+        }
+    }
+
+    /// Where a floating pane sits in a tab of `size`: the float counts from the top, the view from the bottom.
+    private func floatFrame(_ pane: UInt32, in size: CGSize) -> NSRect {
+        guard let float = floats[pane] else { return .zero }
+        let rect = float.rect(in: size)
+        return NSRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// A floating pane dragged or sized: where it is now, as the daemon keeps it, said once it is let go.
+    private func floatMoved(_ pane: UInt32, to rect: NSRect, final: Bool) {
+        guard final, let now = floats[pane] else { return }
+        let size = bounds.size
+        let flipped = CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
+        let next = PaneFloat.frame(flipped, in: size, mode: now.mode)
+        floats[pane] = next
+        onFloatPlace?(id, pane, next)
+    }
+
+    /// A floating pane put away, shown again or put back in the split from its bar or its capsule.
+    private func put(_ pane: UInt32, _ mode: PaneFloat.Mode) {
+        guard let now = floats[pane] else { return }
+        onFloatPlace?(id, pane, now.with(mode))
+    }
+
+    /// The floating panes on screen, front to back: for the tests and the keyboard.
+    var floatingPanes: [UInt32] { layoutShown?.floating ?? [] }
+    var minimizedPanes: [UInt32] { layoutShown?.minimized ?? [] }
 
     // MARK: - hibernating
 
@@ -446,6 +560,9 @@ final class TabHostView: NSView {
         restingDividers = splitViews.map(share(of:))
         splitViews.removeAll()
         surfaces.removeAll()
+        floatViews.removeAll()
+        capsules = nil
+        splitContent = nil
         for view in subviews { view.removeFromSuperview() }
         isHibernated = true
         for pane in panes {
@@ -461,25 +578,35 @@ final class TabHostView: NSView {
         }
     }
 
+    /// A pane's surface, borrowed from the pool and wired to this tab: focus, title and its handle report up with
+    /// this tab's identity; a floating pane's title also goes to its bar.
+    private func surface(made tab: UInt32) -> TerminalSurfaceView {
+        let surface = SurfacePool.shared.surface(
+            window: windowID, workspace: id.workspace, tab: tab)
+        // As the pool makes it, which is what a split view sizes: a pane back from floating was placed by hand there
+        // (`FloatingPaneView`), and kept so a split would leave it the size it floated at.
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        surface.onFocusGained = { [weak self] in
+            guard let self else { return }
+            self.onPaneFocus?(self.id, tab)
+        }
+        surface.onTitle = { [weak self] title in
+            guard let self else { return }
+            self.floatViews[tab]?.title = title
+            self.onPaneTitle?(self.id, tab, title)
+        }
+        surface.onGripEvent = { [weak self] event, phase in
+            guard let self, phase == .began else { return }
+            self.onPaneCarry?(self.id, tab, event)
+        }
+        surfaces[tab] = surface
+        return surface
+    }
+
     private func build(_ node: PaneTree) -> NSView {
         switch node {
         case .leaf(let tab):
-            let surface = SurfacePool.shared.surface(
-                window: windowID, workspace: id.workspace, tab: tab)
-            surface.onFocusGained = { [weak self] in
-                guard let self else { return }
-                self.onPaneFocus?(self.id, tab)
-            }
-            surface.onTitle = { [weak self] title in
-                guard let self else { return }
-                self.onPaneTitle?(self.id, tab, title)
-            }
-            surface.onGripEvent = { [weak self] event, phase in
-                guard let self, phase == .began else { return }
-                self.onPaneCarry?(self.id, tab, event)
-            }
-            surfaces[tab] = surface
-            return surface
+            return surface(made: tab)
 
         case .split(let vertical, let first, let second):
             let split = NSSplitView()
@@ -528,13 +655,16 @@ final class TabHostView: NSView {
     /// would only mean the window is not in front, which the window says for
     /// itself.
     private func applyResting() {
-        let many = (tree?.leaves.count ?? 0) > 1
+        let many = surfaces.count > 1
+        let split = tree?.leaves ?? []
         for (pane, surface) in surfaces {
             surface.isResting = many && pane != focusedPane
             // Nowhere to go, no handle: a lone pane cannot be rearranged, and
-            // taking it out of a tab it is the whole of does nothing.
-            surface.isDraggable = many
+            // taking it out of a tab it is the whole of does nothing. A
+            // floating pane is moved by its bar, not carried into the split.
+            surface.isDraggable = split.count > 1 && split.contains(pane)
         }
+        for (pane, view) in floatViews { view.isFocused = pane == focusedPane }
     }
 
     // MARK: - carrying a pane
@@ -572,7 +702,9 @@ final class TabHostView: NSView {
     private func drop(
         at point: NSPoint, carrying pane: UInt32?
     ) -> (TerminalSurfaceView, Intent.DropSide)? {
-        for (id, surface) in surfaces where id != pane {
+        // Only the split is a place to land: what floats is moved by its bar.
+        let split = Set(tree?.leaves ?? [])
+        for (id, surface) in surfaces where id != pane && split.contains(id) {
             let local = surface.convert(point, from: self)
             guard surface.bounds.contains(local) else { continue }
             let edge: CGFloat = 0.3
@@ -615,9 +747,10 @@ final class TabHostView: NSView {
     /// A pane to hang something off when a drop names the tab and not a
     /// place in it: the one with the keyboard, or the root.
     var anchorPane: UInt32? {
-        // Asleep, the panes are what the tree says: a drop on the tab in the
-        // strip lands here whether or not anything is drawn.
-        let panes = isHibernated ? (tree?.leaves ?? []) : Array(surfaces.keys)
+        // The panes of the split, drawn or not (asleep): a drop on the tab in
+        // the strip lands here whether or not anything is drawn, and never on
+        // what floats.
+        let panes = tree?.leaves ?? []
         if let focusedPane, panes.contains(focusedPane) { return focusedPane }
         return panes.contains(id.root) ? id.root : panes.first
     }

@@ -61,6 +61,9 @@ Cada plataforma tem o seu app nativo por cima (`apps/macos`, `apps/windows`).
 | Ctrl+Shift+F | buscar em todas as abas |
 | Ctrl+F | buscar na aba |
 | Ctrl+Shift+D / Ctrl+Shift+E | dividir à direita / abaixo |
+| Ctrl+Alt+Enter | o painel flutua sobre a aba; de novo, volta à divisão |
+| Ctrl+Shift+Alt+M | guarda o painel flutuante numa cápsula no canto; de novo, o mostra |
+| Ctrl+Shift+Alt+C | modo de cópia: selecionar pelo teclado, como no vim |
 | Ctrl+= / Ctrl+− / Ctrl+0 | zoom |
 | F2 | renomear |
 | Ctrl+Shift+Alt+T | reabrir a última aba fechada (até 1 min depois; repetido, as anteriores) |
@@ -78,7 +81,27 @@ O app nativo (`apps/macos`, Swift/AppKit com o libghostty completo: Metal, as fo
 temas do Ghostty) tem barra lateral de workspaces, abas na barra de título, divisões,
 seletor (⌘P), comandos (⌘⇧P), zoom, cores de estado do Claude Code e do Codex, e a IA no
 Keep (abaixo). ⇧⌘T (File > Reopen Closed Tab) reabre a última aba fechada, até 1 minuto
-depois, como no Windows.
+depois, como no Windows. ⌥⌘↩ põe o painel para flutuar, ⌥⌘M o guarda numa cápsula e ⇧⌘C é
+o modo de cópia (abaixo).
+
+## Painéis flutuantes e modo de cópia (macOS e Windows)
+
+**Painel flutuante.** ⌥⌘↩ no Mac, Ctrl+Alt+Enter no Windows (ou o comando na paleta): o painel com o
+teclado sai da divisão e flutua sobre a aba, numa camada própria, com uma barra para movê-lo e bordas
+para redimensioná-lo. ⌥⌘M (Ctrl+Shift+Alt+M) o guarda numa cápsula no canto inferior da aba; o clique
+na cápsula, ou o mesmo atalho, o mostra de novo. Repetir ⌥⌘↩ devolve o painel à divisão, no lugar de
+onde saiu. O último painel que fica na divisão não flutua. Quem guarda o estado é o keepd: fechar e
+reabrir o app, mover a aba para outro workspace, ⇧⌘T e a restauração depois de reiniciar o computador
+trazem o painel flutuando onde estava (`keep ls --json` diz `flutua`).
+
+**Modo de cópia.** ⇧⌘C no Mac, Ctrl+Shift+Alt+C no Windows: um cursor sobre o texto do painel — o
+histórico e a tela — que anda com as teclas do vim, e um indicador discreto no canto do painel.
+`h j k l`, `w b e` (e `W B E`), `0 ^ $`, `gg G` (e `5G`), Ctrl+U / Ctrl+D (meia tela), Ctrl+B / Ctrl+F,
+`H M L`, `f t F T` com `;` e `,`, `/` e `?` para buscar com `n` e `N`, e contagens (`3w`, `12j`). `v`
+seleciona por caractere, `V` por linha, Ctrl+V em bloco; `o` troca as pontas. `y` (ou Enter, ou ⌘C)
+copia e sai; sem seleção, copia a linha. Esc, `q` ou um clique saem. Enquanto o modo está ligado,
+nenhuma tecla chega ao programa; desligado, nada muda (Shift+setas e a seleção com o mouse seguem como
+eram).
 
 Compilar:
 
@@ -158,7 +181,8 @@ Para um script, ou uma IA em outra aba, ver e mexer nas abas sem abri-las, no es
 ```sh
 keep ls --json                          # cada aba: workspace, aba, nome, tamanho, estado
                                         # (idle/running/exited), pasta, o estado próprio
-                                        # dela e o do Claude/Codex, quando houver
+                                        # dela e o do Claude/Codex, quando houver, e o
+                                        # painel flutuante (flutua: modo e quadro)
 keep ver W A [--vt] [--linhas N]        # a tela e o histórico, em texto puro (--vt: com
                                         # os escapes; --linhas: as últimas N)
 keep enviar W A --texto 'make test' --tecla enter

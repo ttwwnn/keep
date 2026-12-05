@@ -21,6 +21,14 @@ export const Minus = () => (
   </svg>
 );
 
+/** A floating pane's "back to the split": a frame divided down its middle. */
+export const Dock = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <rect x="1.5" y="2.5" width="9" height="7" rx="1.4" {...stroke} />
+    <path d="M6 2.5v7" {...stroke} />
+  </svg>
+);
+
 export const Close = ({ size = 10 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
     <path d="M2 2l6 6M8 2l-6 6" {...stroke} />

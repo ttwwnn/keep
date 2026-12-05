@@ -35,7 +35,27 @@ export interface TabInfo {
   stateText: string;
   /** Since when, in unix milliseconds; 0 when nothing was said. */
   stateSince: number;
+  /** Whether the pane floats over its tab, and where; absent from a daemon that predates floating panes. */
+  float?: Float;
 }
+
+/** A pane floating over its tab: `mode` 0 in the split, 1 shown, 2 put away as a capsule at the tab's foot; and
+ * its frame — left, top, width, height — in ten-thousandths of the tab (`keep_proto::Float`). A pane in the split
+ * keeps the frame it last floated in, for the next time; all zero has never floated. */
+export interface Float {
+  mode: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const FLOAT_NONE = 0;
+export const FLOAT_SHOWN = 1;
+export const FLOAT_MINIMIZED = 2;
+/** The whole of the tab, either way (`FLOAT_SCALE`); the least a floating pane may be (`FLOAT_MIN`). */
+export const FLOAT_SCALE = 10_000;
+export const FLOAT_MIN = 1_000;
 
 export interface WorkspaceInfo {
   name: string;
@@ -120,6 +140,10 @@ export const rearrange = (
   workspace: string,
   moves: { tab: number; splitOf: number; splitDir: number }[],
 ) => invoke<void>("rearrange", { workspace, moves });
+/** Float a pane, put it away, move it or put it back in the split; false from a daemon that predates floating panes.
+ * The daemon refuses (an error) to float the last pane of a split. */
+export const setFloat = (workspace: string, tab: number, float: Float) =>
+  invoke<boolean>("set_float", { workspace, tab, float });
 export const preview = (workspace: string, tab: number) => invoke<string>("preview", { workspace, tab });
 /** A screen with its colours (the sequences the daemon repaints with) and the grid it is held on. */
 export interface Screen {

@@ -326,6 +326,7 @@ mod testes {
             cwd: cwd.into(),
             split_of: 0,
             split_dir: 0,
+            flutuante: None,
             cols: 100,
             rows: 30,
             nome: Some(format!("{ws}#{n}")),

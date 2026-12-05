@@ -154,6 +154,10 @@ fn pergunta(msg: ClientMsg) -> Result<Option<ServerMsg>, Falha> {
 
 /// The list, as full as the daemon can say it; `true` when it said each tab's state.
 fn listar() -> Result<(DaemonInfo, Vec<WorkspaceInfo>, bool), Falha> {
+    // The fifth first, with each pane's float; a daemon from before it closes the connection on it.
+    if let Some(ServerMsg::Workspaces5(d, l)) = pergunta(ClientMsg::List5)? {
+        return Ok((d, l, true));
+    }
     match pergunta(ClientMsg::List4)? {
         Some(ServerMsg::Workspaces4(d, l)) => return Ok((d, l, true)),
         Some(ServerMsg::Error(e)) => return Err(falha(FALHA, "keepd", e)),
@@ -299,6 +303,11 @@ fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str)>) -> V
         "nome": nomes.da_aba(ws, t),
         "titulo": crate::plain(&t.title),
         "painelDe": (t.split_of != 0).then_some(t.split_of),
+        // Floating over its tab (`modo`: shown or put away as a capsule), and where, in ten-thousandths of the tab.
+        "flutua": t.float.floats().then(|| json!({
+            "modo": if t.float.mode == keep_proto::FLOAT_MINIMIZED { "guardado" } else { "mostrado" },
+            "x": t.float.x, "y": t.float.y, "largura": t.float.w, "altura": t.float.h,
+        })),
         "tamanho": { "colunas": t.cols, "linhas": t.rows },
         "estado": if t.finished { "exited" } else if t.busy { "running" } else { "idle" },
         "pasta": t.cwd,
@@ -666,6 +675,20 @@ mod testes {
         assert_eq!(opcoes(&a(&["--vt=1"]), &[], &["vt"]).err().map(|f| f.codigo), Some(USO));
         assert_eq!(opcoes(&a(&["--nada"]), &[], &[]).err().map(|f| f.codigo), Some(USO));
         assert_eq!(opcoes(&a(&["--", "--limpar"]), &[], &["limpar"]).ok().unwrap().pos, a(&["--limpar"]));
+    }
+
+    #[test]
+    fn o_painel_flutuante_aparece_no_json() {
+        let solto = aba_json("keep", &aba(1, "zsh", 0), &nomes(), None);
+        assert!(solto["flutua"].is_null(), "{solto}");
+        let float = keep_proto::Float { mode: keep_proto::FLOAT_MINIMIZED, x: 1, y: 2, w: 3000, h: 4000 };
+        let guardado = aba_json("keep", &TabInfo { float, ..aba(3, "zsh", 2) }, &nomes(), None);
+        assert_eq!(guardado["flutua"], json!({ "modo": "guardado", "x": 1, "y": 2, "largura": 3000, "altura": 4000 }));
+        let mostrado = TabInfo { float: keep_proto::Float { mode: keep_proto::FLOAT_SHOWN, ..float }, ..aba(3, "zsh", 2) };
+        assert_eq!(aba_json("keep", &mostrado, &nomes(), None)["flutua"]["modo"], "mostrado");
+        // In the split, with the frame it last floated in kept: not floating.
+        let de_volta = TabInfo { float: keep_proto::Float { mode: keep_proto::FLOAT_NONE, ..float }, ..aba(3, "zsh", 2) };
+        assert!(aba_json("keep", &de_volta, &nomes(), None)["flutua"].is_null());
     }
 
     #[test]
