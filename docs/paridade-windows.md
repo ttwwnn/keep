@@ -815,3 +815,11 @@ sobre o `ssh`. Feito no cliente do macOS e do Linux, com o servidor Linux ou mac
   fecha às outras contas.
 - [-] O socket fora do `/run/user` e o keepd em sessão própria (`setsid`): só Linux e unix; no Windows o keepd já nasce
   fora do console e do job de quem o inicia (`spawn_daemon`).
+
+## Keep em servidores remotos, fatia 2 (0.3.123)
+
+Reconexão automática do anexo, hosts nomeados (`keep host add|rm|ls`, em `~/.config/keep/hosts.json`), `keep host
+instalar` e `ver`, `enviar` e `esperar` com `--host` (`docs/remoto.md`). Feito no cliente do macOS e do Linux.
+
+- [ ] Tudo isso no cliente do Windows, pelos motivos da fatia 1 (o túnel e a conexão compartilhada); lá `keep host`
+  segue sendo o nome de um workspace, e os comandos com `--host` dizem que o Windows ainda não alcança outro computador.

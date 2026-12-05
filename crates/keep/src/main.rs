@@ -56,10 +56,15 @@ fn run() -> Result<()> {
                 picker::Choice::Cancelled => Ok(()),
             }
         }
-        // Another computer's list, made there (docs/remoto.md).
-        Some("ls" | "list") if args[1..].iter().any(|a| a == "--host" || a.starts_with("--host=")) => {
-            std::process::exit(ls_remoto(&args[1..]))
+        // Another computer's list, screen, keys and wait, made there (docs/remoto.md).
+        Some(comando @ ("ls" | "list" | "ver" | "enviar" | "esperar"))
+            if args[1..].iter().any(|a| a == "--host" || a.starts_with("--host=")) =>
+        {
+            std::process::exit(no_host(comando, &args[1..]))
         }
+        // The named hosts, and putting the Keep on one.
+        #[cfg(unix)]
+        Some("host") => std::process::exit(remoto::host_cli(&args[1..])),
         // In JSON, for a script: the daemon is asked, never started.
         Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(controle::ls_json()),
         Some("ver") => std::process::exit(controle::ver(&args[1..])),
@@ -186,25 +191,28 @@ fn enter(
 /// no workspace, pick one of that computer's.
 #[cfg(unix)]
 fn enter_remoto(host: &str, ws: &str, tab: u32) -> Result<()> {
-    let conecta = || remoto::conecta(host, true);
+    let destino = remoto::destino(host);
+    let lista = || remoto::conecta(&destino, true);
     let ws = if ws.is_empty() {
-        match picker::pick(&list(&conecta)?)? {
+        match picker::pick(&list(&lista)?)? {
             picker::Choice::Workspace(name) | picker::Choice::New(name) => name,
             picker::Choice::Cancelled => return Ok(()),
         }
     } else {
         ws.to_string()
     };
-    enter(&conecta, &ws, Some(host), tab, None, attach::Options::default())
+    // Made again when the network drops it, the tab and its screen back as they are there.
+    enter(&|| remoto::conecta_refazendo(&destino), &ws, Some(host), tab, None, attach::Options::default())
 }
 
-/// `keep ls --host H [--json]`: `keep ls` run on H, as it says it there.
-fn ls_remoto(args: &[String]) -> i32 {
+/// `keep <comando> --host H …` (ls, ver, enviar, esperar): the command run on H, as it says it there.
+fn no_host(comando: &str, args: &[String]) -> i32 {
     #[cfg(unix)]
     return match remoto::opcao_host(args) {
         Some(Ok((host, resto))) => {
             let json = resto.iter().any(|a| a == "--json");
-            let pedido: Vec<String> = std::iter::once("ls".to_string()).chain(resto).collect();
+            let comando = if comando == "list" { "ls" } else { comando };
+            let pedido: Vec<String> = std::iter::once(comando.to_string()).chain(resto).collect();
             remoto::executa(&host, &pedido, json)
         }
         Some(Err(e)) => {
@@ -215,7 +223,7 @@ fn ls_remoto(args: &[String]) -> i32 {
     };
     #[cfg(not(unix))]
     {
-        let _ = args;
+        let _ = (comando, args);
         eprintln!("keep: o Keep de outro computador ainda não se alcança do Windows (docs/paridade-windows.md)");
         2
     }
@@ -479,12 +487,21 @@ CONTROL (from a script or another program; never starts the daemon)
   workspace/tab, or ambiguous; 4 the daemon is not running.
 
 ANOTHER COMPUTER (through ssh; docs/remoto.md)
-  keep <host>:<name>   attach to <name> on <host>, an ssh destination (user@host,
-                       or a Host of ~/.ssh/config), starting its daemon if needed
+  keep <host>:<name>   attach to <name> on <host> (a named host, or an ssh
+                       destination: user@host, a Host of ~/.ssh/config),
+                       starting its daemon if needed; a dropped connection is
+                       made again, with the screen as it is there
   keep <host>:         pick a workspace on <host>
-  keep ls --host <host> [--json]
-                       list the workspaces of <host>, as keep ls says it there
-                       (exit 5: ssh did not get there, or found no keep there)
+  keep ls|ver|enviar|esperar --host <host> …
+                       the command run on <host>, as it says it there (exit 5:
+                       ssh did not get there, or found no keep there)
+  keep host [ls] [--json]           the named hosts
+  keep host add <name> <user@host>  name a host (~/.config/keep/hosts.json)
+  keep host rm <name>
+  keep host instalar <host> [--de DIR]
+                       keep and keepd into ~/.local/bin there, without root:
+                       this computer's own on the same system and processor,
+                       else from DIR (tools/build-linux.sh: dist/linux-<arch>)
 
 IN A TAB
   ctrl-\\               detach, leaving everything running
