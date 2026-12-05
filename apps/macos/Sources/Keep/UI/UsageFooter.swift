@@ -46,10 +46,10 @@ final class UsageMonitor: ObservableObject {
     /// The Jev's, the Ponytail's and the PR-Agent's switches; nil until the
     /// core has said, and a member nil when that one is not installed here.
     @Published private(set) var automation: Automation?
-    /// The switches turned and not answered yet, by line: shown at once, the core's word after.
-    @Published private(set) var offPending: [String: Bool] = [:]
+    /// The switches turned, by line: what was pressed shows until the core's word is read (`SwitchHold`).
+    @Published private(set) var offPending: [String: SwitchHold] = [:]
     /// The same, for each account's Fable switch.
-    @Published private(set) var fableOffPending: [String: Bool] = [:]
+    @Published private(set) var fableOffPending: [String: SwitchHold] = [:]
     /// Accounts being deleted, by their key in the order: their trash has nothing to press until the core answers.
     @Published private(set) var removing: Set<String> = []
 
@@ -230,6 +230,7 @@ final class UsageMonitor: ObservableObject {
             lines = next
             remember()
         }
+        release(readAt: askedAt)
         // Before the first answer there is nothing to tell new from old:
         // the round that follows it measures whatever is due.
         guard !previous.isEmpty else { return [] }
@@ -426,22 +427,38 @@ final class UsageMonitor: ObservableObject {
     private var switching = 0
 
     /// An account's switch, or (`fable`) its Fable's: off keeps it and its measuring, and no conversation outside
-    /// Fable (or in Fable) uses it (the core moves the tabs off it). Shown at once; what the core refuses is said.
+    /// Fable (or in Fable) uses it (the core moves the tabs off it). Shown at once, and held until the core's word is
+    /// read (`SwitchHold`); what the core refuses is said.
     func setOff(_ line: AccountUsage, _ off: Bool, fable: Bool = false) {
         guard helperAvailable else { return }
         let key = line.account.order
-        if fable { fableOffPending[line.id] = off } else { offPending[line.id] = off }
+        let id = line.id
+        hold(id, fable: fable) { SwitchHold.turned($0, off: off) }
         Trace.log("ia", "conta: \(key) \(fable ? "fable " : "")\(off ? "desligar" : "ligar")")
         orderQueue.async { [weak self] in
             let answer = AIHelper.setAccountOff(key, off, fable: fable)
+            let at = Date()
             DispatchQueue.main.async {
                 guard let self else { return }
                 if case .failure(let problem) = answer {
                     self.say("Não deu para \(off ? "desligar" : "ligar") \(fable ? "o Fable da" : "a") conta: \(problem.detail)")
                 }
-                if fable { self.fableOffPending[line.id] = nil } else { self.offPending[line.id] = nil }
+                self.hold(id, fable: fable) { SwitchHold.answered($0, ok: (try? answer.get()) != nil, at: at) }
                 self.look(force: true)
             }
+        }
+    }
+
+    private func hold(_ id: String, fable: Bool, _ change: (SwitchHold?) -> SwitchHold?) {
+        if fable { fableOffPending[id] = change(fableOffPending[id]) } else { offPending[id] = change(offPending[id]) }
+    }
+
+    /// A reading asked at `askedAt` has come in: the switches whose turns were all answered before it show, from now
+    /// on, what the core read.
+    private func release(readAt askedAt: Date) {
+        for id in offPending.keys where SwitchHold.read(offPending[id], askedAt: askedAt) == nil { offPending[id] = nil }
+        for id in fableOffPending.keys where SwitchHold.read(fableOffPending[id], askedAt: askedAt) == nil {
+            fableOffPending[id] = nil
         }
     }
 
@@ -472,10 +489,12 @@ final class UsageMonitor: ObservableObject {
     }
 
     /// Whether the account's switch shows on.
-    func isOn(_ line: AccountUsage) -> Bool { !(offPending[line.id] ?? (line.account.off == true)) }
+    func isOn(_ line: AccountUsage) -> Bool { !SwitchHold.showsOff(offPending[line.id], linesSay: line.account.off == true) }
 
     /// Whether the account's Fable switch shows on.
-    func isFableOn(_ line: AccountUsage) -> Bool { !(fableOffPending[line.id] ?? (line.account.fableOff == true)) }
+    func isFableOn(_ line: AccountUsage) -> Bool {
+        !SwitchHold.showsOff(fableOffPending[line.id], linesSay: line.account.fableOff == true)
+    }
 
     /// One switch of the footer, turned: shown at once, written by the core
     /// behind it. What the core refuses is taken back and said.

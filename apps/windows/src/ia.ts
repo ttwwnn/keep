@@ -894,3 +894,41 @@ export function warningSaid(text: unknown, until: unknown): FooterWarning {
 export function warningShown(said: FooterWarning, dismissed: string | null): string | null {
   return said.episode !== null && said.episode === dismissed ? null : said.text;
 }
+
+/**
+ * A footer switch turned, an account's or its Fable's (05/12/2026: the Fable switch seen saying "desligado" for
+ * seconds after it was turned on): it shows what was pressed last until the core has answered every turn of it and a
+ * reading asked after the last answer has come in. An earlier answer never puts back a later press, nor a reading of
+ * before the answer what the core has just written. A refusal lets go at once: the lines say how things are.
+ * `undefined` is a switch nobody is turning.
+ */
+export interface SwitchHold {
+  /** What was pressed last. */
+  off: boolean;
+  /** Turns asked of the core and not answered yet. */
+  out: number;
+  /** When the last turn was answered, its own way (ms): a reading asked from then on shows the core's word. */
+  answeredAt: number | null;
+}
+
+/** Pressed: shown at once, one more turn out. */
+export function switchTurned(hold: SwitchHold | undefined, off: boolean): SwitchHold {
+  return { off, out: (hold?.out ?? 0) + 1, answeredAt: null };
+}
+
+/** A turn answered (`ok`) or refused, at `at` (ms). */
+export function switchAnswered(hold: SwitchHold | undefined, ok: boolean, at: number): SwitchHold | undefined {
+  if (!hold) return undefined;
+  const out = Math.max(0, hold.out - 1);
+  if (out > 0) return { ...hold, out };
+  return ok ? { off: hold.off, out, answeredAt: at } : undefined;
+}
+
+/** A reading of the lines, asked at `askedAt` (ms), has come in: once it is of after the last answer, it lets go. */
+export function switchRead(hold: SwitchHold | undefined, askedAt: number): SwitchHold | undefined {
+  if (!hold || hold.out > 0 || hold.answeredAt === null || askedAt < hold.answeredAt) return hold;
+  return undefined;
+}
+
+/** Whether the switch shows off: what was pressed, while held, or what the lines say. */
+export const switchShowsOff = (hold: SwitchHold | undefined, linesSay: boolean): boolean => hold?.off ?? linesSay;

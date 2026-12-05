@@ -626,3 +626,43 @@ struct FooterWarning: Equatable {
 
     mutating func dismiss() { dismissed = episode }
 }
+
+// MARK: - a switch being turned
+
+/// A footer switch turned, an account's or its Fable's (05/12/2026: the Fable switch seen saying "desligado" for
+/// seconds after it was turned on). It shows what was pressed last until the core has answered every turn of it and a
+/// reading asked after the last answer has come in: an earlier answer never puts back a later press, nor a reading of
+/// before the answer what the core has just written. A refusal lets go at once: the lines say how things are. `nil`
+/// in its place is a switch nobody is turning.
+struct SwitchHold: Equatable {
+    /// What was pressed last.
+    private(set) var off: Bool
+    /// Turns asked of the core and not answered yet.
+    private var out = 0
+    /// When the last turn was answered: a reading asked from then on shows the core's word.
+    private var answeredAt: Date?
+
+    /// Pressed: shown at once, one more turn out.
+    static func turned(_ hold: SwitchHold?, off: Bool) -> SwitchHold {
+        SwitchHold(off: off, out: (hold?.out ?? 0) + 1, answeredAt: nil)
+    }
+
+    /// A turn answered (`ok`) or refused, at `at`.
+    static func answered(_ hold: SwitchHold?, ok: Bool, at: Date) -> SwitchHold? {
+        guard var hold else { return nil }
+        hold.out = max(0, hold.out - 1)
+        guard hold.out == 0 else { return hold }
+        guard ok else { return nil }
+        hold.answeredAt = at
+        return hold
+    }
+
+    /// A reading of the lines, asked at `askedAt`, has come in: once it is of after the last answer, it lets go.
+    static func read(_ hold: SwitchHold?, askedAt: Date) -> SwitchHold? {
+        guard let hold, hold.out == 0, let answeredAt = hold.answeredAt, askedAt >= answeredAt else { return hold }
+        return nil
+    }
+
+    /// Whether the switch shows off: what was pressed, while held, or what the lines say.
+    static func showsOff(_ hold: SwitchHold?, linesSay: Bool) -> Bool { hold?.off ?? linesSay }
+}

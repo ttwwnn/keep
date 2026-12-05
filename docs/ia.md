@@ -90,6 +90,11 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   --aba`); antes (0.3.102 e 0.3.103) a aba posta à mão numa conta só com o Fable voltava sozinha para outra enquanto
   a conversa estava no Opus. O núcleo diz `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não
   mostra a chavinha.
+- As duas chavinhas mostram o último clique até a palavra do núcleo ser lida (`SwitchHold`, Keep 0.3.130): um clique
+  por vez vai ao núcleo, na ordem; a resposta de um clique anterior não desfaz o posterior; e, respondidas todas, a
+  chavinha só passa a mostrar o que as linhas dizem quando chega uma leitura pedida depois da última resposta. Recusa
+  solta na hora. Antes, desligar e religar o Fable depressa fazia a chavinha dizer "desligado" por segundos com o
+  Fable ligado no núcleo (visto em 05/12/2026 no `tools/usage-footer-test.sh`).
 - A conversa que vai rodar o Fable na conta nova não troca a quente: é reaberta (`quente::vai_ao_fable`, 0.3.106).
   O Claude Code guarda no processo uma trava de que o modelo exige créditos (`accountCreditLatches`, lido no
   2.1.335), ligada por uma resposta de limite ou de plano, e só a desfaz num login dele (`/login`, `/logout`) ou

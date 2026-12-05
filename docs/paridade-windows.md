@@ -385,6 +385,12 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   núcleo dizer outro episódio (`aviso_ate`; `warningSaid`/`warningShown` em `ia.ts`, `dismissAccountWarning` em
   `iaStore.ts`, a marca em `keep.ia.avisoDispensado` no `localStorage`). Testado pelo vitest (com duas sabotagens); no
   Windows só compilado. Como antes, só a janela mais antiga pergunta ao núcleo, e é só nela que o aviso aparece.
+- [~] 0.3.130: as chavinhas das contas e do Fable mostram o último clique até a palavra do núcleo ser lida
+  (`switchTurned`/`switchAnswered`/`switchRead` em `ia.ts`; em `iaStore.ts`, as voltas numa fila `turns`, como a
+  `orderQueue` do Mac, e `applyLines` com o instante em que a leitura foi pedida). O `look(true)` pedido com outro em
+  curso fica devido (`lookOwed`) em vez de se perder, como o `lookAgain` do Mac. Testado pelo vitest (com duas
+  sabotagens); no Windows só compilado. Fica de fora a regra do Mac de que uma leitura pedida antes de outra já
+  adotada não passa por cima dela (`figuresAsOf`): o `adopt` do Windows segue adotando o que chega por último.
 
 ## Fatia `confine`
 
