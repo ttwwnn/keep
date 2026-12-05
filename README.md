@@ -218,6 +218,9 @@ dele dizem `sem conexão com <host>`. O app fala com o host por um `keep host se
 entra por chave, agente ou uma senha do Keep, que o app pede na folha de senhas quando o servidor só entra com senha
 (nunca pela linha de comando nem num log).
 
+Para parear dois computadores sem mexer no `~/.ssh` de nenhum: lá, `keep host parear --encaminhar`; aqui,
+`keep host adicionar '<código>'`, conferindo a impressão digital que os dois mostram (`docs/remoto.md`).
+
 ## Android: as abas dos seus computadores no celular
 
 O app do Android abre no celular as abas que rodam nos seus computadores e servidores, com a mesma tela e o mesmo
@@ -415,6 +418,7 @@ cd apps/windows && npm test     # lógica da interface do Windows
 tools/android-test.sh           # o núcleo do app do Android contra um sshd de verdade, e a página dele
 tools/android-e2e.sh            # o app do Android no emulador, de ponta a ponta (docs/android.md)
 tools/android-e2e.sh --release  # o mesmo para o APK assinado
+tools/parear-test.sh            # dois computadores pareados por código, por um sshd de teste
 ```
 
 O libghostty-vt não tem ABI estável: a versão é fixada pelo commit do Ghostty
