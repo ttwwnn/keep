@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+#
+# The Android app in the emulator, used as a person uses it (docs/android.md): paired by the code `keep host
+# parear` shows, the fingerprint checked on the screen, the list, a tab with its live screen and the keyboard, the
+# network going (Wi-Fi off, then everything off) and coming back with the screen as it was, the screen kept from
+# captures while the code or a password prompt is on it, and no backup.
+#
+#   tools/android-e2e.sh [APK]             # by default the newest dist/Keep-*-debug.apk (android-build.sh --debug)
+#   tools/android-e2e.sh --release [APK]   # the signed APK (by default the newest dist/Keep-<versão>.apk): pairing,
+#                                          # the list and a tab, the screen read as Android's accessibility reads it
+#
+# KEEP_TESTE_BIN=<pasta> takes the keep and keepd there instead of building them (as tools/android-test.sh does).
+#
+# The computer is this Mac: an sshd of the test's own on 127.0.0.1 (the emulator reaches it as 10.0.2.2), with this
+# repository's keep and keepd on a daemon of the test's own; nothing of yours is touched. The emulator is an AVD of
+# the test's own (keep-e2e, made the first time from system-images;android-35;default;arm64-v8a), run without a
+# window and closed at the end (KEEP_E2E_MANTER=1 leaves it). The page is driven through the WebView's inspector,
+# which only a debug APK opens, or through accessibility for the signed one (tools/android-e2e.mjs).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export ANDROID_HOME=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
+ADB="$ANDROID_HOME/platform-tools/adb"
+TARGET=$(cd "${CARGO_TARGET_DIR:-target}" 2>/dev/null && pwd || echo "$PWD/target")
+MODO=debug
+if [ "${1:-}" = "--release" ]; then
+    MODO=release
+    shift
+fi
+if [ "$MODO" = release ]; then
+    APK=${1:-$(ls -t dist/Keep-*.apk 2>/dev/null | grep -v -- -debug.apk | head -1)}
+else
+    APK=${1:-$(ls -t dist/Keep-*-debug.apk 2>/dev/null | head -1)}
+fi
+[ -f "${APK:-}" ] || { echo "falta o APK: tools/android-build.sh [--debug]"; exit 1; }
+AVD=keep-e2e
+IMAGEM=system-images/android-35/default/arm64-v8a
+T=$(mktemp -d /tmp/keep-e2e.XXXXXX)
+PORT=$((20000 + RANDOM % 20000))
+SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN=""
+
+acabar() {
+    [ -n "$PAREAR_PID" ] && kill "$PAREAR_PID" 2>/dev/null || true
+    if [ -S "$T/k.sock" ]; then
+        pid=$(KEEP_SOCKET="$T/k.sock" "$BIN/keep" ls --json 2>/dev/null |
+            node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).daemon.pid)}catch{}})')
+        [ -n "$pid" ] && [ "$pid" -gt 1 ] && kill "$pid" 2>/dev/null || true
+    fi
+    [ -n "$SSHD_PID" ] && kill "$SSHD_PID" 2>/dev/null || true
+    if [ -n "$EMULADOR_PID" ] && [ -z "${KEEP_E2E_MANTER:-}" ]; then
+        "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || kill "$EMULADOR_PID" 2>/dev/null || true
+    fi
+    rm -rf "$T"
+}
+trap acabar EXIT
+
+if [ -z "${KEEP_TESTE_BIN:-}" ]; then
+    echo "==> keep e keepd"
+    cargo build -p keep -p keepd
+fi
+BIN=${KEEP_TESTE_BIN:-$TARGET/debug}
+KEEP="$BIN/keep"
+
+echo "==> o emulador"
+[ -d "$ANDROID_HOME/$IMAGEM" ] || { echo "falta a imagem $IMAGEM em $ANDROID_HOME"; exit 1; }
+if [ ! -f "$HOME/.android/avd/$AVD.ini" ]; then
+    mkdir -p "$HOME/.android/avd/$AVD.avd"
+    printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/%s.avd\ntarget=android-35\n' \
+        "$HOME/.android/avd/$AVD.avd" "$AVD" > "$HOME/.android/avd/$AVD.ini"
+    cat > "$HOME/.android/avd/$AVD.avd/config.ini" <<EOF
+AvdId=$AVD
+avd.ini.displayname=$AVD
+abi.type=arm64-v8a
+hw.cpu.arch=arm64
+hw.cpu.ncore=2
+hw.ramSize=2048
+disk.dataPartition.size=6G
+hw.keyboard=yes
+hw.camera.back=emulated
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.gpu.enabled=yes
+hw.gpu.mode=swiftshader_indirect
+image.sysdir.1=$IMAGEM/
+tag.id=default
+PlayStore.enabled=false
+fastboot.forceColdBoot=yes
+EOF
+fi
+# The emulator raises API 35's data partition to 6 GB and will not make it with less than 1.2 times that free on the
+# disk; made here, sparse, by Android's own mke2fs (the one fastboot formats with), it takes only what Android writes.
+DADOS="$HOME/.android/avd/$AVD.avd/userdata-qemu.img"
+if [ ! -f "$DADOS" ]; then
+    MKE2FS_CONFIG="$ANDROID_HOME/platform-tools/mke2fs.conf" "$ANDROID_HOME/platform-tools/mke2fs" -q -t ext4 \
+        -L data "$DADOS" 6G
+fi
+SERIAL=$("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1; exit}')
+if [ -z "$SERIAL" ]; then
+    "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot \
+        -gpu swiftshader_indirect >"$T/emulador.log" 2>&1 &
+    EMULADOR_PID=$!
+    for _ in $(seq 120); do
+        SERIAL=$("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1; exit}')
+        [ -n "$SERIAL" ] && break
+        sleep 1
+    done
+    [ -n "$SERIAL" ] || { echo "o emulador não apareceu"; tail -20 "$T/emulador.log"; exit 1; }
+fi
+for _ in $(seq 180); do
+    [ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+    sleep 1
+done
+"$ADB" -s "$SERIAL" shell svc wifi enable >/dev/null 2>&1 || true
+"$ADB" -s "$SERIAL" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
+echo "    $SERIAL"
+
+echo "==> o computador: sshd de teste em 127.0.0.1:$PORT"
+ssh-keygen -q -t ed25519 -N '' -C teste -f "$T/host"
+ssh-keygen -q -t ed25519 -N '' -C portao -f "$T/portao"
+cp "$T/portao.pub" "$T/authorized_keys"
+chmod 600 "$T/authorized_keys"
+cat >"$T/sshd_config" <<EOF
+Port $PORT
+ListenAddress 127.0.0.1
+HostKey $T/host
+AuthorizedKeysFile $T/authorized_keys
+PidFile $T/sshd.pid
+UsePAM no
+StrictModes no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico
+LogLevel ERROR
+EOF
+/usr/sbin/sshd -f "$T/sshd_config" -E "$T/sshd.log"
+for _ in $(seq 50); do [ -s "$T/sshd.pid" ] && break; sleep 0.1; done
+SSHD_PID=$(cat "$T/sshd.pid")
+# The gate: a session there names the test's socket, never yours, before the app is let near it.
+VISTO=$(ssh -F /dev/null -i "$T/portao" -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/dev/null \
+    -o StrictHostKeyChecking=no -o LogLevel=ERROR -p "$PORT" "$(id -un)@127.0.0.1" 'printf %s "$KEEP_SOCKET"')
+[ "$VISTO" = "$T/k.sock" ] || { echo "FALHOU: o sshd de teste vê KEEP_SOCKET=\"$VISTO\", não o do teste"; exit 1; }
+: >"$T/authorized_keys"
+
+export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T/historico" \
+    XDG_CONFIG_HOME="$T/config"
+WORKSPACE="e2e-$RANDOM$RANDOM"
+"$KEEP" new "$WORKSPACE" </dev/null
+
+"$KEEP" host parear --sem-qr --porta "$PORT" --endereco 10.0.2.2 --chaves "$T/authorized_keys" \
+    --chave-do-host "$T/host.pub" --nome computador-de-teste </dev/null >"$T/parear.log" 2>&1 &
+PAREAR_PID=$!
+for _ in $(seq 50); do grep -q '^keep-parear:' "$T/parear.log" && break; sleep 0.1; done
+CODIGO=$(grep -m1 '^keep-parear:' "$T/parear.log")
+IMPRESSAO=$(ssh-keygen -lf "$T/host.pub" | awk '{print $2}')
+
+echo "==> o app: $APK"
+"$ADB" -s "$SERIAL" uninstall br.ttwwnn.keep >/dev/null 2>&1 || true
+"$ADB" -s "$SERIAL" install -r "$APK" >/dev/null
+# The app opens in touch mode, as on a phone just touched (a tap on the status bar, not on the app): the first key
+# the test types then takes Android out of it, which once moved the page's focus off the terminal.
+"$ADB" -s "$SERIAL" shell input tap 540 10
+sleep 1
+"$ADB" -s "$SERIAL" shell am start -W -n br.ttwwnn.keep/.MainActivity >/dev/null
+
+ADB="$ADB" SERIAL="$SERIAL" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
+    MARCA="$T/marca" node tools/android-e2e.mjs
+
+echo "==> o computador depois"
+wait "$PAREAR_PID" || true
+PAREAR_PID=""
+grep -q '^Pareado: keep-aparelho:' "$T/parear.log" || { echo "FALHOU: keep host parear não viu o aparelho"; cat "$T/parear.log"; exit 1; }
+[ "$(grep -c . "$T/authorized_keys")" = 1 ] && grep -q '^restrict ecdsa-sha2-nistp256 .* keep-aparelho:' "$T/authorized_keys" \
+    || { echo "FALHOU: authorized_keys"; cat "$T/authorized_keys"; exit 1; }
+echo "OK: o app do Android no emulador ($MODO)"

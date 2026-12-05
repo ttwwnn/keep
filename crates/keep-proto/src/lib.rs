@@ -10,6 +10,7 @@ use std::io::{self, IoSlice, Read, Write};
 pub mod ground;
 pub mod mark;
 pub mod net;
+pub mod pareamento;
 #[cfg(windows)]
 mod pipe;
 
@@ -18,6 +19,30 @@ pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 /// The Keep's version (`build.rs`): the same for the client, the daemon and the apps of one build.
 pub const VERSION: &str = env!("KEEP_VERSAO");
+
+/// What `keep ponte` writes first, once it holds a connection to the daemon (docs/remoto.md): whatever comes before
+/// it is the noise of the remote shell's startup files, whatever comes after it is the protocol. Read by the `keep`
+/// client and by the Android app.
+pub const MARCA_DA_PONTE: &[u8] = b"\0keep-ponte 1\n";
+
+/// The command line an ssh server gives the remote shell, which reads it as words: `<programa> <args>`, run by `sh`
+/// (any login shell can start it), each word quoted for it, with `~/.local/bin` ahead in the PATH.
+pub fn comando_remoto(programa: &str, args: &[&str]) -> String {
+    let mut linha = String::from(r#"sh -c 'PATH="$HOME/.local/bin:$PATH"; export PATH; exec "$0" "$@"'"#);
+    for palavra in std::iter::once(programa).chain(args.iter().copied()) {
+        linha.push(' ');
+        linha.push_str(&aspas(palavra));
+    }
+    linha
+}
+
+/// `s` as one word for a POSIX shell.
+pub fn aspas(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-".contains(c)) {
+        return s.to_string();
+    }
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
 
 const T_LIST: u8 = 0x01;
 const T_ATTACH: u8 = 0x02;

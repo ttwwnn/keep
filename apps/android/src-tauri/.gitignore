@@ -1,0 +1,5 @@
+/target/
+/gen/schemas
+# The release key lives outside the repository (tools/android-build.sh); a copy here is never committed.
+*.jks
+*.keystore

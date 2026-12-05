@@ -1122,3 +1122,18 @@ entrada padrão fecha, e o tamanho da fonte de 6 a 48, o que os apps aceitam.
   se a data de gravação muda a cada salvamento de editor (a marca é tamanho e data, sem o número do arquivo).
 - [ ] O tamanho da fonte não é o mesmo número nos dois: no Mac é o tamanho em pontos que o zoom também muda (e um
   `tamanho` no arquivo desfaz o zoom); no Windows é a base que o zoom multiplica.
+
+## App do Android, fatia 1: parear e conectar (0.3.146)
+
+Pedido de 05/12/2026. O app do Android é um terceiro cliente, só do Mac e do Linux como computadores (o desenho, a
+segurança e o que ele ainda não faz estão em `docs/android.md`). No Mac e no Windows entram só os comandos do
+computador que o celular alcança.
+
+- [x] Mac e Linux: `keep host parear` (o QR e o código, a chave de uso único no `authorized_keys`, a impressão
+  digital do computador) e `keep host aceitar-aparelho`, testados por `tools/android-test.sh` contra o sshd local,
+  com o núcleo do app pareando, listando, anexando e reconectando de verdade.
+- [ ] Windows como computador do celular: a ponte do Windows existe desde a 0.3.143, mas `keep host parear` e
+  `aceitar-aparelho` são do Unix (a `authorized_keys`, as permissões e a trava de lá) e o app manda a linha do `sh`.
+  No Windows, `keep host parear` diz que o celular pareia com um Mac ou um Linux.
+- [x] Android: a fatia 1 no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh`.
+- [ ] Android num aparelho real: ver `docs/android.md`.

@@ -1,0 +1,26 @@
+[package]
+name = "keep-android-nucleo"
+description = "O núcleo do app do Keep para Android: parear, conectar por SSH ao keep ponte, listar, anexar e reconectar"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/ttwwnn/keep"
+
+[dependencies]
+keep-proto = { path = "../../../../crates/keep-proto" }
+# The SSH client: pure Rust, with ring for the cryptography (no cmake for the NDK). Without RSA: the host key the
+# app pins is ed25519 or ECDSA, as the pairing code carries it, and the device's key is ECDSA P-256 (Keystore).
+russh = { version = "0.66", default-features = false, features = [
+    "ring",
+    "cipher-aes-gcm",
+    "cipher-aes-ctr",
+    "kex-ecdh",
+    "key-ecdsa",
+] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "sync", "io-util"] }
+
+[dev-dependencies]
+# The tests' stand-in for the Keystore: a P-256 key in memory, signing in DER as the Keystore does.
+ring = "0.17"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

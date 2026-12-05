@@ -1,6 +1,7 @@
 # Keep
 
-Terminal com **workspaces que sobrevivem à janela**, para **macOS** e **Windows**.
+Terminal com **workspaces que sobrevivem à janela**, para **macOS** e **Windows**, e um app de **Android** que abre
+as mesmas abas no celular.
 
 Fechar a janela — ou o app inteiro — não fecha nada: os shells continuam rodando num
 daemon, e ao reabrir cada aba está onde ficou, com a tela como estava. Um workspace é
@@ -217,6 +218,30 @@ dele dizem `sem conexão com <host>`. O app fala com o host por um `keep host se
 entra por chave, agente ou uma senha do Keep, que o app pede na folha de senhas quando o servidor só entra com senha
 (nunca pela linha de comando nem num log).
 
+## Android: as abas dos seus computadores no celular
+
+O app do Android abre no celular as abas que rodam nos seus computadores e servidores, com a mesma tela e o mesmo
+histórico: não roda terminal próprio, entra pelo SSH que o computador já tem (nenhuma porta nova) com uma chave que
+nasce e fica no Keystore do celular. O desenho, a segurança e o que ainda falta estão em
+[`docs/android.md`](docs/android.md).
+
+**Instalar:** baixe `Keep-<versão>.apk` em [Releases](https://github.com/ttwwnn/keep/releases), confira o SHA-256
+publicado ao lado (`shasum -a 256 Keep-<versão>.apk`) e abra o arquivo no celular; o Android pede para permitir
+instalar apps vindos do navegador ou do gerenciador de arquivos. Android 7 ou mais novo, de 64 bits.
+
+**Parear um computador:**
+
+1. No computador, deixe o SSH ligado (no Mac: Ajustes do Sistema > Geral > Compartilhamento > Login Remoto) e rode
+   `keep host parear` numa aba do Keep (fora dele, no Mac: `/Applications/Keep.app/Contents/Resources/keep host
+   parear`).
+2. No app, toque em **Parear um computador** e escaneie o QR, ou cole o código escrito embaixo dele.
+3. Confira se a impressão digital que o app mostra é a mesma que o terminal mostra em "Este computador" e toque em
+   **É a mesma: parear**.
+
+O código vale uma vez, por 10 minutos. Com o Tailscale ligado nos dois, o celular alcança o computador de qualquer
+rede; sem ele, só na mesma rede local. A aba aberta volta sozinha, com a tela como estava, quando a rede cai ou
+troca (Wi-Fi para dados móveis).
+
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
 Para um script, ou uma IA em outra aba, ver e dirigir as abas sem abri-las, no estilo do
@@ -387,6 +412,9 @@ Windows de verdade, abre o app e confere o roteiro de ponta a ponta.
 ```sh
 cargo test --workspace          # núcleo: macOS, Linux e Windows no CI
 cd apps/windows && npm test     # lógica da interface do Windows
+tools/android-test.sh           # o núcleo do app do Android contra um sshd de verdade, e a página dele
+tools/android-e2e.sh            # o app do Android no emulador, de ponta a ponta (docs/android.md)
+tools/android-e2e.sh --release  # o mesmo para o APK assinado
 ```
 
 O libghostty-vt não tem ABI estável: a versão é fixada pelo commit do Ghostty

@@ -1,0 +1,555 @@
+//! One computer: an SSH connection (russh) to its sshd, its host key pinned and the device's key signing, and on it
+//! a channel running `keep ponte` for each list and each open tab, as the `keep` client does over its shared
+//! connection (docs/remoto.md). A tab outlives the network: when its channel drops it is asked for again, at the
+//! size said last, and the daemon there answers with the whole screen.
+
+use std::borrow::Cow;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use keep_proto::pareamento::{Codigo, impressao_digital, limpa_comentario, linha_de_chave, tipo_da_chave};
+use keep_proto::{ClientMsg, DaemonInfo, MARCA_DA_PONTE, MAX_FRAME, ServerMsg, WorkspaceInfo, comando_remoto};
+use russh::client::{self, Handle};
+use russh::keys::ssh_key::private::Ed25519Keypair;
+use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred};
+use tokio::sync::{mpsc, watch};
+
+use crate::assinatura::{Assina, ErroDeAssinatura, blob_publico};
+use crate::{Assinador, Computador, Erro};
+
+/// How long an address may take to answer before the next one is tried.
+const ESPERA_ENDERECO: Duration = Duration::from_secs(5);
+/// How long the SSH handshake, a login, or a bridge's start may take.
+const ESPERA_PONTE: Duration = Duration::from_secs(20);
+/// The first wait before a dropped tab is asked for again, and the longest: each one doubles.
+const ESPERA_MIN: Duration = Duration::from_secs(1);
+const ESPERA_MAX: Duration = Duration::from_secs(10);
+/// What the remote shell's startup files may write before the bridge's mark, as `keep` allows.
+const RUIDO_MAX: usize = 64 * 1024;
+
+// ------------------------------------------------------------------------------------------------ the session
+
+/// russh's side of the connection: the host key is the one paired, or the connection stops before anything is sent.
+struct Cliente {
+    chave: Vec<u8>,
+    /// The key a server showed that was not the paired one, to say which.
+    outra: Arc<Mutex<Option<Vec<u8>>>>,
+}
+
+impl client::Handler for Cliente {
+    type Error = russh::Error;
+
+    async fn check_server_key(&mut self, chave: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+        // A certificate is not what was paired: only the key itself.
+        let PublicKeyOrCertificate::PublicKey { key, .. } = chave else { return Ok(false) };
+        let blob = key.to_bytes().unwrap_or_default();
+        if blob == self.chave {
+            return Ok(true);
+        }
+        *self.outra.lock().unwrap() = Some(blob);
+        Ok(false)
+    }
+}
+
+/// The SSH connection to the first of the computer's addresses that answers with its key, not yet logged in.
+async fn conecta(c: &Computador) -> Result<Handle<Cliente>, Erro> {
+    let algoritmo = match tipo_da_chave(&c.chave_do_host) {
+        Some("ssh-ed25519") => Algorithm::Ed25519,
+        Some("ecdsa-sha2-nistp256") => Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 },
+        Some("ecdsa-sha2-nistp384") => Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 },
+        Some("ecdsa-sha2-nistp521") => Algorithm::Ecdsa { curve: EcdsaCurve::NistP521 },
+        _ => return Err(Erro::Outro(format!("a chave de {} é de um tipo que este app não confere", c.nome))),
+    };
+    let config = Arc::new(client::Config {
+        // A network that went quiet is noticed in 15 s, not in the minutes TCP takes.
+        keepalive_interval: Some(Duration::from_secs(5)),
+        keepalive_max: 3,
+        inactivity_timeout: None,
+        nodelay: true,
+        // Only the kind of key paired: a server that has several is asked for that one.
+        preferred: Preferred { key: Cow::Owned(vec![algoritmo]), ..Preferred::DEFAULT },
+        ..Default::default()
+    });
+    let mut falhas = Vec::new();
+    let mut outra = None;
+    for endereco in &c.enderecos {
+        let tcp = match tokio::time::timeout(ESPERA_ENDERECO, tokio::net::TcpStream::connect((endereco.as_str(), c.porta))).await {
+            Ok(Ok(tcp)) => tcp,
+            Ok(Err(e)) => {
+                falhas.push(format!("{endereco}: {e}"));
+                continue;
+            }
+            Err(_) => {
+                falhas.push(format!("{endereco}: não respondeu"));
+                continue;
+            }
+        };
+        let vista = Arc::new(Mutex::new(None));
+        let cliente = Cliente { chave: c.chave_do_host.clone(), outra: Arc::clone(&vista) };
+        let feita = tokio::time::timeout(ESPERA_PONTE, client::connect_stream(Arc::clone(&config), tcp, cliente)).await;
+        let vista = vista.lock().unwrap().take();
+        match (feita, vista) {
+            (Ok(Ok(sessao)), _) => return Ok(sessao),
+            // Another machine at that address (a private one, on another network), or someone in the middle:
+            // nothing was sent to it, and the next address is tried.
+            (_, Some(blob)) => {
+                outra.get_or_insert_with(|| (endereco.clone(), impressao_digital(&blob)));
+            }
+            (Ok(Err(e)), None) => falhas.push(format!("{endereco}: {e}")),
+            (Err(_), None) => falhas.push(format!("{endereco}: o ssh não respondeu")),
+        }
+    }
+    match outra {
+        Some((endereco, impressao)) => Err(Erro::ChaveDoHostMudou { endereco, impressao }),
+        None if falhas.is_empty() => Err(Erro::SemRede(format!("{} não tem endereço", c.nome))),
+        None => Err(Erro::SemRede(falhas.join("; "))),
+    }
+}
+
+/// The connection, logged in with the device's key.
+async fn entra(c: &Computador, assinador: &Arc<dyn Assinador>) -> Result<Handle<Cliente>, Erro> {
+    let chave = PublicKey::from_bytes(&blob_do_aparelho(assinador).await?).map_err(|e| Erro::Outro(e.to_string()))?;
+    let mut sessao = conecta(c).await?;
+    let entrou = tokio::time::timeout(
+        ESPERA_PONTE,
+        sessao.authenticate_publickey_with(c.usuario.as_str(), chave, None, &mut Assina(Arc::clone(assinador))),
+    )
+    .await;
+    match entrou {
+        Ok(Ok(r)) if r.success() => Ok(sessao),
+        Ok(Ok(_)) => Err(Erro::Recusado),
+        Ok(Err(ErroDeAssinatura::Assinador(e))) => Err(Erro::Outro(format!("o aparelho não assinou o login ({e})"))),
+        Ok(Err(ErroDeAssinatura::Sessao)) | Err(_) => Err(Erro::SemRede(format!("a conexão com {} caiu no login", c.nome))),
+    }
+}
+
+/// The device's public key as SSH writes it, asked of the Keystore off the session's threads.
+async fn blob_do_aparelho(assinador: &Arc<dyn Assinador>) -> Result<Vec<u8>, Erro> {
+    let a = Arc::clone(assinador);
+    let ponto = tokio::task::spawn_blocking(move || a.ponto_publico())
+        .await
+        .map_err(|e| Erro::Outro(e.to_string()))?
+        .map_err(|e| Erro::Outro(format!("a chave deste aparelho ({e})")))?;
+    blob_publico(&ponto).map_err(Erro::Outro)
+}
+
+// ------------------------------------------------------------------------------------------------ the bridge
+
+/// A channel running `keep ponte`, past its mark: frames both ways from here.
+struct Ponte {
+    leitor: Leitor,
+    escrita: ChannelWriteHalf<client::Msg>,
+    sessao: Arc<Handle<Cliente>>,
+}
+
+/// What a bridge writes, read a frame at a time.
+struct Leitor {
+    canal: ChannelReadHalf,
+    buf: Vec<u8>,
+    /// How the program there ended, once the server has said.
+    saida: Option<u32>,
+    /// The last of what it wrote on stderr, to say why.
+    erro: Vec<u8>,
+}
+
+impl Leitor {
+    fn novo(canal: ChannelReadHalf) -> Leitor {
+        Leitor { canal, buf: Vec::new(), saida: None, erro: Vec::new() }
+    }
+
+    /// Wait for more of the stream: false once the channel has closed. Safe to drop at any await (`select!`):
+    /// what came is in `buf`, and what has not stays in the channel.
+    async fn mais(&mut self) -> bool {
+        loop {
+            match self.canal.wait().await {
+                Some(ChannelMsg::Data { data }) => {
+                    self.buf.extend_from_slice(&data);
+                    return true;
+                }
+                Some(ChannelMsg::ExtendedData { data, .. }) => {
+                    self.erro.extend_from_slice(&data);
+                    let sobra = self.erro.len().saturating_sub(2048);
+                    self.erro.drain(..sobra);
+                }
+                Some(ChannelMsg::ExitStatus { exit_status }) => self.saida = Some(exit_status),
+                Some(ChannelMsg::Close) | None => return false,
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// Up to the bridge's mark: what came before it was the remote shell's, what follows is the daemon's.
+    async fn marca(&mut self, nome: &str) -> Result<(), Erro> {
+        loop {
+            if let Some(i) = self.buf.windows(MARCA_DA_PONTE.len()).position(|w| w == MARCA_DA_PONTE) {
+                self.buf.drain(..i + MARCA_DA_PONTE.len());
+                return Ok(());
+            }
+            if self.buf.len() >= RUIDO_MAX + MARCA_DA_PONTE.len() {
+                return Err(Erro::Ponte(format!(
+                    "{nome} escreveu demais antes da ponte do Keep: os arquivos de início do shell de lá imprimem algo?"
+                )));
+            }
+            if !self.mais().await {
+                return Err(self.explica(nome));
+            }
+        }
+    }
+
+    /// The daemon's next message; `None` once the channel has closed.
+    async fn quadro(&mut self) -> Result<Option<ServerMsg>, Erro> {
+        while self.buf.len() < 5 {
+            if !self.mais().await {
+                return Ok(None);
+            }
+        }
+        let len = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
+        if len > MAX_FRAME {
+            return Err(Erro::Outro("o Keep de lá mandou um quadro grande demais".into()));
+        }
+        while self.buf.len() < 5 + len {
+            if !self.mais().await {
+                return Ok(None);
+            }
+        }
+        let msg = ServerMsg::read(&mut &self.buf[..5 + len])
+            .map_err(|e| Erro::Outro(format!("o Keep de lá mandou o que este app não lê ({e}): atualize os dois")))?;
+        self.buf.drain(..5 + len);
+        Ok(msg)
+    }
+
+    /// Why the bridge ended, for the person.
+    fn explica(&self, nome: &str) -> Erro {
+        let erro = String::from_utf8_lossy(&self.erro);
+        let disse = erro.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        match self.saida {
+            // 127 where there is none; 126 where there is one that does not run there.
+            Some(126 | 127) => Erro::Ponte(format!("não achei o Keep em {nome}: instale-o lá e pareie de novo")),
+            Some(4) => Erro::Ponte(format!("o Keep não está rodando em {nome}")),
+            Some(codigo) if disse.is_empty() => Erro::Ponte(format!("a ponte do Keep em {nome} saiu com o código {codigo}")),
+            Some(codigo) => Erro::Ponte(format!("a ponte do Keep em {nome} saiu com o código {codigo}: {disse}")),
+            None => Erro::SemRede(format!("a conexão com {nome} caiu")),
+        }
+    }
+}
+
+async fn envia(escrita: &ChannelWriteHalf<client::Msg>, msg: &ClientMsg) -> Result<(), Erro> {
+    let mut quadro = Vec::new();
+    msg.write(&mut quadro).map_err(|e| Erro::Outro(e.to_string()))?;
+    escrita.data(&quadro[..]).await.map_err(|_| Erro::SemRede("a conexão caiu".into()))
+}
+
+// ------------------------------------------------------------------------------------------------ a computer
+
+/// A paired computer, reached when asked: the SSH connection is made for the first list or tab, shared by those that
+/// follow, and made again when it drops.
+#[derive(Clone)]
+pub struct Conexao(Arc<Interna>);
+
+struct Interna {
+    computador: Computador,
+    assinador: Arc<dyn Assinador>,
+    sessao: tokio::sync::Mutex<Option<Arc<Handle<Cliente>>>>,
+    /// Counts the phone's network changes: each one makes the open tabs drop what they had and try again at once.
+    rede: watch::Sender<u64>,
+}
+
+impl Conexao {
+    pub fn nova(computador: Computador, assinador: Arc<dyn Assinador>) -> Conexao {
+        Conexao(Arc::new(Interna {
+            computador,
+            assinador,
+            sessao: tokio::sync::Mutex::new(None),
+            rede: watch::channel(0).0,
+        }))
+    }
+
+    pub fn computador(&self) -> &Computador {
+        &self.0.computador
+    }
+
+    /// The workspaces there and their tabs, with the daemon's pid and start.
+    pub async fn lista(&self) -> Result<(DaemonInfo, Vec<WorkspaceInfo>), Erro> {
+        let nome = &self.0.computador.nome;
+        let Ponte { mut leitor, escrita, sessao } = self.ponte(false).await?;
+        envia(&escrita, &ClientMsg::List5).await?;
+        let resposta = tokio::time::timeout(ESPERA_PONTE, leitor.quadro()).await;
+        let _ = escrita.close().await;
+        match resposta {
+            Ok(Ok(Some(ServerMsg::Workspaces5(info, workspaces)))) => Ok((info, workspaces)),
+            Ok(Ok(Some(ServerMsg::Error(e)))) => Err(Erro::Keepd(e)),
+            Ok(Ok(Some(_))) => Err(Erro::Outro(format!("o Keep de {nome} respondeu outra coisa à lista: atualize-o"))),
+            Ok(Ok(None)) => Err(leitor.explica(nome)),
+            Ok(Err(e)) => Err(e),
+            Err(_) => {
+                self.esquece(&sessao).await;
+                Err(Erro::SemRede(format!("{nome} parou de responder")))
+            }
+        }
+    }
+
+    /// Open the tab `aba` of `workspace` at this size. Its events go to `aviso`, in order, from a task of the tokio
+    /// runtime this is called in; what is typed and the size go through the `Aba`.
+    pub fn anexa(
+        &self,
+        workspace: &str,
+        aba: u32,
+        cols: u16,
+        rows: u16,
+        aviso: impl Fn(Evento) + Send + Sync + 'static,
+    ) -> Aba {
+        let (pedidos, recebe) = mpsc::unbounded_channel();
+        tokio::spawn(segura(self.clone(), workspace.to_string(), aba, (cols, rows), recebe, Box::new(aviso)));
+        Aba { pedidos }
+    }
+
+    /// The phone's network changed (Wi-Fi to mobile data, or back): what was made over the other one is dropped now,
+    /// rather than when its keepalive notices, and the open tabs are asked for again at once.
+    pub fn rede_mudou(&self) {
+        // A connection being made right now is being made on the network there is now: left alone.
+        if let Ok(mut sessao) = self.0.sessao.try_lock() {
+            sessao.take();
+        }
+        self.0.rede.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    async fn sessao(&self) -> Result<Arc<Handle<Cliente>>, Erro> {
+        let mut sessao = self.0.sessao.lock().await;
+        if let Some(viva) = sessao.as_ref().filter(|s| !s.is_closed()) {
+            return Ok(Arc::clone(viva));
+        }
+        *sessao = None;
+        let nova = Arc::new(entra(&self.0.computador, &self.0.assinador).await?);
+        *sessao = Some(Arc::clone(&nova));
+        Ok(nova)
+    }
+
+    /// A session that stopped answering is not handed out again.
+    async fn esquece(&self, velha: &Arc<Handle<Cliente>>) {
+        let mut sessao = self.0.sessao.lock().await;
+        if sessao.as_ref().is_some_and(|s| Arc::ptr_eq(s, velha)) {
+            *sessao = None;
+        }
+        let velha = Arc::clone(velha);
+        tokio::spawn(async move {
+            let _ = velha.disconnect(Disconnect::ByApplication, "", "").await;
+        });
+    }
+
+    /// A new channel running `keep ponte` there, past its mark. `subir` starts the daemon there when it is not
+    /// running, as opening a tab in `keep` does.
+    async fn ponte(&self, subir: bool) -> Result<Ponte, Erro> {
+        let sessao = self.sessao().await?;
+        let c = &self.0.computador;
+        let args: &[&str] = if subir { &["ponte", "--subir"] } else { &["ponte"] };
+        let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), args);
+        let aberta = tokio::time::timeout(ESPERA_PONTE, async {
+            let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+            canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
+            let (leitura, escrita) = canal.split();
+            let mut leitor = Leitor::novo(leitura);
+            leitor.marca(&c.nome).await?;
+            Ok((leitor, escrita))
+        })
+        .await;
+        match aberta {
+            Ok(Ok((leitor, escrita))) => Ok(Ponte { leitor, escrita, sessao }),
+            Ok(Err(e)) => {
+                if sessao.is_closed() {
+                    self.esquece(&sessao).await;
+                }
+                Err(e)
+            }
+            Err(_) => {
+                self.esquece(&sessao).await;
+                Err(Erro::SemRede(format!("{} parou de responder", c.nome)))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ a tab
+
+/// What happens to an open tab, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Evento {
+    /// The daemon put the attach on this tab (the same one, after a drop).
+    Anexada(u32),
+    /// The tab's whole screen, its history included: painted over whatever was there.
+    Tela(Vec<u8>),
+    /// What the tab wrote since.
+    Saida(Vec<u8>),
+    /// The connection dropped, and the tab is being asked for again: why. Keys typed until the next `Tela` go
+    /// nowhere: sent late, they could do what nobody means any more.
+    Caiu(String),
+    /// The tab ended there. Nothing more comes.
+    Acabou,
+    /// Nothing more comes, for this reason.
+    Erro(Erro),
+}
+
+enum Pedido {
+    Entrada(Vec<u8>),
+    Tamanho(u16, u16),
+    Fecha,
+}
+
+/// An open tab: what is typed and its size go to it; its events, to the function given to `anexa`. Dropping it
+/// detaches.
+pub struct Aba {
+    pedidos: mpsc::UnboundedSender<Pedido>,
+}
+
+impl Aba {
+    pub fn escreve(&self, bytes: Vec<u8>) {
+        let _ = self.pedidos.send(Pedido::Entrada(bytes));
+    }
+
+    /// The tab's size here; 0×0 while the app is not on the screen, so that it does not shrink the tab for those
+    /// who are looking at it.
+    pub fn tamanho(&self, cols: u16, rows: u16) {
+        let _ = self.pedidos.send(Pedido::Tamanho(cols, rows));
+    }
+
+    pub fn fecha(&self) {
+        let _ = self.pedidos.send(Pedido::Fecha);
+    }
+}
+
+/// The open tab's task: attach, relay, and when the channel drops, attach again (backing off from 1 s to 10 s, at
+/// once when the network changes) until the tab ends, the computer refuses this device, or the `Aba` goes.
+async fn segura(
+    c: Conexao,
+    workspace: String,
+    mut aba: u32,
+    mut tamanho: (u16, u16),
+    mut pedidos: mpsc::UnboundedReceiver<Pedido>,
+    aviso: Box<dyn Fn(Evento) + Send + Sync>,
+) {
+    let mut rede = c.0.rede.subscribe();
+    let mut espera = ESPERA_MIN;
+    loop {
+        rede.mark_unchanged();
+        let motivo = match c.ponte(true).await {
+            Err(Erro::Recusado) => return aviso(Evento::Erro(Erro::Recusado)),
+            Err(e) => e.to_string(),
+            Ok(Ponte { mut leitor, escrita, sessao: _sessao }) => {
+                let pedido = ClientMsg::Attach { workspace: workspace.clone(), tab: aba, cols: tamanho.0, rows: tamanho.1 };
+                match envia(&escrita, &pedido).await {
+                    Err(e) => e.to_string(),
+                    Ok(()) => loop {
+                        tokio::select! {
+                            quadro = leitor.quadro() => match quadro {
+                                Ok(Some(ServerMsg::Attached { tab })) => {
+                                    aba = tab;
+                                    aviso(Evento::Anexada(tab));
+                                }
+                                Ok(Some(ServerMsg::Repaint(tela))) => {
+                                    espera = ESPERA_MIN;
+                                    aviso(Evento::Tela(tela));
+                                }
+                                Ok(Some(ServerMsg::Output(bytes))) => aviso(Evento::Saida(bytes)),
+                                Ok(Some(ServerMsg::Ended)) => return aviso(Evento::Acabou),
+                                Ok(Some(ServerMsg::Error(e))) => return aviso(Evento::Erro(Erro::Keepd(e))),
+                                Ok(Some(_)) => {}
+                                Ok(None) => break leitor.explica(&c.0.computador.nome).to_string(),
+                                Err(e) => break e.to_string(),
+                            },
+                            pedido = pedidos.recv() => match pedido {
+                                Some(Pedido::Entrada(bytes)) => {
+                                    if let Err(e) = envia(&escrita, &ClientMsg::Input(bytes)).await {
+                                        break e.to_string();
+                                    }
+                                }
+                                Some(Pedido::Tamanho(cols, rows)) => {
+                                    tamanho = (cols, rows);
+                                    if let Err(e) = envia(&escrita, &ClientMsg::Resize { cols, rows }).await {
+                                        break e.to_string();
+                                    }
+                                }
+                                Some(Pedido::Fecha) | None => {
+                                    let _ = escrita.close().await;
+                                    return;
+                                }
+                            },
+                            _ = rede.changed() => break "a rede deste aparelho mudou".to_string(),
+                        }
+                    },
+                }
+            }
+        };
+        aviso(Evento::Caiu(motivo));
+        // The wait, with what is typed meanwhile thrown away and the size kept; a network change cuts it short.
+        let ate = tokio::time::sleep(espera);
+        tokio::pin!(ate);
+        loop {
+            tokio::select! {
+                _ = &mut ate => break,
+                _ = rede.changed() => break,
+                pedido = pedidos.recv() => match pedido {
+                    Some(Pedido::Tamanho(cols, rows)) => tamanho = (cols, rows),
+                    Some(Pedido::Entrada(_)) => {}
+                    Some(Pedido::Fecha) | None => return,
+                },
+            }
+        }
+        espera = (espera * 2).min(ESPERA_MAX);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ pairing
+
+/// Pair with the computer whose code this is: logged in with the code's one-use key (its host key checked against
+/// the code's), the device's public key is handed to `keep host aceitar-aparelho` there, which puts it in its
+/// `authorized_keys`. The app has shown the person the fingerprint before calling this.
+pub async fn parear(codigo: &Codigo, assinador: Arc<dyn Assinador>, nome_do_aparelho: &str) -> Result<Computador, Erro> {
+    let semente = codigo
+        .semente
+        .ok_or_else(|| Erro::Outro("este código não traz a chave de pareamento: gere outro com keep host parear".into()))?;
+    let computador = Computador::de_codigo(codigo);
+    let blob = blob_do_aparelho(&assinador).await?;
+    let linha = linha_de_chave(&blob, &limpa_comentario(nome_do_aparelho))
+        .ok_or_else(|| Erro::Outro("a chave deste aparelho não é de um tipo conhecido".into()))?;
+    let mut sessao = conecta(&computador).await?;
+    let chave = PrivateKeyWithHashAlg::new(Arc::new(PrivateKey::from(Ed25519Keypair::from_seed(&semente))), None);
+    match tokio::time::timeout(ESPERA_PONTE, sessao.authenticate_publickey(computador.usuario.as_str(), chave)).await {
+        Ok(Ok(r)) if r.success() => {}
+        Ok(Ok(_)) => {
+            return Err(Erro::Outro(
+                "o computador não aceitou o código: ele vale uma vez, por 10 minutos, enquanto o keep host parear está \
+                 aberto; gere outro"
+                    .into(),
+            ));
+        }
+        Ok(Err(e)) => return Err(Erro::SemRede(e.to_string())),
+        Err(_) => return Err(Erro::SemRede(format!("{} parou de responder", computador.nome))),
+    }
+    let feito = tokio::time::timeout(ESPERA_PONTE, async {
+        let mut canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        // The one-use key runs `aceitar-aparelho` whatever is asked (its forced command); this names it all the same.
+        canal.exec(false, "keep host aceitar-aparelho").await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        canal.data(format!("{linha}\n").as_bytes()).await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        canal.eof().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        let (mut saida, mut erro, mut codigo) = (Vec::new(), Vec::new(), None);
+        while let Some(msg) = canal.wait().await {
+            match msg {
+                ChannelMsg::Data { data } if saida.len() < 4096 => saida.extend_from_slice(&data),
+                ChannelMsg::ExtendedData { data, .. } if erro.len() < 4096 => erro.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => codigo = Some(exit_status),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        Ok::<_, Erro>((saida, erro, codigo))
+    })
+    .await;
+    let _ = sessao.disconnect(Disconnect::ByApplication, "", "").await;
+    let (saida, erro, codigo) = feito.map_err(|_| Erro::SemRede(format!("{} parou de responder", computador.nome)))??;
+    let esperado = format!("ok {}", impressao_digital(&blob));
+    if codigo == Some(0) && String::from_utf8_lossy(&saida).lines().any(|l| l.trim() == esperado) {
+        return Ok(computador);
+    }
+    let disse = String::from_utf8_lossy(&erro).trim().trim_start_matches("keep: ").to_string();
+    Err(Erro::Outro(if disse.is_empty() { "o computador não guardou a chave deste aparelho".into() } else { disse }))
+}
