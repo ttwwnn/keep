@@ -319,7 +319,7 @@ pub fn subida(ws: &str, ia: &Ia, programa: String, conversa: &str, contas: &[kee
 pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[keep_ia::contas::Conta], por: &str) -> Result<(), String> {
     let mut ia = ia.clone();
     if ia.agente != "codex" {
-        ia.conta = escolha_ao_subir(&ia.conta, contas, &keep_ia::uso::disponiveis_de(contas));
+        ia.conta = escolha_ao_subir(&ia.conta, contas, &keep_ia::uso::disponiveis_de(contas), &keep_ia::uso::com_folga_de(contas));
     }
     let ia = &ia;
     let (programa, conversa) = if ia.agente == "codex" {
@@ -361,10 +361,11 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[keep_ia::contas::Con
     Ok(())
 }
 
-/// A escolha com que o Claude volta: a conta presa da aba, salvo quando ela está no limite pela última medição e
-/// outra do Claude pode trabalhar; aí a aba volta seguindo a ordem, na primeira livre da fila (pedido de
-/// 12/11/2026: a aba acordada numa conta com o limite estourado já abre na próxima da lista).
-fn escolha_ao_subir(escolha: &str, contas: &[keep_ia::contas::Conta], livres: &[String]) -> String {
+/// A escolha com que o Claude volta: a conta presa da aba, salvo quando ela está no limite pela última medição
+/// (fora de `livres`) e outra do Claude tem folga de verdade (`com_folga`, medida há pouco); aí a aba volta seguindo a
+/// ordem, na primeira com folga da fila (pedido de 12/11/2026: a aba acordada numa conta com o limite estourado já
+/// abre na próxima da lista). Uma outra sem medição não a tira da conta dela (05/12/2026).
+fn escolha_ao_subir(escolha: &str, contas: &[keep_ia::contas::Conta], livres: &[String], com_folga: &[String]) -> String {
     use keep_ia::contas::Motor;
     let Some(c) = (escolha != keep_ia::abas::SEGUIR_ORDEM && escolha.starts_with("claude:"))
         .then(|| keep_ia::contas::achar(contas, escolha))
@@ -372,7 +373,7 @@ fn escolha_ao_subir(escolha: &str, contas: &[keep_ia::contas::Conta], livres: &[
     else {
         return escolha.to_string();
     };
-    let outra_livre = contas.iter().any(|o| o.engine == Motor::Claude && o.roda && o.key != c.key && livres.contains(&o.key));
+    let outra_livre = contas.iter().any(|o| o.engine == Motor::Claude && o.roda && o.key != c.key && com_folga.contains(&o.key));
     if !livres.contains(&c.key) && outra_livre { keep_ia::abas::SEGUIR_ORDEM.to_string() } else { escolha.to_string() }
 }
 
@@ -447,16 +448,18 @@ mod testes {
         use keep_ia::contas::Motor::{Claude, Codex};
         let contas = [conta(Claude, "ana", "u-1"), conta(Claude, "bia", "u-2"), conta(Codex, "principal", "g-1")];
         let livres = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        // A Ana no limite, a Bia livre: volta pela ordem, que a leva à Bia.
-        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["u-2"])), "claude:ordem");
+        // A Ana no limite, a Bia com folga: volta pela ordem, que a leva à Bia.
+        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["u-2"]), &livres(&["u-2"])), "claude:ordem");
+        // A Bia sem medição (fora da folga de verdade): fica na Ana, onde a pessoa a pôs.
+        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["u-2"]), &livres(&[])), "claude:ana");
         // A Ana livre: fica na Ana.
-        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["u-1", "u-2"])), "claude:ana");
-        // Nenhuma outra do Claude livre (o GPT não conta): fica onde a pessoa a pôs.
-        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["g-1"])), "claude:ana");
+        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["u-1", "u-2"]), &livres(&["u-1", "u-2"])), "claude:ana");
+        // Nenhuma outra do Claude com folga (o GPT não conta): fica onde a pessoa a pôs.
+        assert_eq!(escolha_ao_subir("claude:ana", &contas, &livres(&["g-1"]), &livres(&["g-1"])), "claude:ana");
         // Quem segue a ordem, o GPT e uma conta que o Keep não tem: como estão.
-        assert_eq!(escolha_ao_subir("claude:ordem", &contas, &livres(&[])), "claude:ordem");
-        assert_eq!(escolha_ao_subir("gpt:principal", &contas, &livres(&["u-2"])), "gpt:principal");
-        assert_eq!(escolha_ao_subir("claude:ninguem", &contas, &livres(&["u-2"])), "claude:ninguem");
+        assert_eq!(escolha_ao_subir("claude:ordem", &contas, &livres(&[]), &livres(&[])), "claude:ordem");
+        assert_eq!(escolha_ao_subir("gpt:principal", &contas, &livres(&["u-2"]), &livres(&["u-2"])), "gpt:principal");
+        assert_eq!(escolha_ao_subir("claude:ninguem", &contas, &livres(&["u-2"]), &livres(&["u-2"])), "claude:ninguem");
     }
 
     fn aba(ws: &str, n: u32, mae: u32) -> AbaGuardada {

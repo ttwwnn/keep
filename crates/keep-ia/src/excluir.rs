@@ -191,7 +191,7 @@ pub fn plano(chave: &str) -> Result<Plano, Recusa> {
     let outras: Vec<Conta> = lista.iter().filter(|c| !mesma(c)).cloned().collect();
     let ultima = !outras.iter().any(|c| c.engine == conta.engine);
     let destino = match conta.engine {
-        Motor::Claude => quente::conta_da_ordem(&outras).map(|c| c.order_key.clone()),
+        Motor::Claude => quente::conta_da_ordem(&outras, None).map(|c| c.order_key.clone()),
         Motor::Codex => outras.iter().find(|c| c.engine == Motor::Codex && c.codex_home().is_some()).map(|c| c.order_key.clone()),
     };
     let rotulo_destino = destino.as_deref().map(|d| {

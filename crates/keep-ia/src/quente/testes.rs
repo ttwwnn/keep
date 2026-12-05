@@ -210,6 +210,10 @@ fn trocar_regrava_o_armazem_do_claude_aberto_sem_tocar_nos_donos() {
         );
         assert_eq!(t("claude:bia").unwrap(), Feito::Ja("claude:bia".into()));
         assert_eq!(registro_da_pasta(&p.pasta).unwrap().1.chrome_pendente_desde, pendente);
+        // Sem medição, a Ana não é destino: a aba passa a seguir a ordem e fica na Bia. Medida com folga, vai.
+        assert_eq!(t(SEGUIR_ORDEM).unwrap(), Feito::Trocou("claude:bia".into()));
+        assert_eq!(acesso(&p.pasta), "F");
+        crate::uso::testes::semanal(contas::achar(&lista, "claude:ana").unwrap(), 10.0);
         assert_eq!(t(SEGUIR_ORDEM).unwrap(), Feito::Trocou("claude:ana".into()));
         assert_eq!(acesso(&p.pasta), "G");
         assert_eq!(
@@ -488,12 +492,19 @@ fn a_conta_acima_do_teto_da_semanal_nao_recebe_aba_nova() {
     let depois = Filho::novo(&[]);
     let p = preparar("T", depois.pid(), None, None, "teste").unwrap();
     assert_eq!((p.conta.as_str(), acesso(&p.pasta)), ("claude:bia", "F".into()), "acima do teto, a próxima da fila");
-    assert_eq!(conta_da_ordem(&contas::listar(false)).map(|c| c.order_key.as_str()), Some("claude:bia"));
+    assert_eq!(conta_da_ordem(&contas::listar(false), None).map(|c| c.order_key.as_str()), Some("claude:bia"));
     // Nem com a Bia no limite: a aba nova espera na Bia, e não gasta o fim da semana da Ana.
     crate::uso::testes::no_limite(contas::achar(&lista, "claude:bia").unwrap());
     let sem_outra = Filho::novo(&[]);
     let q = preparar("T", sem_outra.pid(), None, None, "teste").unwrap();
     assert_eq!((q.conta.as_str(), acesso(&q.pasta)), ("claude:bia", "F".into()), "todas no limite: a que não passou do teto");
+    // A aba aberta na Ana que segue a ordem (o menu "Seguir a ordem"), sem conta com folga: fica na Ana, e não vai
+    // para a Bia no limite (05/12/2026). Com a Bia de volta com folga, vai.
+    let lista = contas::listar(false);
+    let ana = contas::achar(&lista, "claude:ana");
+    assert_eq!(conta_da_ordem(&lista, ana).map(|c| c.order_key.as_str()), Some("claude:ana"));
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:bia").unwrap(), 50.0);
+    assert_eq!(conta_da_ordem(&lista, ana).map(|c| c.order_key.as_str()), Some("claude:bia"));
 }
 
 #[test]

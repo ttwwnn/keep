@@ -119,12 +119,15 @@ impl Destino {
     }
 }
 
-/// As contas que podem receber trabalho agora e as acima do teto da semanal,
-/// pela última medição.
-fn disponiveis_e_reservadas() -> (Vec<String>, Vec<String>) {
-    let (mut livres, mut reservadas) = (Vec::new(), Vec::new());
+/// As contas com folga de verdade (medidas há pouco, `uso::Folga::Tem`), as que não se sabem cheias e as acima do
+/// teto da semanal, pela última medição.
+fn folgas() -> (Vec<String>, Vec<String>, Vec<String>) {
+    let (mut com_folga, mut livres, mut reservadas) = (Vec::new(), Vec::new(), Vec::new());
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     for l in uso::em_cache() {
+        if l.folga_para(t, false) == uso::Folga::Tem {
+            com_folga.push(l.account.key.clone());
+        }
         if l.disponivel_em(t) {
             livres.push(l.account.key.clone());
         }
@@ -132,7 +135,7 @@ fn disponiveis_e_reservadas() -> (Vec<String>, Vec<String>) {
             reservadas.push(l.account.key);
         }
     }
-    (livres, reservadas)
+    (com_folga, livres, reservadas)
 }
 
 fn destino(p: &Pedido, contas: &[Conta]) -> Result<Destino, Recusa> {
@@ -155,25 +158,25 @@ fn destino(p: &Pedido, contas: &[Conta]) -> Result<Destino, Recusa> {
             return Ok(Destino { escolha: p.para.clone(), conta: c.clone(), ambiente });
         }
         // Seguir a ordem fica no Claude: o GPT só quando a pessoa o escolhe
-        // no menu da aba, nunca por conta própria.
-        let (livres, reservadas) = disponiveis_e_reservadas();
-        let mut primeira_que_roda: Option<(&Conta, Vec<(String, String)>)> = None;
-        let mut primeira_reservada: Option<(&Conta, Vec<(String, String)>)> = None;
-        for c in contas.iter().filter(|c| c.roda && c.engine == Motor::Claude) {
-            let Ok(ambiente) = contas::ambiente(c) else { continue };
-            if livres.contains(&c.key) {
-                return Ok(Destino { escolha: p.para.clone(), conta: c.clone(), ambiente });
-            }
-            let vaga = if reservadas.contains(&c.key) { &mut primeira_reservada } else { &mut primeira_que_roda };
-            if vaga.is_none() {
-                *vaga = Some((c, ambiente));
-            }
-        }
-        // Todas no limite: a primeira Claude que roda, para a aba não ficar sem
-        // IA. A acima do teto da semanal só quando não há outra: o fim da
-        // semana dela fica com quem divide a conta.
-        if let Some((c, ambiente)) = primeira_que_roda.or(primeira_reservada) {
-            return Ok(Destino { escolha: p.para.clone(), conta: c.clone(), ambiente });
+        // no menu da aba, nunca por conta própria. A primeira da fila com
+        // folga; sem nenhuma, a que não se sabe cheia; e, com todas no limite,
+        // a primeira que roda, para a aba não ficar sem IA (no limite, ela
+        // espera ali). A acima do teto da semanal só quando não há outra: o
+        // fim da semana dela fica com quem divide a conta.
+        let (com_folga, livres, reservadas) = folgas();
+        let candidatas: Vec<(&Conta, Vec<(String, String)>)> = contas
+            .iter()
+            .filter(|c| c.roda && c.engine == Motor::Claude)
+            .filter_map(|c| contas::ambiente(c).ok().map(|a| (c, a)))
+            .collect();
+        let escolhida = candidatas
+            .iter()
+            .find(|(c, _)| com_folga.contains(&c.key))
+            .or_else(|| candidatas.iter().find(|(c, _)| livres.contains(&c.key)))
+            .or_else(|| candidatas.iter().find(|(c, _)| !reservadas.contains(&c.key)))
+            .or_else(|| candidatas.first());
+        if let Some((c, ambiente)) = escolhida {
+            return Ok(Destino { escolha: p.para.clone(), conta: (*c).clone(), ambiente: ambiente.clone() });
         }
         return Err(Recusa::nova(
             "sem-conta",
@@ -1251,6 +1254,11 @@ mod ponta_a_ponta {
         assert!(digita("T", tab, "um", true).unwrap());
         assert!(tela_tem("T", tab, "Feito: um, conta=F"), "{}", daemon::tela("T", tab).unwrap_or_default());
         assert_eq!(trocar(&p("claude:bia", false)).unwrap(), "a aba já está na IA·3");
+        // Sem medição, a Ana não é destino: a aba aberta fica na Bia. Medida com folga, a ordem a leva para a Ana.
+        assert_eq!(trocar(&p("claude:ordem", false)).unwrap(), "passou para a IA·3 sem sair do Claude (seguindo a ordem)");
+        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"));
+        let lista = contas::listar(false);
+        crate::uso::testes::semanal(contas::achar(&lista, "claude:ana").unwrap(), 10.0);
         assert_eq!(trocar(&p("claude:ordem", false)).unwrap(), "passou para a IA·2 sem sair do Claude (seguindo a ordem)");
         assert!(digita("T", tab, "dois", true).unwrap());
         assert!(tela_tem("T", tab, "Feito: dois, conta=G"));
@@ -1263,6 +1271,7 @@ mod ponta_a_ponta {
             "G" => (200, vec![], r#"{"five_hour":{"utilization":10},"seven_day":{"utilization":100}}"#.into()),
             _ => (200, vec![], r#"{"five_hour":{"utilization":1},"seven_day":{"utilization":2}}"#.into()),
         });
+        let _ = crate::uso::medir(false, Some("claude:ana"));
         assert!(digita("T", tab, "/trabalhar", true).unwrap());
         assert!(tela_tem("T", tab, "esc to interrupt"));
         let tela_antes = daemon::tela("T", tab).unwrap_or_default();
@@ -1545,12 +1554,12 @@ mod ponta_a_ponta {
         }
     }
 
-    /// A conta acima do teto da semanal (`teto7d=80`) não fica com a aba que
-    /// segue a ordem nem quando nenhuma outra está livre: a sincronização e a
-    /// troca a levam para a primeira que roda sem passar do teto (no limite, a
-    /// aba espera ali), e o fim da semana fica com quem divide a conta.
+    /// A aba que segue a ordem numa conta acima do teto da semanal (`teto7d=80`) só sai dela para uma conta com folga:
+    /// com a outra no limite, ela fica, trabalhando, e a pessoa é avisada uma vez (05/12/2026: a sincronização a levava
+    /// para a conta em 100%, "no limite, a aba espera ali"). Com a outra de volta com folga, ela sai, com o aviso do
+    /// teto. A aba nova que segue a ordem não nasce na conta acima do teto.
     #[test]
-    fn a_aba_que_segue_a_ordem_sai_da_conta_acima_do_teto_mesmo_sem_outra_livre() {
+    fn a_aba_que_segue_a_ordem_so_sai_da_conta_acima_do_teto_para_uma_com_folga() {
         use std::sync::atomic::{AtomicU64, Ordering};
         let Some(falsa) = falsa() else {
             eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
@@ -1576,22 +1585,16 @@ mod ponta_a_ponta {
             std::env::set_var("SHELL", "/bin/sh");
             std::env::set_var("PS1", "$ ");
         }
-        // A semanal da Ana, que o teste muda; a Bia no limite da semanal.
+        // A semanal de cada uma, que o teste muda: a Bia começa no limite da semanal.
         let semanal_da_ana = std::sync::Arc::new(AtomicU64::new(10));
-        let da_ana = semanal_da_ana.clone();
-        let _uso = crate::uso::testes::servidor(move |p| match p.token.as_str() {
-            "G" => {
-                let pct = da_ana.load(Ordering::SeqCst);
-                let corpo = format!(
-                    r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}}}}"#
-                );
-                (200, vec![], corpo)
-            }
-            _ => (
-                200,
-                vec![],
-                r#"{"five_hour":{"utilization":1},"seven_day":{"utilization":100,"resets_at":"2030-03-17T17:46:40+00:00"}}"#.into(),
-            ),
+        let semanal_da_bia = std::sync::Arc::new(AtomicU64::new(100));
+        let (da_ana, da_bia) = (semanal_da_ana.clone(), semanal_da_bia.clone());
+        let _uso = crate::uso::testes::servidor(move |p| {
+            let pct = if p.token == "G" { da_ana.load(Ordering::SeqCst) } else { da_bia.load(Ordering::SeqCst) };
+            let corpo = format!(
+                r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}}}}"#
+            );
+            (200, vec![], corpo)
         });
         let _ = contas::listar(true); // os donos ficam em cache
         let _ = crate::uso::medir(false, None);
@@ -1602,7 +1605,7 @@ mod ponta_a_ponta {
         assert!(tela_tem("T", tab, "FALSO claude"));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"));
 
-        // A Ana passa do teto com a Bia no limite: a aba aberta sai da Ana e espera na Bia.
+        // A Ana passa do teto com a Bia no limite: nenhuma conta com folga, e a aba aberta fica na Ana.
         semanal_da_ana.store(85, Ordering::SeqCst);
         let _ = crate::uso::medir(false, Some("claude:ana"));
         // Mas não com o Chaveiro trancado (um descartável de verdade, no lugar do da pessoa): o login que não se lê não
@@ -1632,6 +1635,24 @@ mod ponta_a_ponta {
             sec(&["delete-keychain", caminho]);
             unsafe { std::env::remove_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA") };
         }
+        let eventos = || std::fs::read_to_string(crate::caminhos::restauro().join(crate::geral::EVENTOS)).unwrap_or_default();
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"), "a Bia no limite não é destino: {r}");
+        assert_eq!(r["pendentes"][0]["motivo"], "todas-no-limite", "{r}");
+        // A pessoa sabe uma vez, no rodapé e na aba geral, e não a cada rodada.
+        let aviso = r["aviso"].as_str().unwrap_or_default().to_string();
+        assert!(aviso.starts_with("1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora."), "{r}");
+        let ate = r["aviso_ate"].as_f64().unwrap_or_default();
+        assert_eq!(eventos().matches("ficou na IA·1: nenhuma conta do Claude ligada tem folga").count(), 1, "{}", eventos());
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+        assert_eq!((r["aviso"].as_str(), r["aviso_ate"].as_f64()), (Some(aviso.as_str()), Some(ate)), "o mesmo aviso: {r}");
+        assert_eq!(eventos().matches("ficou na IA·1").count(), 1, "sem repetir: {}", eventos());
+
+        // A Bia volta a ter folga: a aba sai da Ana.
+        semanal_da_bia.store(50, Ordering::SeqCst);
+        let _ = crate::uso::medir(false, Some("claude:bia"));
         let r = crate::sincronizar::rodada();
         assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"), "{r}");
@@ -1643,7 +1664,7 @@ mod ponta_a_ponta {
         let ate = r["aviso_ate"].as_f64().unwrap_or_default();
         let agora_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
         assert!(ate > agora_s + 3500.0 && ate <= agora_s + 3600.0, "{r}");
-        let eventos = std::fs::read_to_string(crate::caminhos::restauro().join(crate::geral::EVENTOS)).unwrap_or_default();
+        let eventos = eventos();
         assert!(eventos.contains(r#""tipo":"conta""#) && eventos.contains("saiu da IA·1 para a IA·2 sem pedido seu"), "{eventos}");
         let r = crate::sincronizar::rodada();
         assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "e fica na Bia: {r}");

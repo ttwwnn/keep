@@ -353,17 +353,28 @@ fn fonte_renovando(conta: &Conta) -> Option<Fonte> {
     fonte(conta)
 }
 
-/// A conta de quem segue a ordem: a primeira do Claude disponível da fila
-/// (pela última medição). Nenhuma disponível: com o kit, a que ele pôs no
-/// login global (`.ativa`); sem ele, a primeira que roda. O `.ativa` não vale
-/// antes da fila: o kit o deixa numa conta no limite quando o cofre dele
-/// perde o login de outra que o Keep ainda tem (29/10: a aba nova nascia na
-/// IA·2, semanal a 100%, com a IA·1 livre). A conta acima do teto da semanal
-/// só quando não há outra: o fim da semana dela fica com quem divide a conta.
-pub fn conta_da_ordem(lista: &[Conta]) -> Option<&Conta> {
+/// A conta de quem segue a ordem: a primeira do Claude com folga da fila
+/// (pela última medição, recente: `uso::Folga::Tem`). Nenhuma com folga: sem
+/// o kit, a conta em que a aba já roda (`ficar`): conta no limite nunca é
+/// destino, e a sem medição também não (05/12/2026); senão a primeira que não
+/// se sabe cheia; com o kit, a que ele pôs no login global (`.ativa`); por
+/// fim, a primeira que roda, para a aba que precisa subir não ficar sem IA.
+/// O `.ativa` não vale antes da fila: o kit o deixa numa conta no limite
+/// quando o cofre dele perde o login de outra que o Keep ainda tem (29/10: a
+/// aba nova nascia na IA·2, semanal a 100%, com a IA·1 livre). A conta acima
+/// do teto da semanal só quando não há outra: o fim da semana dela fica com
+/// quem divide a conta.
+pub fn conta_da_ordem<'a>(lista: &'a [Conta], ficar: Option<&'a Conta>) -> Option<&'a Conta> {
     let claude = |c: &&Conta| c.engine == Motor::Claude;
-    let livres = uso::disponiveis_de(lista);
     let rodam: Vec<&Conta> = lista.iter().filter(claude).filter(|c| c.roda).collect();
+    let com_folga = uso::com_folga_de(lista);
+    if let Some(c) = rodam.iter().find(|c| com_folga.contains(&c.key)) {
+        return Some(c);
+    }
+    if let Some(c) = ficar.filter(|c| c.roda && c.engine == Motor::Claude && !contas::gerente_externo()) {
+        return Some(c);
+    }
+    let livres = uso::disponiveis_de(lista);
     if let Some(c) = rodam.iter().find(|c| livres.contains(&c.key)) {
         return Some(c);
     }
@@ -400,7 +411,7 @@ fn conta_da_escolha<'a>(lista: &'a [Conta], escolha: &str, manter: Option<&'a Co
                 return Some(c);
             }
         }
-        return conta_da_ordem(lista);
+        return conta_da_ordem(lista, None);
     }
     contas::achar(lista, escolha).filter(|c| c.engine == Motor::Claude)
 }
@@ -858,6 +869,8 @@ pub fn trocar_processo(
     }
     let alvo = match (para, conta) {
         (SEGUIR_ORDEM, Some(c)) => contas::achar(lista, c),
+        // Sem conta com folga, a aba fica na conta em que roda.
+        (SEGUIR_ORDEM, None) => conta_da_ordem(lista, registro.as_ref().and_then(|(_, r)| conta_por_dono(lista, &r.dono))),
         _ => conta_da_escolha(lista, para, None),
     }
     .filter(|c| c.engine == Motor::Claude)

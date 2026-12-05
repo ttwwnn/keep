@@ -1,10 +1,21 @@
 //! Seguir a ordem: a aba que segue a fila de prioridade e está numa conta
 //! que não pode mais trabalhar (no limite, com o login recusado, parada na
-//! tela de limite) vai para a primeira conta do Claude disponível da fila (o
-//! GPT nunca entra sozinho: só escolhido no menu da aba) — quando está
-//! livre. E a que está numa conta mais abaixo na fila que a primeira
-//! disponível sobe para ela, depois de dois minutos sem uso e com o cache da
-//! conversa já vencido (`sobe`).
+//! tela de limite, acima do teto da semanal, desligada) vai para a primeira
+//! conta do Claude da fila que tem folga de verdade (`folga_da_conta`:
+//! ligada, que roda, com o login lido, abaixo do teto, sem janela no fim — 5
+//! h, semana e, no Fable, a barra dele — e medida há pouco). Conta no limite
+//! nunca é destino; a sem medição, ou com ela velha (o HTTP 429 do serviço
+//! segura a leitura), também não, nem é motivo para a aba sair dela. Sem
+//! nenhuma com folga, a aba fica onde está (a que trabalha continua; a parada
+//! no limite espera a janela, e o `keep continuar` a retoma), e a pessoa é
+//! avisada uma vez (pedido de 05/12/2026: as abas iam da conta acima do teto
+//! para uma em 100%). O GPT é o último da fila, depois de todas do Claude,
+//! onde quer que esteja nela; mas a aba não vai sozinha para ele: a troca de
+//! motor (`trocar`) abre outra conversa, só com um resumo desta, e o aviso diz
+//! que ele tem folga para a pessoa escolhê-lo no menu da aba. E a que está
+//! numa conta mais abaixo na fila que a primeira com folga sobe para ela,
+//! depois de dois minutos sem uso e com o cache da conversa já vencido
+//! (`sobe`).
 //!
 //! Com o Claude aberto num armazém de aba (`quente.rs`), a troca é a quente:
 //! nada é digitado e a conversa segue no mesmo processo — por isso ela vale
@@ -28,7 +39,7 @@
 //!   rodapé, por `aviso`, por uma hora, e à aba geral do workspace), com o
 //!   motivo e como desfazer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -89,6 +100,9 @@ struct Registro {
     /// nem bloqueia de novo a mesma conta quando o bloqueio vence (aí quem diz
     /// é a medição).
     culpas: BTreeMap<String, f64>,
+    /// As abas (`historico::chave`) que precisavam sair e ficaram, sem conta com folga, e já foram avisadas: uma vez
+    /// enquanto seguem assim, e de novo só depois de sair dessa situação.
+    sem_folga: BTreeSet<String>,
 }
 
 fn arquivo() -> PathBuf {
@@ -202,25 +216,59 @@ fn presa_sai(c: &Conta, barra_do_fable: bool) -> bool {
     c.off && !(c.engine == contas::Motor::Claude && !c.fable_off && barra_do_fable)
 }
 
-/// Para onde vai a aba cuja conversa está no Fable (`fable`) ou fora dele: a primeira conta livre para esse modelo.
-/// Na conta reservada (`reservada_atual`: acima do teto da semanal, ou com a chavinha do modelo desligada), também o
-/// refúgio desse modelo (a primeira que roda sem estar reservada, mesmo no limite). A conversa no Fable sem nenhum
-/// dos dois vai à conta das outras famílias, livre ou de refúgio: o modelo acompanha a conta (o Jev troca na mensagem
-/// seguinte). Sem isso, ela ficava na conta acima do teto quando só essa tinha o Fable ligado, e gastava o que o teto
-/// guarda. O contrário não: a conversa fora do Fable não vai sozinha a uma conta só com o Fable.
+/// Para onde vai a aba cuja conversa está no Fable (`fable`) ou fora dele: a primeira conta do Claude com folga para
+/// esse modelo (`alvo_de`), na ordem da fila. A conversa no Fable numa conta reservada (`reservada_atual`: acima do
+/// teto da semanal, ou com a chavinha do Fable desligada) sem nenhuma com folga para o Fable vai à primeira com folga
+/// fora dele: o modelo acompanha a conta (o Jev troca na mensagem seguinte); sem isso, ela ficava na conta acima do
+/// teto quando só essa tinha o Fable ligado. O contrário não: a conversa fora do Fable não vai sozinha a uma conta só
+/// com o Fable. O GPT (`gpt`) só para a aba que precisa sair (`sai`) e sem nenhuma do Claude: o último da fila, onde
+/// quer que esteja nela (pedido de 05/12/2026). Nenhuma com folga: a aba fica onde está; conta no limite nunca é
+/// destino (05/12/2026: o "refúgio" levava a aba da conta acima do teto para uma em 100%).
 fn destino<'a>(
     fable: bool,
     reservada_atual: bool,
+    sai: bool,
     alvo_de: &impl Fn(bool) -> Option<&'a Conta>,
-    refugio: &impl Fn(bool) -> Option<&'a Conta>,
+    gpt: &impl Fn() -> Option<&'a Conta>,
 ) -> Option<&'a Conta> {
-    if let Some(c) = alvo_de(fable) {
-        return Some(c);
+    alvo_de(fable)
+        .or_else(|| if fable && reservada_atual { alvo_de(false) } else { None })
+        .or_else(|| if sai { gpt() } else { None })
+}
+
+/// A folga de uma conta para a sincronização, para uma conversa no Fable (`fable`) ou fora dele, cada uma pela sua
+/// chavinha da conta: cheia a que não roda, a desligada, a sem login lido (`com_login`) e a que parou uma aba há pouco
+/// (`bloqueio`, até uma medição mais nova); fora disso, o que a medição diz (`uso::Linha::folga_para`), e sem medição
+/// não se sabe.
+fn folga_da_conta(
+    c: &Conta,
+    medida: Option<&uso::Linha>,
+    bloqueio: Option<&Bloqueio>,
+    com_login: impl FnOnce() -> bool,
+    fable: bool,
+    t: f64,
+) -> uso::Folga {
+    let bloqueada = bloqueio.is_some_and(|b| b.ate > t && medida.and_then(|l| l.measured_at).is_none_or(|m| m <= b.em));
+    let desligada = if fable { c.fable_off } else { c.off };
+    if !c.roda || desligada || bloqueada || !com_login() {
+        return uso::Folga::Cheia;
     }
-    if !reservada_atual {
-        return None;
+    medida.map_or(uso::Folga::Desconhecida, |l| l.folga_para(t, fable))
+}
+
+/// O aviso das abas que precisavam sair e ficaram, sem conta com folga para onde ir; `gpt`, o nome da conta do GPT
+/// ligada e com folga, se há.
+fn texto_sem_folga(n: usize, gpt: Option<&str>) -> String {
+    let abas = if n == 1 { "1 aba ficou na conta em que está".to_string() } else { format!("{n} abas ficaram na conta em que estão") };
+    let mut texto = format!(
+        "{abas}: nenhuma conta do Claude ligada tem folga agora. A que trabalha continua; a parada no limite volta quando a janela recomeçar."
+    );
+    if let Some(g) = gpt {
+        texto.push_str(&format!(
+            " A {g} (GPT) tem folga, mas o Keep não leva a aba ao GPT sozinho: a troca de motor abre outra conversa, só com um resumo desta. Para ir, escolha a {g} no menu da aba."
+        ));
     }
-    refugio(fable).or_else(|| if fable { alvo_de(false).or_else(|| refugio(false)) } else { None })
+    texto
 }
 
 fn sobe(ociosa: bool, fala_ms: Option<u64>, reordenada_ms: Option<u64>, agora_ms: u64) -> bool {
@@ -402,32 +450,25 @@ pub fn rodada() -> Value {
         seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio, fable });
     }
 
-    // Para uma conversa no Fable (`fable`) ou fora dele: cada uma pela sua chavinha da conta.
-    let livre = |c: &Conta, fable: bool| -> bool {
+    // A folga de cada conta para uma conversa no Fable (`fable`) ou fora dele, cada uma pela sua chavinha da conta:
+    // ligada, que roda, com o login lido, sem a parada recente de uma aba e com a medição dizendo que tem folga.
+    let folga = |c: &Conta, fable: bool| {
         let medida = linhas.iter().find(|l| l.account.key == c.key);
-        let bloqueada = bloqueios.get(&c.key).is_some_and(|b| {
-            b.ate > t && medida.and_then(|l| l.measured_at).is_none_or(|m| m <= b.em)
-        });
-        let desligada = if fable { c.fable_off } else { c.off };
-        c.roda && !desligada && !bloqueada && medida.is_none_or(|l| l.disponivel_para(t, fable)) && contas::ambiente(c).is_ok()
+        folga_da_conta(c, medida, bloqueios.get(&c.key), || contas::ambiente(c).is_ok(), fable, t)
     };
+    let livre = |c: &Conta, fable: bool| folga(c, fable) == uso::Folga::Tem;
     let posicao = |chave: &str| contas.iter().position(|c| c.e(chave));
-    // Só contas do Claude: a aba que segue a ordem nunca vai sozinha para o
-    // GPT; sem nenhuma do Claude livre, ela espera ("todas-no-limite").
+    // Na ordem da fila, a primeira do Claude com folga; o GPT, depois de todas (`destino`).
     let alvo_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && livre(c, fable));
+    let gpt = || contas.iter().find(|c| c.engine == contas::Motor::Codex && livre(c, false));
     let alvo: Option<&Conta> = alvo_de(false);
-    // Sem nenhuma livre, a aba numa conta acima do teto da semanal não espera
-    // nela: vai para a primeira do Claude que roda sem passar do teto (no
-    // limite, a aba espera ali), e o fim da semana fica com quem divide a conta.
     let reservada = |c: &Conta, fable: bool| {
         (if fable { c.fable_off } else { c.off })
             || linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_para(t, fable))
     };
-    let refugio = |fable: bool| {
-        contas
-            .iter()
-            .find(|c| c.engine == contas::Motor::Claude && c.roda && !reservada(c, fable) && contas::ambiente(c).is_ok())
-    };
+    // As abas que precisavam sair e ficaram sem conta com folga: (a chave da aba, a novidade da aba geral).
+    let mut sem_folga: Vec<(String, crate::geral::Evento)> = Vec::new();
+    let mut gpt_com_folga: Option<String> = None;
 
     let mut alteradas = Vec::new();
     let mut pendentes = Vec::new();
@@ -441,11 +482,31 @@ pub fn rodada() -> Value {
         let i = &s.ia;
         let refe = |motivo: &str, detalhe: &str| json!({ "ws": i.workspace, "aba": i.aba, "motivo": motivo, "detalhe": detalhe });
         let atual = i.atual.as_deref().and_then(|k| contas::achar(&contas, k));
-        let atual_livre = atual.is_some_and(|c| livre(c, s.fable)) && !s.limite_da_atual;
+        // A conta de agora segura a aba enquanto não se sabe que ela está cheia: a medição ausente ou velha não tira
+        // ninguém de onde está.
+        let atual_livre = atual.is_some_and(|c| folga(c, s.fable) != uso::Folga::Cheia) && !s.limite_da_atual;
         let reservada_atual = atual.is_some_and(|c| reservada(c, s.fable));
-        let Some(alvo) = destino(s.fable, reservada_atual, &alvo_de, &refugio) else {
+        let para = destino(s.fable, reservada_atual, !atual_livre, &alvo_de, &gpt);
+        // O GPT é o último da fila, mas a troca de motor abre outra conversa, só com um resumo desta (`trocar`): a
+        // aba não vai para ele sem a pessoa escolher no menu, e fica como as que não têm para onde ir.
+        let Some(alvo) = para.filter(|c| c.engine == contas::Motor::Claude) else {
             if !atual_livre {
-                pendentes.push(refe("todas-no-limite", ""));
+                if let Some(g) = para {
+                    gpt_com_folga = Some(trocar::rotulo_em(&contas, &g.order_key));
+                }
+                pendentes.push(refe("todas-no-limite", if para.is_some() { "só o GPT tem folga" } else { "" }));
+                let onde = i.atual.as_deref().map(|k| trocar::rotulo_em(&contas, k)).unwrap_or_else(|| "conta dela".into());
+                sem_folga.push((
+                    historico::chave(&r, &i.workspace, i.aba),
+                    crate::geral::Evento {
+                        quando_ms: crate::contas::donos::agora_ms(),
+                        workspace: i.workspace.clone(),
+                        aba: i.aba,
+                        nome: String::new(),
+                        tipo: "conta".into(),
+                        texto: format!("ficou na {onde}: nenhuma conta do Claude ligada tem folga agora para onde levá-la."),
+                    },
+                ));
             }
             continue;
         };
@@ -607,13 +668,25 @@ pub fn rodada() -> Value {
         let espera = if creditos { 60.0 } else { CACHE_MS as f64 / 1000.0 };
         esperas.insert(chave_aba, Espera { alvo: REABERTURA.into(), ate: t + espera, motivo, detalhe });
     }
-    let aviso = if sem_pedir.is_empty() {
+    // As que ficaram sem folga são avisadas uma vez: a que já foi, e segue assim, não repete a cada 30 s.
+    let mut textos = Vec::new();
+    if !sem_pedir.is_empty() {
+        textos.push(texto_do_aviso(&sem_pedir));
+    }
+    let ficaram_agora: Vec<&(String, crate::geral::Evento)> =
+        sem_folga.iter().filter(|(chave, _)| !anterior.sem_folga.contains(chave)).collect();
+    if !ficaram_agora.is_empty() {
+        novidades.extend(ficaram_agora.iter().map(|(_, e)| e.clone()));
+        textos.push(texto_sem_folga(ficaram_agora.len(), gpt_com_folga.as_deref()));
+    }
+    let aviso = if textos.is_empty() {
         anterior.aviso.clone().filter(|a| a.ate > t)
     } else {
         crate::geral::anotar(&novidades);
-        Some(Aviso { texto: texto_do_aviso(&sem_pedir), ate: t + AVISO_POR })
+        Some(Aviso { texto: textos.join(" "), ate: t + AVISO_POR })
     };
-    let novo = Registro { limites: bloqueios, esperas, alvo: alvo.map(|c| c.order_key.clone()), aviso: aviso.clone(), culpas };
+    let sem_folga = sem_folga.into_iter().map(|(chave, _)| chave).collect();
+    let novo = Registro { limites: bloqueios, esperas, alvo: alvo.map(|c| c.order_key.clone()), aviso: aviso.clone(), culpas, sem_folga };
     if let Ok(texto) = serde_json::to_vec_pretty(&novo) {
         let tmp = arquivo().with_extension("json.tmp");
         if std::fs::write(&tmp, texto).is_ok() {
@@ -714,30 +787,132 @@ mod testes {
         assert!(!presa_sai(&conta(Motor::Codex, false, false), true));
     }
 
-    #[test]
-    fn a_conversa_no_fable_sem_conta_para_ele_vai_a_das_outras_familias() {
-        let conta = |chave: &str| -> &'static Conta {
-            let mut c = linha(Motor::Claude, chave, &[]).account;
-            c.order_key = chave.into();
-            Box::leak(Box::new(c))
+    /// Uma conta da fila, para os testes: a chave, o motor e a semanal medida há um minuto (`None`: sem medição).
+    fn da_fila(chave: &str, motor: Motor, semanal: Option<f64>, t: f64) -> (Conta, Option<uso::Linha>) {
+        let mut l = linha(motor, chave, &[("7d", t + 86_400.0)]);
+        l.account.order_key = chave.into();
+        l.measured_at = Some(t - 60.0);
+        match semanal {
+            Some(pct) => l.reading.as_mut().unwrap().windows[0].percent = pct,
+            None => l.reading = None,
+        }
+        (l.account.clone(), Some(l))
+    }
+
+    /// O destino, como a rodada o pede: a primeira do Claude com folga para o modelo, e o GPT por último.
+    fn destino_na_fila(fila: &[(Conta, Option<uso::Linha>)], fable: bool, reservada_atual: bool, sai: bool, t: f64) -> Option<String> {
+        let folga = |c: &Conta, f: bool| {
+            let medida = fila.iter().find(|(x, _)| x.key == c.key).and_then(|(_, l)| l.as_ref());
+            folga_da_conta(c, medida, None, || true, f, t)
         };
-        let (ana, bia, cia) = (conta("claude:ana"), conta("claude:bia"), conta("claude:cia"));
-        let chave = |c: Option<&Conta>| c.map(|c| c.order_key.clone());
-        // Quem está livre para cada modelo (no Fable, fora dele), e o refúgio de cada um.
-        let livres = |fable: Option<&'static Conta>, outras: Option<&'static Conta>| move |f: bool| if f { fable } else { outras };
-        // A conta livre para o modelo da conversa vem primeiro, reservada ou não a conta de agora.
-        assert_eq!(chave(destino(true, false, &livres(Some(ana), Some(bia)), &livres(None, None))), Some("claude:ana".into()));
-        assert_eq!(chave(destino(true, true, &livres(Some(ana), Some(bia)), &livres(Some(cia), None))), Some("claude:ana".into()));
-        // Sem livre para o modelo e a conta de agora sem estar reservada (só no limite): espera, como antes.
-        assert_eq!(chave(destino(true, false, &livres(None, Some(bia)), &livres(Some(cia), Some(cia)))), None);
-        // Reservada (acima do teto): o refúgio do modelo, e sem ele a das outras famílias, livre antes do refúgio.
-        assert_eq!(chave(destino(true, true, &livres(None, Some(bia)), &livres(Some(cia), None))), Some("claude:cia".into()));
-        assert_eq!(chave(destino(true, true, &livres(None, Some(bia)), &livres(None, Some(cia)))), Some("claude:bia".into()));
-        assert_eq!(chave(destino(true, true, &livres(None, None), &livres(None, Some(cia)))), Some("claude:cia".into()));
-        assert_eq!(chave(destino(true, true, &livres(None, None), &livres(None, None))), None, "nenhuma: fica, todas no limite");
+        let primeira = |motor: Motor, f: bool| fila.iter().map(|(c, _)| c).find(|c| c.engine == motor && folga(c, f) == uso::Folga::Tem);
+        destino(fable, reservada_atual, sai, &|f| primeira(Motor::Claude, f), &|| primeira(Motor::Codex, false)).map(|c| c.order_key.clone())
+    }
+
+    #[test]
+    fn o_destino_e_a_primeira_conta_com_folga_e_o_gpt_so_no_fim() {
+        let t = 1_900_000_000.0;
+        // 05/12/2026: a IA·2 (dividida com outra pessoa, teto de 70%) passou do teto; a IA·1 lida em 99% e a IA·3 em 100% já
+        // recusavam a semana. A aba ficava na IA·1 ou na IA·3 ("refúgio, mesmo no limite"): agora fica onde está.
+        let mut dividida = da_fila("claude:dividida", Motor::Claude, Some(70.0), t);
+        dividida.0.weekly_cap = Some(70.0);
+        dividida.1.as_mut().unwrap().account.weekly_cap = Some(70.0);
+        let incidente = vec![
+            da_fila("claude:primeira", Motor::Claude, Some(99.0), t),
+            dividida.clone(),
+            da_fila("claude:terceira", Motor::Claude, Some(100.0), t),
+        ];
+        assert_eq!(destino_na_fila(&incidente, false, true, true, t), None, "nenhuma com folga: a aba fica na conta dela");
+        // Com uma conta com folga mais abaixo na fila, desce até ela, pulando as cheias e a acima do teto.
+        let mut com_folga = incidente.clone();
+        com_folga.push(da_fila("claude:quarta", Motor::Claude, Some(40.0), t));
+        assert_eq!(destino_na_fila(&com_folga, false, true, true, t).as_deref(), Some("claude:quarta"));
+        // A fila manda: com duas com folga, a primeira.
+        let duas = vec![da_fila("claude:b", Motor::Claude, Some(10.0), t), da_fila("claude:a", Motor::Claude, Some(5.0), t)];
+        assert_eq!(destino_na_fila(&duas, false, false, true, t).as_deref(), Some("claude:b"));
+
+        // O GPT ligado e com folga só depois de todas do Claude, mesmo na frente da fila.
+        let gpt = da_fila("gpt:principal", Motor::Codex, Some(5.0), t);
+        let gpt_na_frente = |resto: &[(Conta, Option<uso::Linha>)]| [vec![gpt.clone()], resto.to_vec()].concat();
+        assert_eq!(destino_na_fila(&gpt_na_frente(&com_folga), false, true, true, t).as_deref(), Some("claude:quarta"));
+        assert_eq!(destino_na_fila(&gpt_na_frente(&incidente), false, true, true, t).as_deref(), Some("gpt:principal"));
+        // ...e só para a aba que precisa sair: a que pode ficar não sobe para ele.
+        assert_eq!(destino_na_fila(&gpt_na_frente(&incidente), false, false, false, t), None);
+        // O GPT desligado, ou no limite, não entra.
+        let mut desligado = gpt.clone();
+        desligado.0.off = true;
+        assert_eq!(destino_na_fila(&[incidente.clone(), vec![desligado]].concat(), false, true, true, t), None);
+        let cheio = da_fila("gpt:principal", Motor::Codex, Some(100.0), t);
+        assert_eq!(destino_na_fila(&[incidente.clone(), vec![cheio]].concat(), false, true, true, t), None);
+
+        // A conta desligada pela chavinha não é destino, por mais folga que tenha; a do Fable vale para o Fable.
+        let mut so_fable = da_fila("claude:so-fable", Motor::Claude, Some(1.0), t);
+        so_fable.0.off = true;
+        so_fable.1.as_mut().unwrap().account.off = true;
+        let fila = vec![so_fable.clone(), da_fila("claude:geral", Motor::Claude, Some(30.0), t)];
+        assert_eq!(destino_na_fila(&fila, false, true, true, t).as_deref(), Some("claude:geral"));
+        assert_eq!(destino_na_fila(&fila, true, true, true, t).as_deref(), Some("claude:so-fable"));
         // Fora do Fable, nunca sozinha para uma conta só com o Fable.
-        assert_eq!(chave(destino(false, true, &livres(Some(ana), None), &livres(Some(cia), None))), None);
-        assert_eq!(chave(destino(false, true, &livres(Some(ana), None), &livres(None, Some(cia)))), Some("claude:cia".into()));
+        assert_eq!(destino_na_fila(&[so_fable.clone()], false, true, true, t), None);
+
+        // Sem medição, ou com ela velha (o 429 do serviço), a conta não é destino.
+        let mut velha = da_fila("claude:velha", Motor::Claude, Some(5.0), t);
+        velha.1.as_mut().unwrap().measured_at = Some(t - 3600.0);
+        let sem_medicao = da_fila("claude:nova", Motor::Claude, None, t);
+        assert_eq!(destino_na_fila(&[velha.clone(), sem_medicao.clone()], false, true, true, t), None);
+        assert_eq!(destino_na_fila(&[velha, sem_medicao, duas[0].clone()], false, true, true, t).as_deref(), Some("claude:b"));
+    }
+
+    #[test]
+    fn a_conversa_no_fable_segue_a_barra_do_fable() {
+        let t = 1_900_000_000.0;
+        let com_fable = |chave: &str, fable_pct: f64| {
+            let (c, mut l) = da_fila(chave, Motor::Claude, Some(10.0), t);
+            l.as_mut().unwrap().reading.as_mut().unwrap().windows.push(uso::Janela {
+                label: "Fable".into(),
+                title: String::new(),
+                percent: fable_pct,
+                resets_at: Some(t + 86_400.0),
+            });
+            (c, l)
+        };
+        let fila = vec![com_fable("claude:ana", 100.0), com_fable("claude:bia", 20.0)];
+        // A barra do Fable cheia tira a conta do Fable, e só dele.
+        assert_eq!(destino_na_fila(&fila, true, false, true, t).as_deref(), Some("claude:bia"));
+        assert_eq!(destino_na_fila(&fila, false, false, true, t).as_deref(), Some("claude:ana"));
+        // Sem conta com o Fable com folga: na conta reservada, a das outras famílias (o modelo acompanha a conta); fora
+        // dela, fica.
+        let sem_fable = vec![com_fable("claude:ana", 100.0), com_fable("claude:bia", 99.0)];
+        assert_eq!(destino_na_fila(&sem_fable, true, true, true, t).as_deref(), Some("claude:ana"));
+        assert_eq!(destino_na_fila(&sem_fable, true, false, true, t), None);
+    }
+
+    #[test]
+    fn a_conta_que_parou_uma_aba_ha_pouco_nao_e_destino_ate_a_medicao_seguinte() {
+        let t = 1_900_000_000.0;
+        let (c, l) = da_fila("claude:ana", Motor::Claude, Some(10.0), t);
+        let l = l.unwrap();
+        let bloqueio = Bloqueio { em: t - 30.0, ate: t + 270.0, marca: "m".into() };
+        assert_eq!(folga_da_conta(&c, Some(&l), Some(&bloqueio), || true, false, t), uso::Folga::Cheia, "medida antes da parada");
+        let mut depois = l.clone();
+        depois.measured_at = Some(t - 10.0);
+        assert_eq!(folga_da_conta(&c, Some(&depois), Some(&bloqueio), || true, false, t), uso::Folga::Tem, "medida depois");
+        assert_eq!(folga_da_conta(&c, Some(&l), None, || false, false, t), uso::Folga::Cheia, "sem login lido");
+        let mut nao_roda = c.clone();
+        nao_roda.roda = false;
+        assert_eq!(folga_da_conta(&nao_roda, Some(&l), None, || true, false, t), uso::Folga::Cheia);
+        assert_eq!(folga_da_conta(&c, None, None, || true, false, t), uso::Folga::Desconhecida, "sem medição");
+    }
+
+    #[test]
+    fn o_aviso_sem_folga_diz_o_que_acontece_e_o_gpt_so_como_escolha_da_pessoa() {
+        assert_eq!(
+            texto_sem_folga(1, None),
+            "1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora. A que trabalha continua; a parada no limite volta quando a janela recomeçar."
+        );
+        let com_gpt = texto_sem_folga(2, Some("IA·3"));
+        assert!(com_gpt.starts_with("2 abas ficaram na conta em que estão: "), "{com_gpt}");
+        assert!(com_gpt.ends_with("Para ir, escolha a IA·3 no menu da aba."), "{com_gpt}");
     }
 
     #[test]
