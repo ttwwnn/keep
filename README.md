@@ -184,37 +184,59 @@ precisa entrar por chave ou agente, sem senha).
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
-Para um script, ou uma IA em outra aba, ver e mexer nas abas sem abri-las, no estilo do
-`capture`/`send`/`wait` do rex. Nenhum destes comandos sobe o daemon; todos aceitam `--json`.
+Para um script, ou uma IA em outra aba, ver e dirigir as abas sem abri-las, no estilo do
+`capture`/`send`/`wait`/`split`/`run --wait`/`whoami` do rex. Nenhum destes comandos sobe o daemon; todos aceitam
+`--json`. A referência completa, gerada pelo próprio `keep`, é `keep api llms`.
 
 ```sh
 keep ls --json                          # cada aba: workspace, aba, nome, tamanho, estado
                                         # (idle/running/exited), pasta, o estado próprio
                                         # dela e o do Claude/Codex, quando houver, e o
                                         # painel flutuante (flutua: modo e quadro)
-keep ver W A [--vt] [--linhas N]        # a tela e o histórico, em texto puro (--vt: com
-                                        # os escapes; --linhas: as últimas N)
+keep ver W A [--vt] [--linhas N]        # a tela e o histórico, em texto puro
 keep enviar W A --texto 'make test' --tecla enter
                                         # digita na ordem dada; Enter só se pedido
 keep esperar W A [--tempo S] [--ate TEXTO]
                                         # até o comando terminar, ou o texto aparecer na tela
+keep rodar W A --esperar [--tempo S] -- make test
+                                        # digita no prompt, espera e sai com o código do comando
+keep dividir W A [--direita|--abaixo]   # um painel novo; imprime o número dele
+keep aba nova W [--pasta P] [--nome N]  # uma aba nova, sem anexar; imprime o número dela
+keep aba renomear W A NOME              # o nome no app (vazio: volta o título)
+keep aba mover W A --para W2            # a aba (ou o painel, com os seus) para outro workspace
+keep aba mover W A --junto B [--abaixo] # o painel para junto de outro (--solta: aba só dele)
+keep aba fechar W A                     # como o app fecha: reabre-se em 1 minuto (⇧⌘T)
+keep quem                               # versão, daemon, socket, usuário, computador, e a aba
+                                        # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]
 keep estado --limpar                    # rodados DENTRO de uma aba: o que ela está fazendo
+keep api listar | descrever M | chamar M '<json>' | llms
 ```
 
 - O alvo `W A` é o workspace e a aba: o número dela (o de `keep ls`) ou o nome (o dado no app,
   ou o título). Nome que sirva a mais de uma é recusado, nunca adivinhado.
-- Códigos de saída: 0 feito; 1 falhou ou o tempo acabou; 2 opção inválida; 3 workspace ou aba
-  não achados, ou ambíguos; 4 o daemon não está rodando.
-- `enviar`: teclas `enter`, `tab`, `shift-tab`, `esc`, `backspace`, `space`, `up`, `down`,
-  `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `delete`, `ctrl-a` … `ctrl-z`. O `--texto` não
-  aceita caracteres de controle (quebra de linha, Esc): o que aperta tecla é só `--tecla`. Até
-  64 KiB por vez. Nada é executado no computador: os bytes vão para o programa da aba, como de
-  um teclado.
+- Códigos de saída: 0 feito; 1 falhou ou o tempo acabou; 2 entrada inválida; 3 workspace ou aba
+  não achados, ou ambíguos; 4 o daemon não está rodando. `keep rodar --esperar` sai com o código
+  do comando.
+- `enviar`: o `--texto` não aceita caracteres de controle (quebra de linha, Esc): o que aperta
+  tecla é só `--tecla` (`keep api descrever enviar` lista as teclas). Até 64 KiB por vez. Nada é
+  executado no computador: os bytes vão para o programa da aba, como de um teclado.
 - `esperar`: sem `--ate`, espera o comando da aba terminar (o shell de volta ao prompt) e diz o
   código de saída quando o shell o anuncia (`OSC 133;D`, a integração de shell do Ghostty, do
   iTerm2, do VS Code) ou quando a própria aba acaba; um código diferente de 0 sai com 1. Com
   `--ate`, espera o texto estar na tela. `--tempo` padrão: 300 s.
+- `rodar`: digita uma linha no prompt do shell da aba e aperta Enter; uma aba rodando outro
+  programa (um editor, um Claude) é recusada com o erro `ocupada`, porque a linha viraria entrada
+  dele. Com `--esperar`, espera como o `esperar` e sai com o código do comando (0 a 255); sem
+  código anunciado (bash, fish, PowerShell), sai com 0 e `codigo: null`.
+- `dividir` e `aba`: o painel novo abre na pasta do dividido. Os nomes são os do app (o
+  `names.json` da pasta dele, que os dois apps releem): `aba nova --nome`, `aba renomear` e o nome
+  que acompanha `aba mover --para`. `aba mover --junto`/`--solta` segue a regra de arrastar um
+  painel no app: os painéis que pendiam do que sai ficam no lugar dele. `aba fechar` é o fechar
+  do app, reversível por 1 minuto.
+- `quem`: com `--json`, `versao`, `usuario`, `uid`, `host`, `socket`, `daemon` (`pid`,
+  `inicioMs`, `versao`; `null` num keepd de antes da 0.3.132, até o próximo reinício) e `aqui`
+  (a aba em que o comando roda).
 - O zsh de uma aba anuncia o código sozinho, sem mexer nos seus arquivos: o daemon abre o zsh com
   `ZDOTDIR` numa pasta dele, ao lado do socket, cujo `.zshenv` devolve o seu `ZDOTDIR`, lê o seu
   `.zshenv` e anuncia o fim de cada comando (uma linha vazia não conta); daí o zsh lê o seu
@@ -230,6 +252,41 @@ keep estado --limpar                    # rodados DENTRO de uma aba: o que ela e
   escreve no terminal da aba a sequência `ESC ] 7501 ; state=<idle|working|blocked|done|clear>
   [:msg=<base64>] ESC \`, que o daemon lê da saída da aba; qualquer programa pode escrevê-la
   (até 4 KiB; o resto é ignorado).
+- O `keep` nas abas: o daemon põe a pasta dele no fim do PATH de cada aba (no Windows, também
+  `KEEP_IA_BIN`). No Mac isso vale com o keepd novo, depois do próximo reinício; antes, o `keep`
+  fica em `/Applications/Keep.app/Contents/Resources/keep`.
+
+### A API que descreve a si mesma
+
+Cada comando acima é um método, descrito numa só tabela do código (`crates/keep/src/api.rs`):
+o que faz, a linha de comando, o esquema JSON da entrada e da saída, um exemplo e as notas. Dela
+saem a leitura da linha de comando, a conferência da entrada, a parte de controle do `keep help`
+e os textos abaixo; num build de depuração, cada resposta é conferida contra o esquema de saída.
+
+```sh
+keep api listar [--json]                # os métodos (com --json: os esquemas e exemplos)
+keep api descrever rodar [--json]       # entrada e saída (JSON Schema), exemplo e notas
+keep api chamar ver '{"workspace": "keep", "aba": 1, "linhas": 20}'
+keep api chamar enviar @pedido.json     # ou - para ler da entrada padrão
+keep api llms                           # o guia inteiro em Markdown, para uma IA ler
+```
+
+- `chamar` responde o mesmo que o `--json` do comando: indentado num terminal, numa linha para
+  um programa. A entrada (até 256 KiB) é conferida contra o esquema antes de qualquer pedido ao
+  daemon: campo desconhecido, tipo errado, texto longo demais ou valor fora da lista é recusado
+  com o código 2 (`erro: uso`); método que não existe, `erro: metodo`.
+- Nenhum texto da entrada é executado no computador: nomes são nomes, e o que vai para uma aba
+  são teclas para o programa dela.
+
+### A skill para agentes
+
+O Keep grava no Claude Code e no Codex a skill `keep` (`~/.claude/skills/keep` e
+`~/.codex/skills/keep`, a partir de `crates/keep-ia/skills/keep`), que ensina uma IA a dirigir
+o Keep por estes comandos: achar o `keep`, ler `keep quem` e `keep api llms`, trabalhar numa
+aba própria, dar prazo às esperas e não mexer nas abas dos outros. Ela vem ligada: os dois apps
+a gravam ao ler o estado do rodapé (`keep ia automacao`), e o Keep a regrava quando muda. `keep
+ia automacao keep desligar` a tira, e ela não volta até `keep ia automacao keep ligar`. Uma skill
+`keep` da pessoa não é tocada. Não leva segredo nenhum.
 
 ## Configuração em Lua (macOS, Windows e Linux)
 

@@ -59,6 +59,16 @@ fn read_until(stream: &mut Stream, needle: &str, timeout: Duration) -> String {
     seen
 }
 
+/// Which Keep the daemon is (`keep quem`): the version of its build.
+#[test]
+fn the_daemon_says_which_keep_it_is() {
+    let path = start_daemon("version");
+    let mut s = Stream::connect(&path).expect("connect");
+    ClientMsg::Version.write(&mut s).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    assert_eq!(ServerMsg::read(&mut s).unwrap(), Some(ServerMsg::Version(keep_proto::VERSION.into())));
+}
+
 #[test]
 fn work_survives_the_client_going_away() {
     let path = start_daemon("survive");

@@ -1,5 +1,6 @@
 //! keep — persistent terminal workspaces.
 
+mod api;
 mod attach;
 mod controle;
 #[cfg(windows)]
@@ -78,12 +79,14 @@ fn run() -> Result<()> {
         Some("encaminhar") => std::process::exit(remoto::encaminhar(&args[1..])),
         #[cfg(unix)]
         Some("abrir") => std::process::exit(remoto::abrir(&args[1..])),
-        // In JSON, for a script: the daemon is asked, never started.
-        Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(controle::ls_json()),
-        Some("ver") => std::process::exit(controle::ver(&args[1..])),
-        Some("enviar") => std::process::exit(controle::enviar(&args[1..])),
-        Some("esperar") => std::process::exit(controle::esperar(&args[1..])),
-        Some("estado") => std::process::exit(controle::estado(&args[1..])),
+        // In JSON, for a script: the daemon is asked, never started. Each is a method of `api`, read from the
+        // command line by the method's own schema.
+        Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(api::cli("ls", &args[1..])),
+        Some(comando @ ("ver" | "enviar" | "esperar" | "estado" | "dividir" | "rodar" | "quem")) => {
+            std::process::exit(api::cli(comando, &args[1..]))
+        }
+        Some("aba") => std::process::exit(api::aba(&args[1..])),
+        Some("api") => std::process::exit(api::api(&args[1..])),
         Some("ls" | "list") => {
             ensure_daemon(&socket)?;
             print_list(&list(&local)?);
@@ -152,7 +155,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         Some("--version" | "-V") => {
-            println!("keep {}", env!("CARGO_PKG_VERSION"));
+            println!("keep {}", keep_proto::VERSION);
             Ok(())
         }
         Some(name) => {
@@ -472,35 +475,7 @@ USAGE
   keep geral …         the general tab at the top of each workspace, which runs
                        the others (abas | mandar | fechar --workspace W; rodada)
 
-CONTROL (from a script or another program; never starts the daemon)
-  keep ls --json                  every tab: workspace, aba, nome, tamanho, estado
-                                  (idle/running/exited), pasta, its own state
-                                  (keep estado) and its Claude/Codex's, if any
-  keep ver W A [--vt] [--linhas N]
-                                  the tab's screen and history, as plain text
-                                  (--vt: with its escapes; --linhas: the last N)
-  keep enviar W A [--texto T] [--tecla K]...
-                                  type into the tab, in the order given; Enter
-                                  only when asked (--tecla enter). Keys: enter,
-                                  tab, shift-tab, esc, backspace, space, up, down,
-                                  left, right, home, end, pgup, pgdn, delete,
-                                  ctrl-a … ctrl-z. --texto takes no control
-                                  characters (64 KiB at most)
-  keep esperar W A [--tempo S] [--ate TEXTO]
-                                  wait for the running command to end (its exit
-                                  code when the shell announces it, OSC 133;D,
-                                  as the zsh of a tab does by itself), or for
-                                  TEXTO on the screen. --tempo: 300 s
-  keep estado TEXTO [--nivel parado|trabalhando|bloqueado|concluido]
-  keep estado --limpar            run inside a tab: say what it is doing, shown
-                                  on the tab and in the sidebar (default level
-                                  trabalhando; trabalhando and bloqueado end
-                                  when the shell is back at its prompt)
-
-  W is a workspace, A a tab: its number (keep ls) or its name. All take --json.
-  Exit codes: 0 done; 1 failed or out of time; 2 bad flag; 3 no such
-  workspace/tab, or ambiguous; 4 the daemon is not running.
-
+{controle}
 ANOTHER COMPUTER (through ssh; docs/remoto.md)
   keep <host>:<name>   attach to <name> on <host> (a named host, or an ssh
                        destination: user@host, a Host of ~/.ssh/config),
@@ -538,7 +513,8 @@ CONFIG (docs/lua.md)
 
 IN A TAB
   ctrl-\\               detach, leaving everything running
-"
+",
+        controle = api::ajuda()
     );
 }
 

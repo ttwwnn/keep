@@ -183,3 +183,6 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
   (uma conexão ssh por pergunta), `cp`, `encaminhar` e o `--host` dos comandos de controle
   (`docs/paridade-windows.md`).
 - **Servidor Windows:** a linha remota é `sh`, e o keepd do Windows atende num pipe nomeado.
+- **`--host` nos comandos de controle da 0.3.132** (`rodar`, `dividir`, `quem`, `aba`, `api`): um `keep` mais antigo
+  no servidor leria `keep dividir` como o nome de um workspace e o criaria. Eles recusam `--host` (código 2) até o
+  `keep host` saber a versão do `keep` de lá; `ls`, `ver`, `enviar` e `esperar` seguem com ele.
