@@ -231,6 +231,22 @@ keep estado --limpar                    # rodados DENTRO de uma aba: o que ela e
   [:msg=<base64>] ESC \`, que o daemon lê da saída da aba; qualquer programa pode escrevê-la
   (até 4 KiB; o resto é ignorado).
 
+## Configuração em Lua (macOS, Windows e Linux)
+
+Um `config.lua` em `~/.config/keep/` (no Windows, `%APPDATA%\keep\`) diz o tema, a fonte e os atalhos (os comandos e as
+teclas de [`docs/atalhos.md`](docs/atalhos.md)). O desenho, a segurança e as próximas fatias (workspaces prontos ao
+subir, eventos, os apps aplicando o arquivo) estão em [`docs/lua.md`](docs/lua.md).
+
+```lua
+keep.config.tema = "Catppuccin Mocha"                -- ou { escuro = "…", claro = "…" }
+keep.config.fonte = { familia = "JetBrains Mono", tamanho = 14 }
+keep.config.atalhos.splitRight = "cmd+e"             -- false: sem tecla
+```
+
+`keep lua conferir [ARQUIVO] [--json]` roda o arquivo num Lua que não alcança nada fora dele (sem arquivos, rede nem
+processos; `require` só da mesma pasta; limites de memória, instruções e tempo) e diz o que há de errado e o que os
+apps vão tomar dele. O arquivo só é lido se for do usuário e ninguém mais puder gravá-lo.
+
 ## Compilar o app do Windows
 
 Requisitos: Rust (MSVC), Node 22, Zig 0.16.0, Visual Studio Build Tools.

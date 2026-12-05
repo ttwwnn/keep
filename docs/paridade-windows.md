@@ -892,3 +892,20 @@ endereço local, e o app pergunta a ele pelo prefixo `host:` do workspace.
   núcleo, `cargo test` do app no Mac, `tsc` e vitest); não visto num Windows de verdade.
 - [ ] Windows: a aba remota que cai não é refeita sozinha (o revezador é do unix), e o Ctrl+Shift+Alt+T só reabre abas
   deste computador (a página não diz ao núcleo de onde veio a aba fechada).
+
+## Configuração em Lua, fatia 1: `keep.config` e `keep lua conferir` (0.3.131)
+
+Pedido de 05/12/2026 (desenho em `docs/lua.md`). Tudo no núcleo (`crates/keep/src/lua.rs`), o mesmo `keep` nos três
+sistemas; os apps passam a aplicar o arquivo na fatia 3.
+
+- [x] macOS e Linux: `~/.config/keep/config.lua`, o Lua fechado (sem `io`, `os`, `package`, `debug`, `coroutine` nem os
+  carregadores; `require` só da pasta, só texto), os limites de memória e de instruções, o relógio de 5 s, a conferência
+  de dono e de permissão do arquivo e da pasta (`chmod go-w`), e os atalhos lidos e recusados como nos dois apps, pelos
+  casos de `apps/windows/src/atalhos.cases.json`. Testado no Mac (`cargo test -p keep`: os testes do módulo e os do
+  binário em `tests/lua.rs`, com sabotagens). O Linux roda o mesmo código do unix, e o Lua em C compila pelo zig do
+  `tools/build-linux.sh`, que não rodou nesta entrega (o Mac não tem o zig).
+- [~] Windows: `%APPDATA%\keep\config.lua`, e a conferência de dono (o usuário, Administradores ou o sistema) e da lista
+  de acesso (Todos, Usuários autenticados e Usuários sem escrita) por `GetNamedSecurityInfoW` e
+  `GetEffectiveRightsFromAclW` (`so_do_usuario` em `lua.rs`), no lugar do `chmod`. O Lua em C compila pelo `cc` com o
+  MSVC, como o mlua faz no Windows. Compilado no Mac (`cargo check --target x86_64-pc-windows-msvc` do
+  núcleo, com o Lua tomado como biblioteca só para a verificação: o Mac não tem o MSVC); não rodado num Windows de verdade.
