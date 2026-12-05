@@ -66,9 +66,10 @@ fn run() -> Result<()> {
                 picker::Choice::Cancelled => Ok(()),
             }
         }
-        // Another computer's list, screen, keys and wait, made there (docs/remoto.md).
-        Some(comando @ ("ls" | "list" | "ver" | "enviar" | "esperar"))
-            if args[1..].iter().any(|a| a == "--host" || a.starts_with("--host=")) =>
+        // Another computer's list, screens, keys, waits, panes, tabs and their states, made there (docs/remoto.md).
+        Some(
+            comando @ ("ls" | "list" | "ver" | "enviar" | "esperar" | "rodar" | "dividir" | "quem" | "aba" | "api" | "estado"),
+        ) if remoto::tem_host(&args[1..]) =>
         {
             std::process::exit(no_host(comando, &args[1..]))
         }
@@ -230,14 +231,25 @@ fn enter_remoto(host: &str, ws: &str, tab: u32) -> Result<()> {
     enter(&|| remoto::conecta_refazendo(&destino), &ws, Some(host), tab, None, attach::Options::default())
 }
 
-/// `keep <comando> --host H …` (ls, ver, enviar, esperar): the command run on H, as it says it there.
+/// `keep <comando> --host H …`: the command run on H, as it says it there (`remoto::executa`). The input of `keep api
+/// chamar` is read here and goes to the keep there on its standard input.
 fn no_host(comando: &str, args: &[String]) -> i32 {
     match remoto::opcao_host(args) {
         Some(Ok((host, resto))) => {
-            let json = resto.iter().any(|a| a == "--json");
             let comando = if comando == "list" { "ls" } else { comando };
+            let chamar = comando == "api" && resto.first().is_some_and(|s| s == "chamar");
+            // As the command says its errors: in JSON with `--json`, and always for `api chamar`.
+            let json = chamar || api::quer_json(&resto);
+            let (resto, entrada) = if chamar {
+                match api::entrada_para_la(&resto[1..]) {
+                    Ok((args, entrada)) => (std::iter::once("chamar".to_string()).chain(args).collect(), entrada),
+                    Err(f) => return controle::conclui(true, Err(f), |_| String::new()),
+                }
+            } else {
+                (resto, None)
+            };
             let pedido: Vec<String> = std::iter::once(comando.to_string()).chain(resto).collect();
-            remoto::executa(&host, &pedido, json)
+            remoto::executa(&host, &pedido, json, entrada)
         }
         Some(Err(e)) => {
             eprintln!("keep: {e}");
@@ -482,9 +494,13 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                        starting its daemon if needed; a dropped connection is
                        made again, with the screen as it is there
   keep <host>:         pick a workspace on <host>
-  keep ls|ver|enviar|esperar --host <host> …
-                       the command run on <host>, as it says it there (exit 5:
-                       ssh did not get there, or found no keep there)
+  keep ls|ver|enviar|esperar|rodar|dividir|quem|aba|api|estado --host <host> …
+                       the command run on <host>, as it says it there; from
+                       rodar on, only by a keep there that knows it (0.3.132;
+                       estado, with --workspace and --aba, 0.3.133), asked
+                       first (an older one is given nothing), and the input of
+                       api chamar (json, @file, -) read here. Exit 5: ssh did
+                       not get there, or found no keep there, or one too old
   keep host [ls] [--json]           the named hosts
   keep host add <name> <user@host>  name a host (~/.config/keep/hosts.json)
   keep host rm <name>

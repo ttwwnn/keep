@@ -51,3 +51,6 @@ não está rodando. Com `--json`, o erro vem em `erro` e `mensagem`.
 - O código de saída só vem quando o shell o anuncia (o zsh das abas do Keep o faz); `codigo: null` não garante
   sucesso: confira a tela com `ver`.
 - Nunca mande senha, token ou outro segredo por `enviar` ou `rodar`: o texto fica na tela e no histórico da aba.
+- Abas de outro computador: o mesmo comando com `--host H` (um host de `keep host ls`, `user@host` ou um `Host` do
+  `~/.ssh/config`; `estado` com `--workspace` e `--aba`); quem responde é o `keep` de lá. Saída 5 diz que o ssh não
+  chegou, ou que o `keep` de lá falta ou é antigo demais (`keep-antigo`): não insista, diga ao usuário.

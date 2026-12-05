@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "keep-app"
-version = "0.3.133"
+version = "0.3.134"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
