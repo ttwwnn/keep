@@ -1137,6 +1137,7 @@ computador que o celular alcança.
 - [x] Android: a fatia 1 no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh`.
 - [ ] Android num aparelho real: ver `docs/android.md`.
 
+<<<<<<< HEAD
 ## Parear dois computadores por código (0.3.147)
 
 Rede e servidores, sétima fatia (`docs/remoto.md`, "Parear dois computadores por código"): `keep host adicionar`, o
@@ -1164,3 +1165,36 @@ assinatura do olhar de 2 s: a skill tirada ou religada num terminal aparece em s
   linha e a assinatura).
 - [~] Windows: a mesma chavinha (`ia.ts`, `UsageFooter.tsx`) e a mesma assinatura (`ia.rs`), testadas pelo vitest e
   pelo `cargo test` do app no Mac; não vistas num Windows de verdade.
+=======
+## Perguntas que se movem e não prendem a janela (0.3.149)
+
+Pedido de 05/12/2026: "os modais do keep deve ser possivel clicar e arrastar para o lado pra eu conseguir ler o que
+esta por tras e deve ser possivel eu clicar no chat para ir copiando e colando la". Um componente só em cada app: no
+Mac, `LooseSheet` mostra o `NSAlert` de sempre como painel filho da janela, não como folha; no Windows,
+`ui/movable.ts` faz o mesmo com os cartões. A regra de onde o cartão volta quando é solto é uma só
+(`SheetPlacement.swift`, `sheetPlace.ts`), com os casos comuns de `sheetPlace.cases.json`: dentro da sala que tem
+(a tela no Mac, a janela no Windows), movido o mínimo; maior que ela, a borda da esquerda e o topo ficam dentro, onde
+está o título que o pega de novo.
+
+- [x] Mac: todas as perguntas da janela (fechar aba, painel ou workspace, as senhas, o e-mail, o workspace novo, o
+  caminho numa aba remota, as perguntas da área de transferência, os erros). Arrastam pelo fundo e pela alça do topo;
+  com uma aberta, o terminal atrás aceita clique, seleção, ⌘C e as teclas, e o campo guarda o que foi digitado. Esc e
+  Return são as teclas dos botões, como antes; clicar fora não fecha. Uma por janela: a segunda espera a vez (como as
+  folhas na fila do AppKit), e as que antes eram descartadas com uma folha aberta seguem descartadas, com um bipe.
+  Fechar a janela com uma aberta a responde como Esc (a senha digitada é esquecida, o pedido da área de transferência
+  é recusado). F6 leva o teclado à pergunta e volta ao terminal. A posição fica guardada por janela enquanto ela
+  existe. Testado por `tools/sheet-place-test.sh` (a regra, com 5 sabotagens) e `tools/sheet-app-test.sh` (KeepDev:
+  abre, arrasta, solta fora da tela, duplo clique no terminal, ⌘C, clique de volta no campo, ⌘V, F6 nos dois
+  sentidos, Esc, Return, e a pergunta da colagem de várias linhas, que Esc recusa e Return aceita).
+- [-] Mac: o seletor de arquivos do ⌃⌘I segue como folha. É o do sistema, desenhado por outro processo (macOS 26),
+  e não vira painel filho da janela.
+- [~] Windows: a pergunta (`DialogView`), as senhas, o e-mail e as Configurações. O fundo do cartão deixa os cliques
+  passarem ao terminal; o cartão é pego pela alça e pelo título (`useMovable`), fica dentro da janela ao ser solto e
+  quando ela diminui, e abre onde o último do mesmo tipo ficou (as perguntas juntas, as Configurações à parte), o que
+  dura enquanto a janela existe, porque cada janela é uma página. Com uma pergunta aberta, as teclas da janela valem no
+  terminal (copiar, colar, os atalhos), e uma segunda pergunta espera a vez (`ask`), em vez de tomar o lugar da
+  primeira e deixá-la sem resposta. As Configurações não fecham mais com um clique fora (só Pronto e Esc); o seletor e
+  a paleta, sim. F6 vai ao cartão aberto, ao campo em que estava, e volta ao terminal. `aria-modal` saiu: o cartão não
+  prende mais nada. Testado no vitest (a regra pelos casos comuns, sabotada, a posição guardada e a fila das
+  perguntas, sabotada) e no `tsc`; não visto num Windows de verdade, nem o arrasto com o ponteiro no WebView2.
+>>>>>>> 73ca142 (wip: perguntas soltas)

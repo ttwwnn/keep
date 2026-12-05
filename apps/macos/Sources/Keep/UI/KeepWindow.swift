@@ -625,8 +625,8 @@ extension MainWindowController {
             answer(alert.runModal())
             return
         }
-        guard window.attachedSheet == nil else { return }
-        alert.beginSheetModal(for: window, completionHandler: answer)
+        guard !LooseSheet.busy(on: window) else { return }
+        LooseSheet.begin(alert, on: window, then: answer)
     }
 
     /// The same sheet, for going on with something that was refused as it
@@ -646,12 +646,12 @@ extension MainWindowController {
             alert.runModal()
             return
         }
-        guard window.attachedSheet == nil else { return }
-        alert.beginSheetModal(for: window, completionHandler: nil)
+        guard !LooseSheet.busy(on: window) else { return }
+        LooseSheet.begin(alert, on: window)
     }
 
     var isAsking: Bool {
-        window?.attachedSheet != nil
+        window?.attachedSheet != nil || LooseSheet.isOpen(on: window)
     }
 
     /// The passwords for the AI (pedidos de 04/12/2026): the ones kept, by name, each with Editar and Apagar; what
@@ -672,8 +672,8 @@ extension MainWindowController {
         alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
         form.refresh()
         form.onDelete = { [weak alert] in
-            guard let sheet = alert?.window else { return }
-            if let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: .abort) } else { NSApp.stopModal(withCode: .abort) }
+            guard let alert else { return }
+            LooseSheet.end(alert, .abort)
         }
         // The sheet puts the keyboard on its button: the name takes it once the sheet is up — the password, when the
         // name is given.
@@ -692,9 +692,8 @@ extension MainWindowController {
             answer(alert.runModal())
             return
         }
-        guard window.attachedSheet == nil else { return }
-        alert.beginSheetModal(for: window, completionHandler: answer)
-        alert.window.makeFirstResponder(first)
+        guard !LooseSheet.busy(on: window) else { return }
+        LooseSheet.begin(alert, on: window, first: first, then: answer)
     }
 
     /// The e-mail accounts for the AI (pedido de 05/12/2026): the ones kept, each with its switch, the default,
@@ -720,8 +719,8 @@ extension MainWindowController {
         save.target = form
         save.action = #selector(EmailForm.savePressed)
         form.end = { [weak alert] code in
-            guard let sheet = alert?.window else { return }
-            if let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: code) } else { NSApp.stopModal(withCode: code) }
+            guard let alert else { return }
+            LooseSheet.end(alert, code)
         }
         alert.layout()
         alert.window.initialFirstResponder = form.name
@@ -738,9 +737,8 @@ extension MainWindowController {
             answer(alert.runModal())
             return
         }
-        guard window.attachedSheet == nil else { return }
-        alert.beginSheetModal(for: window, completionHandler: answer)
-        alert.window.makeFirstResponder(form.name)
+        guard !LooseSheet.busy(on: window) else { return }
+        LooseSheet.begin(alert, on: window, first: form.name, then: answer)
     }
 }
 

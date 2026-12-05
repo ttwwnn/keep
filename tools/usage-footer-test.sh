@@ -436,6 +436,13 @@ until_fable() {  # until_fable <ligado|desligado>: the switch's word, once it sa
     case "$(fable_value)" in 1|ligado) echo ligado ;; 0|desligado) echo desligado ;; *) echo "?" ;; esac
 }
 sem_fable() { cat "$FAKE/.keep-ia-estado/contas-sem-fable.json" 2>/dev/null; }
+# The switch says the click at once (0.3.130) and the core writes a moment later: what it keeps, once it keeps that
+# (8 s at most).
+until_sem_fable() {
+    local waited=0
+    while [ "$(sem_fable)" != "$1" ] && [ "$waited" -lt 32 ]; do sleep 0.25; waited=$((waited + 1)); done
+    sem_fable
+}
 check "the Claude account's Fable switch, on" ligado "$(until_fable ligado)"
 check "in the column of the account's own switch" yes \
     "$(near "$(mid_x usage-fable-switch-claude:principal)" "$(mid_x usage-switch-claude:principal)")"
@@ -453,12 +460,12 @@ check "the bars of every account one length" yes \
     "$(near "$(width usage-bar-gpt:principal-7d)" "$(width usage-bar-claude:principal-7d)")"
 "$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
 check "pressed, it says off" desligado "$(until_fable desligado)"
-check "and the core keeps the account without Fable" '["claude:principal"]' "$(sem_fable)"
+check "and the core keeps the account without Fable" '["claude:principal"]' "$(until_sem_fable '["claude:principal"]')"
 check "the account's own switch stays on" yes \
     "$(case "$("$AXPRESS" "$APP_NAME" value usage-switch-claude:principal 2>/dev/null)" in 1|ligada) echo yes ;; *) echo no ;; esac)"
 "$AXPRESS" "$APP_NAME" press usage-fable-switch-claude:principal >/dev/null 2>&1
 check "pressed again, it says on" ligado "$(until_fable ligado)"
-check "and the core has it back" '[]' "$(sem_fable)"
+check "and the core has it back" '[]' "$(until_sem_fable '[]')"
 # Off and straight back on, with the core slow to answer (05/12/2026: seen saying "desligado" for seconds after it was
 # turned on): the first answer lands after the second press, and the core is read again in between. The switch says
 # what was pressed last, all the way through, and the core ends with it.
@@ -956,7 +963,11 @@ check "nothing kept" no "$([ -f "$EMAILS/contas.json" ] && echo yes || echo no)"
 # A service picked fills its server in.
 "$AXPRESS" "$APP_NAME" open "Provedor" >/dev/null 2>&1
 "$AXPRESS" "$APP_NAME" pick "iCloud" >/dev/null 2>&1
-sleep 0.3
+# The menu blinks the item before it sends it: the server comes in some half a second after the pick.
+for _ in $(seq 50); do
+    [ "$("$AXPRESS" "$APP_NAME" value "Servidor SMTP" 2>/dev/null)" = smtp.mail.me.com ] && break
+    sleep 0.1
+done
 check "iCloud picked: its server, port and advice" "smtp.mail.me.com 587 yes" \
     "$("$AXPRESS" "$APP_NAME" value "Servidor SMTP" 2>/dev/null) $("$AXPRESS" "$APP_NAME" value "Porta" 2>/dev/null) $(ax; has "senha específica de app")"
 # The test's own server instead, and the rest of the account.

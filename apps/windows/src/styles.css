@@ -2205,6 +2205,8 @@ button.danger.primary {
   color: #ffffff;
 }
 
+/* Where a question opens; it holds nothing behind it (ui/movable.ts): the clicks go through to the terminal, and only
+   the card takes them. */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -2213,6 +2215,37 @@ button.danger.primary {
   justify-content: center;
   align-items: flex-start;
   padding-top: 16vh;
+  pointer-events: none;
+}
+
+.modal-backdrop > .card {
+  pointer-events: auto;
+}
+
+/* The grip at the top of a card that moves aside (ui/movable.ts), as on the Mac; its title takes it too. */
+.card-grip {
+  flex: none;
+  align-self: center;
+  width: 64px;
+  height: 14px;
+  margin-top: -10px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.card-grip::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 5px;
+  margin: 4px auto 0;
+  border-radius: 3px;
+  background: rgba(var(--ink-rgb), 0.25);
+}
+
+[data-movable] h2 {
+  cursor: grab;
+  touch-action: none;
 }
 
 .dialog {

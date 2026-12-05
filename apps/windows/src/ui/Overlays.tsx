@@ -3,7 +3,9 @@
 // open, and the questions the window asks before it ends something.
 //
 // Nothing is painted over the terminal behind a card (DESIGN.md): the card's
-// shadow says it is above, and says it where the card is.
+// shadow says it is above, and says it where the card is. The settings and the
+// questions hold nothing behind them either (ui/movable.ts): they move aside by
+// their top, and the terminal takes clicks and the keyboard while they are up.
 
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -15,6 +17,7 @@ import { LinksSettings } from "./LinksSettings";
 import { NotifySettings } from "./NotifySettings";
 import { Picker } from "./Picker";
 import { EmailDialog } from "./Email";
+import { useMovable } from "./movable";
 import { PasswordsDialog } from "./Passwords";
 import { QuickSettings } from "./QuickSettings";
 import { ThemePicker } from "./ThemePicker";
@@ -37,7 +40,7 @@ function useFocus<T extends HTMLElement>(when = true) {
 
 function Settings() {
   const [shells, setShells] = useState<{ chosen: string; available: api.Shell[] } | null>(null);
-  const card = useRef<HTMLDivElement>(null);
+  const { card, grip } = useMovable<HTMLDivElement>("ajustes");
   useEffect(() => {
     void api.shells().then(setShells).catch(() => setShells({ chosen: "", available: [] }));
     // The keyboard comes in with it: Tab goes through its controls and Esc closes it, rather than both going to the terminal behind.
@@ -46,13 +49,15 @@ function Settings() {
   return (
     <div
       ref={card}
+      data-movable
       tabIndex={-1}
       class="card settings"
       role="dialog"
       aria-label="Configurações"
       onKeyDown={(e) => e.key === "Escape" && close()}
     >
-      <h2>Configurações</h2>
+      <div class="card-grip" aria-hidden="true" {...grip} />
+      <h2 {...grip}>Configurações</h2>
       <div class="settings-body">
         <AppearanceSettings />
         <QuickSettings />
@@ -135,6 +140,7 @@ function DialogView() {
   const current = dialog.value;
   const [values, setValues] = useState<Record<string, string>>({});
   const primary = useRef<HTMLButtonElement>(null);
+  const { card, grip } = useMovable<HTMLDivElement>("pergunta", current);
   useEffect(() => {
     if (!current) return;
     setValues(Object.fromEntries((current.fields ?? []).map((f) => [f.name, f.value])));
@@ -144,18 +150,20 @@ function DialogView() {
   const main = current.buttons.find((b) => b.primary) ?? current.buttons[current.buttons.length - 1];
   const submit = () => answer(main.value, values);
   return (
-    <div class="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && answer(null)}>
+    <div class="modal-backdrop">
       <div
+        ref={card}
+        data-movable
         class="card dialog"
         role="alertdialog"
-        aria-modal="true"
         aria-label={current.title}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") answer(null);
         }}
       >
-        <h2>{current.title}</h2>
+        <div class="card-grip" aria-hidden="true" {...grip} />
+        <h2 {...grip}>{current.title}</h2>
         {current.message && <p>{current.message}</p>}
         {current.preview !== undefined && <pre class="dialog-preview">{current.preview}</pre>}
         {current.fields?.map((field, i) => (
@@ -188,7 +196,8 @@ function DialogView() {
 export function Overlays() {
   const which = overlay.value;
   useEffect(() => {
-    if (!which) return;
+    // The settings stay until Pronto or Esc, so what is behind them can be clicked; the pickers go with a click outside.
+    if (!which || which === "settings") return;
     // A click outside the card closes it, as a menu does.
     const onDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement;

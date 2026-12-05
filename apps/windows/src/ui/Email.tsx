@@ -22,6 +22,7 @@ import {
 } from "../email";
 import { activeView } from "../store";
 import * as icon from "./icons";
+import { useMovable } from "./movable";
 
 const open = signal(false);
 
@@ -56,6 +57,7 @@ function EmailCard() {
   const [pickedByHand, setPickedByHand] = useState(false);
   const [busy, setBusy] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
+  const { card, grip } = useMovable<HTMLDivElement>("pergunta");
   const load = async () => {
     try {
       setBook(emailBook(await api.iaAsk(["ia", "email", "contas", "--json"])));
@@ -165,18 +167,20 @@ function EmailCard() {
     </label>
   );
   return (
-    <div class="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div class="modal-backdrop">
       <div
+        ref={card}
+        data-movable
         class="card dialog passwords email"
         role="dialog"
-        aria-modal="true"
         aria-label="E-mail para a IA"
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") close();
         }}
       >
-        <h2>E-mail para a IA</h2>
+        <div class="card-grip" aria-hidden="true" {...grip} />
+        <h2 {...grip}>E-mail para a IA</h2>
         <p class="passwords-note" role="status" data-id="email-situacao">
           {note}
         </p>

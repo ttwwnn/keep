@@ -155,17 +155,21 @@ export interface Dialog {
   resolve: (result: { button: string; values: Record<string, string> } | null) => void;
 }
 export const dialog = signal<Dialog | null>(null);
+/** Questions asked while one is up: the card holds nothing behind it (ui/movable.ts), so a second can be asked; it waits its turn, as a sheet on the Mac does. */
+const waiting: Dialog[] = [];
 
 export function ask(spec: Omit<Dialog, "resolve">): Promise<{ button: string; values: Record<string, string> } | null> {
   return new Promise((resolve) => {
-    dialog.value = { ...spec, resolve };
+    const next = { ...spec, resolve };
+    if (dialog.value) waiting.push(next);
+    else dialog.value = next;
   });
 }
 
 export function answer(button: string | null, values: Record<string, string> = {}): void {
   const current = dialog.value;
   if (!current) return;
-  dialog.value = null;
+  dialog.value = waiting.shift() ?? null;
   current.resolve(button === null ? null : { button, values });
 }
 

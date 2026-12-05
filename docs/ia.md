@@ -770,6 +770,10 @@ Chaveiro do macOS ou do Gerenciador de Credenciais do Windows, `Keep: senha para
 (`security -i`, fora do `ps`). Ao lado, em `~/.claude/contas/.senha.json`, só os nomes e desde quando: `~/.claude` e o
 Chaveiro são o que a IA presa à pasta do workspace alcança. O módulo é `senha.rs`.
 
+A folha das senhas e a do e-mail (no Windows, os cartões) não prendem a janela (0.3.149): vão para o lado pegas pelo
+topo, e com elas abertas o terminal aceita clique, seleção e cópia, para colar no campo o que está na tela; F6 vai e
+volta entre os dois. O campo da senha segue mascarado e a senha continua fora do registro do app.
+
 - O gancho do Claude (`conta-da-aba --gancho`) conta, uma vez por conversa e de novo quando o conjunto muda (senha
   nova, trocada, renomeada ou apagada), os nomes guardados e como usá-los, com o caminho do `keep` (fora do PATH das
   abas): `keep ia senha usar --nome <nome> -- <comando>` roda o comando com a senha desse nome na entrada padrão (o

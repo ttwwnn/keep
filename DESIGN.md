@@ -150,3 +150,12 @@ reason the tint on them is thin and, in the dark, black: the card underneath
 is already dark, so lifting the glass off it with white makes a pale chip in
 a dark corner, while taking it down keeps the refraction and lets the edge do
 the lifting.
+
+A question floats over its window rather than hanging from it. A sheet holds
+the window still, and the thing a question asks for is often on the screen it
+covers — a token to paste, a path, a name — so a question is a panel the
+window keeps above it and the person can push aside: a grip at its top, the
+system's own capsule, says it can be taken, and its title takes it too. Let
+go with part of it off the screen (the window, on Windows), it comes back in
+whole, by the shortest way; never with its top out of reach. It does not dim
+or block what is behind it, for the same reason the picker does not.

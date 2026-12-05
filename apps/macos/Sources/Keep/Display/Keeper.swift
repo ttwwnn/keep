@@ -226,8 +226,11 @@ final class KeeperWatch {
                 reply(TerminalSurfaceView.ClipboardQuestion.read.allows(alert.runModal()) ? text : "")
                 return
             }
-            alert.beginSheetModal(for: window) { response in
-                reply(TerminalSurfaceView.ClipboardQuestion.read.allows(response) ? text : "")
+            // Main thread only, as the whole watch is (its source's queue).
+            MainActor.assumeIsolated {
+                LooseSheet.begin(alert, on: window) { response in
+                    reply(TerminalSurfaceView.ClipboardQuestion.read.allows(response) ? text : "")
+                }
             }
         }
     }

@@ -27,6 +27,7 @@ import { loadThemes } from "../themes";
 import { ContextMenu } from "../ui/common";
 import { Overlays } from "../ui/Overlays";
 import { quickLook, quickReady, quickStatus } from "./api";
+import { installCardKey } from "../ui/movable";
 import { installQuickInput, openQuickMenu, quickKey } from "./keys";
 import { wearTheState } from "./look";
 import { guessGrid, nextShell, quickTabIn, type Shell } from "./tab";
@@ -205,6 +206,7 @@ export async function bootQuick(): Promise<void> {
     startGlass();
     effect(() => document.documentElement.style.setProperty("--zoom", String(gui.value.zoom)));
     installQuickInput(current, () => shellCommand);
+    installCardKey();
 
     render(<QuickApp />, root);
     // The window says when it comes and when it goes (quick.rs): in, it wears the state as it is now and takes the keyboard.

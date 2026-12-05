@@ -21,6 +21,7 @@
 		ECDE7DC4B9A4962BF769DCAD /* ShortcutsFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 063F9ACB85656E0D5D9D312F /* ShortcutsFile.swift */; };
 		88DA8B674B2F3EE3A9914B54 /* CopyModeOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */; };
 		F8D761A2F5B281B507B288F3 /* FloatingPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D263321A3ECCB1E86272B2 /* FloatingPane.swift */; };
+		D6CA21F45A9A84698D88D144 /* LooseSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A9D4C0B9C371E471E78805 /* LooseSheet.swift */; };
 		395692A2EBB054F85205F0CB /* Zoxide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02DE3503066299BDBBF6E5E8 /* Zoxide.swift */; };
 		B2D0FFEE0000000000000001 /* Worktrees.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D0FFEE0000000000000002 /* Worktrees.swift */; };
 		42C317891120DD2DE4CC07E0 /* MainWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39D911C7DB5BAD50525CD8D4 /* MainWindowController.swift */; };
@@ -31,6 +32,7 @@
 		A2459AB7389EC197173ADFD8 /* CursorEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 881EED1795D44EF420481A64 /* CursorEffect.swift */; };
 		9A04E8B7F4079D19C17761AC /* CopyMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361302BAEF54B26459834DAB /* CopyMode.swift */; };
 		FA349FA5CD33C91D5AE4CC86 /* PaneLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34A94229164FEF023D3FB73 /* PaneLayout.swift */; };
+		273C6F43F26BB3BCF1BAE193 /* SheetPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C974742DA116070784BF355 /* SheetPlacement.swift */; };
 		455019EEBA12AFF62782ABC6 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62F12BE65464B5D829B95B5 /* Session.swift */; };
 		4A2967F994700E628ED8287E /* WorkspaceEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 455B3F87550E85E26FFD249F /* WorkspaceEntity.swift */; };
 		6F431B737F8BD1938D1B0FF2 /* Trace.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4662B67EB8646DBFEB7245F /* Trace.swift */; };
@@ -81,6 +83,7 @@
 		063F9ACB85656E0D5D9D312F /* ShortcutsFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsFile.swift; sourceTree = "<group>"; };
 		5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyModeOverlay.swift; sourceTree = "<group>"; };
 		85D263321A3ECCB1E86272B2 /* FloatingPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPane.swift; sourceTree = "<group>"; };
+		E7A9D4C0B9C371E471E78805 /* LooseSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LooseSheet.swift; sourceTree = "<group>"; };
 		21F9A16ACB41B05219BCFCA5 /* SidebarHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarHost.swift; sourceTree = "<group>"; };
 		A1C0FFEE0000000000000004 /* UsageFooter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageFooter.swift; sourceTree = "<group>"; };
 		A1C0FFEE0000000000000006 /* MemoryMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMeter.swift; sourceTree = "<group>"; };
@@ -116,6 +119,7 @@
 		881EED1795D44EF420481A64 /* CursorEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorEffect.swift; sourceTree = "<group>"; };
 		361302BAEF54B26459834DAB /* CopyMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyMode.swift; sourceTree = "<group>"; };
 		F34A94229164FEF023D3FB73 /* PaneLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneLayout.swift; sourceTree = "<group>"; };
+		3C974742DA116070784BF355 /* SheetPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetPlacement.swift; sourceTree = "<group>"; };
 		5B1FC2433A269BA7AA8510FD /* Daemon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Daemon.swift; sourceTree = "<group>"; };
 		84B8EF3EABE63EB3AD2EC738 /* PickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerView.swift; sourceTree = "<group>"; };
 		D7A3F0C21E4B5A6978C1D2E3 /* DroppedFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroppedFiles.swift; sourceTree = "<group>"; };
@@ -171,6 +175,7 @@
 				063F9ACB85656E0D5D9D312F /* ShortcutsFile.swift */,
 				5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */,
 				85D263321A3ECCB1E86272B2 /* FloatingPane.swift */,
+				E7A9D4C0B9C371E471E78805 /* LooseSheet.swift */,
 				D4F0FFEF0000000000000104 /* ClaudeStatusBar.swift */,
 				C4A7F11E0000000000000004 /* ChatFilesPanel.swift */,
 				3519A6ACCC0D876A65383EF4 /* TabStripView.swift */,
@@ -204,6 +209,7 @@
 				881EED1795D44EF420481A64 /* CursorEffect.swift */,
 				361302BAEF54B26459834DAB /* CopyMode.swift */,
 				F34A94229164FEF023D3FB73 /* PaneLayout.swift */,
+				3C974742DA116070784BF355 /* SheetPlacement.swift */,
 				1621ED87636A9ED661051FFE /* TerminalPrefs.swift */,
 				D4F0FFEE0000000000000002 /* TerminalZoom.swift */,
 				E5A1C0DE0000000000000002 /* LuaConfig.swift */,
@@ -381,6 +387,7 @@
 				ECDE7DC4B9A4962BF769DCAD /* ShortcutsFile.swift in Sources */,
 				88DA8B674B2F3EE3A9914B54 /* CopyModeOverlay.swift in Sources */,
 				F8D761A2F5B281B507B288F3 /* FloatingPane.swift in Sources */,
+				D6CA21F45A9A84698D88D144 /* LooseSheet.swift in Sources */,
 				43B96FF24E38E0F3B1F6D06A /* TabEntity.swift in Sources */,
 				F04E07C315EFFF59C98179DA /* Command.swift in Sources */,
 				098967C0315F879B1B52F475 /* FocusHistory.swift in Sources */,
@@ -388,6 +395,7 @@
 				A2459AB7389EC197173ADFD8 /* CursorEffect.swift in Sources */,
 				9A04E8B7F4079D19C17761AC /* CopyMode.swift in Sources */,
 				FA349FA5CD33C91D5AE4CC86 /* PaneLayout.swift in Sources */,
+				273C6F43F26BB3BCF1BAE193 /* SheetPlacement.swift in Sources */,
 				B59464F3438BD1075E780F68 /* TabStripView.swift in Sources */,
 				01CE98F4FCB7026CF60E0744 /* TerminalPrefs.swift in Sources */,
 				D4F0FFEE0000000000000001 /* TerminalZoom.swift in Sources */,

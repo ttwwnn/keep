@@ -1,0 +1,17 @@
+{
+  "about": "Where a question floating over the terminal goes when let go: inside the room it has (the screen on the Mac, the window on Windows), moved the least; bigger than the room, with its left edge and its top kept in, where the header is. Rects are [x, y, width, height] with y growing down, as a page has it; the Mac's test turns them over (tools/sheet-place-test.sh), the Windows app's reads them as they are (sheetPlace.test.ts).",
+  "cases": [
+    { "name": "inside, it stays", "room": [0, 0, 1000, 800], "frame": [100, 100, 300, 200], "at": [100, 100] },
+    { "name": "touching the edges, it stays", "room": [0, 0, 1000, 800], "frame": [700, 600, 300, 200], "at": [700, 600] },
+    { "name": "past the right edge, back in by it", "room": [0, 0, 1000, 800], "frame": [900, 100, 300, 200], "at": [700, 100] },
+    { "name": "past the left edge, back in by it", "room": [0, 0, 1000, 800], "frame": [-50, 100, 300, 200], "at": [0, 100] },
+    { "name": "above the top, the header back in", "room": [0, 0, 1000, 800], "frame": [100, -30, 300, 200], "at": [100, 0] },
+    { "name": "below the bottom, back in by it", "room": [0, 0, 1000, 800], "frame": [100, 700, 300, 200], "at": [100, 600] },
+    { "name": "out at a corner, back in on both", "room": [0, 0, 1000, 800], "frame": [-10, 900, 300, 200], "at": [0, 600] },
+    { "name": "taller than the room, its top kept in", "room": [0, 0, 1000, 150], "frame": [100, 50, 300, 200], "at": [100, 0] },
+    { "name": "taller than the room and pushed up, its top still in", "room": [0, 0, 1000, 150], "frame": [100, -120, 300, 200], "at": [100, 0] },
+    { "name": "wider than the room, its left edge kept in", "room": [0, 0, 200, 800], "frame": [50, 100, 300, 200], "at": [0, 100] },
+    { "name": "a room that does not start at nought", "room": [1440, 25, 1920, 1055], "frame": [3300, 500, 300, 200], "at": [3060, 500] },
+    { "name": "above a room that does not start at nought", "room": [1440, 25, 1920, 1055], "frame": [1500, 0, 300, 200], "at": [1500, 25] }
+  ]
+}
