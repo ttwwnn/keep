@@ -940,13 +940,55 @@ fn default_socket_path() -> std::path::PathBuf {
 
 #[cfg(not(windows))]
 fn default_socket_path() -> std::path::PathBuf {
-    let base = std::env::var("XDG_RUNTIME_DIR")
-        .or_else(|_| std::env::var("TMPDIR"))
-        .unwrap_or_else(|_| "/tmp".into());
     // Keyed by user so two accounts on one machine never share a socket.
     // $UID is not exported by most shells, so use the name instead.
     let who = std::env::var("USER").unwrap_or_else(|_| "default".into());
-    std::path::Path::new(&base).join(format!("keep-{who}.sock"))
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
+    socket_in(runtime.as_deref().map(std::path::Path::new), temp_dir().as_deref(), &who, cfg!(target_os = "linux"))
+}
+
+/// Where the socket goes, given the runtime folder of the login, the temporary folder and the user's name.
+///
+/// `runtime_goes` where a logout takes the runtime folder: on Linux systemd removes it (`/run/user/<uid>`) with
+/// everything in it when the user's last login ends, and a server reached by ssh ends a login every time it is left
+/// — the daemon would go on running with nobody able to reach it, and the next client would start another
+/// (docs/remoto.md). There the socket goes in the temporary folder, and a daemon from before, whose socket is still
+/// in the runtime folder, is found there for as long as it is. Elsewhere (macOS, where the app reckons the same way)
+/// the runtime folder, when there is one, comes first.
+#[cfg(not(windows))]
+fn socket_in(
+    runtime: Option<&std::path::Path>,
+    temp: Option<&std::path::Path>,
+    who: &str,
+    runtime_goes: bool,
+) -> std::path::PathBuf {
+    let name = format!("keep-{who}.sock");
+    let runtime = runtime.filter(|dir| !runtime_goes || dir.join(&name).exists());
+    runtime.or(temp).unwrap_or(std::path::Path::new("/tmp")).join(name)
+}
+
+/// TMPDIR or, on macOS, the user's own temporary folder (`/var/folders/…/T`, the one launchd gives the apps as
+/// TMPDIR and a login by ssh may not have): a Mac reached by ssh answers with the daemon its own app talks to.
+#[cfg(not(windows))]
+fn temp_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("TMPDIR").filter(|d| !d.is_empty()).map(Into::into).or_else(user_temp_dir)
+}
+
+#[cfg(target_os = "macos")]
+fn user_temp_dir() -> Option<std::path::PathBuf> {
+    let mut buf = vec![0u8; 1024];
+    // SAFETY: the buffer is valid for its length, and confstr writes no more than that, NUL included.
+    let n = unsafe { libc::confstr(libc::_CS_DARWIN_USER_TEMP_DIR, buf.as_mut_ptr().cast(), buf.len()) };
+    if n <= 1 || n > buf.len() {
+        return None;
+    }
+    buf.truncate(n - 1);
+    Some(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(buf).into())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn user_temp_dir() -> Option<std::path::PathBuf> {
+    None
 }
 
 #[cfg(test)]
@@ -1318,5 +1360,41 @@ mod tests {
         buf.extend_from_slice(&(u32::MAX).to_be_bytes());
         let err = ClientMsg::read(&mut buf.as_slice()).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    /// The socket outlives the login: in the temporary folder, never in the runtime folder systemd empties at the
+    /// last logout — except for a daemon from before, still listening there.
+    #[cfg(unix)]
+    #[test]
+    fn the_socket_is_not_put_where_a_logout_removes_it() {
+        use std::path::Path;
+        let run = std::env::temp_dir().join(format!("keep-run-{}", std::process::id()));
+        std::fs::create_dir_all(&run).unwrap();
+        let tmp = Path::new("/var/tmp/x");
+        // Linux: the runtime folder goes with the last login.
+        assert_eq!(socket_in(Some(&run), Some(tmp), "ana", true), tmp.join("keep-ana.sock"));
+        assert_eq!(socket_in(Some(&run), None, "ana", true), Path::new("/tmp/keep-ana.sock"));
+        assert_eq!(socket_in(None, None, "ana", true), Path::new("/tmp/keep-ana.sock"));
+        std::fs::write(run.join("keep-ana.sock"), b"").unwrap();
+        let antes = socket_in(Some(&run), Some(tmp), "ana", true);
+        assert_eq!(antes, run.join("keep-ana.sock"), "a daemon from before is found");
+        assert_eq!(socket_in(Some(&run), Some(tmp), "bia", true), tmp.join("keep-bia.sock"));
+        // Elsewhere, as before (and as the Mac app reckons it).
+        assert_eq!(socket_in(Some(&run), Some(tmp), "bia", false), run.join("keep-bia.sock"));
+        assert_eq!(socket_in(None, Some(tmp), "bia", false), tmp.join("keep-bia.sock"));
+        let _ = std::fs::remove_dir_all(&run);
+    }
+
+    /// Without TMPDIR (a login by ssh), the folder launchd gives the apps as TMPDIR: the Mac's own daemon.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_without_tmpdir_finds_the_folder_of_its_apps() {
+        let own = user_temp_dir().expect("the user's temporary folder");
+        assert!(own.is_dir() && own.starts_with("/var/folders"), "{}", own.display());
+        // When the session's TMPDIR is the one launchd gave it (and not a test's own), it is the same folder.
+        let launchd = std::env::var_os("TMPDIR").map(std::path::PathBuf::from).filter(|t| t.starts_with("/var/folders"));
+        if let Some(tmpdir) = launchd {
+            assert_eq!(own, tmpdir);
+        }
     }
 }

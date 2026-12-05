@@ -136,6 +136,21 @@ keep kill nome    # encerrar um workspace
 
 Dentro de um workspace, `Ctrl+\` desanexa e deixa tudo rodando.
 
+## Outro computador, por SSH (cliente no macOS e no Linux)
+
+O `keep` anexa ao Keep de um servidor Linux ou de um Mac mini por um túnel sobre o `ssh`: nenhuma porta nova,
+nenhum login além do SSH, e o daemon de lá só atende o próprio usuário. O desenho, a segurança e as próximas fatias
+(reconexão, hosts nomeados, `cp`, `encaminhar`, `abrir`, os apps) estão em [`docs/remoto.md`](docs/remoto.md).
+
+```sh
+keep srv:projeto                 # anexar a "projeto" em srv (user@host ou um Host do ~/.ssh/config)
+keep srv:                        # escolher entre os workspaces de srv
+keep ls --host srv [--json]      # a lista de srv, como o keep ls diz lá
+```
+
+No servidor, o `keep` e o `keepd` vão para `~/.local/bin`, sem root (`tools/build-linux.sh`, ou links para os do
+Keep.app num Mac).
+
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
 Para um script, ou uma IA em outra aba, ver e mexer nas abas sem abri-las, no estilo do

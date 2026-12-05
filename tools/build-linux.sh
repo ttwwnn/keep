@@ -8,8 +8,9 @@
 # No container and no Linux box is needed to *build*: Zig cross-compiles
 # libghostty-vt from upstream's source tarball, and cargo-zigbuild uses the
 # same Zig as the linker for the Rust. The daemon and client are portable
-# already — the socket prefers XDG_RUNTIME_DIR, the terminfo probe knows the
-# Linux paths — so the whole port is this build.
+# already — the socket lives in TMPDIR or /tmp, where a logout does not take
+# it (docs/remoto.md), the terminfo probe knows the Linux paths — so the whole
+# port is this build.
 #
 # Proving it does take Linux: `docker run --rm -v "$PWD:/w" debian:stable
 # /w/dist/linux-<arch>/keepd` — or the test suites, cross-compiled with

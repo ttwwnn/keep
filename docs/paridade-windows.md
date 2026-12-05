@@ -797,3 +797,21 @@ Feito no Windows sem um Windows: vitest, `tsc` e `cargo check`/`cargo test` do a
   visto no Windows de verdade.
 - [ ] O passo do roteiro de ponta a ponta que fecha a aba com worktree (`e2e.ts`) passou a esperar o minuto de reabrir
   antes de conferir a Lixeira; não rodou no Windows.
+
+## Keep em servidores remotos, fatia 1 (0.3.122)
+
+Pedido de 04/12/2026 (desenho em `docs/remoto.md`): o cliente `keep` anexa ao keepd de outro computador por um túnel
+sobre o `ssh`. Feito no cliente do macOS e do Linux, com o servidor Linux ou macOS.
+
+- [ ] `keep <host>:<workspace>`, `keep <host>:` e `keep ls --host` no cliente do Windows. O túnel é um par de sockets
+  unix (o cliente fala com uma ponta como fala com o socket local, e a outra é a entrada e a saída do `ssh`) sobre uma
+  conexão compartilhada (`ControlMaster`), e nenhum dos dois existe lá: a biblioteca padrão do Rust não cria par de
+  sockets no Windows, e o OpenSSH do Windows não tem `ControlMaster`. No Windows, `keep ls --host` diz isso e sai com
+  2, e `keep host:ws` segue abrindo um workspace local com esse nome, como antes. O caminho para fazer: um tipo de
+  conexão sobre os pipes anônimos do `ssh.exe`, um login por conexão; não feito por não haver um Windows para testar.
+- [-] Servidor Windows (o keepd do Windows alcançado por SSH): fora das quatro fatias, porque a linha remota é `sh` e o
+  keepd do Windows atende num pipe nomeado.
+- [-] O keepd conferir o usuário do par (`peer_is_owner`): só unix; no Windows o descritor de segurança do pipe já o
+  fecha às outras contas.
+- [-] O socket fora do `/run/user` e o keepd em sessão própria (`setsid`): só Linux e unix; no Windows o keepd já nasce
+  fora do console e do job de quem o inicia (`spawn_daemon`).

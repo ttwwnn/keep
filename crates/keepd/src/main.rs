@@ -5,6 +5,13 @@
 use anyhow::Result;
 
 fn main() -> Result<()> {
+    // A session of its own, out of the one of whatever started it: a `keep` in a terminal starts the daemon into
+    // that terminal's session and process group, and the terminal closing — a window shut, an `ssh -t` dropped by
+    // the network — would hang it up, and every tab with it. (A group leader is refused, and is one already.)
+    #[cfg(unix)]
+    unsafe {
+        libc::setsid();
+    }
     let path = keep_proto::socket_path();
     // The socket is born closed to everyone but its owner, and the umask goes back before any shell is started: the
     // shells of the tabs inherit it, and a user's files are not to come out 0600 because of the daemon.

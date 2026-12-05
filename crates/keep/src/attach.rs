@@ -79,6 +79,8 @@ fn is_showing(path: &std::path::Path) -> bool {
 pub enum Outcome {
     Detached,
     Ended,
+    /// The connection closed with no word of the tab ending: the daemon went, or the network to it did.
+    Lost,
 }
 
 /// What the app asked of the client beyond the tab: see `keeper::Options`.
@@ -103,7 +105,7 @@ pub struct Options;
 /// so that the tab can be kept when the surface goes (`keeper`), and take
 /// over a tab kept that way instead of attaching to it afresh.
 pub fn attach(
-    socket: &std::path::Path,
+    conecta: &dyn Fn() -> std::io::Result<keep_proto::net::Stream>,
     name: &str,
     tab: u32,
     watching: Option<std::path::PathBuf>,
@@ -167,7 +169,7 @@ pub fn attach(
     let (mut sock, handed_screen) = match handed {
         Some((sock, screen)) => (sock, Some(screen)),
         None => {
-            let mut sock = keep_proto::net::connect(socket.as_ref()).context("connect to daemon")?;
+            let mut sock = conecta().context("connect to daemon")?;
             ClientMsg::Attach { workspace: name.to_string(), tab, cols, rows }.write(&mut sock)?;
             (sock, None)
         }
@@ -454,7 +456,7 @@ pub fn attach(
                 break if detached.load(Ordering::Acquire) {
                     Outcome::Detached
                 } else {
-                    Outcome::Ended
+                    Outcome::Lost
                 };
             }
         };
