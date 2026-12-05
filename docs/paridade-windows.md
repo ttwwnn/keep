@@ -975,3 +975,19 @@ O aviso de "nenhuma conta com folga" chega ao rodapé pelo `aviso` e pelo `aviso
 (`UsageMonitor.warnOfAccounts` no Mac, `warningSaid` em `iaStore.ts`), e à aba geral pelas novidades (`conta`).
 
 - [x] Mac e Windows: sem mudança nos apps.
+
+## Sair do Claude para hibernar e fechar a aba (0.3.137)
+
+Pedido de 05/12/2026: "o keep fica mandando /exit mas isso não funciona para hibernar nem para fechar a aba". A
+hibernação, o `keep geral fechar` e a troca que reabre a conversa saem do Claude por `trocar::sai_do_claude`, no núcleo
+comum aos dois apps (`docs/ia.md`, "Sair do Claude").
+
+- [x] Mac e Linux: antes de sair, a recusa do que a saída pararia (o rodapé, os comandos que o Claude deixou rodando e
+  as tarefas agendadas só da sessão, que só o transcrito mostra), sem nada digitado; depois, o SIGTERM ao processo do
+  Claude da aba, e o SIGKILL só se ele não sair em 20 s com o transcrito parado.
+- [~] Windows: a mesma recusa (o rodapé, os processos filhos e o transcrito); a saída continua pelo `/exit` digitado,
+  que agora sai da caixa pelo Backspace quando não pega. Sem sinal: no Windows não há SIGTERM entre processos (o Node
+  encerra na hora quem recebe um `kill` de fora, como o SIGKILL); o Ctrl+Break do `GenerateConsoleCtrlEvent` só alcança
+  processos do mesmo console de quem o manda, e o efeito dele no Claude do Windows não foi visto; o `taskkill` sem `/f`
+  só pede o fechamento de janelas, que o Claude no ConPTY não tem. Compilado (`cargo check --target
+  x86_64-pc-windows-msvc`), não visto num Windows de verdade.

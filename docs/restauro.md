@@ -294,12 +294,23 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
 10 min também (abaixo, "A memória do computador").
 
 - **Adormecer** (`keep restauro adormecer`, o app 20 s depois de abrir e a cada
-  minuto): sai do Claude pelo `/exit` a aba que está fora de vista em todas as
+  minuto): sai do Claude a aba que está fora de vista em todas as
   janelas (o app passa as que mostra em `--vista W/N`), livre (caixa vazia,
-  nada rodando, nenhuma pergunta, nada em segundo plano no rodapé) e cuja
+  nada rodando, nenhuma pergunta, nada em segundo plano) e cuja
   última fala (da pessoa ou do Claude) no transcrito tem mais de 12 h. O
   tráfego da aba e a data do arquivo não servem: o app redesenha a aba e o
   Remote Control grava no transcrito sem conversa nenhuma.
+- **Sair**: no macOS e no Linux, pelo SIGTERM ao processo do Claude da aba,
+  que encerra como o `/exit` (grava a conversa, imprime o `--resume`, mantém a
+  worktree) sem nada digitado na caixa e sem pergunta; o SIGKILL só se ele não
+  sair em 20 s, com o transcrito parado. No Windows, pelo `/exit` digitado, que
+  sai da caixa se não pegar. Detalhes e medições em `docs/ia.md`, "Sair do
+  Claude".
+- **Nada em segundo plano**: a saída para o que roda nele, então a conversa não
+  adormece com o que o rodapé conta ("2 shells"), com comando que o Claude
+  deixou rodando (filhos dele pelo `shell-snapshots`) ou com tarefa agendada só
+  da sessão (`CronCreate`, o `/loop`), que nem a sessão nem o rodapé mostram e
+  sai do transcrito (`em segundo plano: 1 tarefa agendada`).
 - **Antes de sair**, a conversa, a conta e as opções vão para
   `adormecidas.json` (por keepd, na pasta do restauro). Se a saída falha, a
   aba sai da lista e segue como estava.
@@ -307,9 +318,9 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   conversa, `queued`, de até 30 dias): a conversa não adormece (`a conversa
   tem rascunho de feedback na fila`). No `/exit` o Claude Code (2.1.330)
   pergunta por ele, e só sai enviando (Enter) ou descartando (Esc) o
-  rascunho; a conversa que saísse dali depois ficaria sem a entrada de
-  adormecida, e a aba, só com o shell. Se a pergunta aparece mesmo assim, o
-  `/exit` para ao vê-la, sem responder.
+  rascunho; o SIGTERM não pergunta, e o rascunho fica na fila, mas enviar ou
+  descartar segue sendo da pessoa. No `/exit` do Windows, se a pergunta
+  aparece mesmo assim, ele para ao vê-la, sem responder.
 - **O nome**: sem o Claude a aba perderia o título da conversa. A que não tem
   nome dado pela pessoa recebe o título como nome (`names.json`), e o nome sai
   quando ela acorda, se ninguém o trocou. O nome que a pessoa deu nunca muda.
@@ -429,8 +440,9 @@ para abrir lugar; o swap não segura a fila).
 Testes: `cargo build -p keep-ia --examples && cargo test -p keep-restauro
 --test adormecer` (daemon do teste, IA falsa em quatro abas: só a parada,
 livre e fora de vista adormece; o retrato a leva; acordar a retoma; o reinício
-a mantém adormecida; com rascunho de feedback na fila ela fica, e a pergunta
-do rascunho na tela para o `/exit` sem resposta) e `tools/adormecer-test.sh` (o KeepDev de verdade: a aba
+a mantém adormecida; a parada com o menu que engole o Enter sai pelo sinal; com rascunho de feedback na fila
+ou tarefa agendada ela fica, sem nada digitado; a worktree da dica curta volta ao acordar) e
+`tools/adormecer-test.sh` (o KeepDev de verdade: a aba
 fora de vista adormece, a da frente não, mostrar a aba a acorda, e o zzz da
 aba, clicado com o mouse, a adormece sem esperar as 12 h e sem entrar nela) e,
 no Windows, o passo do zzz do roteiro do app (`apps/windows/src/e2e.ts`).
@@ -482,7 +494,7 @@ keep geral                                         as gerais deste keepd (para o
 keep geral rodada [--seco]                         a rodada (o --seco só diz o que faria)
 keep geral abas --workspace W                      número, nome, programa e situação de cada aba de W
 keep geral mandar --workspace W --aba N --texto T  digita T na aba parada de caixa vazia, e Enter
-keep geral fechar --workspace W --aba N            /exit e fecha a aba (nunca a geral, nem a ocupada)
+keep geral fechar --workspace W --aba N            sai do Claude e fecha a aba (nunca a geral, a ocupada ou a com rascunho de feedback)
 keep geral iniciar --workspace W --aba N           a única aba do workspace novo vira a geral, já no Claude
                                                    (sem memória, hiberna as paradas e sobe do mesmo jeito)
 keep geral responder --workspace W --aba N (--opcao K | --texto T)   responde a pergunta em que a aba espera

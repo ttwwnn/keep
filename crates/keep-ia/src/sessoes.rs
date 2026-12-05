@@ -391,6 +391,148 @@ fn rascunhos_em(pasta: &Path, conversa: &str, agora: chrono::DateTime<chrono::Ut
         .count()
 }
 
+// ------------------------------------------------- trabalho em segundo plano
+
+/// O trabalho em segundo plano do Claude `pid` que pararia com a saída dele, lido sem perguntar a ele: o `/exit`
+/// mostra a lista numa pergunta (e cada tentativa fica na conversa), e o sinal não pergunta nada, para tudo. Há dois
+/// tipos. Os comandos que ele deixou rodando, as tarefas do Bash e os monitores, sobem pelo retrato do shell
+/// (`<config>/shell-snapshots/`) como filhos dele. As tarefas agendadas só desta sessão (`CronCreate`, o `/loop`) não
+/// têm processo e morrem com o dele: saem do transcrito, desde que ele nasceu. Vazio: nada pararia.
+pub fn trabalho_de_fundo(pid: u32) -> Vec<String> {
+    let mut fundo = Vec::new();
+    let comandos = comandos_de_fundo(pid);
+    if comandos > 0 {
+        fundo.push(format!("{comandos} {} rodando", if comandos == 1 { "comando" } else { "comandos" }));
+    }
+    let agendadas = sessao_claude(pid)
+        .and_then(|s| transcrito_do_processo(pid, &s.id))
+        .map(|t| agendadas_em(&t, processos::inicio_ms(pid).unwrap_or(0)))
+        .unwrap_or(0);
+    if agendadas > 0 {
+        fundo.push(format!("{agendadas} {}", if agendadas == 1 { "tarefa agendada" } else { "tarefas agendadas" }));
+    }
+    fundo
+}
+
+/// As tarefas do Bash e os monitores que o Claude `pid` deixou rodando: os descendentes que sobem pelo retrato do
+/// shell dele (`/bin/zsh -c source <config>/shell-snapshots/snapshot-zsh-….sh … && eval '…'`).
+fn comandos_de_fundo(pid: u32) -> usize {
+    processos::descendentes(pid)
+        .into_iter()
+        .filter(|&p| processos::argv(p).is_some_and(|a| a.iter().any(|x| x.contains("shell-snapshots"))))
+        .count()
+}
+
+/// O transcrito da conversa `id` do Claude `pid`: na pasta de configuração dele (o `CLAUDE_CONFIG_DIR`), senão na de
+/// `~/.claude`.
+fn transcrito_do_processo(pid: u32, id: &str) -> Option<PathBuf> {
+    let config = processos::variavel(pid, "CLAUDE_CONFIG_DIR").map(PathBuf::from).filter(|p| p.is_absolute());
+    let na_config = config.and_then(|c| {
+        std::fs::read_dir(c.join("projects"))
+            .ok()?
+            .flatten()
+            .map(|e| e.path().join(format!("{id}.jsonl")))
+            .filter(|p| p.is_file())
+            .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+    });
+    na_config.or_else(|| transcrito_claude(id))
+}
+
+/// Quantas tarefas agendadas só da sessão o transcrito `t` deixa vivas, contadas do nascimento do processo
+/// (`desde_ms`: as de antes morreram com o processo que as criou). Cada `CronCreate` que deu certo conta até o
+/// `CronDelete` dela; a de uma vez só, até o disparo (o registro `scheduled_task_fire`). A gravada em disco
+/// (`durable`) volta sozinha na sessão seguinte e não conta. O `ScheduleWakeup` (o `/loop` sem intervalo) conta até o
+/// disparo seguinte ou o `stop`. Na dúvida, conta: o `CronCreate` cujo id não se lê fica para sempre.
+fn agendadas_em(t: &Path, desde_ms: u64) -> usize {
+    use std::collections::HashMap;
+    use std::io::BufRead;
+    use std::sync::OnceLock;
+    static FILTRO: OnceLock<regex::bytes::Regex> = OnceLock::new();
+    static ID: OnceLock<Regex> = OnceLock::new();
+    let filtro = FILTRO.get_or_init(|| {
+        regex::bytes::Regex::new(r#"CronCreate|CronDelete|ScheduleWakeup|scheduled_task_fire|"tool_use_id""#).expect("regex válida")
+    });
+    let id_da_tarefa = ID.get_or_init(|| Regex::new(r"\b(?:job|task)\s+([0-9a-f]{6,})\b").expect("regex válida"));
+    let Ok(f) = std::fs::File::open(t) else { return 0 };
+    // Pedido (o id do uso da ferramenta) → a de uma vez só; o id da tarefa → recorrente.
+    let mut criando: HashMap<String, bool> = HashMap::new();
+    let mut apagando: HashMap<String, String> = HashMap::new();
+    let mut vivas: HashMap<String, bool> = HashMap::new();
+    let mut sem_id = 0usize;
+    let mut despertar = false;
+    for bruta in std::io::BufReader::new(f).split(b'\n').map_while(Result::ok) {
+        if !filtro.is_match(&bruta) {
+            continue;
+        }
+        let Ok(d) = serde_json::from_slice::<Value>(&bruta) else { continue };
+        let quando = d["timestamp"].as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+        // As cópias de pedidos (`api-request-blob`) não têm data nem contam.
+        let Some(quando) = quando else { continue };
+        if (quando.timestamp_millis().max(0) as u64) + 2_000 < desde_ms {
+            continue;
+        }
+        let conteudo = d["message"]["content"].as_array().cloned().unwrap_or_default();
+        match d["type"].as_str() {
+            Some("assistant") => {
+                for u in conteudo.iter().filter(|u| u["type"] == "tool_use") {
+                    let (uso, entrada) = (u["id"].as_str().unwrap_or_default().to_string(), &u["input"]);
+                    match u["name"].as_str() {
+                        Some("CronCreate") if entrada["durable"] != true => {
+                            criando.insert(uso, entrada["recurring"].as_bool().unwrap_or(true));
+                        }
+                        Some("CronDelete") => {
+                            if let Some(id) = entrada["id"].as_str() {
+                                apagando.insert(uso, id.to_string());
+                            }
+                        }
+                        Some("ScheduleWakeup") => despertar = entrada["stop"] != true,
+                        _ => {}
+                    }
+                }
+            }
+            Some("user") => {
+                for r in conteudo.iter().filter(|r| r["type"] == "tool_result") {
+                    let uso = r["tool_use_id"].as_str().unwrap_or_default();
+                    let erro = r["is_error"] == true;
+                    if let Some(recorrente) = criando.remove(uso) {
+                        if erro {
+                            continue;
+                        }
+                        let texto = match &r["content"] {
+                            Value::String(s) => s.clone(),
+                            Value::Array(partes) => partes.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(" "),
+                            _ => String::new(),
+                        };
+                        match id_da_tarefa.captures(&texto) {
+                            Some(c) => {
+                                vivas.insert(c[1].to_string(), recorrente);
+                            }
+                            None => sem_id += 1,
+                        }
+                    } else if let Some(id) = apagando.remove(uso) {
+                        if !erro {
+                            vivas.remove(&id);
+                        }
+                    }
+                }
+            }
+            Some("system") if d["subtype"] == "scheduled_task_fire" => {
+                let id = d["taskId"].as_str().unwrap_or_default();
+                match vivas.get(id) {
+                    Some(false) => {
+                        vivas.remove(id);
+                    }
+                    Some(true) => {}
+                    // Um disparo que não é de tarefa conhecida é o do `/loop`.
+                    None => despertar = false,
+                }
+            }
+            _ => {}
+        }
+    }
+    vivas.len() + sem_id + usize::from(despertar)
+}
+
 /// Os rollouts da conversa `id` do Codex em `home` (`sessions/AAAA/MM/DD/rollout-…-<id>.jsonl`).
 pub fn rollouts_codex(home: &Path, id: &str) -> Vec<PathBuf> {
     let mut saida = Vec::new();
@@ -559,6 +701,87 @@ mod testes {
         std::fs::write(pasta.join("10000000-0000-4000-8000-000000000008.json"), "{").unwrap();
         std::fs::write(pasta.join("10000000-0000-4000-8000-000000000009.json.tmp.1"), "{}").unwrap();
         assert_eq!(conta(), 3);
+    }
+
+    /// Os registros como o Claude Code 2.1.336 os grava: o pedido do `CronCreate`, a resposta com o id, o cancelamento
+    /// e o disparo; e a cópia do pedido à API (`api-request-blob`, sem data), que não conta.
+    #[test]
+    fn as_agendadas_saem_do_transcrito_desde_o_nascimento_do_processo() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = dir.path().join("conversa.jsonl");
+        let quando = |s: u64| {
+            chrono::DateTime::from_timestamp(1_796_400_000 + s as i64, 0).unwrap().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+        let cria = |s: u64, uso: &str, cron: &str, recorrente: bool, extra: &str| {
+            json_linha(&format!(
+                r#"{{"type":"assistant","timestamp":"{}","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"{uso}","name":"CronCreate","input":{{"cron":"{cron}","recurring":{recorrente},"prompt":"conferir o deploy"{extra}}}}}]}}}}"#,
+                quando(s)
+            ))
+        };
+        let resposta = |s: u64, uso: &str, texto: &str, erro: bool| {
+            json_linha(&format!(
+                r#"{{"type":"user","timestamp":"{}","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{uso}","is_error":{erro},"content":"{texto}"}}]}}}}"#,
+                quando(s)
+            ))
+        };
+        let apaga = |s: u64, uso: &str, id: &str| {
+            json_linha(&format!(
+                r#"{{"type":"assistant","timestamp":"{}","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"{uso}","name":"CronDelete","input":{{"id":"{id}"}}}}]}}}}"#,
+                quando(s)
+            ))
+        };
+        let dispara = |s: u64, id: &str| {
+            json_linha(&format!(r#"{{"type":"system","subtype":"scheduled_task_fire","timestamp":"{}","taskId":"{id}","cron":"x"}}"#, quando(s)))
+        };
+        let desperta = |s: u64, uso: &str, parar: bool| {
+            json_linha(&format!(
+                r#"{{"type":"assistant","timestamp":"{}","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"{uso}","name":"ScheduleWakeup","input":{{"delaySeconds":600,"stop":{parar}}}}}]}}}}"#,
+                quando(s)
+            ))
+        };
+        let recorrente = |id: &str| format!("Scheduled recurring job {id} (3,13 * * * *). Next run: Dec 5 12:44pm. Session-only (not written to disk, dies when Claude exits).");
+        let de_uma_vez = |id: &str| format!("Scheduled one-shot task {id} (5 20 5 12 *). Next run: Dec 5 8:05pm. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.");
+        let mut linhas: Vec<String> = Vec::new();
+        let conta = |linhas: &[String], desde: u64| {
+            std::fs::write(&t, linhas.join("\n") + "\n").unwrap();
+            agendadas_em(&t, (1_796_400_000 + desde) * 1000)
+        };
+        // Antes do nascimento do processo (100 s): morreu com o processo que a criou.
+        linhas.extend([cria(10, "u1", "1 * * * *", true, ""), resposta(11, "u1", &recorrente("aaaa0001"), false)]);
+        assert_eq!(conta(&linhas, 100), 0);
+        // Recorrente: conta até o CronDelete dela.
+        linhas.extend([cria(110, "u2", "3,13 * * * *", true, ""), resposta(111, "u2", &recorrente("aaaa0002"), false)]);
+        assert_eq!(conta(&linhas, 100), 1);
+        linhas.push(dispara(120, "aaaa0002"));
+        assert_eq!(conta(&linhas, 100), 1, "a recorrente segue depois de disparar");
+        linhas.extend([apaga(130, "u3", "aaaa0002"), resposta(131, "u3", "Cancelled job aaaa0002.", false)]);
+        assert_eq!(conta(&linhas, 100), 0);
+        // De uma vez só: conta até disparar. A cópia do pedido à API, sem data, não conta.
+        linhas.extend([cria(140, "u4", "5 20 5 12 *", false, ""), resposta(141, "u4", &de_uma_vez("aaaa0004"), false)]);
+        linhas.push(r#"{"type":"api-request-blob","message":{"content":[{"type":"tool_use","id":"u9","name":"CronCreate","input":{}}]}}"#.into());
+        assert_eq!(conta(&linhas, 100), 1);
+        linhas.push(dispara(150, "aaaa0004"));
+        assert_eq!(conta(&linhas, 100), 0);
+        // A gravada em disco volta sozinha; a que deu erro não existe; a sem id que se leia conta, na dúvida.
+        linhas.extend([cria(160, "u5", "1 * * * *", true, r#","durable":true"#), resposta(161, "u5", &recorrente("aaaa0005"), false)]);
+        linhas.extend([cria(170, "u6", "1 * * * *", true, ""), resposta(171, "u6", "Invalid cron expression", true)]);
+        assert_eq!(conta(&linhas, 100), 0);
+        linhas.extend([cria(180, "u7", "1 * * * *", true, ""), resposta(181, "u7", "Agendado.", false)]);
+        assert_eq!(conta(&linhas, 100), 1);
+        linhas.truncate(linhas.len() - 2);
+        // O `/loop` sem intervalo: conta até o disparo seguinte, ou até o `stop`.
+        linhas.push(desperta(190, "u8", false));
+        assert_eq!(conta(&linhas, 100), 1);
+        linhas.push(dispara(200, "loop0001"));
+        assert_eq!(conta(&linhas, 100), 0);
+        linhas.push(desperta(210, "u10", false));
+        linhas.push(desperta(220, "u11", true));
+        assert_eq!(conta(&linhas, 100), 0);
+    }
+
+    fn json_linha(texto: &str) -> String {
+        let v: Value = serde_json::from_str(texto).expect("linha de teste em JSON");
+        v.to_string()
     }
 
     #[test]

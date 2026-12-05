@@ -137,7 +137,11 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         nome: Some("Trabalho".into()),
         sem_enter: false,
     };
+    // O Claude dela tem o menu que engole o Enter de cada comando (como o Claude que ainda subia): o `/exit` digitado
+    // ficaria na caixa, e o fechar sai pelo sinal. Só ela: o shell da aba herda a variável ao nascer.
+    unsafe { std::env::set_var("FALSA_MENU_ENGOLE", "1") };
     let (_, nova_aba, _) = nova::abrir(&pedido).unwrap();
+    unsafe { std::env::remove_var("FALSA_MENU_ENGOLE") };
     assert!(tela_tem("A", nova_aba, "Pronto.", 15));
     let _ = geral::rodada(false).unwrap();
     assert!(keep_ia::trocar::digita("A", nova_aba, "faca o relatorio", true).unwrap());
@@ -180,6 +184,34 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     assert!(geral::fechar("A", g).unwrap_err().contains("aba geral"));
     let abas = geral::abas("A").unwrap();
     assert!(abas["abas"].as_array().unwrap().iter().any(|a| a["aba"] == nova_aba && a["situacao"] == "parada"), "{abas:#}");
+    // Com uma tarefa agendada só da sessão (que a saída mataria e nem a sessão nem o rodapé mostram), não fecha, e
+    // nada é digitado na aba; disparada a tarefa, fecha, saindo do Claude pelo sinal.
+    assert!(keep_ia::trocar::digita("A", nova_aba, "/agendar cccc0001 unica", true).unwrap());
+    keep_ia::trocar::tecla("A", nova_aba, b"\r").unwrap();
+    assert!(tela_tem("A", nova_aba, "Agendado.", 10));
+    let e = geral::fechar("A", nova_aba).unwrap_err();
+    assert!(e.contains("1 tarefa agendada"), "{e}");
+    assert!(daemon::listar().unwrap().aba("A", nova_aba).is_some(), "a aba fica");
+    assert!(keep_ia::trocar::digita("A", nova_aba, "/disparar cccc0001", true).unwrap());
+    keep_ia::trocar::tecla("A", nova_aba, b"\r").unwrap();
+    assert!(tela_tem("A", nova_aba, "Disparou.", 10));
+    // Com rascunho de feedback na fila, o `/exit` perguntaria por ele (enviar ou descartar é da pessoa), e o sinal
+    // sairia sem a pergunta: não fecha.
+    let conversa = keep_ia::abas::ler().unwrap().1.into_iter().find(|i| i.workspace == "A" && i.aba == nova_aba);
+    let conversa = conversa.and_then(|i| i.conversa).expect("a conversa da aba");
+    let fila = casa.join(".claude/feedback/drafts");
+    std::fs::create_dir_all(&fila).unwrap();
+    let rascunho = fila.join("20000000-0000-4000-8000-000000000002.json");
+    let d = serde_json::json!({
+        "draft_id": "20000000-0000-4000-8000-000000000002", "created_at": chrono::Utc::now().to_rfc3339(),
+        "source_session_id": conversa, "type": "bug", "title": "x", "details": "y", "status": "queued"
+    });
+    std::fs::write(&rascunho, d.to_string()).unwrap();
+    let e = geral::fechar("A", nova_aba).unwrap_err();
+    assert!(e.contains("rascunho de feedback"), "{e}");
+    assert!(daemon::listar().unwrap().aba("A", nova_aba).is_some(), "a aba fica");
+    std::fs::remove_file(&rascunho).unwrap();
+    assert!(!daemon::tela("A", nova_aba).unwrap_or_default().contains("/exit"), "nada de /exit na aba");
     geral::fechar("A", nova_aba).unwrap();
     assert!(daemon::listar().unwrap().aba("A", nova_aba).is_none(), "a aba fechou");
 

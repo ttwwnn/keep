@@ -7,9 +7,11 @@
 //!
 //! - **Adormecer** (`keep restauro adormecer`, o app a cada minuto): a aba do
 //!   Claude fora de vista, livre (caixa vazia, nada rodando, nenhuma pergunta,
-//!   nada em segundo plano) e sem fala na conversa há `PARADA`, sai do Claude
-//!   pelo `/exit`. A conversa, a conta e as opções
-//!   ficam em `adormecidas.json` (por keepd) antes da saída.
+//!   nada em segundo plano: nem comando que ele deixou rodando, nem tarefa
+//!   agendada só da sessão) e sem fala na conversa há `PARADA`, sai do Claude
+//!   pelo SIGTERM ao processo dele (`keep_ia::trocar::sai_do_claude`; no
+//!   Windows, pelo `/exit` digitado), sem nada na caixa. A conversa, a conta e
+//!   as opções ficam em `adormecidas.json` (por keepd) antes da saída.
 //! - **Memória** (pedido de 25/11/2026): com a memória apertada, ou mais
 //!   conversas vivas que o teto da RAM (`memoria`), a mesma rodada tira também
 //!   as paradas há 10 min, a parada há mais tempo primeiro (a aba geral por
@@ -239,7 +241,12 @@ fn impedimento(aba: &daemon::Aba, pid: u32) -> Option<String> {
             });
         }
     }
-    let fundo = tela::segundo_plano_no_rodape(&linhas);
+    // O rodapé conta os shells; as tarefas agendadas só da sessão não aparecem nele (nem na sessão, que fica "idle"),
+    // e a saída as mataria: sem perguntar ao Claude, pelo transcrito e pelos processos dele.
+    let mut fundo = tela::segundo_plano_no_rodape(&linhas);
+    if fundo.is_empty() {
+        fundo = keep_ia::sessoes::trabalho_de_fundo(pid);
+    }
     if !fundo.is_empty() {
         return Some(format!("em segundo plano: {}", fundo.join(", ")));
     }
@@ -297,17 +304,17 @@ enum Fim {
 /// Sai do Claude da aba `i`, guardando antes a conversa, a conta e as opções.
 fn hibernar(c: &Contexto, i: &IaAba, aba: &daemon::Aba, conversa: &str, seco: bool) -> Fim {
     if keep_ia::processos::argv(i.pid).is_some_and(|a| a.iter().take(4).any(|x| x == "attach")) {
-        // O `/exit` só desanexa: a conversa segue no job, na memória.
+        // Sair dali só desanexa: a conversa segue no job, na memória.
         return Fim::Impede("conversa em segundo plano anexada".into());
     }
-    // Com rascunho de feedback na fila, o `/exit` para na pergunta dele (enviar ou descartar), e a conversa que
-    // saísse dali depois ficaria sem a entrada de adormecida: a aba volta só com o shell.
+    // Com rascunho de feedback na fila, o Claude pergunta por ele ao sair (enviar ou descartar), e essa escolha é da
+    // pessoa: a aba não adormece. (No `/exit` digitado do Windows, a conversa pararia na pergunta.)
     let com_rascunho = [Some(conversa), i.conversa.as_deref()]
         .into_iter()
         .flatten()
         .any(|x| keep_ia::sessoes::rascunhos_de_feedback(x, Some(i.pid)) > 0);
     let impede = impedimento(aba, i.pid)
-        .or_else(|| com_rascunho.then(|| "a conversa tem rascunho de feedback na fila (o /exit pararia na pergunta dele)".to_string()));
+        .or_else(|| com_rascunho.then(|| "a conversa tem rascunho de feedback na fila (enviar ou descartar é com você)".to_string()));
     if let Some(motivo) = impede {
         return Fim::Impede(motivo);
     }

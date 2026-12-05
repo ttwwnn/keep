@@ -422,12 +422,110 @@ fn job_anexado(frente: u32) -> Option<SessaoClaude> {
 
 // --------------------------------------------------------------- sair
 
-/// Sai do Claude da aba pelo `/exit` e espera o shell voltar. Com trabalho em
-/// segundo plano, só sai com `interromper`; a conversa que foi para segundo
-/// plano em vez de sair é recusa.
+/// Quanto o Claude tem para sair depois do sinal: o encerramento dele espera os ganchos de fim de sessão, com um
+/// limite próprio de alguns segundos.
+#[cfg(unix)]
+const ESPERA_SAIDA: u64 = 20;
+
+/// O Claude da frente da aba, pelo vínculo exato do keepd (o pid do processo da frente), com a sessão dele anotada:
+/// é a ele que o sinal vai. O keepd antigo, sem o vínculo exato, não diz o processo certo; o `claude attach` só
+/// desanexaria a conversa, que segue no job.
+fn claude_da_frente(ws: &str, tab: u32) -> Option<SessaoClaude> {
+    let r = daemon::listar().ok()?;
+    let v = crate::vinculo::vincular(&r).get(&(ws.to_string(), tab)).copied().filter(|v| v.exato && v.frente != v.shell)?;
+    if processos::argv(v.frente).is_some_and(|a| a.iter().take(4).any(|x| x == "attach")) {
+        return None;
+    }
+    sessoes::sessao_claude(v.frente)
+}
+
+/// Sai do Claude da aba e espera o shell voltar. Antes, nada que pare trabalho: com trabalho em segundo plano (o que
+/// o rodapé conta, os comandos que o Claude deixou rodando e as tarefas agendadas só da sessão), só sai com
+/// `interromper`. No Unix, pelo SIGTERM ao processo do Claude da frente, o mesmo encerramento do `/exit` (grava a
+/// conversa, devolve o terminal, imprime o `--resume`, mantém a worktree), sem nada digitado na caixa, sem pergunta de
+/// saída e sem a conversa poder ir para segundo plano com outro id. O `/exit` digitado fica para o Windows, que não
+/// tem o sinal, e para o keepd antigo, que não diz o processo da frente.
 pub fn sai_do_claude(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe) -> Result<(), Recusa> {
+    let claude = claude_da_frente(ws, tab);
+    if !interromper {
+        let mut fundo = tela::segundo_plano_no_rodape(&tela_de(ws, tab).0);
+        fundo.extend(claude.iter().flat_map(|s| sessoes::trabalho_de_fundo(s.pid)));
+        if !fundo.is_empty() {
+            return Err(Recusa::nova(
+                "ocupada",
+                format!("A conversa tem trabalho em segundo plano ({}), que para quando ela sai do Claude.", fundo.join(", ")),
+            ));
+        }
+    }
+    // Com rascunho de feedback na fila, o `/exit` pergunta por ele (enviar ou descartar), e essa escolha é da pessoa;
+    // o sinal sairia sem a pergunta.
+    if claude.as_ref().is_some_and(|s| sessoes::rascunhos_de_feedback(&s.id, Some(s.pid)) > 0) {
+        return Err(Recusa::nova(
+            "rascunho-de-feedback",
+            "A conversa tem rascunho de feedback na fila, e o Claude pergunta por ele ao sair. Envie ou descarte o rascunho pelo /feedback do Claude; nada saiu.",
+        ));
+    }
+    #[cfg(unix)]
+    if let Some(s) = &claude {
+        return sai_pelo_sinal(ws, tab, s);
+    }
+    sai_pelo_exit(ws, tab, interromper, sintaxe)
+}
+
+/// O SIGTERM ao Claude `s`, e a espera do shell. Sem sair em `ESPERA_SAIDA`, o SIGKILL, só com o transcrito parado
+/// (nada mais sendo gravado) e o processo ainda o mesmo.
+#[cfg(unix)]
+fn sai_pelo_sinal(ws: &str, tab: u32, s: &SessaoClaude) -> Result<(), Recusa> {
+    let nasceu = processos::inicio_ms(s.pid);
+    let o_mesmo = || nasceu.is_some() && processos::inicio_ms(s.pid) == nasceu;
+    if o_mesmo() {
+        unsafe { libc::kill(s.pid as i32, libc::SIGTERM) };
+    }
+    if espera_shell(ws, tab, ESPERA_SAIDA) {
+        return Ok(());
+    }
+    if o_mesmo() && transcrito_parado(&s.id, Duration::from_secs(3)) {
+        unsafe { libc::kill(s.pid as i32, libc::SIGKILL) };
+        if espera_shell(ws, tab, 5) {
+            return Ok(());
+        }
+    }
+    Err(nao_saiu(ws, tab))
+}
+
+/// O transcrito da conversa `id` não mudou em `janela`. Sem transcrito, não há o que perder.
+#[cfg(unix)]
+fn transcrito_parado(id: &str, janela: Duration) -> bool {
+    let estado = || sessoes::transcrito_claude(id).and_then(|t| std::fs::metadata(t).ok()).map(|m| (m.len(), m.modified().ok()));
+    let antes = estado();
+    std::thread::sleep(janela);
+    estado() == antes
+}
+
+fn nao_saiu(ws: &str, tab: u32) -> Recusa {
+    let linhas = tela_de(ws, tab).0;
+    let fim: String = linhas.iter().filter(|l| !l.trim().is_empty()).rev().take(2).cloned().collect::<Vec<_>>().join(" ");
+    Recusa::nova("tela-inesperada", format!("O Claude não saiu (ainda na tela: “{}”).", fim.chars().take(120).collect::<String>()))
+}
+
+/// O `/exit` que ficou na caixa (digitado sem o Enter pegar, como no Claude que ainda subia): sai pelo Backspace, para
+/// o próximo Enter de quem estiver na aba não encerrar a conversa. O Esc fecharia só o menu, e dois seguidos abrem o
+/// "voltar a uma mensagem" do Claude.
+fn apaga_exit(ws: &str, tab: u32) {
+    let caixa = tela_de(ws, tab).0.into_iter().rev().find_map(|l| {
+        l.trim_start_matches([' ', '│']).strip_prefix('❯').map(|resto| resto.trim().to_string())
+    });
+    if caixa.as_deref() == Some("/exit") {
+        let _ = tecla(ws, tab, &[0x7f; 5]);
+    }
+}
+
+/// A saída pelo `/exit` digitado: responde as perguntas de saída (a worktree fica; com trabalho em segundo plano, sai
+/// só com `interromper`), e a conversa que foi para segundo plano em vez de sair é recusa.
+fn sai_pelo_exit(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe) -> Result<(), Recusa> {
     let ja_na_tela = tela::jobs_na_tela(&tela_de(ws, tab).0);
     if !digita(ws, tab, "/exit", true)? {
+        apaga_exit(ws, tab);
         return Err(Recusa::nova("tela-inesperada", "O /exit não apareceu na caixa; nada foi feito."));
     }
     let mut pronto = ShellPronto::novo(ws, tab);
@@ -492,9 +590,9 @@ pub fn sai_do_claude(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sint
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    let linhas = tela_de(ws, tab).0;
-    let fim: String = linhas.iter().filter(|l| !l.trim().is_empty()).rev().take(2).cloned().collect::<Vec<_>>().join(" ");
-    Err(Recusa::nova("tela-inesperada", format!("O Claude não saiu (ainda na tela: “{}”).", fim.chars().take(120).collect::<String>())))
+    let r = nao_saiu(ws, tab);
+    apaga_exit(ws, tab);
+    Err(r)
 }
 
 // ---------------------------------------------------------------- subir
@@ -914,10 +1012,10 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
             }
             let sid = sessao.as_ref().map(|s| s.id.clone()).or_else(|| frente.and_then(|f| abas::conversa_do_processo(f, "claude")));
             if sid.as_deref().is_some_and(|id| sessoes::rascunhos_de_feedback(id, frente) > 0) {
-                // O `/exit` pararia na pergunta dele, que só sai enviando ou descartando o rascunho.
+                // O Claude pergunta por ele ao sair (enviar ou descartar), e essa escolha é da pessoa.
                 return Err(Recusa::nova(
                     "rascunho-de-feedback",
-                    "A conversa tem rascunho de feedback na fila, e o /exit pararia na pergunta dele. Envie ou descarte o rascunho pelo /feedback do Claude e troque de novo; nada foi trocado.",
+                    "A conversa tem rascunho de feedback na fila, e o Claude pergunta por ele ao sair. Envie ou descarte o rascunho pelo /feedback do Claude e troque de novo; nada foi trocado.",
                 ));
             }
             if agente_alvo != "claude" {
@@ -1198,8 +1296,10 @@ mod ponta_a_ponta {
         assert!(tela_tem("T", tab, "$"), "o prompt do shell");
 
         // A pessoa sobe o Claude à mão, com os parâmetros dela, sem o armazém
-        // da aba (como as abas de antes da troca a quente): o login global.
-        let mao = format!("{} --effort max", bin.join("claude").display());
+        // da aba (como as abas de antes da troca a quente): o login global. O
+        // menu dele engole o Enter de cada comando (como o Claude que ainda
+        // subia): o `/exit` digitado ficaria na caixa, e a troca sai pelo sinal.
+        let mao = format!("FALSA_MENU_ENGOLE=1 {} --effort max", bin.join("claude").display());
         assert!(digita("T", tab, &mao, true).unwrap());
         assert!(tela_tem("T", tab, "FALSO claude"));
         assert!(tela_tem("T", tab, "fixa= home="), "sem armazém de aba");
@@ -1217,14 +1317,37 @@ mod ponta_a_ponta {
             assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"));
         }
 
+        // Um comando em segundo plano, que a saída pararia (a sessão ociosa e o
+        // rodapé limpo, como no 2.1.337): recusa, sem nada digitado.
+        assert!(digita("T", tab, "/tarefa", true).unwrap());
+        tecla("T", tab, b"\r").unwrap();
+        assert!(tela_tem("T", tab, "Comando em segundo plano"));
+        let tarefas: Vec<u32> = processos::descendentes(antes.pid)
+            .into_iter()
+            .filter(|&p| processos::argv(p).is_some_and(|a| a.iter().any(|x| x.contains("shell-snapshots"))))
+            .collect();
+        assert_eq!(tarefas.len(), 1, "a tarefa do Claude falso");
+        let recusa = trocar(&p("gpt:principal", false)).unwrap_err();
+        assert_eq!(recusa.motivo, "ocupada", "{recusa:?}");
+        assert!(recusa.detalhe.contains("1 comando rodando"), "{recusa:?}");
+        assert!(!daemon::tela("T", tab).unwrap_or_default().contains("/exit"), "digitou /exit");
+
         // Trabalhando: só com a pessoa dizendo que pode interromper.
         assert!(digita("T", tab, "/trabalhar", true).unwrap());
+        tecla("T", tab, b"\r").unwrap();
         assert!(tela_tem("T", tab, "esc to interrupt"));
         assert_eq!(trocar(&p("gpt:principal", false)).unwrap_err().motivo, "ocupada");
 
-        // Claude → Codex: conversa nova, com o contexto da anterior.
+        // Claude → Codex: conversa nova, com o contexto da anterior. A pessoa
+        // mandou interromper: o Claude sai pelo sinal mesmo com o comando em
+        // segundo plano, que para com ele.
         let feito = trocar(&p("gpt:principal", true)).unwrap();
         assert_eq!(feito, "abriu conversa nova na IA·3 com o contexto da tarefa anterior");
+        assert!(!daemon::tela("T", tab).unwrap_or_default().contains("/exit"), "digitou /exit");
+        let parou = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || {
+            tarefas.iter().all(|&p| !processos::vivo(p)).then_some(())
+        });
+        assert!(parou.is_some(), "a tarefa parou com o Claude");
         assert!(tela_tem("T", tab, "FALSO codex"));
         assert!(tela_tem("T", tab, contexto::PROMPT_TROCA.trim_end()));
         let codex = ia_da_aba(tab);
@@ -1889,6 +2012,133 @@ mod ponta_a_ponta {
             std::env::remove_var("KEEP_IA_KEEP_BIN");
             std::env::remove_var("KEEP_IA_FECHAR_EM_MS");
         }
+    }
+
+    /// Um daemon do teste com o Claude falso como `claude`, e a aba nova no shell: (a aba, a pasta dos programas).
+    fn aba_com_o_falso(c: &crate::contas::testes::Casa) -> Option<(u32, PathBuf)> {
+        let falsa = falsa()?;
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+        }
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+        Some((tab, bin))
+    }
+
+    /// Sobe o Claude falso na aba, com `ambiente` na frente, e devolve a sessão dele.
+    fn sobe_o_falso(tab: u32, bin: &Path, ambiente: &str) -> SessaoClaude {
+        let linha = format!("{ambiente} {} --effort max", bin.join("claude").display());
+        assert!(digita("T", tab, linha.trim(), true).unwrap());
+        assert!(tela_tem("T", tab, "FALSO claude"));
+        let s = daemon::espera(Duration::from_secs(10), Duration::from_millis(100), || claude_da_frente("T", tab)).expect("o Claude da frente");
+        assert!(processos::argv(s.pid).is_some_and(|a| a.iter().any(|x| x.ends_with("claude"))), "o pid é o do Claude falso");
+        s
+    }
+
+    /// Manda um comando ao Claude falso; com o menu que engole o Enter, mais um Enter.
+    fn comando(tab: u32, texto: &str, engole: bool) {
+        assert!(digita("T", tab, texto, true).unwrap());
+        if engole {
+            tecla("T", tab, b"\r").unwrap();
+        }
+    }
+
+    /// A saída pelo sinal (pedido de 05/12/2026: "o keep fica mandando /exit mas isso não funciona para hibernar nem
+    /// para fechar a aba"). O Claude falso tem o menu que engole o Enter, como o Claude que ainda subia: o `/exit`
+    /// digitado ficaria na caixa. O sinal sai sem digitar nada; e nada que pare trabalho em segundo plano sai.
+    #[test]
+    fn a_saida_vai_pelo_sinal_sem_digitar_e_nunca_para_trabalho_de_fundo() {
+        let c = casa("sair-sinal");
+        let Some((tab, bin)) = aba_com_o_falso(&c) else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let s = sobe_o_falso(tab, &bin, "FALSA_MENU_ENGOLE=1");
+
+        // Um comando em segundo plano (a sessão ociosa e o rodapé limpo, como no 2.1.337): recusa, sem sinal nem tecla.
+        comando(tab, "/tarefa", true);
+        assert!(tela_tem("T", tab, "Comando em segundo plano"));
+        let r = sai_do_claude("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        assert_eq!(r.motivo, "ocupada", "{r:?}");
+        assert!(r.detalhe.contains("1 comando rodando"), "{r:?}");
+        assert!(processos::vivo(s.pid), "o Claude segue de pé");
+        let tarefas: Vec<u32> = processos::descendentes(s.pid)
+            .into_iter()
+            .filter(|&p| processos::argv(p).is_some_and(|a| a.iter().any(|x| x.contains("shell-snapshots"))))
+            .collect();
+        assert_eq!(tarefas.len(), 1, "a tarefa segue rodando");
+        for p in tarefas {
+            unsafe { libc::killpg(p as i32, libc::SIGKILL) };
+        }
+        let _ = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || sessoes::trabalho_de_fundo(s.pid).is_empty().then_some(()));
+
+        // Uma tarefa agendada só da sessão (nem a sessão nem o rodapé a mostram): recusa até ela disparar.
+        comando(tab, "/agendar aaaa0001 unica", true);
+        assert!(tela_tem("T", tab, "Agendado."));
+        let r = sai_do_claude("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        assert!(r.detalhe.contains("1 tarefa agendada"), "{r:?}");
+        comando(tab, "/disparar aaaa0001", true);
+        assert!(tela_tem("T", tab, "Disparou."));
+
+        // Livre: sai pelo sinal, a sessão some do disco e a dica do `--resume` traz o id, com as opções no meio.
+        sai_do_claude("T", tab, false, linha::Sintaxe::Posix).unwrap();
+        assert!(!processos::vivo(s.pid));
+        assert!(sessoes::sessao_claude(s.pid).is_none());
+        assert!(tela_tem("T", tab, &format!("claude --effort max --resume {}", s.id)));
+        assert_eq!(tela::id_na_tela(&tela_de("T", tab).0, "claude").as_deref(), Some(s.id.as_str()));
+        let tela = daemon::tela("T", tab).unwrap_or_default();
+        assert!(!tela.contains("/exit"), "nada de /exit na aba:\n{tela}");
+
+        // O que demora a sair (os ganchos de fim de sessão) é esperado.
+        let s = sobe_o_falso(tab, &bin, "FALSA_SAIDA_LENTA_MS=2500");
+        let t0 = std::time::Instant::now();
+        sai_do_claude("T", tab, false, linha::Sintaxe::Posix).unwrap();
+        assert!(t0.elapsed() >= Duration::from_millis(2500) && !processos::vivo(s.pid));
+
+        // Com `interromper`, sai mesmo com trabalho em segundo plano (a troca que a pessoa mandou interromper), e o
+        // trabalho para com ele, como no Claude de verdade.
+        let s = sobe_o_falso(tab, &bin, "");
+        comando(tab, "/tarefa", false);
+        assert!(tela_tem("T", tab, "Comando em segundo plano"));
+        assert_eq!(sai_do_claude("T", tab, false, linha::Sintaxe::Posix).unwrap_err().motivo, "ocupada");
+        sai_do_claude("T", tab, true, linha::Sintaxe::Posix).unwrap();
+        assert!(!processos::vivo(s.pid));
+
+        // O que não ouve o SIGTERM: o SIGKILL, com o transcrito parado.
+        let s = sobe_o_falso(tab, &bin, "FALSA_SURDA=1");
+        sai_do_claude("T", tab, false, linha::Sintaxe::Posix).unwrap();
+        assert!(!processos::vivo(s.pid));
+    }
+
+    /// O `/exit` digitado (o caminho do Windows) que o menu engole não fica na caixa: o próximo Enter de quem estiver
+    /// na aba encerraria a conversa. E com trabalho em segundo plano ele nem é digitado.
+    #[test]
+    fn o_exit_digitado_que_nao_pega_sai_da_caixa() {
+        let c = casa("sair-exit");
+        let Some((tab, bin)) = aba_com_o_falso(&c) else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let s = sobe_o_falso(tab, &bin, "FALSA_MENU_ENGOLE=1");
+        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        assert!(r.detalhe.starts_with("O Claude não saiu"), "{r:?}");
+        assert!(processos::vivo(s.pid));
+        let caixa_vazia = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || {
+            let caixa = tela_de("T", tab).0.into_iter().rev().find_map(|l| l.trim_start().strip_prefix('❯').map(|r| r.trim().to_string()));
+            (caixa.as_deref() == Some("")).then_some(())
+        });
+        assert!(caixa_vazia.is_some(), "o /exit ficou na caixa:\n{}", daemon::tela("T", tab).unwrap_or_default());
+        // A caixa vazia aceita o comando seguinte sem resto do /exit.
+        comando(tab, "oi", false);
+        assert!(tela_tem("T", tab, "Feito: oi"));
     }
 }
 
