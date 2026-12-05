@@ -71,7 +71,9 @@ impl Sessions {
         ground: Option<String>,
         channel: Channel<InvokeResponseBody>,
     ) -> Result<u64> {
-        let mut sock = Stream::connect(crate::daemon::address()).context("conectar ao keepd")?;
+        // A tab of a named host goes through `keep host servir` (docs/remoto.md).
+        let (endereco, workspace) = crate::daemon::rota(&workspace)?;
+        let mut sock = Stream::connect(endereco).context("conectar ao keepd")?;
         ClientMsg::Attach { workspace, tab, cols, rows }.write(&mut sock)?;
         let reader = sock.try_clone()?;
         let control = sock.try_clone()?;

@@ -60,6 +60,8 @@ export const FLOAT_MIN = 1_000;
 export interface WorkspaceInfo {
   name: string;
   tabs: TabInfo[];
+  /** The named host it is on, for `host:workspace`; none for this computer's (docs/remoto.md). */
+  host?: string | null;
 }
 
 export interface SearchHit {

@@ -160,7 +160,7 @@ keep kill nome    # encerrar um workspace
 
 Dentro de um workspace, `Ctrl+\` desanexa e deixa tudo rodando.
 
-## Outro computador, por SSH (cliente no macOS e no Linux)
+## Outro computador, por SSH (cliente no macOS e no Linux, apps no Mac e no Windows)
 
 O `keep` anexa ao Keep de um servidor Linux ou de um Mac mini por um túnel sobre o `ssh`: nenhuma porta nova,
 nenhum login além do SSH, e o daemon de lá só atende o próprio usuário. O desenho, a segurança e as próximas fatias
@@ -176,6 +176,11 @@ keep cp [-r] a.pdf srv:docs/            # para lá ou de lá; a cópia aparece i
 keep encaminhar -L 8080:localhost:3000 srv   # -L/-R do ssh, refeitos depois de uma queda
 keep abrir https://…                    # numa aba de lá: abre no Mac (BROWSER="keep abrir"; OAuth incluído)
 ```
+
+Nos apps (Mac e Windows), os workspaces dos hosts nomeados entram pelo seletor (⌘P, Ctrl+Shift+P) como
+`host:workspace`, com o selo de um servidor no seletor e na barra lateral; enquanto um host não responde, as abas
+dele dizem `sem conexão com <host>`. O app fala com o host por um `keep host servir` que ele mesmo sobe (o host
+precisa entrar por chave ou agente, sem senha).
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 

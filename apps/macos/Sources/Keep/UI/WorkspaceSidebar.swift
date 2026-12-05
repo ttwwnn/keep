@@ -363,6 +363,14 @@ struct WorkspaceSidebar: View {
                         .font(.system(size: 10 * textZoom, weight: .semibold))
                         .foregroundStyle(Palette.attentionInk)
                 }
+                // A workspace of another computer wears the server's mark, and says which (docs/remoto.md).
+                if let host = Daemon.remote(row.name)?.host {
+                    Image(systemName: "server.rack")
+                        .font(.system(size: 9 * textZoom, weight: .regular))
+                        .foregroundStyle(Palette.inkFaint)
+                        .help("em \(host)")
+                        .accessibilityLabel("em \(host)")
+                }
                 Text(row.title)
                     .font(identifier)
                     .foregroundStyle(

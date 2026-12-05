@@ -12,13 +12,16 @@
 //! its own (`keep host add`), kept in `~/.config/keep/hosts.json`.
 
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[cfg(unix)]
 use keep_proto::{ClientMsg, ServerMsg};
 use serde_json::{Value, json};
 
@@ -32,12 +35,14 @@ const RUIDO_MAX: usize = 64 * 1024;
 pub const SEM_CONEXAO: i32 = 5;
 /// The frames the relay looks into, header included: the small ones — an attached, an ended, a resize. The output of
 /// the tabs passes through it as it came.
+#[cfg(unix)]
 const PEQUENO: usize = 5 + 64;
 /// The longest wait between two tries at making a dropped connection again.
 const ESPERA_MAX: Duration = Duration::from_secs(10);
 
 /// `<host>:<workspace>`, as `keep` reads its argument: the host a named host or an ssh destination (`user@host`, or
 /// a `Host` of `~/.ssh/config`); the workspace empty for the picker, there.
+#[cfg(unix)]
 pub fn alvo(arg: &str) -> Option<(&str, &str)> {
     let (host, ws) = arg.split_once(':')?;
     destino_valido(host).then_some((host, ws))
@@ -70,12 +75,14 @@ pub fn opcao_host(args: &[String]) -> Option<Result<(String, Vec<String>), Strin
 
 /// A connection to the daemon of `host`, through `keep ponte` there. `subir` starts that daemon when it is not
 /// running, as `keep` does here.
+#[cfg(unix)]
 pub fn conecta(host: &str, subir: bool) -> io::Result<UnixStream> {
     conecta_com(host, subir, true)
 }
 
 /// `interativo` lets ssh ask for a password or a passphrase and say what went wrong; a try at making a dropped
 /// connection again does neither (`BatchMode`): it runs under a tab drawn on the screen.
+#[cfg(unix)]
 fn conecta_com(host: &str, subir: bool, interativo: bool) -> io::Result<UnixStream> {
     let (nosso, deles) = UnixStream::pair()?;
     let args: &[&str] = if subir { &["ponte", "--subir"] } else { &["ponte"] };
@@ -109,6 +116,7 @@ fn conecta_com(host: &str, subir: bool, interativo: bool) -> io::Result<UnixStre
 /// The daemon there answers any attach with the whole screen, and the client paints it as it paints a resync; until
 /// then it shows a line saying the connection dropped. Keys typed meanwhile go nowhere: sent late, they could do
 /// what nobody means any more.
+#[cfg(unix)]
 pub fn conecta_refazendo(host: &str) -> io::Result<UnixStream> {
     let ponte = conecta(host, true)?;
     let (cliente, nosso) = UnixStream::pair()?;
@@ -118,6 +126,7 @@ pub fn conecta_refazendo(host: &str) -> io::Result<UnixStream> {
 }
 
 /// What the relay keeps of a connection to ask for it again.
+#[cfg(unix)]
 #[derive(Default)]
 struct Pedido {
     /// The client's first message: only an attach is asked for again.
@@ -130,6 +139,7 @@ struct Pedido {
     aba_acabou: bool,
 }
 
+#[cfg(unix)]
 impl Pedido {
     fn nota_do_cliente(&mut self, quadro: &[u8]) {
         if self.abertura.is_none() {
@@ -165,6 +175,7 @@ impl Pedido {
 }
 
 /// Relay frames between the client and the bridge, and make the bridge again when it drops (`conecta_refazendo`).
+#[cfg(unix)]
 fn revezar(host: &str, cliente: UnixStream, ponte: UnixStream) {
     let pedido = Arc::new(Mutex::new(Pedido::default()));
     let Ok(atual) = ponte.try_clone() else { return };
@@ -217,6 +228,7 @@ fn revezar(host: &str, cliente: UnixStream, ponte: UnixStream) {
 }
 
 /// One frame as it came, header and all (`[tag][len: u32 be][payload]`, keep_proto); `None` at a clean end.
+#[cfg(unix)]
 fn quadro(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut q = vec![0u8; 5];
     match r.read_exact(&mut q) {
@@ -258,6 +270,7 @@ pub fn executa(host: &str, args: &[String], json: bool) -> i32 {
 
 /// `keep ponte [--subir]`, run on the server by ssh for `conecta`: this standard input and output joined to the
 /// daemon's socket, once the mark is written. `--subir` starts the daemon first, when it is not running.
+#[cfg(unix)]
 pub fn ponte(args: &[String]) -> i32 {
     let socket = keep_proto::socket_path();
     if args.iter().any(|a| a == "--subir") {
@@ -357,6 +370,7 @@ fn aspas(s: &str) -> String {
 /// `/tmp/keep-ssh-<uid>`, for the sockets of the shared connections: the user's alone (made 0700; one that is
 /// somebody else's, or open to anybody else, is not used), and short — a socket's path has room for about a hundred
 /// bytes, and ssh adds 40 for `%C` and 17 more while making it.
+#[cfg(unix)]
 fn pasta_de_controle() -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     let uid = unsafe { libc::geteuid() };
@@ -364,6 +378,12 @@ fn pasta_de_controle() -> Option<PathBuf> {
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
     let m = std::fs::symlink_metadata(&dir).ok()?;
     (m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0).then_some(dir)
+}
+
+/// The ssh of Windows has no shared connections: each session makes its own.
+#[cfg(windows)]
+fn pasta_de_controle() -> Option<PathBuf> {
+    None
 }
 
 /// Read up to the bridge's mark, and not a byte further: what follows is the daemon's.
@@ -385,7 +405,8 @@ fn espera_marca(r: &mut impl Read) -> io::Result<()> {
 }
 
 /// Why there is no bridge, for the person; ssh has said its own part on stderr already.
-fn explica(host: &str, saida: Option<ExitStatus>, erro: &io::Error) -> String {
+#[cfg(unix)]
+fn explica(host: &str, saida: Option<std::process::ExitStatus>, erro: &io::Error) -> String {
     match saida.and_then(|s| s.code()) {
         Some(255) => format!("o ssh não chegou a {host}"),
         Some(126 | 127) => sem_keep(host),
@@ -409,7 +430,7 @@ fn arquivo_hosts() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".config")))?;
+        .or_else(|| std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| Path::new(&h).join(".config")))?;
     Some(base.join("keep").join("hosts.json"))
 }
 
@@ -438,6 +459,103 @@ fn grava_hosts_em(arquivo: &Path, lista: &[(String, String)]) -> io::Result<()> 
 
 fn hosts() -> Vec<(String, String)> {
     arquivo_hosts().map(|a| hosts_em(&a)).unwrap_or_default()
+}
+
+/// Whether `host` is a name given with `keep host add`: a workspace `host:ws` of the apps is that computer's.
+#[cfg(unix)]
+pub fn e_host_nomeado(host: &str) -> bool {
+    hosts().iter().any(|(nome, _)| nome == host)
+}
+
+/// `keep host servir <nome>` (docs/remoto.md): the daemon of a named host answered here, at
+/// `keep_proto::host_address`, for the apps — each connection one more to the bridge there, over ssh without
+/// questions (`BatchMode`: the apps have nobody to type a password), made again when it drops on unix. The address
+/// is the user's alone, and so is every connection taken. One per host: a second leaves the first be. Ends after ten
+/// minutes without a connection; the apps start it again when they need it.
+pub fn servir(nome: &str) -> i32 {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let destino = destino(nome);
+    let endereco = keep_proto::host_address(nome);
+    if keep_proto::net::connect(&endereco).is_ok() {
+        return 0;
+    }
+    #[cfg(unix)]
+    {
+        if pasta_de_controle().is_none() {
+            eprintln!("keep: a pasta {} não é só sua", endereco.parent().unwrap_or(Path::new("/")).display());
+            return 1;
+        }
+        let _ = std::fs::remove_file(&endereco);
+    }
+    let ouvinte = match keep_proto::net::Listener::bind(&endereco) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("keep: não consegui atender em {} ({e})", endereco.display());
+            return 1;
+        }
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&endereco, std::fs::Permissions::from_mode(0o600));
+    }
+    let ativas = Arc::new(AtomicUsize::new(0));
+    let ultima = Arc::new(Mutex::new(std::time::Instant::now()));
+    {
+        let (ativas, ultima, endereco) = (Arc::clone(&ativas), Arc::clone(&ultima), endereco.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(30));
+            if ativas.load(Ordering::Acquire) == 0 && ultima.lock().unwrap().elapsed() > Duration::from_secs(600) {
+                #[cfg(unix)]
+                let _ = std::fs::remove_file(&endereco);
+                #[cfg(windows)]
+                let _ = &endereco;
+                std::process::exit(0);
+            }
+        });
+    }
+    for conexao in ouvinte.incoming() {
+        let Ok(conexao) = conexao else { continue };
+        #[cfg(unix)]
+        if !keep_proto::net::peer_is_owner(&conexao) {
+            continue;
+        }
+        *ultima.lock().unwrap() = std::time::Instant::now();
+        ativas.fetch_add(1, Ordering::AcqRel);
+        let (ativas, ultima, destino) = (Arc::clone(&ativas), Arc::clone(&ultima), destino.clone());
+        std::thread::spawn(move || {
+            atende(&destino, conexao);
+            *ultima.lock().unwrap() = std::time::Instant::now();
+            ativas.fetch_sub(1, Ordering::AcqRel);
+        });
+    }
+    0
+}
+
+/// One connection of `servir`, through the relay that makes it again when it drops.
+#[cfg(unix)]
+fn atende(destino: &str, cliente: UnixStream) {
+    if let Ok(ponte) = conecta_com(destino, true, false) {
+        revezar(destino, cliente, ponte);
+    }
+}
+
+/// One connection of `servir`, joined to an ssh of its own (Windows has no socket pair to relay through).
+#[cfg(windows)]
+fn atende(destino: &str, cliente: keep_proto::net::Stream) {
+    let mut ssh = ssh(destino, &["ponte", "--subir"], false);
+    let Ok(mut filho) = ssh.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return };
+    if let (Some(mut entrada), Some(mut saida)) = (filho.stdin.take(), filho.stdout.take()) {
+        if let (Ok(()), Ok(mut de)) = (espera_marca(&mut saida), cliente.try_clone()) {
+            std::thread::spawn(move || {
+                let _ = io::copy(&mut de, &mut entrada);
+            });
+            let mut para = cliente;
+            let _ = io::copy(&mut saida, &mut para);
+        }
+    }
+    let _ = filho.kill();
+    let _ = filho.wait();
 }
 
 /// The ssh destination `host` stands for: a named host's (`keep host add`), or `host` itself.
@@ -505,6 +623,7 @@ pub fn host_cli(args: &[String]) -> i32 {
                 }
             }
         }
+        ["servir", nome] if destino_valido(nome) => servir(nome),
         ["instalar", host] if destino_valido(host) => instalar(host, None),
         ["instalar", host, "--de", pasta] if destino_valido(host) => instalar(host, Some(Path::new(pasta))),
         _ => {
@@ -882,12 +1001,14 @@ fn espec_valida(espec: &str) -> bool {
 // ------------------------------------------------------------------------------------------------ keep abrir
 
 /// The longest target `keep abrir` sends: in base64 it must fit the mark (`mark::MARK_MAX`).
+#[cfg(unix)]
 const ALVO_MAX: usize = 3000;
 
 /// `keep abrir URL|ARQUIVO` (docs/remoto.md): in a tab of the Keep, a mark on the tab's terminal asks whoever is
 /// looking at the tab to open it — on the Mac of a `keep srv:ws`, with the localhost ports of the URL forwarded first
 /// (the return of an OAuth login), a file copied over first. Outside a tab of the Keep, it is opened here.
 /// `BROWSER="keep abrir"` sends a program's browser the same way. Only http and https, and files.
+#[cfg(unix)]
 pub fn abrir(args: &[String]) -> i32 {
     let [alvo] = args else {
         eprintln!("uso: keep abrir URL|ARQUIVO (só http e https, ou um arquivo)");
@@ -917,6 +1038,7 @@ pub fn abrir(args: &[String]) -> i32 {
     if abre_com_o_sistema(&alvo) { 0 } else { 1 }
 }
 
+#[cfg(unix)]
 fn e_url(alvo: &str) -> bool {
     let minusculo = alvo.get(..8).unwrap_or(alvo).to_ascii_lowercase();
     minusculo.starts_with("http://") || minusculo.starts_with("https://")
@@ -926,6 +1048,7 @@ fn e_url(alvo: &str) -> bool {
 /// in the browser, the localhost ports in it forwarded first when the tab is on `destino`; a file as it is here, or
 /// copied over first from `destino` and marked as downloaded, so that the system checks it as it checks anything that
 /// came from elsewhere. Nothing else is opened: a program in a tab does not get to run things on this computer.
+#[cfg(unix)]
 pub fn abre_aqui(alvo: String, destino: Option<String>) {
     if alvo.chars().any(char::is_control) || !(e_url(&alvo) || alvo.starts_with('/')) {
         return;
@@ -952,6 +1075,7 @@ pub fn abre_aqui(alvo: String, destino: Option<String>) {
 
 /// The localhost ports a URL names — in itself, or in its query once decoded (an OAuth `redirect_uri`): those a
 /// browser here will be sent back to, and that must reach the program waiting on that computer. Ports from 1024 up.
+#[cfg(unix)]
 fn portas_locais(url: &str) -> Vec<u16> {
     let mut textos = vec![url.to_string()];
     for _ in 0..2 {
@@ -977,6 +1101,7 @@ fn portas_locais(url: &str) -> Vec<u16> {
     portas
 }
 
+#[cfg(unix)]
 fn percent_decode(texto: &str) -> String {
     let bytes = texto.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -999,6 +1124,7 @@ fn percent_decode(texto: &str) -> String {
 
 /// `localhost:porta` here forwarded to the same port there, over the shared connection to `destino` (`ssh -O
 /// forward`): it lasts as long as that connection.
+#[cfg(unix)]
 fn encaminha_porta(destino: &str, porta: u16) {
     let Some(dir) = pasta_de_controle() else { return };
     let _ = Command::new(std::env::var_os("KEEP_SSH").unwrap_or_else(|| "ssh".into()))
@@ -1012,6 +1138,7 @@ fn encaminha_porta(destino: &str, porta: u16) {
 }
 
 /// A folder of the user's own for the files copied over to be opened: `$TMPDIR/keep-abrir` (0700).
+#[cfg(unix)]
 fn pasta_de_abrir() -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     let pasta = std::env::temp_dir().join("keep-abrir");
@@ -1021,6 +1148,7 @@ fn pasta_de_abrir() -> Option<PathBuf> {
 }
 
 /// Marked as a download (macOS: `com.apple.quarantine`), so that opening it goes through Gatekeeper's questions.
+#[cfg(unix)]
 fn marca_baixado(caminho: &Path) {
     #[cfg(target_os = "macos")]
     {
@@ -1043,6 +1171,7 @@ fn marca_baixado(caminho: &Path) {
 
 /// The system's way of opening a URL or a file: `open` on macOS, `xdg-open` elsewhere; `KEEP_ABRIR` in their place
 /// when it names a program.
+#[cfg(unix)]
 fn abre_com_o_sistema(alvo: &str) -> bool {
     let programa = std::env::var_os("KEEP_ABRIR")
         .unwrap_or_else(|| if cfg!(target_os = "macos") { "open".into() } else { "xdg-open".into() });
@@ -1055,7 +1184,7 @@ fn abre_com_o_sistema(alvo: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod testes {
     use super::*;
 

@@ -7,7 +7,6 @@ mod console;
 #[cfg(unix)]
 mod keeper;
 mod picker;
-#[cfg(unix)]
 mod remoto;
 
 use std::io::Write;
@@ -45,6 +44,15 @@ fn run() -> Result<()> {
             // leaves the target in the working directory. Read it exactly
             // once: the read consumes the file.
             if let Some(target) = embedded_target() {
+                // A tab of a named host, opened by an app: attached there, and made again when it drops. Never kept
+                // by this client when the surface goes (`keeper`): the relay lives in this process.
+                #[cfg(unix)]
+                if let Some((host, ws)) = remoto::alvo(&target.workspace).filter(|(h, _)| remoto::e_host_nomeado(h)) {
+                    let destino = remoto::destino(host);
+                    let options = attach::Options { mirror: None, take: None, ..target.options };
+                    let conecta = || remoto::conecta_refazendo(&destino);
+                    return enter(&conecta, ws, Some(host), target.tab, target.watching, options);
+                }
                 return enter(&local, &target.workspace, None, target.tab, target.watching, target.options);
             }
 
@@ -63,12 +71,9 @@ fn run() -> Result<()> {
             std::process::exit(no_host(comando, &args[1..]))
         }
         // The named hosts, and putting the Keep on one.
-        #[cfg(unix)]
         Some("host") => std::process::exit(remoto::host_cli(&args[1..])),
         // Files to and from another computer, its ports here and these there, and opening here what it asks to.
-        #[cfg(unix)]
         Some("cp") => std::process::exit(remoto::cp(&args[1..])),
-        #[cfg(unix)]
         Some("encaminhar") => std::process::exit(remoto::encaminhar(&args[1..])),
         #[cfg(unix)]
         Some("abrir") => std::process::exit(remoto::abrir(&args[1..])),
@@ -221,8 +226,7 @@ fn enter_remoto(host: &str, ws: &str, tab: u32) -> Result<()> {
 
 /// `keep <comando> --host H …` (ls, ver, enviar, esperar): the command run on H, as it says it there.
 fn no_host(comando: &str, args: &[String]) -> i32 {
-    #[cfg(unix)]
-    return match remoto::opcao_host(args) {
+    match remoto::opcao_host(args) {
         Some(Ok((host, resto))) => {
             let json = resto.iter().any(|a| a == "--json");
             let comando = if comando == "list" { "ls" } else { comando };
@@ -234,12 +238,6 @@ fn no_host(comando: &str, args: &[String]) -> i32 {
             2
         }
         None => 2,
-    };
-    #[cfg(not(unix))]
-    {
-        let _ = (comando, args);
-        eprintln!("keep: o Keep de outro computador ainda não se alcança do Windows (docs/paridade-windows.md)");
-        2
     }
 }
 
@@ -512,6 +510,8 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
   keep host [ls] [--json]           the named hosts
   keep host add <name> <user@host>  name a host (~/.config/keep/hosts.json)
   keep host rm <name>
+  keep host servir <name>          the host's daemon answered here, for the
+                                   apps (the apps start it themselves)
   keep host instalar <host> [--de DIR]
                        keep and keepd into ~/.local/bin there, without root:
                        this computer's own on the same system and processor,

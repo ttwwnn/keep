@@ -1467,6 +1467,8 @@ final class Session {
         _ targets: [Worktrees.Target], _ question: Confirmation, about subject: String,
         from window: WindowID, end: @escaping () -> Ending
     ) {
+        // A tab of another computer has its worktrees there: none of this one's goes to the Trash with it.
+        let targets = targets.filter { Daemon.remote($0.workspace) == nil }
         guard Worktrees.helper != nil, !targets.isEmpty else {
             renderer(window)?.confirm(question) { _ = end() }
             return
@@ -1702,7 +1704,7 @@ final class Session {
     private func reopenClosedTab(in window: WindowID) {
         let back: (workspace: String, tabs: [UInt32])?
         do {
-            back = try Daemon.reopen()
+            back = try Daemon.reopen(on: closedTabs.last?.workspace)
         } catch {
             renderer(window)?.present(error: error.localizedDescription)
             return

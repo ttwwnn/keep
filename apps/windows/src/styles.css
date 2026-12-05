@@ -211,6 +211,12 @@ button {
   color: rgb(33, 22, 12);
 }
 
+.host-badge {
+  flex: none;
+  display: inline-flex;
+  color: var(--ink-faint);
+}
+
 .workspace-name {
   flex: 0 1 auto;
   min-width: 0;

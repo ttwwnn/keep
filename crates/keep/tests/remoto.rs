@@ -131,11 +131,19 @@ impl Lado {
     }
 
     fn pty(&self, args: &[&str]) -> (Tela, Box<dyn portable_pty::Child + Send>) {
+        self.pty_em(args, None)
+    }
+
+    /// `keep` in a terminal of the test's, started in `pasta` when given (where an app leaves `.keep-attach`).
+    fn pty_em(&self, args: &[&str], pasta: Option<&std::path::Path>) -> (Tela, Box<dyn portable_pty::Child + Send>) {
         let pty = native_pty_system()
             .openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 })
             .expect("openpty");
         let mut cmd = CommandBuilder::new(keep_bin());
         cmd.args(args);
+        if let Some(pasta) = pasta {
+            cmd.cwd(pasta);
+        }
         for (k, v) in self.variaveis() {
             cmd.env(k, v);
         }
@@ -522,6 +530,60 @@ fn o_encaminhamento_volta_depois_de_cair() {
     let (vezes, pid) = lado.ultima(" -N ").expect("the forward's ssh in the log");
     assert!(Command::new("kill").args(["-9", &pid.to_string()]).status().unwrap().success());
     assert!(espera(60, &|| lado.ultima(" -N ").is_some_and(|(n, _)| n > vezes) && responde()), "it did not come back");
+}
+
+/// A named host answered here, as the apps reach it: the questions of the protocol and a new tab, through
+/// `keep host servir` at its local address (the user's alone); and an app's surface attaching to `host:workspace`
+/// through `.keep-attach`.
+#[test]
+fn o_host_nomeado_atende_aqui_para_os_apps() {
+    let lado = Lado::novo("serve");
+    let nome = format!("teste-{}", std::process::id());
+    assert!(lado.keep(&["host", "add", &nome, &lado.host]).status.success());
+    let endereco = PathBuf::from(format!("/tmp/keep-ssh-{}/host-{nome}.sock", unsafe { libc::geteuid() }));
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["host", "servir", &nome]).stdin(std::process::Stdio::null());
+    lado.env(&mut cmd);
+    let _servir = Encerra(cmd.spawn().unwrap());
+    let fim = Instant::now() + Duration::from_secs(10);
+    while !endereco.exists() && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&endereco).unwrap().permissions().mode() & 0o777, 0o600, "the user's alone");
+    let pergunta = |msg: keep_proto::ClientMsg| {
+        let mut s = std::os::unix::net::UnixStream::connect(&endereco).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        msg.write(&mut s).unwrap();
+        keep_proto::ServerMsg::read(&mut s).unwrap()
+    };
+    let nova = keep_proto::ClientMsg::NewTab {
+        workspace: "via-app".into(),
+        cwd: None,
+        cols: 80,
+        rows: 24,
+        split_of: 0,
+        split_dir: keep_proto::SPLIT_NONE,
+    };
+    assert!(matches!(pergunta(nova), Some(keep_proto::ServerMsg::TabCreated { .. })));
+    match pergunta(keep_proto::ClientMsg::List4) {
+        Some(keep_proto::ServerMsg::Workspaces4(_, lista)) => assert!(lista.iter().any(|w| w.name == "via-app")),
+        outra => panic!("{outra:?}"),
+    }
+
+    // The surface of an app: `.keep-attach` names `host:workspace`, and the client attaches there.
+    let pasta = lado.dir.join("superficie");
+    std::fs::create_dir_all(&pasta).unwrap();
+    std::fs::write(pasta.join(".keep-attach"), format!("{nome}:via-app\n")).unwrap();
+    let (mut tela, mut cliente) = lado.pty_em(&[], Some(&pasta));
+    assert!(tela.espera(30, |t| t.contains('$') || t.contains('#')), "no prompt there: {:?}", tela.texto());
+    tela.manda(b"echo app-$((3*3))\r");
+    assert!(tela.espera(20, |t| t.contains("app-9")), "{:?}", tela.texto());
+    tela.manda(b"\x1c");
+    assert!(tela.espera(10, |t| t.contains(&format!("detached from {nome}:via-app"))), "{:?}", tela.texto());
+    assert!(sai(&mut cliente));
+    drop(_servir);
+    let _ = std::fs::remove_file(&endereco);
 }
 
 /// A process group of the test's, interrupted as Ctrl+C would, when the test ends.
