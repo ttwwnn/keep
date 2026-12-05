@@ -1,6 +1,6 @@
 [package]
 name = "keep-app"
-version = "0.3.116"
+version = "0.3.117"
 description = "Keep para Windows: workspaces de terminal que sobrevivem à janela"
 authors = ["ttwwnn"]
 edition = "2021"

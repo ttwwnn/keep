@@ -641,8 +641,7 @@ struct UsageFooter: View {
                 }
                 if monitor.helperAvailable, let automation = monitor.automation {
                     ForEach([1, 2], id: \.self) { row in
-                        // The first row holds "Senha" too, with or without a switch of its own.
-                        if row == 1 || !inRow(automation, row: row).isEmpty { switches(automation, row: row) }
+                        if !inRow(automation, row: row).isEmpty { switches(automation, row: row) }
                     }
                 }
             }
@@ -1053,14 +1052,12 @@ struct UsageFooter: View {
             ForEach([1.0, 0.9, 0.8, 0.7, 0.6], id: \.self) { escala in
                 HStack(spacing: 8) {
                     ForEach(shown, id: \.0) { item in switchButton(item.0, on: item.1, escala: escala) }
-                    if row == 1 { passwordButton(escala: escala) }
                     Spacer(minLength: 0)
                 }
             }
             // Nem a 60% coube: os nomes encolhem mais ou são cortados, mas a linha não vaza.
             HStack(spacing: 6) {
                 ForEach(shown, id: \.0) { item in switchButton(item.0, on: item.1, escala: 0.6, cabe: false) }
-                if row == 1 { passwordButton(escala: 0.6, cabe: false) }
                 Spacer(minLength: 0)
             }
         }
@@ -1119,28 +1116,6 @@ struct UsageFooter: View {
         .accessibilityLabel(which.title)
         .accessibilityValue(on ? "ligado" : "desligado")
         .accessibilityIdentifier("automation-\(which.rawValue)")
-    }
-
-    /// "Senha" (pedido de 04/12/2026): a sheet to type a password the AI uses through the Keep, without it going
-    /// through the chat (`Session.askPassword`).
-    private func passwordButton(escala: Double, cabe: Bool = true) -> some View {
-        let fonte = GhosttyApp.shared.tabNameFont
-        return Button { dispatch(.askPassword) } label: {
-            Label {
-                Text("Senha")
-                    .font(Font(fonte.withSize(fonte.pointSize * escala)))
-                    .lineLimit(1)
-                    .minimumScaleFactor(cabe ? 1 : 0.6)
-            } icon: {
-                Image(systemName: "key").imageScale(.small)
-            }
-            .foregroundStyle(UsageInk.inkResting)
-        }
-        .buttonStyle(.plain)
-        .fixedSize(horizontal: cabe, vertical: true)
-        .help("Digitar uma senha para a IA usar sem que ela passe pelo chat")
-        .accessibilityLabel("Senha para a IA")
-        .accessibilityIdentifier("automation-senha")
     }
 
     // MARK: - the Jev's credit

@@ -14,7 +14,7 @@
 //! só fala quando a conta mudou: eram 7.681 linhas por semana, quase todas
 //! repetidas (28/11/2026).
 //!
-//! O mesmo gancho conta, uma vez por conversa, que há uma senha guardada pelo botão Senha (`senha`).
+//! O mesmo gancho conta, uma vez por conversa, os nomes das senhas guardadas pela chave Senha do topo (`senha`).
 //!
 //! O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e o que
 //! aconteceu nas outras abas desde a mensagem anterior: já instalado nos dois

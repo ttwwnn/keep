@@ -295,3 +295,90 @@ final class BatteryIndicator: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
+
+/// "Senha" (pedidos de 04/12/2026): the key right of the time, at the top of the window, that opens the sheet of the
+/// passwords the AI uses without them going through the chat (`Session.askPassword`). Always there, with the battery
+/// and the time or where they would be (`SidebarHost`, and `TabStripView` while the sidebar is shut). Made of what the
+/// sidebar toggle and the zoom beside it are made of — a well at rest that deepens under the pointer, a glyph that
+/// brightens — and no colour: it carries no state.
+@MainActor
+final class PasswordKey: NSView {
+    /// The toggle's circle across.
+    static let side: CGFloat = 26
+    var onPress: (() -> Void)?
+
+    private let ground = AdaptiveLozengeView(
+        cornerRadius: PasswordKey.side / 2, lightFill: NSColor.black.withAlphaComponent(0.06))
+    private let button = NSButton()
+    private var hovered = false
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        addSubview(ground)
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.target = self
+        button.action = #selector(pressed)
+        // The keyboard stays with the terminal it was in.
+        button.refusesFirstResponder = true
+        button.toolTip = "Digitar uma senha para a IA usar sem que ela passe pelo chat"
+        button.setAccessibilityLabel("Senha para a IA")
+        button.setAccessibilityIdentifier("automation-senha")
+        addSubview(button)
+        // The glyph moves with the zoom; the ink follows the terminal's ground.
+        for name in [GhosttyApp.textSizeDidChange, GhosttyApp.backgroundDidChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.retint() }
+            })
+        }
+        retint()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    @objc private func pressed() { onPress?() }
+
+    private func retint() {
+        let palette = TabStripView.Palette.current
+        button.image = NSImage(systemSymbolName: "key", accessibilityDescription: "Senha para a IA")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13 * GhosttyApp.shared.iconScale, weight: .regular))
+        button.contentTintColor = hovered ? palette.text : palette.dimText
+        ground.set(
+            cornerRadius: Self.side / 2,
+            tint: hovered ? palette.glassTint : nil,
+            lightFill: NSColor.black.withAlphaComponent(hovered ? 0.12 : 0.06))
+    }
+
+    override func layout() {
+        super.layout()
+        ground.frame = bounds
+        button.frame = bounds
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { point(true) }
+    override func mouseExited(with event: NSEvent) { point(false) }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        point(false)
+    }
+
+    private func point(_ over: Bool) {
+        guard over != hovered else { return }
+        hovered = over
+        retint()
+    }
+}

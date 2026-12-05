@@ -368,9 +368,18 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   Windows só compilado.
 - [~] 0.3.116: a lixeira sai das setas e fica ao lado do e-mail, só no rodapé aberto (sem e-mail, ao lado do nome); no
   dobrado não aparece. As colunas que guardam o lugar das setas voltam a dois espaços. No Windows só compilado.
-- [ ] 0.3.114: o botão "Senha" do rodapé (a folha com o campo de senha, `keep ia senha guardar` pela entrada padrão).
-  O núcleo só guarda no Chaveiro do macOS; no Windows, guardar no Gerenciador de Credenciais, como a chave do Jev, e
-  fazer o botão (docs/ia.md, "Senha para a IA").
+- [~] Senhas para a IA (0.3.114; com nomes e no topo da janela desde a 0.3.117): a chave ao lado da bateria, na fileira
+  do topo da barra lateral (com ela escondida, na barra de título, depois do botão que a mostra), abre o cartão das
+  senhas (`ui/Passwords.tsx`): as guardadas pelo nome, com Editar e Apagar, "De que é esta senha" e a senha num campo
+  `type=password`; "Guardar" só com os dois (editando, o nome basta). A senha vai ao núcleo pela entrada padrão
+  (`ia_save_password`, `save_password` em `src-tauri/src/ia.rs`), nunca na linha de comando; a página só pode pedir
+  `senha listar` e `senha apagar` pelo comando `ia` (`deadline`). O núcleo guarda cada uma no Gerenciador de
+  Credenciais, `Keep: senha para a IA (<nome>)` (`jev::credencial_windows`, com o `apaga` novo). O Windows não tem a
+  hora na fileira: a chave fica ao lado da bateria, que só aparece em tela cheia, ou onde ela ficaria. Provado aqui:
+  vitest (`passwords.test.ts`, com sabotagem), `cargo test` do `ia.rs` (os prazos e a senha pela entrada padrão, com
+  sabotagem) e `cargo check --target x86_64-pc-windows-msvc` do núcleo (o do app para no `tauri-winres`, sem o compilador
+  de recursos do Windows neste Mac). Não visto no Windows: o cartão, a
+  chave e o Gerenciador de Credenciais de verdade (o roteiro do CI não tem um de mentira; `shortcut` em `senha.rs`).
 
 ## Fatia `confine`
 

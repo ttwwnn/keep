@@ -55,6 +55,7 @@ import { info } from "../store";
 import { workspaceState, workspaceTooltip } from "../tooltips";
 import { zoomPercent } from "../zoom";
 import { Battery } from "./Battery";
+import { PasswordKey } from "./Passwords";
 import { AccountChevron } from "./AccountMenu";
 import { ConfineButton, confineContextItems } from "./ConfineButton";
 import { InlineEditor, openMenu } from "./common";
@@ -574,6 +575,7 @@ export function Sidebar() {
         <div class={`sidebar-head ${isMac.value ? "inset" : ""}`} data-tauri-drag-region>
           <div class="sidebar-head-items" ref={items}>
             <Battery />
+            <PasswordKey />
             <ZoomControl />
             <button class="round-button" title="Esconder a barra lateral" aria-label="Esconder a barra lateral" onClick={toggleSidebar}>
               <icon.Sidebar />

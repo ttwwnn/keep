@@ -36,9 +36,12 @@
 #     excluir --seco`) — the account by its place and address, what leaves this Mac —, "Cancelar" changes
 #     nothing, and "Excluir Conta" takes the account, its made-up login and its line of the order away, the
 #     others staying (pedido de 04/12/2026);
-#   - "Senha", beside the row's switches, opens a sheet with a field that shows dots; what is typed goes to the core
-#     on standard input (never on its command line), into the made-up Keychain, "Cancelar" keeps nothing and
-#     "Esquecer a Guardada" takes it away (pedido de 04/12/2026);
+#   - the key at the top of the window, in the zoom's row, opens the sheet of the passwords for the AI: the one of
+#     before the names is listed as "Senha sem nome" and can be deleted; Guardar waits for what the password is for
+#     and the password, which shows as dots and goes to the core on standard input (never on its command line), into
+#     the made-up Keychain under its name; "Cancelar" keeps nothing; the kept ones are listed by name, never their
+#     values; Editar renames one keeping its value, and Apagar takes one away, the sheet coming back to say so
+#     (pedidos de 04/12/2026);
 #   - without a `keep` to ask, there is no footer.
 #
 #   tools/usage-footer-test.sh
@@ -131,6 +134,8 @@ swiftc -O tools/axtext.swift -o "$AXTEXT" 2>/dev/null || { say "could not build 
 swiftc -O tools/axpress.swift -o "$AXPRESS" 2>/dev/null || { say "could not build axpress"; exit 1; }
 SENDKEY=$WORK/sendkey
 swiftc -O tools/sendkey.swift -o "$SENDKEY" 2>/dev/null || { say "could not build sendkey"; exit 1; }
+MOUSEDRAG=$WORK/mousedrag
+swiftc -O tools/mousedrag.swift -o "$MOUSEDRAG" 2>/dev/null || { say "could not build mousedrag"; exit 1; }
 
 # Where on screen a text is: the top of the first element carrying it, and
 # the bottom of its window — enough to tell a footer on the floor from one
@@ -755,39 +760,79 @@ check "the other accounts and their logins stay" "yes yes yes yes" \
 check "and the footer says what was done" yes "$(until_text "A IA·3 (dois@exemplo.com) saiu do Keep." 50)"
 
 say ""
-say "a password for the AI, from the footer's Senha"
-KEPT="$FAKE/chaveiro/Keep: senha para a IA"
-check "in the footer, with no switch installed beside it" yes "$(shown automation-senha)"
+say "passwords for the AI, from the key at the top of the window"
+CHAVEIRO="$FAKE/chaveiro"
+mid_y() { frame "$1" | awk '{ print int($2 + $4 / 2 + 0.5) }'; }
+check "the key, at the top, in the zoom's row" yes \
+    "$([ -n "$(mid_y keep.zoom.in)" ] && [ "$(mid_y automation-senha)" = "$(mid_y keep.zoom.in)" ] && echo yes || echo no)"
+ax
 check "said aloud" yes "$(has "Senha para a IA")"
-"$AXPRESS" "$APP_NAME" press automation-senha
-check "pressed, a sheet asks for it" yes "$(until_text "Fica no Chaveiro deste Mac" 100)"
-check "nothing kept yet: no button to forget" no "$(has "Esquecer a Guardada")"
+# The one password of before the names (0.3.114), left by an older Keep.
+printf '{"senha":"antiga"}' >"$CHAVEIRO/Keep: senha para a IA"
+printf '{"desde":"04/12 17:30"}' >"$FAKE/.claude/contas/.senha.json"
+# A real click, through the window server: under the titlebar, the key has to be the one that gets it.
+osascript -e "tell application \"System Events\" to set frontmost of process \"$APP_NAME\" to true" >/dev/null 2>&1
+sleep 0.5
+"$MOUSEDRAG" click $(frame automation-senha | awk '{ print int($1 + $3 / 2), int($2 + $4 / 2) }')
+check "clicked, a sheet asks what the password is for" yes "$(until_text "De que é esta senha" 100)"
+check "the one of before, listed as Senha sem nome" yes "$(has "Senha sem nome")"
+"$AXPRESS" "$APP_NAME" press "Apagar “Senha sem nome”"
+check "Apagar takes it away, and the sheet comes back to say so" yes "$(until_text "“Senha sem nome” foi apagada." 100)"
+check "out of the Keychain, the old item too" "no no" \
+    "$([ -f "$CHAVEIRO/Keep: senha para a IA" ] && echo yes || echo no) $([ -f "$CHAVEIRO/Keep: senha para a IA (Senha sem nome)" ] && echo yes || echo no)"
+check "nothing kept now: nothing listed" no "$(has "Guardadas")"
+check "Guardar waits for a name and a password" 0 "$("$AXPRESS" "$APP_NAME" enabled Guardar 2>/dev/null)"
 "$AXPRESS" "$APP_NAME" button "Cancelar"
 sleep 1
-check "Cancelar keeps nothing" no "$([ -f "$KEPT" ] && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" press automation-senha
-until_text "Fica no Chaveiro deste Mac" 100 >/dev/null
+until_text "De que é esta senha" 100 >/dev/null
 sleep 0.5
+"$SENDKEY" "$APP_PID" text 'GitHub'
+check "a name alone is not enough" 0 "$("$AXPRESS" "$APP_NAME" enabled Guardar 2>/dev/null)"
+"$SENDKEY" "$APP_PID" key 48
 "$SENDKEY" "$APP_PID" text 'p4ss w0rd'
 sleep 0.3
+ax
 check "the field shows dots, not the password" no "$(has "p4ss w0rd")"
 check "Return is Guardar's" Guardar "$("$AXPRESS" "$APP_NAME" default 2>/dev/null)"
+check "with both, Guardar can be pressed" 1 "$("$AXPRESS" "$APP_NAME" enabled Guardar 2>/dev/null)"
 # A Return posted to an app behind others never presses the default button: pressed by accessibility.
 "$AXPRESS" "$APP_NAME" button "Guardar"
+KEPT="$CHAVEIRO/Keep: senha para a IA (GitHub)"
 kept=no
 for _ in $(seq 1 100); do [ -f "$KEPT" ] && { kept=yes; break; }; sleep 0.1; done
-check "Guardar keeps it, in the Keychain" yes "$kept"
+check "Guardar keeps it, in the Keychain, under its name" yes "$kept"
 check "the password itself, and nothing else" '{"senha":"p4ss w0rd"}' "$(cat "$KEPT" 2>/dev/null)"
-check "the core was asked to keep it" "senha guardar --json" "$(calls | grep -F "senha guardar" | tail -1)"
+check "the core was asked to keep it, by name" "senha guardar --nome=GitHub --json" "$(calls | grep -F "senha guardar" | tail -1)"
 check "never on a command line" no "$(grep -qF "p4ss" "$FAKE_IA_DIR/calls.jsonl" "$FAKE_IA_DIR/reads.jsonl" 2>/dev/null && echo yes || echo no)"
-check "and the AI is told how to use it" yes "$([ -f "$FAKE/.claude/contas/.senha.json" ] && echo yes || echo no)"
+check "and the AI is told its name, not its value" "yes no" \
+    "$(grep -qF '"GitHub"' "$FAKE/.claude/contas/.senha.json" && echo yes || echo no) $(grep -qF p4ss "$FAKE/.claude/contas/.senha.json" && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" press automation-senha
-check "asked again, it says one is kept" yes "$(until_text "Há uma guardada desde" 100)"
-"$AXPRESS" "$APP_NAME" button "Esquecer a Guardada"
-gone=no
-for _ in $(seq 1 100); do [ -f "$KEPT" ] || { gone=yes; break; }; sleep 0.1; done
-check "Esquecer a Guardada takes it away" yes "$gone"
-check "and what told the AI of it" no "$([ -f "$FAKE/.claude/contas/.senha.json" ] && echo yes || echo no)"
+check "asked again, the kept one is listed" yes "$(until_text "Guardadas" 100)"
+check "by name, never its value" "yes no" "$(has "GitHub") $(has "p4ss")"
+"$AXPRESS" "$APP_NAME" press "Editar “GitHub”"
+sleep 0.3
+check "Editar puts its name in the field" GitHub "$("$AXPRESS" "$APP_NAME" value "De que é esta senha" 2>/dev/null)"
+check "and an empty password keeps the one kept" 1 "$("$AXPRESS" "$APP_NAME" enabled Guardar 2>/dev/null)"
+# Back to the name (Shift-Tab), all of it chosen (⌘A), and a new one typed over it.
+"$SENDKEY" "$APP_PID" key 48 shift
+"$SENDKEY" "$APP_PID" key 0 cmd
+"$SENDKEY" "$APP_PID" text 'GitHub pessoal'
+sleep 0.3
+"$AXPRESS" "$APP_NAME" button "Guardar"
+RENAMED="$CHAVEIRO/Keep: senha para a IA (GitHub pessoal)"
+renamed=no
+for _ in $(seq 1 100); do [ -f "$RENAMED" ] && { renamed=yes; break; }; sleep 0.1; done
+check "renamed, the password goes with it" "yes {\"senha\":\"p4ss w0rd\"}" "$renamed $(cat "$RENAMED" 2>/dev/null)"
+check "and the old name leaves the Keychain" no "$([ -f "$KEPT" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press automation-senha
+until_text "GitHub pessoal" 100 >/dev/null
+"$AXPRESS" "$APP_NAME" press "Apagar “GitHub pessoal”"
+check "Apagar says it was taken away" yes "$(until_text "“GitHub pessoal” foi apagada." 100)"
+check "out of the Keychain, and nothing left to tell the AI" "no no" \
+    "$([ -f "$RENAMED" ] && echo yes || echo no) $([ -f "$FAKE/.claude/contas/.senha.json" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" button "Cancelar"
+sleep 0.5
 
 say ""
 say "without a keep to ask, no footer"

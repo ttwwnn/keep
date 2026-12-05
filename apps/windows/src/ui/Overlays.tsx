@@ -13,6 +13,7 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { FontPicker } from "./FontPicker";
 import { LinksSettings } from "./LinksSettings";
 import { Picker } from "./Picker";
+import { PasswordsDialog } from "./Passwords";
 import { QuickSettings } from "./QuickSettings";
 import { ThemePicker } from "./ThemePicker";
 
@@ -198,6 +199,7 @@ export function Overlays() {
     <>
       {(which === "picker" || which === "palette" || which === "find" || which === "search") && <Picker key={which} mode={which} />}
       {which === "settings" && <Settings />}
+      <PasswordsDialog />
       {which === "themes" && <ThemePicker />}
       {which === "fonts" && <FontPicker />}
       <DialogView />

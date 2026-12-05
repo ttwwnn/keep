@@ -496,7 +496,7 @@ private final class CenteringHost: NSView {
     /// traffic lights than the toggle's own home.
     ///
     /// Right after the traffic lights (pedido de 12/11/2026), the battery and the time after it
-    /// (`SidebarHost.batteryFrame`); the same rule there picks the same width.
+    /// (`SidebarHost.topRow`), and the key right of the time; the same rule there picks the same width.
     private var zoomPlace: (frame: NSRect, compact: Bool)? {
         guard window != nil, sidebarEdge > 0 else { return nil }
         let end = childX - Self.zoomGap
@@ -650,31 +650,35 @@ extension MainWindowController {
         alert.beginSheetModal(for: window, completionHandler: nil)
     }
 
-    /// The password for the AI, in a field that shows dots. "Guardar" is the default button (Return), "Cancelar"
-    /// answers Escape, and with one kept a third button forgets it. An empty field keeps nothing.
-    func askPassword(kept: String?, then: @escaping (String?) -> Void) {
+    /// The passwords for the AI (pedidos de 04/12/2026): the ones kept, by name, each with Editar and Apagar; what
+    /// the password is for (required) and the password, in a field that shows dots. "Guardar" is the default button
+    /// (Return), live only with a name and a password — editing, the name alone, an empty password keeping the one
+    /// kept; "Cancelar" answers Escape. Apagar ends the sheet with that name.
+    func askPassword(kept: [AIHelper.KeptPassword], note: String?, then: @escaping (PasswordAnswer) -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Senha para a IA"
-        alert.informativeText = "A IA usa esta senha pelo Keep, sem que ela passe pelo chat nem apareça na tela. "
-            + "Fica no Chaveiro deste Mac até você esquecê-la."
-            + (kept.map { "\n\nHá uma guardada desde \($0); a que você digitar a substitui." } ?? "")
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        field.placeholderString = "Senha"
-        field.setAccessibilityLabel("Senha para a IA")
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Guardar")
+        alert.messageText = "Senhas para a IA"
+        alert.informativeText = (note.map { $0 + "\n\n" } ?? "")
+            + "A IA usa estas senhas pelo Keep, sem que passem pelo chat nem apareçam na tela. "
+            + "Cada uma fica no Chaveiro deste Mac com o nome que diz de que é, até você apagá-la."
+        let form = PasswordForm(kept: kept)
+        alert.accessoryView = form
+        form.save = alert.addButton(withTitle: "Guardar")
         alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
-        if kept != nil { alert.addButton(withTitle: "Esquecer a Guardada") }
-        // The sheet puts the keyboard on its button: the field takes it once the sheet is up.
+        form.refresh()
+        form.onDelete = { [weak alert] in
+            guard let sheet = alert?.window else { return }
+            if let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: .abort) } else { NSApp.stopModal(withCode: .abort) }
+        }
+        // The sheet puts the keyboard on its button: the name takes it once the sheet is up.
         alert.layout()
-        alert.window.initialFirstResponder = field
+        alert.window.initialFirstResponder = form.name
         let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            switch response {
-            case .alertFirstButtonReturn where !field.stringValue.isEmpty: then(field.stringValue)
-            case .alertThirdButtonReturn: then(nil)
-            default: break
+            if let name = form.deleting {
+                then(.delete(name))
+            } else if response == .alertFirstButtonReturn, let save = form.answer {
+                then(save)
             }
-            field.stringValue = ""
+            form.password.stringValue = ""
             self?.focusActiveTerminal()
         }
         guard let window else {
@@ -683,7 +687,128 @@ extension MainWindowController {
         }
         guard window.attachedSheet == nil else { return }
         alert.beginSheetModal(for: window, completionHandler: answer)
-        alert.window.makeFirstResponder(field)
+        alert.window.makeFirstResponder(form.name)
+    }
+}
+
+/// The passwords sheet's body: the ones kept, what the password is for, the password.
+// shortcut: sem rolagem; com mais de uma dúzia de senhas a folha passa da tela. Pôr a lista numa NSScrollView quando
+// alguém guardar tantas.
+@MainActor
+private final class PasswordForm: NSView {
+    let name = NSTextField()
+    let password = NSSecureTextField()
+    weak var save: NSButton?
+    var onDelete: (() -> Void)?
+    /// The name whose Apagar ended the sheet.
+    private(set) var deleting: String?
+    /// The name of the one being edited.
+    private var editing: String?
+    private let kept: [AIHelper.KeptPassword]
+    private var observers: [NSObjectProtocol] = []
+    private static let width: CGFloat = 320
+
+    init(kept: [AIHelper.KeptPassword]) {
+        self.kept = kept
+        super.init(frame: .zero)
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        if !kept.isEmpty {
+            stack.addArrangedSubview(Self.label("Guardadas", secondary: true))
+            for index in kept.indices { stack.addArrangedSubview(row(index)) }
+            stack.setCustomSpacing(14, after: stack.arrangedSubviews[stack.arrangedSubviews.count - 1])
+        }
+        name.placeholderString = "serviço, servidor ou conta"
+        name.setAccessibilityLabel("De que é esta senha")
+        password.placeholderString = "Senha"
+        password.setAccessibilityLabel("Senha para a IA")
+        stack.addArrangedSubview(Self.label("De que é esta senha", secondary: false))
+        for field in [name, password] {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+            stack.addArrangedSubview(field)
+            observers.append(NotificationCenter.default.addObserver(
+                forName: NSControl.textDidChangeNotification, object: field, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } })
+        }
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        setFrameSize(fittingSize)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    /// What Guardar would ask for, or nil while it cannot be pressed.
+    var answer: PasswordAnswer? {
+        let typed = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, editing != nil || !password.stringValue.isEmpty else { return nil }
+        return .save(name: typed, editing: editing, password: password.stringValue)
+    }
+
+    func refresh() {
+        save?.isEnabled = answer != nil
+    }
+
+    /// A kept one: its name, since when, Editar and Apagar.
+    private func row(_ index: Int) -> NSView {
+        let item = kept[index]
+        let title = Self.label(item.name, secondary: false)
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let since = Self.label(item.since.isEmpty ? "" : "desde \(item.since)", secondary: true)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        var views: [NSView] = [title, since, spacer]
+        for (verb, action) in [("Editar", #selector(editPressed(_:))), ("Apagar", #selector(deletePressed(_:)))] {
+            let button = NSButton(title: verb, target: self, action: action)
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            button.tag = index
+            button.setAccessibilityLabel("\(verb) “\(item.name)”")
+            views.append(button)
+        }
+        let row = NSStackView(views: views)
+        row.orientation = .horizontal
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+        return row
+    }
+
+    /// The name goes to the field, to be changed or kept; the password field, empty, keeps the one kept.
+    @objc private func editPressed(_ sender: NSButton) {
+        let item = kept[sender.tag]
+        editing = item.name
+        name.stringValue = item.name
+        password.stringValue = ""
+        password.placeholderString = "Nova senha (vazia mantém a atual)"
+        window?.makeFirstResponder(password)
+        refresh()
+    }
+
+    @objc private func deletePressed(_ sender: NSButton) {
+        deleting = kept[sender.tag].name
+        onDelete?()
+    }
+
+    private static func label(_ text: String, secondary: Bool) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: secondary ? NSFont.smallSystemFontSize : NSFont.systemFontSize)
+        label.textColor = secondary ? .secondaryLabelColor : .labelColor
+        return label
     }
 }
 
