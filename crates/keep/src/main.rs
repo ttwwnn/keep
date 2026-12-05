@@ -1,6 +1,7 @@
 //! keep — persistent terminal workspaces.
 
 mod attach;
+mod controle;
 #[cfg(windows)]
 mod console;
 #[cfg(unix)]
@@ -48,6 +49,12 @@ fn run() -> Result<()> {
                 picker::Choice::Cancelled => Ok(()),
             }
         }
+        // In JSON, for a script: the daemon is asked, never started.
+        Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(controle::ls_json()),
+        Some("ver") => std::process::exit(controle::ver(&args[1..])),
+        Some("enviar") => std::process::exit(controle::enviar(&args[1..])),
+        Some("esperar") => std::process::exit(controle::esperar(&args[1..])),
+        Some("estado") => std::process::exit(controle::estado(&args[1..])),
         Some("ls" | "list") => {
             ensure_daemon(&socket)?;
             print_list(&list(&socket)?);
@@ -148,6 +155,9 @@ fn enter(
 /// which arrives here as a read error rather than as a reply — so the retry
 /// needs a fresh connection, not another write on this one.
 fn list(socket: &Path) -> Result<Vec<WorkspaceInfo>> {
+    if let Ok(list) = ask(socket, ClientMsg::List4) {
+        return Ok(list);
+    }
     if let Ok(list) = ask(socket, ClientMsg::List2) {
         return Ok(list);
     }
@@ -158,7 +168,7 @@ fn ask(socket: &Path, question: ClientMsg) -> Result<Vec<WorkspaceInfo>> {
     let mut sock = keep_proto::net::connect(socket.as_ref()).context("connect to daemon")?;
     question.write(&mut sock)?;
     match ServerMsg::read(&mut sock)? {
-        Some(ServerMsg::Workspaces(list) | ServerMsg::Workspaces2(list)) => Ok(list),
+        Some(ServerMsg::Workspaces(list) | ServerMsg::Workspaces2(list) | ServerMsg::Workspaces4(_, list)) => Ok(list),
         Some(ServerMsg::Error(e)) => anyhow::bail!(e),
         _ => anyhow::bail!("unexpected reply from daemon"),
     }
@@ -209,7 +219,8 @@ fn print_list(workspaces: &[WorkspaceInfo]) {
             if t.split_of != TAB_ANY {
                 label = format!("{label} (pane of {})", t.split_of);
             }
-            println!("  {:<30} {:>4}x{:<4} {}", label, t.cols, t.rows, mark);
+            let said = controle::estado_curto(t).map(|s| format!("  · {s}")).unwrap_or_default();
+            println!("  {:<30} {:>4}x{:<4} {}{said}", label, t.cols, t.rows, mark);
         }
     }
 }
@@ -365,6 +376,34 @@ USAGE
                        usage limit stopped (the app runs it; --status, --seco)
   keep geral …         the general tab at the top of each workspace, which runs
                        the others (abas | mandar | fechar --workspace W; rodada)
+
+CONTROL (from a script or another program; never starts the daemon)
+  keep ls --json                  every tab: workspace, aba, nome, tamanho, estado
+                                  (idle/running/exited), pasta, its own state
+                                  (keep estado) and its Claude/Codex's, if any
+  keep ver W A [--vt] [--linhas N]
+                                  the tab's screen and history, as plain text
+                                  (--vt: with its escapes; --linhas: the last N)
+  keep enviar W A [--texto T] [--tecla K]...
+                                  type into the tab, in the order given; Enter
+                                  only when asked (--tecla enter). Keys: enter,
+                                  tab, shift-tab, esc, backspace, space, up, down,
+                                  left, right, home, end, pgup, pgdn, delete,
+                                  ctrl-a … ctrl-z. --texto takes no control
+                                  characters (64 KiB at most)
+  keep esperar W A [--tempo S] [--ate TEXTO]
+                                  wait for the running command to end (its exit
+                                  code when the shell announces it, OSC 133;D),
+                                  or for TEXTO on the screen. --tempo: 300 s
+  keep estado TEXTO [--nivel parado|trabalhando|bloqueado|concluido]
+  keep estado --limpar            run inside a tab: say what it is doing, shown
+                                  on the tab and in the sidebar (default level
+                                  trabalhando; trabalhando and bloqueado end
+                                  when the shell is back at its prompt)
+
+  W is a workspace, A a tab: its number (keep ls) or its name. All take --json.
+  Exit codes: 0 done; 1 failed or out of time; 2 bad flag; 3 no such
+  workspace/tab, or ambiguous; 4 the daemon is not running.
 
 IN A TAB
   ctrl-\\               detach, leaving everything running

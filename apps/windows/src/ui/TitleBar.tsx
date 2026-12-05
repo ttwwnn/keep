@@ -24,6 +24,7 @@ import {
   select,
   split,
   startRename,
+  tabSaid,
   tabsByWorkspace,
   toggleSidebar,
   toggleVerticalTabs,
@@ -72,7 +73,7 @@ function TabCapsule(props: {
       ref={badge as never}
       class={`tab ${selected ? "selected" : ""} ${look.wantsYou ? "attention" : ""} ${alone ? "alone" : ""} ${carried ? "carried" : ""} ${torn ? "torn" : ""}`}
       style={style}
-      title={tab.root.cwd || undefined}
+      title={[tabSaid(tab), tab.root.cwd].filter(Boolean).join("\n") || undefined}
       data-tab={tabKey(workspace, tab.root.id)}
       onPointerDown={(e) => startStripDrag(e, workspace, tabs, index)}
       onMouseDown={(e) => {

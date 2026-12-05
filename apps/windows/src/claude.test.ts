@@ -18,6 +18,8 @@ import {
   modeColor,
   plainTitle,
   programOf,
+  saidActivity,
+  saidLine,
   busyMark,
   readActivity,
   readCodexActivity,
@@ -140,6 +142,17 @@ describe("Claude Code's turn", () => {
 
   it("not Claude Code at all: nothing to say", () => {
     expect(readActivity("PS C:\\Users\\x> dir\n\n    Directory: C:\\Users\\x")).toBeUndefined();
+  });
+});
+
+describe("what a tab says about itself (keep estado)", () => {
+  it("colours the tab as an AI's turn would, and stopped not at all", () => {
+    expect([0, 1, 2, 3, 4, 9].map(saidActivity)).toEqual([undefined, undefined, "working", "waitingForYou", "done", undefined]);
+  });
+  it("shows its text and its level", () => {
+    expect(saidLine(2, "deploy")).toBe("deploy (trabalhando)");
+    expect(saidLine(4, "")).toBe("concluído");
+    expect(saidLine(0, "nada")).toBeUndefined();
   });
 });
 

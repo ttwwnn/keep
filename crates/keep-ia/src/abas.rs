@@ -219,11 +219,11 @@ pub fn conversa_do_processo(pid: u32, agente: &str) -> Option<String> {
     processos::argv(pid).and_then(|a| sessoes::id_codex_do_argv(&a))
 }
 
-/// Toda aba com Claude ou Codex vivo, a partir de uma lista do daemon.
-pub fn das_abas(r: &Retrato, contas: &[Conta]) -> Vec<IaAba> {
+/// O Claude ou o Codex que segura o terminal de cada aba viva: (workspace,
+/// aba, agente, pid), sem perguntar nada das contas.
+pub fn agentes(r: &Retrato) -> Vec<(String, u32, &'static str, u32)> {
     let vinculos = vinculo::vincular(r);
     let mut lista: Option<Vec<processos::Processo>> = None;
-    let mut linhas: Option<Vec<Linha>> = None;
     let mut saida = Vec::new();
     for a in &r.abas {
         if a.info.finished {
@@ -247,6 +247,16 @@ pub fn das_abas(r: &Retrato, contas: &[Conta]) -> Vec<IaAba> {
             }
             None => continue,
         };
+        saida.push((a.ws.clone(), a.info.id, agente, pid));
+    }
+    saida
+}
+
+/// Toda aba com Claude ou Codex vivo, a partir de uma lista do daemon.
+pub fn das_abas(r: &Retrato, contas: &[Conta]) -> Vec<IaAba> {
+    let mut linhas: Option<Vec<Linha>> = None;
+    let mut saida = Vec::new();
+    for (workspace, aba, agente, pid) in agentes(r) {
         let (conta, atual) = conta_do_processo(pid, agente, contas);
         let provada = if agente == "claude" {
             conta_provada(pid, linhas.get_or_insert_with(|| crate::uso::em_cache_de(contas)), atual.as_deref())
@@ -254,12 +264,13 @@ pub fn das_abas(r: &Retrato, contas: &[Conta]) -> Vec<IaAba> {
             None
         };
         saida.push(IaAba {
-            workspace: a.ws.clone(),
-            aba: a.info.id,
+            workspace,
+            aba,
             agente: agente.into(),
             conta,
             atual,
-            vinculo: if v.exato { "exato" } else { "provavel" }.into(),
+            // O vínculo do exato vem do daemon (`List3`); sem ele, deduzido.
+            vinculo: if r.exato { "exato" } else { "provavel" }.into(),
             pid,
             conversa: conversa_do_processo(pid, agente),
             provada,

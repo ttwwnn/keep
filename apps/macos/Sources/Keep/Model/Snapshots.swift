@@ -892,6 +892,8 @@ struct SessionSnapshot: Hashable {
         /// Whether its AI and account can be chosen from here: there is a
         /// `keep` to ask.
         let offersAccounts: Bool
+        /// What it said about itself (`keep estado`), as a line to show.
+        var said: String? = nil
         /// Its conversation left memory (twelve hours alone, or the sleep
         /// button) and comes back when the tab is shown: the title is struck.
         var asleep: Bool = false
@@ -934,6 +936,8 @@ struct SessionSnapshot: Hashable {
         let account: String?
         let offersAccounts: Bool
         var runningAccount: String? = nil
+        /// What it said about itself, as on the sidebar's row: the tooltip.
+        var said: String? = nil
         /// Its conversation is out of memory: the title is struck through, as on the sidebar's row.
         var asleep: Bool = false
     }

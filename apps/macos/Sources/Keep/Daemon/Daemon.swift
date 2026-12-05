@@ -33,6 +33,13 @@ enum Daemon {
         /// The tab's shell process. Zero from a daemon too old to say. Stable
         /// for the tab's life, unlike the process in front of it.
         var shellPid: UInt32 = 0
+        /// What the tab said about itself (`keep estado`, or the mark a
+        /// program writes): a level — 0 none, 1 stopped, 2 at work, 3
+        /// waiting on someone, 4 done —, its text, and since when. From a
+        /// daemon too old to say, nothing.
+        var state: UInt8 = 0
+        var stateText: String = ""
+        var stateSince: Date?
 
         /// Shells retitle constantly and usually with the host and path,
         /// which says nothing useful in a list of tabs from one machine.
@@ -100,6 +107,7 @@ enum Daemon {
     private static let tagList: UInt8 = 0x01
     private static let tagList2: UInt8 = 0x0d
     private static let tagList3: UInt8 = 0x0e
+    private static let tagList4: UInt8 = 0x0f
     private static let tagAttach: UInt8 = 0x02
     private static let tagInput: UInt8 = 0x14
     private static let tagNewTab: UInt8 = 0x03
@@ -112,6 +120,7 @@ enum Daemon {
     private static let tagSessions: UInt8 = 0x81
     private static let tagSessions2: UInt8 = 0x9b
     private static let tagSessions3: UInt8 = 0x9c
+    private static let tagSessions4: UInt8 = 0x9d
     private static let tagError: UInt8 = 0x84
     private static let tagOk: UInt8 = 0x85
     private static let tagAttached: UInt8 = 0x87
@@ -190,15 +199,17 @@ enum Daemon {
     /// again for the rest of its life.
     static func list() throws -> [Workspace] {
         let born = startedAt
-        if !refusedThird(born) {
+        // The fourth first, with each tab's state; the same refusal rule.
+        for level in [4, 3] where !refused(level, born) {
             do {
-                let (info, listing) = try askForList3()
+                let (info, listing) = try askForList(level: level)
                 remember(info)
                 return listing
             } catch Failure.protocolError {
-                refuseThird(born)
+                refuse(level, born)
             } catch {
                 // Not reached at all: the older questions will say why.
+                break
             }
         }
         let answer: (listing: [Workspace], peer: UInt32?)
@@ -231,8 +242,8 @@ enum Daemon {
     private static let infoLock = NSLock()
     nonisolated(unsafe) private static var info: Info?
     /// The daemon, by the birth of its socket, that refused the third
-    /// question.
-    nonisolated(unsafe) private static var refusedThirdBy: Date?
+    /// question, and the fourth.
+    nonisolated(unsafe) private static var refusedBy: [Int: Date] = [:]
 
     private static func remember(_ answer: Info?) {
         infoLock.lock()
@@ -240,29 +251,30 @@ enum Daemon {
         infoLock.unlock()
     }
 
-    private static func refusedThird(_ born: Date?) -> Bool {
+    private static func refused(_ level: Int, _ born: Date?) -> Bool {
         infoLock.lock()
         defer { infoLock.unlock() }
-        guard let born, let refused = refusedThirdBy else { return false }
+        guard let born, let refused = refusedBy[level] else { return false }
         return abs(born.timeIntervalSince(refused)) < 0.001
     }
 
-    private static func refuseThird(_ born: Date?) {
+    private static func refuse(_ level: Int, _ born: Date?) {
         infoLock.lock()
-        refusedThirdBy = born
+        refusedBy[level] = born
         infoLock.unlock()
     }
 
-    private static func askForList3() throws -> (Info, [Workspace]) {
+    /// The third or the fourth question: the daemon's identity, then the list.
+    private static func askForList(level: Int) throws -> (Info, [Workspace]) {
         let sock = try connect()
         defer { close(sock) }
-        try send(sock, tag: tagList3, payload: Data())
+        try send(sock, tag: level == 4 ? tagList4 : tagList3, payload: Data())
         let (tag, payload) = try recv(sock)
         switch tag {
-        case tagSessions3:
+        case tagSessions3 where level == 3, tagSessions4 where level == 4:
             var r = Reader(payload)
             let info = Info(pid: try r.u32(), startedMs: try r.u64())
-            return (info, try decodeWorkspaces(&r, level: 3))
+            return (info, try decodeWorkspaces(&r, level: level))
         case tagError:
             var r = Reader(payload)
             throw Failure.protocolError(try r.string())
@@ -675,6 +687,15 @@ enum Daemon {
                     // every command run would have the sidebar redrawn for
                     // nothing.
                     tab.shellPid = try r.u32()
+                    _ = try r.u32()
+                }
+                if level >= 4 {
+                    tab.state = try r.u8()
+                    tab.stateText = try r.string()
+                    let since = try r.u64()
+                    tab.stateSince = since == 0 ? nil : Date(timeIntervalSince1970: Double(since) / 1000)
+                    // The exit code and how many were announced: `keep esperar`'s, not the app's.
+                    _ = try r.u32()
                     _ = try r.u32()
                 }
                 tabs.append(tab)

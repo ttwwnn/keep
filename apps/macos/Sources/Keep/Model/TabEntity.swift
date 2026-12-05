@@ -33,6 +33,9 @@ final class TabEntity {
     /// The root's shell process, from the daemon; zero when it cannot say.
     /// Not part of what "changed" means: it is set once and stays.
     private(set) var shellPid: UInt32 = 0
+    /// What the tab said about itself (`keep estado`): the most pressing of
+    /// root and panes. Nil when none has said anything.
+    private(set) var said: TabSaid?
 
     init(id: TabID) {
         self.id = id
@@ -61,8 +64,9 @@ final class TabEntity {
         // picker reads it when it builds its list, which is the only place it
         // is shown.
         let newCommand = root.command
+        let newSaid = ([root] + daemonPanes).compactMap(TabSaid.init).max { $0.urgency < $1.urgency }
         let changed = newTitle != title || newBusy != busy || newPanes != panes
-            || newBusyTitles != busyTitles || newCwd != cwd || newCommand != command
+            || newBusyTitles != busyTitles || newCwd != cwd || newCommand != command || newSaid != said
         title = newTitle
         busy = newBusy
         busyTitles = newBusyTitles
@@ -70,6 +74,7 @@ final class TabEntity {
         cwd = newCwd
         lastActive = newLastActive
         command = newCommand
+        said = newSaid
         shellPid = root.shellPid
         // A focused pane that died falls back to the root.
         if focusedPane != id.root && !newPanes.contains(where: { $0.tab == focusedPane }) {
@@ -101,4 +106,39 @@ final class TabEntity {
         guard owns(pane: pane) else { return }
         focusedPane = pane
     }
+}
+
+/// What a tab said about itself (`keep estado`, docs: README "Controle"):
+/// a level and a text, written by whatever runs in it and shown as text.
+struct TabSaid: Hashable {
+    let level: UInt8
+    let text: String
+    let since: Date?
+
+    init?(_ tab: Daemon.Tab) {
+        guard (1...4).contains(tab.state) else { return nil }
+        level = tab.state
+        text = tab.stateText
+        since = tab.stateSince
+    }
+
+    /// The colour the tab takes, as an AI's turn gives it: at work, waiting on
+    /// you, over. Stopped colours nothing; its text still shows.
+    var activity: ClaudeActivity? {
+        switch level {
+        case 2: return .working
+        case 3: return .waitingForYou
+        case 4: return .done
+        default: return nil
+        }
+    }
+
+    /// Which of a tab's panes speaks for it: one waiting on you first.
+    var urgency: Int { [0, 1, 3, 4, 2][Int(level)] }
+
+    /// The level in words, for the row's tooltip.
+    var levelName: String { ["", "parado", "trabalhando", "bloqueado", "concluído"][Int(level)] }
+
+    /// The line the sidebar and the tooltip show.
+    var line: String { text.isEmpty ? levelName : "\(text) (\(levelName))" }
 }

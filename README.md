@@ -122,6 +122,49 @@ keep kill nome    # encerrar um workspace
 
 Dentro de um workspace, `Ctrl+\` desanexa e deixa tudo rodando.
 
+## Controle pela linha de comando (macOS, Windows e Linux)
+
+Para um script, ou uma IA em outra aba, ver e mexer nas abas sem abri-las, no estilo do
+`capture`/`send`/`wait` do rex. Nenhum destes comandos sobe o daemon; todos aceitam `--json`.
+
+```sh
+keep ls --json                          # cada aba: workspace, aba, nome, tamanho, estado
+                                        # (idle/running/exited), pasta, o estado próprio
+                                        # dela e o do Claude/Codex, quando houver
+keep ver W A [--vt] [--linhas N]        # a tela e o histórico, em texto puro (--vt: com
+                                        # os escapes; --linhas: as últimas N)
+keep enviar W A --texto 'make test' --tecla enter
+                                        # digita na ordem dada; Enter só se pedido
+keep esperar W A [--tempo S] [--ate TEXTO]
+                                        # até o comando terminar, ou o texto aparecer na tela
+keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]
+keep estado --limpar                    # rodados DENTRO de uma aba: o que ela está fazendo
+```
+
+- O alvo `W A` é o workspace e a aba: o número dela (o de `keep ls`) ou o nome (o dado no app,
+  ou o título). Nome que sirva a mais de uma é recusado, nunca adivinhado.
+- Códigos de saída: 0 feito; 1 falhou ou o tempo acabou; 2 opção inválida; 3 workspace ou aba
+  não achados, ou ambíguos; 4 o daemon não está rodando.
+- `enviar`: teclas `enter`, `tab`, `shift-tab`, `esc`, `backspace`, `space`, `up`, `down`,
+  `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `delete`, `ctrl-a` … `ctrl-z`. O `--texto` não
+  aceita caracteres de controle (quebra de linha, Esc): o que aperta tecla é só `--tecla`. Até
+  64 KiB por vez. Nada é executado no computador: os bytes vão para o programa da aba, como de
+  um teclado.
+- `esperar`: sem `--ate`, espera o comando da aba terminar (o shell de volta ao prompt) e diz o
+  código de saída quando o shell o anuncia (`OSC 133;D`, a integração de shell do Ghostty, do
+  iTerm2, do VS Code) ou quando a própria aba acaba; um código diferente de 0 sai com 1. Com
+  `--ate`, espera o texto estar na tela. `--tempo` padrão: 300 s.
+- `estado`: o app pinta a aba e a linha dela na barra lateral como pinta uma conversa do Claude
+  ou do Codex (trabalhando; bloqueado em laranja, como uma pergunta; concluído em cinza) e mostra
+  o texto ao lado do título e na dica. Trabalhando e bloqueado valem enquanto um comando roda na
+  aba e somem uns segundos depois de o shell voltar ao prompt; parado e concluído ficam até
+  serem trocados ou limpos. O texto é limpo de controles e cortado em 200 caracteres.
+- Como o estado chega: `keep estado` acha a própria aba pelos processos (o shell dela é um
+  ancestral) e avisa o daemon pelo socket. Sem o socket (a IA presa a uma pasta não o alcança),
+  escreve no terminal da aba a sequência `ESC ] 7501 ; state=<idle|working|blocked|done|clear>
+  [:msg=<base64>] ESC \`, que o daemon lê da saída da aba; qualquer programa pode escrevê-la
+  (até 4 KiB; o resto é ignorado).
+
 ## Compilar o app do Windows
 
 Requisitos: Rust (MSVC), Node 22, Zig 0.16.0, Visual Studio Build Tools.

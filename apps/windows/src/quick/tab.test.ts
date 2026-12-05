@@ -16,6 +16,9 @@ const tab = (id: number, finished = false): TabInfo => ({
   lastActive: 0,
   command: "",
   shellPid: 0,
+  state: 0,
+  stateText: "",
+  stateSince: 0,
 });
 const space = (name: string, ...tabs: TabInfo[]): WorkspaceInfo => ({ name, tabs });
 

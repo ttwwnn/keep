@@ -142,6 +142,22 @@ fn handle(stream: Stream, registry: Arc<Registry>) -> Result<()> {
             ServerMsg::Workspaces3(registry.daemon(), registry.list()).write(&mut writer)?;
             Ok(())
         }
+        ClientMsg::List4 => {
+            registry.reap();
+            ServerMsg::Workspaces4(registry.daemon(), registry.list()).write(&mut writer)?;
+            Ok(())
+        }
+        ClientMsg::SetState { workspace, tab, level, text } => {
+            let reply = match registry.get(&workspace).and_then(|w| w.tab(tab)) {
+                Some(t) if !t.is_finished() => {
+                    t.set_state(level, &text);
+                    ServerMsg::Ok
+                }
+                _ => ServerMsg::Error(format!("no tab {tab} in workspace {workspace}")),
+            };
+            reply.write(&mut writer)?;
+            Ok(())
+        }
         ClientMsg::Kill { workspace } => {
             let msg = match registry.kill(&workspace) {
                 Ok(()) => ServerMsg::Ok,

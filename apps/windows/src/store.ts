@@ -19,6 +19,8 @@ import {
   programOf,
   readActivity,
   readCodexActivity,
+  saidActivity,
+  saidLine,
   type ClaudeActivity,
   type ClaudeMode,
 } from "./claude";
@@ -333,11 +335,11 @@ export function workspaceLabel(name: string): string {
 
 const URGENCY: Record<ClaudeActivity, number> = { waitingForYou: 4, working: 3, waitingForWorkflow: 2, done: 1 };
 
-/** Where a tab's turn stands: the most pressing of its panes'. */
+/** Where a tab's turn stands: the most pressing of its panes'. What a pane said about itself (`keep estado`) comes first. */
 export function tabActivity(workspace: string, tab: RootTab): ClaudeActivity | undefined {
   let best: ClaudeActivity | undefined;
   for (const pane of tab.panes) {
-    const a = activities.value.get(viewKey(workspace, pane.id));
+    const a = saidActivity(pane.state ?? 0) ?? activities.value.get(viewKey(workspace, pane.id));
     if (a && (!best || URGENCY[a] > URGENCY[best])) best = a;
   }
   return best;
@@ -356,11 +358,18 @@ export function tabBusy(workspace: string, tab: RootTab): boolean {
   return isAtWork(activity, tab.panes.some((p) => p.busy));
 }
 
+/** What a tab said about itself (`keep estado`), as the line its row shows: the most pressing of its panes'. */
+export function tabSaid(tab: RootTab): string | undefined {
+  const urgency = [0, 1, 3, 4, 2];
+  const pane = tab.panes.filter((p) => (p.state ?? 0) > 0).sort((a, b) => urgency[b.state] - urgency[a.state])[0];
+  return pane && saidLine(pane.state, pane.stateText ?? "");
+}
+
 /** Since when a tab has waited on you, in seconds, if it does. */
 export function tabWaitingSince(workspace: string, tab: RootTab): number | undefined {
   let since: number | undefined;
   for (const pane of tab.panes) {
-    const s = waitingSince.value.get(viewKey(workspace, pane.id));
+    const s = pane.state === 3 && pane.stateSince ? pane.stateSince / 1000 : waitingSince.value.get(viewKey(workspace, pane.id));
     if (s !== undefined && (since === undefined || s < since)) since = s;
   }
   return since;
