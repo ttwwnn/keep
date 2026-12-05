@@ -186,9 +186,40 @@ keep abrir https://… | keep abrir a.pdf      # numa aba de lá: abre no Mac qu
 
 `keep host instalar srv [--de PASTA]` põe o `keep` e o `keepd` em `~/.local/bin` de lá. Sem `--de`, vão os deste
 computador, quando o de lá roda o mesmo sistema no mesmo processador (`uname -sm`: um Mac mini a partir deste Mac);
-um servidor Linux pede os do `tools/build-linux.sh` (`--de dist/linux-x86_64`, ou `aarch64`). Cada arquivo é
+um servidor Linux pede os do `tools/build-linux.sh` (`--de dist/linux-x86_64`, ou `aarch64`), e um FreeBSD os do
+`tools/build-freebsd.sh` (`--de dist/freebsd-x86_64`, ou `aarch64`). Cada arquivo é
 gravado ao lado e renomeado por cima, então um `keep` rodando lá segue rodando. Depois, o instalador confere que a
 ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
+
+### Servidor FreeBSD
+
+`tools/build-freebsd.sh` compila o `keep` e o `keepd` para o FreeBSD 14 (x86_64 e aarch64) a partir de um Mac, com o
+Zig 0.16 e o libghostty-vt do commit fixado (`vendor/build-vt.sh`), em `dist/freebsd-<arch>`; então
+`keep host instalar srv --de dist/freebsd-x86_64`. Lá, sem `/proc` montado, o keepd lê a pasta e o nome do programa
+de cada aba pelo `sysctl` (`kern.proc.cwd` e `kern.proc.pid`, como o `procstat`), e o socket vai em `$TMPDIR` ou
+`/tmp`, como no Linux.
+
+### Servidor Windows
+
+O keepd do Windows atende num pipe nomeado, e o `keep ponte` de lá liga a entrada e a saída do OpenSSH a ele: anexar,
+listar, os comandos com `--host` e os apps vão pela ponte, como num Linux.
+
+1. No Windows, num PowerShell de administrador, o servidor do OpenSSH:
+   `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`, `Start-Service sshd` e
+   `Set-Service sshd -StartupType Automatic`.
+2. A chave pública deste computador em `%USERPROFILE%\.ssh\authorized_keys` (num usuário administrador, em
+   `C:\ProgramData\ssh\administrators_authorized_keys`).
+3. O conteúdo da pasta `bin` do Keep para Windows instalado, a do lado do executável do app (o `keep.exe`, o
+   `keepd.exe` e o ConPTY que vai com eles), copiado para `%USERPROFILE%\.local\bin`.
+4. Aqui: `keep host add win ana@pc-windows --windows`; daí `keep win:projeto`, `keep ls --host win` e os apps.
+
+Com um host `--windows`, a linha remota é `.local\bin\keep.exe ponte --subir`, a partir da pasta do usuário, onde o
+OpenSSH começa a sessão: um caminho que o `cmd` (o shell padrão do OpenSSH de lá) e o PowerShell leem igual.
+`KEEP_REMOTO_KEEP` deste lado dá outro caminho, sem espaços. As palavras de um comando (`keep enviar --host win …`)
+só vão com letras, dígitos e `._:/\=+-@`, porque cada shell de lá lê aspas, `%`, `^`, `&` e `$` a seu modo; as
+outras são recusadas antes de conectar. `keep host instalar` e `keep cp` pedem um `sh` lá e dizem isso. O keepd sobe
+na primeira ponte, fora do Job da sessão quando o Windows deixa (`CREATE_BREAKAWAY_FROM_JOB`); se não deixar, sai
+quando a conexão acaba.
 
 ## TERM e terminfo
 
@@ -212,6 +243,9 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
    servidor, e a aba de um host fora do ar diz `sem conexão com <host>`; `keep host servir`.
 5. **Servidor que só entra com senha** (0.3.142): `keep host senha` e `keep host testar`, o `keep` como askpass do
    `ssh`, a folha de senhas aberta pelo servidor nos apps, e a espera crescente entre as perguntas a um host fora.
+6. **Servidor FreeBSD e servidor Windows** (0.3.143): `tools/build-freebsd.sh`, o keepd lendo as abas pelo `sysctl`,
+   `keep host instalar` sabendo do FreeBSD; a ponte no Windows e `keep host add … --windows`, com a linha para o
+   shell de lá.
 
 ## Fora destas fatias
 
@@ -224,4 +258,5 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
   par de sockets no Windows e o OpenSSH de lá não tem `ControlMaster`. Lá valem `keep host`, `keep host servir`
   (uma conexão ssh por pergunta), `cp`, `encaminhar` e o `--host` dos comandos de controle
   (`docs/paridade-windows.md`).
-- **Servidor Windows:** a linha remota é `sh`, e o keepd do Windows atende num pipe nomeado.
+- **`keep host instalar` e `keep cp` num servidor Windows:** os dois mandam scripts de `sh` e um fluxo `tar`. Lá, a
+  instalação é copiar a pasta `bin` (acima), e a cópia, o `scp` ou o `sftp` do OpenSSH.

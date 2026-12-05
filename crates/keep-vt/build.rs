@@ -4,7 +4,8 @@ fn main() {
     // Vendored libghostty-vt, one directory per platform. Reproduce with
     // vendor/fetch.sh — the macOS slice comes from upstream's prebuilt
     // xcframework, the Linux ones are built from upstream's source tarball
-    // with Zig (which is also what links the Rust for those targets), and
+    // with Zig (which is also what links the Rust for those targets), the
+    // FreeBSD ones the same way (tools/build-freebsd.sh), and
     // the Windows one is built with Zig on Windows, against the MSVC
     // toolchain the Rust links with (vendor/build-vt.sh, under Git Bash).
     //
@@ -18,6 +19,7 @@ fn main() {
         Err(_) => {
             let slice = match os.as_str() {
                 "linux" => format!("libghostty-vt-linux-{arch}"),
+                "freebsd" => format!("libghostty-vt-freebsd-{arch}"),
                 "windows" => format!("libghostty-vt-windows-{arch}"),
                 _ => "libghostty-vt".to_string(),
             };

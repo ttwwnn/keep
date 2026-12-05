@@ -273,6 +273,21 @@ const DESDE: &[(&str, (u32, u32, u32))] = &[
 /// of before the command (`DESDE`), which is then never given it.
 pub fn executa(host: &str, args: &[String], json: bool, entrada: Option<Vec<u8>>) -> i32 {
     let destino = destino(host);
+    if e_windows(&destino) {
+        let keep = std::env::var("KEEP_REMOTO_KEEP").unwrap_or_else(|_| KEEP_NO_WINDOWS.into());
+        let palavras: Vec<&str> = args.iter().map(String::as_str).collect();
+        if linha_windows(&keep, &palavras).is_none() {
+            let mensagem = format!(
+                "{host} é um servidor Windows: cada palavra vai só com letras, dígitos e ._:/\\=+-@ (o shell de lá leria o resto a seu modo)"
+            );
+            if json {
+                println!("{}", json!({ "ok": false, "erro": "palavra", "mensagem": mensagem }));
+            } else {
+                eprintln!("keep: {mensagem}");
+            }
+            return 2;
+        }
+    }
     if let Some(comando) = args.first() {
         if let Err((erro, mensagem)) = conhece(&destino, host, comando) {
             return nao_rodou(json, erro, &mensagem);
@@ -351,8 +366,8 @@ fn versao(s: &str) -> Option<(u32, u32, u32)> {
 }
 
 /// `keep ponte [--subir]`, run on the server by ssh for `conecta`: this standard input and output joined to the
-/// daemon's socket, once the mark is written. `--subir` starts the daemon first, when it is not running.
-#[cfg(unix)]
+/// daemon's socket, once the mark is written. `--subir` starts the daemon first, when it is not running. On a Windows
+/// server the daemon listens on a named pipe, and the bridge is the same: OpenSSH gives it pipes, not a console.
 pub fn ponte(args: &[String]) -> i32 {
     let socket = keep_proto::socket_path();
     if args.iter().any(|a| a == "--subir") {
@@ -394,11 +409,41 @@ pub fn ponte(args: &[String]) -> i32 {
     }
 }
 
-/// The ssh that reaches `host` and runs `keep <args>` there: from `~/.local/bin` (where it goes without root,
-/// docs/remoto.md) or else the PATH; or from `KEEP_REMOTO_KEEP`, a full path, when it is somewhere else.
+/// The ssh that reaches `host` and runs `keep <args>` there (`linha_do_keep`).
 fn ssh(host: &str, args: &[&str], interativo: bool) -> Command {
-    let keep = std::env::var("KEEP_REMOTO_KEEP").unwrap_or_else(|_| "keep".into());
-    ssh_linha(host, &comando_remoto(&keep, args), interativo)
+    ssh_linha(host, &linha_do_keep(host, args), interativo)
+}
+
+/// The line that runs `keep <args>` on `destino`: from `~/.local/bin` (where it goes without root, docs/remoto.md) or
+/// else the PATH, by `sh`; on a Windows server (`keep host add … --windows`), the `keep.exe` of
+/// `%USERPROFILE%\.local\bin`, by the shell of its OpenSSH. `KEEP_REMOTO_KEEP`, a full path, says where it is when
+/// somewhere else.
+fn linha_do_keep(destino: &str, args: &[&str]) -> String {
+    let keep = std::env::var("KEEP_REMOTO_KEEP").ok();
+    if e_windows(destino) {
+        // A word that shell would read its own way never gets here, `executa` refuses it first and says why; should
+        // one get here all the same, `exit 2` is a line both shells of Windows read as a failure, and nothing else.
+        return linha_windows(keep.as_deref().unwrap_or(KEEP_NO_WINDOWS), args).unwrap_or_else(|| "exit 2".into());
+    }
+    comando_remoto(keep.as_deref().unwrap_or("keep"), args)
+}
+
+/// Where the `keep` of a Windows server is, from the folder its OpenSSH starts a session in, the user's own: as
+/// `~/.local/bin` elsewhere. A path from there reads the same in `cmd` and in PowerShell, where `%USERPROFILE%` would
+/// be `cmd`'s alone.
+const KEEP_NO_WINDOWS: &str = r".local\bin\keep.exe";
+
+/// The line for a Windows server: `<programa> <args>` as they are, with no `sh` and no quotes, because its shell
+/// (`cmd`, or PowerShell when the server was set to it) reads quotes, `%`, `^`, `&`, `$` and the rest each its own
+/// way. So each word must be one neither reads: letters, digits and `._:/\=+-@`, not starting with `@`. `None` when
+/// one is not.
+fn linha_windows(programa: &str, args: &[&str]) -> Option<String> {
+    let palavras: Vec<&str> = std::iter::once(programa).chain(args.iter().copied()).collect();
+    palavras.iter().all(|p| palavra_windows(p)).then(|| palavras.join(" "))
+}
+
+fn palavra_windows(p: &str) -> bool {
+    !p.is_empty() && !p.starts_with('@') && p.chars().all(|c| c.is_ascii_alphanumeric() || r"_.:/\=+-@".contains(c))
 }
 
 /// The ssh that reaches `host` and has the shell there read `linha`.
@@ -539,6 +584,8 @@ pub(crate) struct Host {
     /// The name of the password of Keep's Keychain it signs in with, for a server that takes only a password (`keep
     /// host senha`); none for one that takes a key or the agent.
     senha: Option<String>,
+    /// A Windows server (`keep host add … --windows`): its OpenSSH runs the line with `cmd`, not `sh`.
+    windows: bool,
 }
 
 /// The named hosts in `arquivo`, in the order they were added. One the file was given by hand that is not a
@@ -554,6 +601,7 @@ fn hosts_em(arquivo: &Path) -> Vec<Host> {
                 nome: h.get("nome")?.as_str()?.to_string(),
                 destino: h.get("destino")?.as_str()?.to_string(),
                 senha: h.get("senha").and_then(Value::as_str).map(str::to_string),
+                windows: h.get("windows").and_then(Value::as_bool).unwrap_or(false),
             })
         })
         .filter(|h| destino_valido(&h.nome) && destino_valido(&h.destino))
@@ -575,6 +623,9 @@ fn json_do_host(h: &Host) -> Value {
     if let Some(senha) = &h.senha {
         v["senha"] = json!(senha);
     }
+    if h.windows {
+        v["windows"] = json!(true);
+    }
     v
 }
 
@@ -593,6 +644,11 @@ pub fn e_host_nomeado(host: &str) -> bool {
 /// The name of the password a named host with this destination signs in with (`keep host senha`).
 fn senha_de(destino: &str) -> Option<String> {
     hosts().into_iter().filter(|h| h.destino == destino).find_map(|h| h.senha)
+}
+
+/// Whether a named host with this destination is a Windows server (`keep host add … --windows`).
+fn e_windows(destino: &str) -> bool {
+    hosts().iter().any(|h| h.destino == destino && h.windows)
 }
 
 /// The variable that tells this program, run by ssh as its `SSH_ASKPASS`, which password of Keep's Keychain to give
@@ -840,24 +896,31 @@ pub fn host_cli(args: &[String]) -> i32 {
             }
             for h in lista.iter().filter(|_| !json) {
                 let senha = h.senha.as_ref().map(|s| format!("  (entra com a senha “{s}” do Keep)")).unwrap_or_default();
-                println!("{:<20} {}{senha}", h.nome, h.destino);
+                let windows = if h.windows { "  (Windows)" } else { "" };
+                println!("{:<20} {}{windows}{senha}", h.nome, h.destino);
             }
             0
         }
-        ["add", nome, destino] => {
+        ["add", nome, destino] | ["add", nome, destino, "--windows"] => {
+            let windows = pos.len() == 4;
             if !destino_valido(nome) || !destino_valido(destino) {
                 eprintln!("keep: “{nome}” e “{destino}” precisam ser letras, dígitos e ._@%+-, sem começar com -");
                 return 2;
             }
             let mut lista = hosts_em(&arquivo);
-            // Given again, a host keeps the password linked to it.
+            // Given again, a host keeps the password linked to it; whether it is Windows is said each time.
             match lista.iter_mut().find(|h| h.nome == *nome) {
-                Some(h) => h.destino = destino.to_string(),
-                None => lista.push(Host { nome: nome.to_string(), destino: destino.to_string(), senha: None }),
+                Some(h) => {
+                    h.destino = destino.to_string();
+                    h.windows = windows;
+                }
+                None => {
+                    lista.push(Host { nome: nome.to_string(), destino: destino.to_string(), senha: None, windows })
+                }
             }
             let feito = grava(&lista);
             if feito == 0 {
-                println!("{nome} → {destino}");
+                println!("{nome} → {destino}{}", if windows { " (Windows)" } else { "" });
             }
             feito
         }
@@ -913,7 +976,7 @@ pub fn host_cli(args: &[String]) -> i32 {
         ["instalar", host, "--de", pasta] if destino_valido(host) => instalar(host, Some(Path::new(pasta))),
         _ => {
             eprintln!(
-                "uso: keep host [ls] [--json] | keep host add <nome> <user@host> | keep host rm <nome> |\n     \
+                "uso: keep host [ls] [--json] | keep host add <nome> <user@host> [--windows] | keep host rm <nome> |\n     \
                  keep host senha <nome> <nome da senha>|--nenhuma | keep host testar <nome> [--json] |\n     \
                  keep host instalar <host> [--de PASTA]"
             );
@@ -929,8 +992,7 @@ pub fn host_cli(args: &[String]) -> i32 {
 fn testar(nome: &str, json: bool) -> i32 {
     let destino = destino(nome);
     let senha = senha_de(&destino);
-    let keep = std::env::var("KEEP_REMOTO_KEEP").unwrap_or_else(|_| "keep".into());
-    let saida = ssh_linha(&destino, &comando_remoto(&keep, &["ponte"]), false)
+    let saida = ssh_linha(&destino, &linha_do_keep(&destino, &["ponte"]), false)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -985,7 +1047,7 @@ fn motivo(nome: &str, destino: &str, codigo: Option<i32>, erros: &str, senha: Op
             ),
         ),
         (false, _) => {
-            let ultima = erros.lines().map(str::trim).filter(|l| !l.is_empty()).next_back();
+            let ultima = erros.lines().map(str::trim).rfind(|l| !l.is_empty());
             ("sem-conexao", format!("o ssh não chegou a {nome}{}", ultima.map(|u| format!(" ({u})")).unwrap_or_default()))
         }
     }
@@ -997,6 +1059,12 @@ fn motivo(nome: &str, destino: &str, codigo: Option<i32>, erros: &str, senha: Op
 /// has not. Each file is written beside and renamed over: a `keep` running there goes on running.
 fn instalar(host: &str, de: Option<&Path>) -> i32 {
     let destino = destino(host);
+    if e_windows(&destino) {
+        eprintln!(
+            "keep: {host} é um servidor Windows: copie a pasta bin do Keep para Windows para %USERPROFILE%\\.local\\bin de lá (docs/remoto.md, “Servidor Windows”)"
+        );
+        return 2;
+    }
     let Some(la) = saida_de(&destino, "uname -sm") else {
         eprintln!("keep: o ssh não chegou a {host}");
         return SEM_CONEXAO;
@@ -1011,7 +1079,12 @@ fn instalar(host: &str, de: Option<&Path>) -> i32 {
             }
         },
         None => {
-            eprintln!("keep: {host} roda {la}, e este computador não: compile com tools/build-linux.sh e passe --de dist/linux-<arch>");
+            let dica = match sistema_de(&la) {
+                Some(("linux", arch)) => format!("compile com tools/build-linux.sh e passe --de dist/linux-{arch}"),
+                Some(("freebsd", arch)) => format!("compile com tools/build-freebsd.sh e passe --de dist/freebsd-{arch}"),
+                _ => "passe --de com uma pasta que tenha o keep e o keepd de lá".to_string(),
+            };
+            eprintln!("keep: {host} roda {la}, e este computador não: {dica}");
             return 2;
         }
     };
@@ -1076,18 +1149,24 @@ fn saida_de(destino: &str, linha: &str) -> Option<String> {
 
 /// Whether `uname -sm` of another computer says the system and the processor of this one.
 fn mesmo_sistema(uname: &str) -> bool {
+    sistema_de(uname) == Some((std::env::consts::OS, std::env::consts::ARCH))
+}
+
+/// The system and the processor `uname -sm` says, named as Rust names them; `None` for one Keep is not built for.
+fn sistema_de(uname: &str) -> Option<(&'static str, &'static str)> {
     let mut partes = uname.split_whitespace();
-    let sistema = match partes.next() {
-        Some("Darwin") => "macos",
-        Some("Linux") => "linux",
-        _ => return false,
+    let sistema = match partes.next()? {
+        "Darwin" => "macos",
+        "Linux" => "linux",
+        "FreeBSD" => "freebsd",
+        _ => return None,
     };
-    let processador = match partes.next() {
-        Some("arm64" | "aarch64") => "aarch64",
-        Some("x86_64" | "amd64") => "x86_64",
-        _ => return false,
+    let processador = match partes.next()? {
+        "arm64" | "aarch64" => "aarch64",
+        "x86_64" | "amd64" => "x86_64",
+        _ => return None,
     };
-    sistema == std::env::consts::OS && processador == std::env::consts::ARCH
+    Some((sistema, processador))
 }
 
 // ------------------------------------------------------------------------------------------------ keep cp
@@ -1174,6 +1253,9 @@ pub fn cp(args: &[String]) -> i32 {
 /// `keep cp` of this computer's `origens` to `la` on `host`.
 fn envia(host: &str, la: &str, origens: &[&str], recursivo: bool) -> i32 {
     let destino = destino(host);
+    if e_windows(&destino) {
+        return sem_cp_no_windows(host);
+    }
     for origem in origens {
         let caminho = Path::new(origem.trim_end_matches('/'));
         let Ok(meta) = std::fs::symlink_metadata(caminho) else {
@@ -1239,6 +1321,9 @@ fn envia(host: &str, la: &str, origens: &[&str], recursivo: bool) -> i32 {
 /// `keep cp` of `caminhos` of `host` to `aqui`, on this computer.
 fn traz(host: &str, caminhos: &[&str], aqui: &str, recursivo: bool) -> i32 {
     let destino = destino(host);
+    if e_windows(&destino) {
+        return sem_cp_no_windows(host);
+    }
     let aqui = Path::new(aqui);
     if caminhos.len() > 1 && !aqui.is_dir() {
         eprintln!("keep: com mais de uma origem, o destino é uma pasta que já existe");
@@ -1256,6 +1341,12 @@ fn traz(host: &str, caminhos: &[&str], aqui: &str, recursivo: bool) -> i32 {
         }
     }
     0
+}
+
+/// `keep cp` runs `sh` and `tar` on the other side, which a Windows server does not have.
+fn sem_cp_no_windows(host: &str) -> i32 {
+    eprintln!("keep: {host} é um servidor Windows, e o keep cp pede um sh lá: use o scp ou o sftp do OpenSSH");
+    2
 }
 
 /// One path of `destino` copied to `aqui` (into it, when it is a folder): unpacked in a folder beside it, renamed
@@ -1679,13 +1770,17 @@ mod testes {
             nome: nome.into(),
             destino: destino.into(),
             senha: senha.map(str::to_string),
+            windows: false,
         };
-        let lista = vec![host("srv", "ana@srv.exemplo.com", Some("servidor x")), host("mini", "mac-mini", None)];
+        let pc = Host { windows: true, ..host("pc", "ana@pc-windows", None) };
+        let lista = vec![host("srv", "ana@srv.exemplo.com", Some("servidor x")), host("mini", "mac-mini", None), pc];
         grava_hosts_em(&arquivo, &lista).unwrap();
         assert_eq!(hosts_em(&arquivo), lista);
-        // The name of the password and nothing of the password; a host without one says nothing of it.
+        // The name of the password and nothing of the password; a host without one says nothing of it, and one that
+        // is not Windows says nothing of that.
         let gravado = std::fs::read_to_string(&arquivo).unwrap();
         assert_eq!(gravado.matches("\"senha\"").count(), 1, "{gravado}");
+        assert_eq!(gravado.matches("\"windows\": true").count(), 1, "{gravado}");
         // A destination given by hand that ssh would read as an option is left out.
         std::fs::write(&arquivo, r#"{"hosts":[{"nome":"mau","destino":"-oProxyCommand=x"},{"nome":"bom","destino":"b"}]}"#)
             .unwrap();
@@ -1751,6 +1846,35 @@ mod testes {
         assert!(mesmo_sistema(&aqui), "{aqui}");
         assert!(!mesmo_sistema("FreeBSD amd64"));
         assert!(!mesmo_sistema(if cfg!(target_os = "macos") { "Linux aarch64" } else { "Darwin arm64" }));
+    }
+
+    /// What `uname -sm` says on each system `keep host instalar` knows: FreeBSD names its processors amd64 and arm64.
+    #[test]
+    fn o_sistema_que_o_uname_diz() {
+        assert_eq!(sistema_de("FreeBSD amd64"), Some(("freebsd", "x86_64")));
+        assert_eq!(sistema_de("FreeBSD arm64"), Some(("freebsd", "aarch64")));
+        assert_eq!(sistema_de("Linux aarch64"), Some(("linux", "aarch64")));
+        assert_eq!(sistema_de("Darwin arm64"), Some(("macos", "aarch64")));
+        assert_eq!(sistema_de("OpenBSD amd64"), None);
+        assert_eq!(sistema_de("FreeBSD riscv"), None);
+        assert_eq!(sistema_de(""), None);
+    }
+
+    /// The line for a Windows server: the words as they are, for `cmd` or PowerShell to read; any word either would
+    /// read its own way, and the line is not made.
+    #[test]
+    fn a_linha_do_windows_leva_so_palavras_que_o_shell_de_la_nao_le() {
+        let ponte = linha_windows(KEEP_NO_WINDOWS, &["ponte", "--subir"]);
+        assert_eq!(ponte.as_deref(), Some(r".local\bin\keep.exe ponte --subir"));
+        assert_eq!(
+            linha_windows(r"C:\Keep\keep.exe", &["ls", "--json", "--workspace=proj_1", "a.b:c/d+e@f"]).as_deref(),
+            Some(r"C:\Keep\keep.exe ls --json --workspace=proj_1 a.b:c/d+e@f")
+        );
+        let mas = ["a b", "a&b", "a|b", "a%PATH%", "a^b", "\"a\"", "'a'", "a<b", "a>b", "(a)", "$env:x", "`a", "a;b"];
+        for ma in mas.into_iter().chain(["a,b", "@a", "", "a\nb", "ã"]) {
+            assert_eq!(linha_windows(KEEP_NO_WINDOWS, &["ls", ma]), None, "{ma:?}");
+        }
+        assert_eq!(linha_windows(r"C:\Program Files\Keep\keep.exe", &["ponte"]), None);
     }
 
     #[test]

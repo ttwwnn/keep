@@ -174,12 +174,24 @@ fn process_cwd(pid: i32) -> Option<String> {
     String::from_utf8(path[..end].to_vec()).ok().filter(|p| !p.is_empty())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "freebsd"))))]
 fn process_cwd(pid: i32) -> Option<String> {
     std::fs::read_link(format!("/proc/{pid}/cwd"))
         .ok()
         .and_then(|p| p.into_os_string().into_string().ok())
         .filter(|p| !p.is_empty())
+}
+
+/// FreeBSD, where `/proc` is not mounted unless somebody mounts it: the
+/// kernel asked by sysctl, as `procstat` does. `kern.proc.cwd.<pid>` is one
+/// `kinfo_file`, whose `kf_path` is the folder (in the same place whether
+/// the kernel packs the record or not). A process gone, or of another
+/// user, is an error.
+#[cfg(target_os = "freebsd")]
+fn process_cwd(pid: i32) -> Option<String> {
+    let mut info: libc::kinfo_file = unsafe { std::mem::zeroed() };
+    sysctl_proc(libc::KERN_PROC_CWD, pid, &mut info)?;
+    c_text(&info.kf_path)
 }
 
 /// What a process is called: the last component of its executable's path.
@@ -205,11 +217,40 @@ fn process_name(pid: i32) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "freebsd"))))]
 fn process_name(pid: i32) -> Option<String> {
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     let name = comm.trim().to_owned();
     (!name.is_empty()).then_some(name)
+}
+
+/// FreeBSD: `kern.proc.pid.<pid>`, whose `ki_comm` is the command's name
+/// (as `ps -o comm` shows it, up to 19 bytes).
+#[cfg(target_os = "freebsd")]
+fn process_name(pid: i32) -> Option<String> {
+    let mut info: libc::kinfo_proc = unsafe { std::mem::zeroed() };
+    sysctl_proc(libc::KERN_PROC_PID, pid, &mut info)?;
+    c_text(&info.ki_comm)
+}
+
+/// `kern.proc.<what>.<pid>` read into `out`, a record the kernel fills.
+#[cfg(target_os = "freebsd")]
+fn sysctl_proc<T>(what: libc::c_int, pid: i32, out: &mut T) -> Option<()> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, what, pid];
+    let mut len = std::mem::size_of::<T>();
+    // SAFETY: `out` is valid for `len` bytes, and the kernel writes no more.
+    let r = unsafe {
+        libc::sysctl(mib.as_mut_ptr(), 4, (out as *mut T).cast(), &mut len, std::ptr::null(), 0)
+    };
+    (r == 0 && len > 0).then_some(())
+}
+
+/// The text of a C string in a fixed buffer, up to its NUL.
+#[cfg(target_os = "freebsd")]
+fn c_text(buf: &[libc::c_char]) -> Option<String> {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let bytes: Vec<u8> = buf[..end].iter().map(|&c| c as u8).collect();
+    String::from_utf8(bytes).ok().filter(|s| !s.is_empty())
 }
 
 #[cfg(windows)]

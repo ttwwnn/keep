@@ -1004,3 +1004,58 @@ fn o_servidor_que_so_entra_com_senha_entra_pela_senha_do_keep() {
     assert!(keep(&["host", "rm", &nome], None, &[]).status.success());
     let _ = std::fs::remove_file(&tentativas);
 }
+
+/// A Windows server (`keep host add … --windows`): the line goes for the shell of its OpenSSH — the keep's path and
+/// the words as they are, with no `sh` — and a word that shell would read its own way is refused before ssh is run.
+/// The ssh of the test runs the line with `sh`, which reads a line of plain words as `cmd` does.
+#[test]
+fn o_servidor_windows_recebe_a_linha_do_cmd() {
+    let lado = Lado::novo("windows");
+    let add = lado.keep(&["host", "add", "win", &lado.host, "--windows"]);
+    assert!(add.status.success(), "{}", String::from_utf8_lossy(&add.stderr));
+    let ls = lado.keep(&["host", "ls", "--json"]);
+    let hosts: serde_json::Value = serde_json::from_slice(&ls.stdout).unwrap();
+    assert_eq!(hosts["hosts"][0]["windows"], true, "{hosts}");
+    let keep = keep_bin().display().to_string();
+    let ultima_linha = || std::fs::read_to_string(&lado.log).unwrap_or_default().lines().last().map(str::to_string);
+
+    // The bridge, as the apps reach it: it answers.
+    let testar = lado.keep(&["host", "testar", "win", "--json"]);
+    let disse = format!("{}{}", String::from_utf8_lossy(&testar.stdout), String::from_utf8_lossy(&testar.stderr));
+    assert!(testar.status.success(), "{disse}");
+    let linha = ultima_linha().unwrap();
+    assert!(linha.ends_with(&format!("-- {} {keep} ponte", lado.host)), "{linha}");
+
+    // A command run there: the keep there answers it (no keepd runs there, which it says itself).
+    let ls = lado.keep(&["ls", "--host", "win", "--json"]);
+    let disse = String::from_utf8_lossy(&ls.stdout).to_string();
+    assert_eq!(ls.status.code(), Some(4), "{disse}{}", String::from_utf8_lossy(&ls.stderr));
+    assert!(disse.contains("\"sem-keepd\""), "{disse}");
+    let linha = ultima_linha().unwrap();
+    assert!(linha.ends_with(&format!("-- {} {keep} ls --json", lado.host)), "{linha}");
+    assert!(!linha.contains("sh -c"), "{linha}");
+
+    // A word with a space, or one cmd expands: refused, and ssh never run.
+    let antes = std::fs::read_to_string(&lado.log).unwrap().lines().count();
+    for palavra in ["olá mundo", "%PATH%", "a&b"] {
+        let enviar = lado.keep(&["enviar", "--host", "win", "ws", "1", palavra]);
+        assert_eq!(enviar.status.code(), Some(2), "{palavra}");
+        assert!(String::from_utf8_lossy(&enviar.stderr).contains("servidor Windows"), "{palavra}");
+    }
+    assert_eq!(std::fs::read_to_string(&lado.log).unwrap().lines().count(), antes);
+
+    // What needs a sh there says so, and does not try.
+    let instalar = lado.keep(&["host", "instalar", "win"]);
+    assert_eq!(instalar.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&instalar.stderr).contains("pasta bin"));
+    std::fs::write(lado.dir.join("um.txt"), "um").unwrap();
+    let cp = lado.keep(&["cp", lado.dir.join("um.txt").to_str().unwrap(), "win:um.txt"]);
+    assert_eq!(cp.status.code(), Some(2));
+    assert_eq!(std::fs::read_to_string(&lado.log).unwrap().lines().count(), antes);
+
+    // Named again without --windows, it is a server of sh again.
+    lado.keep(&["host", "add", "win", &lado.host]);
+    let testar = lado.keep(&["host", "testar", "win"]);
+    assert!(testar.status.success());
+    assert!(ultima_linha().unwrap().contains("sh -c"));
+}

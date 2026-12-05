@@ -3,6 +3,7 @@
 /vendor/libghostty-vt
 /vendor/libghostty-vt/
 /vendor/libghostty-vt-linux-*/
+/vendor/libghostty-vt-freebsd-*/
 /vendor/libghostty-vt-windows-*/
 /dist/
 /vendor/GhosttyKit.xcframework/

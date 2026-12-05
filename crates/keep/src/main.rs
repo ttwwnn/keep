@@ -100,7 +100,6 @@ fn run() -> Result<()> {
         }
         // Run by ssh on a server, for a client elsewhere: this computer's daemon on stdin and stdout (`remoto`). Typed
         // in a terminal, it is a workspace by that name.
-        #[cfg(unix)]
         Some("ponte") if !std::io::IsTerminal::is_terminal(&std::io::stdin()) => {
             std::process::exit(remoto::ponte(&args[1..]))
         }
@@ -507,14 +506,17 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                        api chamar (json, @file, -) read here. Exit 5: ssh did
                        not get there, or found no keep there, or one too old
   keep host [ls] [--json]           the named hosts
-  keep host add <name> <user@host>  name a host (~/.config/keep/hosts.json)
+  keep host add <name> <user@host> [--windows]
+                                   name a host (~/.config/keep/hosts.json);
+                                   --windows: its OpenSSH runs cmd, not sh
   keep host rm <name>
   keep host servir <name>          the host's daemon answered here, for the
                                    apps (the apps start it themselves)
   keep host instalar <host> [--de DIR]
                        keep and keepd into ~/.local/bin there, without root:
                        this computer's own on the same system and processor,
-                       else from DIR (tools/build-linux.sh: dist/linux-<arch>)
+                       else from DIR (tools/build-linux.sh: dist/linux-<arch>;
+                       tools/build-freebsd.sh: dist/freebsd-<arch>)
   keep cp [-r] SRC... DEST         to or from <host>:<path>, as a tar stream:
                                    nothing half-copied ever appears, a file
                                    there is replaced, a folder there is not
