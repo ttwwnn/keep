@@ -5,6 +5,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { GlassBlur } from "./glass";
+import type { Look, LuaEstado } from "./luaConfig";
 import type { HostPasswordAsk } from "./passwords";
 import { withoutQuick, withoutQuickHits } from "./quickWorkspace";
 
@@ -299,6 +300,14 @@ export const atalhosRead = (known: string | null) =>
   invoke<{ stamp: string | null; text: string | null }>("atalhos_read", { known });
 /** Write atalhos.json whole, in one move; the stamp of what was written. */
 export const atalhosWrite = (text: string) => invoke<string | null>("atalhos_write", { text });
+/** config.lua (docs/lua.md): start reading it and its runner, once the tabs of a restart are back (src-tauri lua.rs). */
+export const luaComecar = () => invoke<void>("lua_comecar");
+/** What the app last read of config.lua, and what was said and put away of it. */
+export const luaEstado = () => invoke<LuaEstado>("lua_estado");
+/** The footer's line of config.lua put away, in every window. */
+export const luaDispensar = (linha: string) => invoke<void>("lua_dispensar", { linha });
+/** What of the terminal's look is config.lua's now. */
+export const luaAplicado = (look: Look) => invoke<void>("lua_aplicado", { look });
 /** A line for the app's log. */
 export const appLog = (line: string) => invoke<void>("app_log", { line });
 /** The folder each workspace's AI is held to, by workspace name (~/.config/keep/confinement.json). */

@@ -49,6 +49,8 @@
 		E356BA1857859AE5D2018AFA /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADE1AE5D8DAF64D7C40B063 /* Glass.swift */; };
 		EB832312EF01355D4678683C /* GhosttyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 135A8576CC41EE22386C8C4D /* GhosttyApp.swift */; };
 		F320A7F6CECB057B2CB6333F /* Snapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409F4278222CDF7A60BB0BC8 /* Snapshots.swift */; };
+		E5A1C0DE0000000000000001 /* LuaConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A1C0DE0000000000000002 /* LuaConfig.swift */; };
+		E5A1C0DE0000000000000003 /* LuaConfigWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A1C0DE0000000000000004 /* LuaConfigWatcher.swift */; };
 		D4F0FFEE0000000000000001 /* TerminalZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F0FFEE0000000000000002 /* TerminalZoom.swift */; };
 		D4F0FFEF0000000000000001 /* LinkOpener.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F0FFEF0000000000000002 /* LinkOpener.swift */; };
 		C4A7F11E0000000000000001 /* ChatFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7F11E0000000000000002 /* ChatFiles.swift */; };
@@ -90,6 +92,8 @@
 		3ADD16A5C6AADA495B3C279A /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		3ADE1AE5D8DAF64D7C40B063 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
 		409F4278222CDF7A60BB0BC8 /* Snapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshots.swift; sourceTree = "<group>"; };
+		E5A1C0DE0000000000000002 /* LuaConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuaConfig.swift; sourceTree = "<group>"; };
+		E5A1C0DE0000000000000004 /* LuaConfigWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuaConfigWatcher.swift; sourceTree = "<group>"; };
 		D4F0FFEE0000000000000002 /* TerminalZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalZoom.swift; sourceTree = "<group>"; };
 		D4F0FFEF0000000000000002 /* LinkOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkOpener.swift; sourceTree = "<group>"; };
 		C4A7F11E0000000000000002 /* ChatFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFiles.swift; sourceTree = "<group>"; };
@@ -202,6 +206,7 @@
 				F34A94229164FEF023D3FB73 /* PaneLayout.swift */,
 				1621ED87636A9ED661051FFE /* TerminalPrefs.swift */,
 				D4F0FFEE0000000000000002 /* TerminalZoom.swift */,
+				E5A1C0DE0000000000000002 /* LuaConfig.swift */,
 				D4F0FFEF0000000000000002 /* LinkOpener.swift */,
 				C4A7F11E0000000000000002 /* ChatFiles.swift */,
 				D4F0FFEF0000000000000012 /* CutSelection.swift */,
@@ -230,6 +235,7 @@
 				02DE3503066299BDBBF6E5E8 /* Zoxide.swift */,
 				B2D0FFEE0000000000000002 /* Worktrees.swift */,
 				C3E0FFEE0000000000000004 /* KeepCLI.swift */,
+				E5A1C0DE0000000000000004 /* LuaConfigWatcher.swift */,
 			);
 			path = Daemon;
 			sourceTree = "<group>";
@@ -385,6 +391,8 @@
 				B59464F3438BD1075E780F68 /* TabStripView.swift in Sources */,
 				01CE98F4FCB7026CF60E0744 /* TerminalPrefs.swift in Sources */,
 				D4F0FFEE0000000000000001 /* TerminalZoom.swift in Sources */,
+				E5A1C0DE0000000000000001 /* LuaConfig.swift in Sources */,
+				E5A1C0DE0000000000000003 /* LuaConfigWatcher.swift in Sources */,
 				D4F0FFEF0000000000000001 /* LinkOpener.swift in Sources */,
 				C4A7F11E0000000000000001 /* ChatFiles.swift in Sources */,
 				D4F0FFEF0000000000000011 /* CutSelection.swift in Sources */,

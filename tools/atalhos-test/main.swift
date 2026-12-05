@@ -141,6 +141,24 @@ check(read.chord(for: .killWorkspace) == key("ctrl+cmd+k"), "a command that does
 read = Shortcuts.reading(["fontSmaller": "CMD + -"])
 check(read.chord(for: .fontSmaller) == key("cmd+-") && read.problems.isEmpty, "the file may write a key its own way")
 
+// config.lua's keys, under the file's (docs/lua.md).
+func layered(lua: [String: Any], file: [String: Any]) -> Shortcuts {
+    var both = Shortcuts.reading(file)
+    both.lua = Shortcuts.reading(lua).chosen
+    return both
+}
+read = layered(lua: ["splitRight": "cmd+e", "closePane": "alt+cmd+x"], file: ["closePane": "alt+cmd+y"])
+check(read.chord(for: .splitRight) == key("cmd+e") && read.chord(for: .closePane) == key("alt+cmd+y")
+      && read.command(answering: key("cmd+d")) == nil, "config.lua's key replaces the default, and the file's beats it")
+read = layered(lua: ["newTab": "cmd+d"], file: [:])
+check(read.chord(for: .newTab) == key("cmd+d") && read.chord(for: .splitRight) == nil,
+      "a default config.lua gives another command is taken from its own")
+read = layered(lua: ["splitRight": "cmd+e"], file: ["closePane": "cmd+e"])
+check(read.chord(for: .closePane) == key("cmd+e") && read.chord(for: .splitRight) == nil,
+      "a key the file gives another command is that one's")
+read = layered(lua: ["splitRight": ""], file: [:])
+check(read.chord(for: .splitRight) == nil, "\"\" in config.lua leaves a command without a key")
+
 var file: [String: Any] = ["someone": "else", "newTab": "cmd+e"]
 file = Shortcuts.writing(file, .newTab, key("cmd+t"))
 check(file["newTab"] == nil && file["someone"] as? String == "else",

@@ -1101,3 +1101,24 @@ Windows"). Os dois apps e os dois clientes falam com esses servidores pelo mesmo
   o que fazer (copiar a pasta `bin`; `scp` ou `sftp`).
 - [ ] O cliente `keep` do Windows anexando a um servidor (qualquer um): segue como na seção do remoto acima, sem par de
   sockets nem `ControlMaster`.
+
+## Configuração em Lua, fatia 3: nos apps (0.3.145)
+
+Pedido de 05/12/2026 (desenho em `docs/lua.md`, "Fatia 3"). O mesmo comportamento nos dois apps: o arquivo lido pelo
+`keep lua conferir --json` ao subir e a cada mudança dele ou de um módulo, tema, fonte e atalhos aplicados, o problema
+numa linha do rodapé com ×, e o `keep lua rodar --com-o-app` subido depois da restauração e de novo com espera
+crescente. No núcleo: `"modulos"` no `conferir`, o `rodar` relendo o arquivo quando um módulo muda e saindo quando a
+entrada padrão fecha, e o tamanho da fonte de 6 a 48, o que os apps aceitam.
+
+- [x] Mac: `LuaConfigWatcher` (vigia, tema e fonte pelo `GhosttyApp.adopt`, atalhos entre os do app e os do
+  `atalhos.json`, o rodapé e o `rodar`). Testado por `tools/lua-config-test.sh` (12 sabotagens), `tools/atalhos-test.sh`
+  e `tools/lua-app-test.sh` (KeepDev com daemon próprio: tema, fonte, ×, erro com linha, layout feito, função que erra,
+  relógio que derruba e sobe de novo, e o `rodar` saindo com o app morto por `kill -9`).
+- [~] Windows: `src-tauri/src/lua.rs` (vigia, `rodar` com `CREATE_NO_WINDOW` e espera crescente) e `luaStore.ts` (a janela
+  líder aplica tema e fonte pelo `update`, toda janela põe os atalhos no `luaLayer` e mostra a linha; o × vale para
+  todas). Testado no Mac pelo `cargo test` do `src-tauri` (núcleo falso: módulo criado relê, o `rodar` sobe, diz o
+  problema, sobe de novo depois de parar e para sem trabalho) e pelo `vitest` do modelo. Não visto num Windows de
+  verdade: se o Windows fecha a entrada do `rodar` quando o app cai (o pipe anônimo do `std`, que não é herdável) e
+  se a data de gravação muda a cada salvamento de editor (a marca é tamanho e data, sem o número do arquivo).
+- [ ] O tamanho da fonte não é o mesmo número nos dois: no Mac é o tamanho em pontos que o zoom também muda (e um
+  `tamanho` no arquivo desfaz o zoom); no Windows é a base que o zoom multiplica.

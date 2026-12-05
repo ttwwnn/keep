@@ -17,7 +17,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use mlua::chunk::ChunkMode;
 use mlua::{HookTriggers, Lua, LuaOptions, StdLib, Table, Value as Lv, VmState};
@@ -183,10 +183,22 @@ fn so_do_usuario(caminho: &Path, _meta: &std::fs::Metadata) -> Result<(), String
 
 // ------------------------------------------------------------------------------------------------ the closed Lua
 
+/// A file's size and when it last changed: another one is a file saved again.
+type Marca = (u64, Option<SystemTime>);
+
+fn marca_de(arquivo: &Path) -> Option<Marca> {
+    let m = std::fs::metadata(arquivo).ok()?;
+    Some((m.len(), m.modified().ok()))
+}
+
+/// The modules a run of the file asked `require` for, found or not, each with its mark from before it was read: what to
+/// look at to know the file must run again.
+type Lidos = Rc<RefCell<Vec<(PathBuf, Option<Marca>)>>>;
+
 /// A Lua that reaches nothing outside: the base library without its loaders, `string` without `dump`, `table`, `math`
-/// and `utf8`; no `io`, `os`, `package`, `debug` or `coroutine`. `require` reads only from `pasta`, `print` writes to
-/// stderr (stdout is the answer's), and every `PASSO` instructions count against `gasto`.
-fn lua_fechado(pasta: &Path, gasto: Rc<Cell<u64>>) -> mlua::Result<Lua> {
+/// and `utf8`; no `io`, `os`, `package`, `debug` or `coroutine`. `require` reads only from `pasta` (and says each module
+/// in `lidos`), `print` writes to stderr (stdout is the answer's), and every `PASSO` instructions count against `gasto`.
+fn lua_fechado(pasta: &Path, gasto: Rc<Cell<u64>>, lidos: Lidos) -> mlua::Result<Lua> {
     let lua = Lua::new_with(StdLib::STRING | StdLib::TABLE | StdLib::MATH | StdLib::UTF8, LuaOptions::default())?;
     lua.set_memory_limit(MEMORIA)?;
     let g = lua.globals();
@@ -201,7 +213,7 @@ fn lua_fechado(pasta: &Path, gasto: Rc<Cell<u64>>) -> mlua::Result<Lua> {
         Ok(())
     })?;
     g.raw_set("print", print)?;
-    g.raw_set("require", requisitor(&lua, pasta)?)?;
+    g.raw_set("require", requisitor(&lua, pasta, lidos)?)?;
     lua.set_hook(HookTriggers::new().every_nth_instruction(PASSO), move |_, debug| {
         gasto.set(gasto.get() + u64::from(PASSO));
         if gasto.get() <= INSTRUCOES {
@@ -218,7 +230,7 @@ fn lua_fechado(pasta: &Path, gasto: Rc<Cell<u64>>) -> mlua::Result<Lua> {
 
 /// `require "nome"`: `nome.lua` from the config's folder (`require "a.b"`: `a/b.lua`), read as the config is read —
 /// the user's alone, text only, never bytecode — run once, and a module that comes back to itself refused.
-fn requisitor(lua: &Lua, pasta: &Path) -> mlua::Result<mlua::Function> {
+fn requisitor(lua: &Lua, pasta: &Path, lidos: Lidos) -> mlua::Result<mlua::Function> {
     let pasta = pasta.to_path_buf();
     let carregados = lua.create_table()?;
     let carregando = RefCell::new(HashSet::<String>::new());
@@ -242,6 +254,10 @@ fn requisitor(lua: &Lua, pasta: &Path) -> mlua::Result<mlua::Function> {
         caminho.extend(nome.split('.'));
         caminho.set_extension("lua");
         let relativo = format!("{}.lua", nome.replace('.', "/"));
+        // Said before it is read, and even when it is not there: a module saved, fixed or made runs the file again.
+        if !lidos.borrow().iter().any(|(p, _)| *p == caminho) {
+            lidos.borrow_mut().push((caminho.clone(), marca_de(&caminho)));
+        }
         let rodado = le_do_usuario(&caminho).map_err(mlua::Error::runtime).and_then(|texto| {
             lua.load(texto).set_name(format!("@{relativo}")).set_mode(ChunkMode::Text).call::<Lv>(nome.as_str())
         });
@@ -310,16 +326,17 @@ fn nome_e_pasta(arquivo: &Path) -> (String, &Path) {
     (nome, arquivo.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
 }
 
-/// Read the file (if it is the user's alone) and run it.
-fn carrega_arquivo(arquivo: &Path, api: Rc<Api>) -> Result<Carga, String> {
+/// Read the file (if it is the user's alone) and run it; the modules it asked for are said in `lidos`, whether it ran
+/// or not.
+fn carrega_arquivo(arquivo: &Path, api: Rc<Api>, lidos: &Lidos) -> Result<Carga, String> {
     let texto = le_do_usuario(arquivo)?;
     let (nome, pasta) = nome_e_pasta(arquivo);
-    carrega(&texto, &nome, pasta, api)
+    carrega(&texto, &nome, pasta, api, lidos)
 }
 
-fn carrega(texto: &[u8], nome: &str, pasta: &Path, api: Rc<Api>) -> Result<Carga, String> {
+fn carrega(texto: &[u8], nome: &str, pasta: &Path, api: Rc<Api>, lidos: &Lidos) -> Result<Carga, String> {
     let gasto = Rc::new(Cell::new(0));
-    let lua = lua_fechado(pasta, Rc::clone(&gasto)).map_err(|e| mensagem(&e))?;
+    let lua = lua_fechado(pasta, Rc::clone(&gasto), Rc::clone(lidos)).map_err(|e| mensagem(&e))?;
     let registro = Rc::new(RefCell::new(Registro::default()));
     let ativo = Rc::new(Cell::new(false));
     let keep = tabela_keep(&lua, &registro, &ativo, api).map_err(|e| mensagem(&e))?;
@@ -459,6 +476,8 @@ pub struct Leitura {
     /// The layouts (the workspace, and how many tabs) and how many handlers each event has.
     pub layouts: Vec<(String, usize)>,
     pub eventos: BTreeMap<&'static str, usize>,
+    /// The modules the file asked `require` for, found or not: with the file, what an app looks at for changes.
+    pub modulos: Vec<PathBuf>,
     pub problemas: Vec<String>,
 }
 
@@ -470,6 +489,7 @@ impl Leitura {
             config: None,
             layouts: Vec::new(),
             eventos: BTreeMap::new(),
+            modulos: Vec::new(),
             problemas: Vec::new(),
         }
     }
@@ -486,6 +506,7 @@ impl Leitura {
             "config": self.config,
             "layouts": self.layouts.iter().map(|(ws, abas)| json!({ "workspace": ws, "abas": abas })).collect::<Vec<_>>(),
             "eventos": self.eventos,
+            "modulos": self.modulos.iter().map(|m| m.display().to_string()).collect::<Vec<_>>(),
             "problemas": self.problemas,
         })
     }
@@ -501,7 +522,10 @@ pub fn ler(arquivo: &Path) -> Leitura {
         return leitura;
     }
     let nunca: Rc<Api> = Rc::new(|_, _| Err("a API de controle só é chamada pelo keep lua rodar".into()));
-    match carrega_arquivo(arquivo, nunca) {
+    let lidos = Lidos::default();
+    let carregado = carrega_arquivo(arquivo, nunca, &lidos);
+    leitura.modulos = lidos.borrow().iter().map(|(m, _)| m.clone()).collect();
+    match carregado {
         Ok(carga) => {
             let (config, mut problemas) = valida(&carga.config, Plataforma::daqui());
             let r = carga.registro.borrow();
@@ -605,9 +629,9 @@ fn fonte(v: &Lv, onde: &str, problemas: &mut Vec<String>) -> Option<Value> {
         let lido = match k.as_str() {
             "familia" => nome(&v).map(Value::String),
             "tamanho" => match v {
-                Lv::Integer(n) if (6..=72).contains(&n) => Ok(json!(n)),
-                Lv::Number(n) if (6.0..=72.0).contains(&n) => Ok(json!(n)),
-                _ => Err("é um número de 6 a 72".to_string()),
+                Lv::Integer(n) if (6..=48).contains(&n) => Ok(json!(n)),
+                Lv::Number(n) if (6.0..=48.0).contains(&n) => Ok(json!(n)),
+                _ => Err("é um número de 6 a 48".to_string()),
             },
             _ => Err("campo desconhecido (são familia e tamanho)".to_string()),
         };
@@ -971,7 +995,7 @@ mod tests {
         for parte in [
             "keep.config.temas: campo desconhecido",
             "keep.config.tema: pede os dois",
-            "keep.config.fonte.tamanho: é um número de 6 a 72",
+            "keep.config.fonte.tamanho: é um número de 6 a 48",
             "keep.config.fonte.peso: campo desconhecido",
             "keep.config.atalhos.splitRigth: não há esse comando",
             "keep.config.atalhos.newTab: \"cmd+hyper+t\": antes da tecla só vão",

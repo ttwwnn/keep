@@ -52,7 +52,8 @@ as mesmas funções da CLI de controle. É o `init.lua` do Rex, com a segurança
 ```lua
 -- ~/.config/keep/config.lua
 keep.config.tema = "Catppuccin Mocha"              -- ou { escuro = "Catppuccin Mocha", claro = "Catppuccin Latte" }
-keep.config.fonte = { familia = "JetBrains Mono", tamanho = 14 }   -- ou só "JetBrains Mono"; tamanho de 6 a 72
+-- ou só "JetBrains Mono"; o tamanho é o número que os apps dão à fonte do terminal (o padrão do Keep é 16,25), de 6 a 48
+keep.config.fonte = { familia = "JetBrains Mono", tamanho = 14 }
 keep.config.atalhos.splitRight = "cmd+e"           -- comandos e teclas de docs/atalhos.md
 keep.config.atalhos.closePane = false              -- sem tecla
 
@@ -75,7 +76,7 @@ end
 { "ok": false, "arquivo": "/Users/voce/.config/keep/config.lua", "existe": true,
   "config": { "tema": "Nord", "fonte": { "familia": "Menlo" }, "atalhos": { "splitRight": "cmd+e" } },
   "layouts": [{ "workspace": "api", "abas": 2 }], "eventos": { "comando_terminou": 1 },
-  "problemas": ["keep.config.fonte.tamanho: é um número de 6 a 72"] }
+  "problemas": ["keep.config.fonte.tamanho: é um número de 6 a 48"] }
 ```
 
   `config` é nulo quando o arquivo não rodou até o fim; sem arquivo, `existe` é `false` e `config` é `{}`. `layouts` e
@@ -127,7 +128,29 @@ end)
 
 ## Fatia 3: nos apps
 
-- O app roda `keep lua conferir --json` ao subir e quando o arquivo (ou um módulo dele) muda, e aplica tema, fonte e
-  atalhos. Problema aparece na barra de status, numa linha, com o arquivo e a linha; nunca numa janela modal.
-- O app sobe o `keep lua rodar` depois de trazer de volta os workspaces (a restauração), para que um layout não faça o
-  que ela traria, e o sobe de novo, com espera crescente, se ele cair.
+- O app roda `keep lua conferir --json` ao subir e de novo quando o arquivo, ou um módulo que ele pediu ao `require`
+  (feito ou não; o `conferir` os lista em `"modulos"`), é gravado, criado ou apagado: olha as marcas deles (tamanho,
+  data, e no Mac o arquivo em si) a cada 2 s no Mac e a cada 1 s no Windows. Um arquivo que não roda não muda nada
+  além do aviso.
+- Tema, fonte e atalhos: o que o arquivo diz vale como a escolha da paleta (`terminal.json` no Mac, o estado do app no
+  Windows), por cima dela até a próxima mudança do arquivo. O que o arquivo deixa de dizer volta ao que era sem ele, a
+  não ser que a paleta tenha mudado depois: o app guarda o que veio do arquivo em `lua.json`, na pasta dele. Um tema
+  ou uma fonte que a máquina não tem é dito e não muda nada. O tamanho é o da fonte do terminal (no Mac, o mesmo
+  número que o zoom muda; no Windows, a base que o zoom multiplica). Os atalhos entram entre os do app e os do
+  `atalhos.json` (docs/atalhos.md).
+- O que está errado aparece no rodapé da barra lateral, numa linha amarela: o primeiro problema, com o arquivo e a
+  linha (`config.lua:3: …`; o que é de `keep.config` vem com o nome do arquivo na frente) e "(e mais N)". O que uma
+  função de `keep.ao` erra também, pelo que o `keep lua rodar` diz na saída de erro. O × tira a linha até aparecer
+  outro problema; nunca há janela modal. O Keep não tem barra de status por janela, e o rodapé some com a barra
+  lateral recolhida.
+- O app sobe `keep lua rodar --com-o-app` depois de trazer de volta os workspaces (a restauração), para que um layout
+  não faça o que ela traria, e só quando o arquivo tem layout ou `keep.ao`. Saiu com problema (o relógio, a trava),
+  sobe de novo depois de 1, 2, 5, 10, 30 e 60 s, e volta a 1 s depois de um minuto rodando; saiu com 0 (o arquivo
+  sumiu), sobe quando o arquivo voltar. `--com-o-app` faz o `rodar` sair quando a entrada padrão fecha: o app segura a
+  outra ponta, e o sistema a fecha quando o app sai, mesmo caindo. O que é só notícia (outro `rodar` com a trava, sem
+  keepd, o arquivo que sumiu) vai na saída padrão, que o app não mostra.
+- Um app de teste (KeepDev no Mac, `KEEP_STATE_DIR` no Windows) só lê um `config.lua` quando `KEEP_CONFIG` diz qual: o
+  da pessoa nunca roda no daemon de um teste nem disputa a trava do `rodar` dela.
+- Testes: `tools/lua-config-test.sh` (modelo do Mac, com sabotagens), `tools/lua-app-test.sh` (KeepDev de ponta a
+  ponta), `tools/atalhos-test.sh` (a camada dos atalhos no Mac), `src/luaConfig.test.ts` e `src-tauri/src/lua.rs`
+  (Windows, com um núcleo falso) e `crates/keep/tests/lua.rs` (`--com-o-app` e os módulos).

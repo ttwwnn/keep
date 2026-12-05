@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use super::eventos::{self, Evento, Retrato};
-use super::{Api, Carga, PROBLEMA, RELOGIO, USO, layout, valor};
+use super::{Api, Carga, Lidos, Marca, PROBLEMA, RELOGIO, USO, layout, marca_de, valor};
 
 /// How often the tabs and the file are looked at.
 const VOLTA: Duration = Duration::from_secs(1);
@@ -122,7 +122,8 @@ fn trava(arquivo: &Path) -> Result<File, String> {
     match f.try_lock() {
         Ok(()) => Ok(f),
         Err(std::fs::TryLockError::WouldBlock) => {
-            eprintln!("keep lua rodar: outro já roda para {}; este espera ele sair", arquivo.display());
+            // Not a problem of the file: said on the standard output, which an app does not show.
+            println!("keep lua rodar: outro já roda para {}; este espera ele sair", arquivo.display());
             f.lock().map_err(|e| format!("{}: {e}", caminho.display()))?;
             Ok(f)
         }
@@ -189,12 +190,6 @@ fn vigia_hosts() -> Arc<Mutex<Option<BTreeMap<String, bool>>>> {
 
 // ------------------------------------------------------------------------------------------------ the runner
 
-/// The file's size and when it changed: another one is a file saved again.
-fn marca_de(arquivo: &Path) -> Option<(u64, Option<SystemTime>)> {
-    let m = std::fs::metadata(arquivo).ok()?;
-    Some((m.len(), m.modified().ok()))
-}
-
 struct Executor {
     arquivo: PathBuf,
     /// The API as the runner calls it (`ls`, the layouts), and as the handlers do: the clock waits while it answers.
@@ -203,12 +198,15 @@ struct Executor {
     relogio: Arc<Relogio>,
     trava: File,
     carga: Option<Carga>,
-    marca: Option<(u64, Option<SystemTime>)>,
+    marca: Option<Marca>,
+    /// The modules the last run of the file asked for, each with its mark then.
+    modulos: Vec<(PathBuf, Option<Marca>)>,
     retrato: Option<Retrato>,
     feitos: Feitos,
     hosts: Option<BTreeMap<String, bool>>,
     sem_daemon: bool,
-    /// Where what goes wrong is said: the error output, one line each.
+    /// Where what goes wrong with the file is said: the error output, one line each, which the apps show. What is only
+    /// news (another runner holds the file, no daemon, the file gone) goes to the standard output.
     diz: Box<dyn Fn(&str)>,
 }
 
@@ -233,6 +231,7 @@ impl Executor {
             trava,
             carga: None,
             marca: None,
+            modulos: Vec::new(),
             retrato: None,
             feitos,
             hosts: None,
@@ -241,17 +240,19 @@ impl Executor {
         }
     }
 
-    /// Run the file again when it changed; a file that does not run keeps the handlers of the last one that did.
-    /// `false` when the file is gone.
+    /// Run the file again when it, or a module it asked for, changed; a file that does not run keeps the handlers of the
+    /// last one that did. `false` when the file is gone.
     fn le_arquivo(&mut self) -> bool {
         let Some(marca) = marca_de(&self.arquivo) else { return false };
-        if self.marca == Some(marca) {
+        if self.marca == Some(marca) && self.modulos.iter().all(|(m, antes)| marca_de(m) == *antes) {
             return true;
         }
         self.marca = Some(marca);
+        let lidos = Lidos::default();
         self.relogio.comeca("lendo o arquivo");
-        let lido = super::carrega_arquivo(&self.arquivo, Rc::clone(&self.api_lua));
+        let lido = super::carrega_arquivo(&self.arquivo, Rc::clone(&self.api_lua), &lidos);
         self.relogio.para();
+        self.modulos = lidos.borrow().clone();
         match lido {
             Ok(carga) => {
                 for p in &carga.registro.borrow().problemas {
@@ -270,8 +271,10 @@ impl Executor {
         let ls = match (self.api)("ls", &json!({})) {
             Ok((ls, _)) => ls,
             Err(e) => {
+                // Not a problem of the file, and the app that started this one sees the daemon itself: the
+                // standard output, once.
                 if !self.sem_daemon {
-                    (self.diz)(&e);
+                    println!("keep lua rodar: {e}");
                 }
                 self.sem_daemon = true;
                 self.retrato = None;
@@ -346,15 +349,43 @@ impl Executor {
     }
 }
 
-/// `keep lua rodar [ARQUIVO]`: runs until the file is gone (0) or it cannot hold its lock (1).
+/// `--com-o-app`: the process ends when its standard input does. The app that started it holds the other end, and the
+/// system closes it when the app is gone, even when it fell: a runner never outlives the app that looks after it, nor
+/// waits for the lock of one that did.
+fn ate_a_entrada_fechar() {
+    std::thread::spawn(|| {
+        let mut lixo = [0u8; 256];
+        let mut entrada = std::io::stdin().lock();
+        loop {
+            match entrada.read(&mut lixo) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        std::process::exit(0);
+    });
+}
+
+/// `keep lua rodar [ARQUIVO] [--com-o-app]`: runs until the file is gone (0), the app that started it is (0, with
+/// `--com-o-app`), or it cannot hold its lock (1).
 pub(super) fn cli(args: &[String]) -> i32 {
     let mut dado = None;
+    let mut com_o_app = false;
     for a in args {
+        if a == "--com-o-app" {
+            com_o_app = true;
+            continue;
+        }
         if a.starts_with('-') || dado.is_some() {
-            eprintln!("uso: keep lua rodar [ARQUIVO]");
+            eprintln!("uso: keep lua rodar [ARQUIVO] [--com-o-app]");
             return USO;
         }
         dado = Some(PathBuf::from(a));
+    }
+    if com_o_app {
+        ate_a_entrada_fechar();
     }
     let Some(arquivo) = dado.or_else(super::arquivo_padrao) else {
         eprintln!("keep: não sei onde fica a pasta pessoal (HOME)");
@@ -377,7 +408,7 @@ pub(super) fn cli(args: &[String]) -> i32 {
     let mut hosts = None;
     loop {
         if !executor.le_arquivo() {
-            eprintln!("keep lua rodar: {} saiu do lugar; até a próxima", arquivo.display());
+            println!("keep lua rodar: {} saiu do lugar; até a próxima", arquivo.display());
             return 0;
         }
         executor.abas();
@@ -578,6 +609,35 @@ mod tests {
         assert_eq!(falso.chamadas.borrow().len(), 2, "the last file that ran still answers");
         std::fs::remove_file(&arquivo).unwrap();
         assert!(!e.le_arquivo());
+    }
+
+    /// A module saved again runs the file again, and so does one made after the file asked for it.
+    #[test]
+    fn a_module_saved_or_made_runs_the_file_again() {
+        let (mut e, falso, ditos, arquivo) = executor(
+            "modulo",
+            "local m = require 'acoes' keep.ao('aba_nova', m.ao_abrir) keep.ao('aba_nova', require('depois'))",
+        );
+        let acoes = arquivo.with_file_name("acoes.lua");
+        let marca = |texto: &str| {
+            format!("return {{ ao_abrir = function(ev) keep.estado{{ workspace = ev.workspace, aba = ev.aba, texto = '{texto}' }} end }}")
+        };
+        escreve(&acoes, &marca("v1"));
+        e.le_arquivo();
+        assert!(ditos.borrow()[0].contains("depois.lua"), "the module not made yet is said: {:?}", ditos.borrow());
+        assert!(e.carga.is_none());
+        escreve(&arquivo.with_file_name("depois.lua"), "return function() end");
+        e.le_arquivo();
+        e.abas();
+        *falso.ls.borrow_mut() = ls(vec![aba("api", 1, 0, 0)]);
+        e.abas();
+        std::thread::sleep(Duration::from_millis(20));
+        escreve(&acoes, &marca("v2, salvo de novo"));
+        assert!(e.le_arquivo());
+        *falso.ls.borrow_mut() = ls(vec![aba("api", 1, 0, 0), aba("api", 2, 0, 0)]);
+        e.abas();
+        let textos: Vec<Value> = falso.chamadas.borrow().iter().map(|(_, v)| v["texto"].clone()).collect();
+        assert_eq!(textos, vec![json!("v1"), json!("v2, salvo de novo")], "{:?}", ditos.borrow());
     }
 
     #[test]

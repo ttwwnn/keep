@@ -200,10 +200,20 @@ struct Shortcuts: Equatable {
     /// What reading the file found wrong, in words: said in the palette.
     private(set) var problems: [String] = []
 
+    /// config.lua's keys (`keep.config.atalhos`, docs/lua.md), under the file's: what `reading` makes of them, so a key
+    /// config.lua gives one command is taken from the command it was the default of.
+    var lua: [Command: Chord?] = [:]
+
     init() {}
 
     func chord(for command: Command) -> Chord? {
         if let entry = chosen[command] { return entry }
+        // shortcut: a command whose default the file gave away loses config.lua's key too; tell the file's own
+        // choices from what it took away if that ever matters.
+        if let entry = lua[command] {
+            // A key the file gave another command is that one's.
+            return entry.flatMap { key in chosen.values.contains { $0 == key } ? nil : key }
+        }
         return Self.defaultChord(command)
     }
 

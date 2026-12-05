@@ -59,7 +59,9 @@ final class ShortcutsFile {
         seen = stamp()
         let before = (current, unreadable)
         do {
-            current = Shortcuts.reading(try object())
+            var next = Shortcuts.reading(try object())
+            next.lua = current.lua
+            current = next
             unreadable = nil
         } catch {
             unreadable = "atalhos.json was not read (\(error.localizedDescription)): the keys are the ones from before"
@@ -81,6 +83,16 @@ final class ShortcutsFile {
         if data.allSatisfy({ $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }) { return [:] }
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw NotAnObject() }
         return object
+    }
+
+    /// config.lua's keys (`LuaConfigWatcher`), "" for none: under the file's. What is wrong in them the core has said
+    /// already (`keep lua conferir`), in the footer.
+    func adoptLua(_ keys: [String: String]) {
+        let layer = Shortcuts.reading(keys).chosen
+        guard layer != current.lua else { return }
+        current.lua = layer
+        Trace.log("shortcuts", "config.lua: \(layer.count) key(s)")
+        onChange.forEach { $0() }
     }
 
     /// Give a command a key (nil: none, its own default: back to it), taking it from the command that had it, and

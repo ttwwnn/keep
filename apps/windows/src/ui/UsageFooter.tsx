@@ -59,6 +59,7 @@ import {
   dismissNotice,
 } from "../iaStore";
 import { busyMark } from "../claude";
+import { dismissLua, luaLine } from "../luaStore";
 import { openSignInMenu } from "./AccountMenu";
 import * as icon from "./icons";
 
@@ -600,6 +601,14 @@ export function UsageFooter() {
           text={accountWarning.value}
           label={`Troca de conta sem pedido: ${accountWarning.value}`}
           onDismiss={dismissAccountWarning}
+        />
+      )}
+      {luaLine.value && (
+        <Dismissable
+          name="config"
+          text={luaLine.value}
+          label={`Problema no config.lua: ${luaLine.value}`}
+          onDismiss={dismissLua}
         />
       )}
       <div class={`usage-lines ${folded ? "folded" : ""}`}>

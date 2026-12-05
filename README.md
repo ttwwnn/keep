@@ -338,7 +338,9 @@ ia automacao keep desligar` a tira, e ela não volta até `keep ia automacao kee
 
 Um `config.lua` em `~/.config/keep/` (no Windows, `%APPDATA%\keep\`) diz o tema, a fonte e os atalhos (os comandos e as
 teclas de [`docs/atalhos.md`](docs/atalhos.md)), os workspaces prontos ao subir e o que fazer quando algo acontece nas
-abas. O desenho, a segurança e a próxima fatia (os apps aplicando o arquivo) estão em [`docs/lua.md`](docs/lua.md).
+abas. Os dois apps leem o arquivo ao subir e a cada vez que ele muda, aplicam tema, fonte e atalhos, dizem o que
+está errado numa linha do rodapé da barra lateral e mantêm o `keep lua rodar` rodando. O desenho e a segurança estão
+em [`docs/lua.md`](docs/lua.md).
 
 ```lua
 keep.config.tema = "Catppuccin Mocha"                -- ou { escuro = "…", claro = "…" }
@@ -361,7 +363,8 @@ end)
 processos; `require` só da mesma pasta; limites de memória, instruções e tempo) e diz o que há de errado e o que os
 apps vão tomar dele. O arquivo só é lido se for do usuário e ninguém mais puder gravá-lo. `keep lua rodar [ARQUIVO]`
 faz os layouts e chama as funções de `keep.ao`, que mexem nas abas pelos métodos da `keep api` (`keep.rodar{…}`,
-`keep.estado{…}`, `keep.chamar(método, {…})`); roda até o arquivo sumir, e lê de novo o que for salvo.
+`keep.estado{…}`, `keep.chamar(método, {…})`); roda até o arquivo sumir, e lê de novo o que for salvo nele ou num
+módulo. Com `--com-o-app`, como os apps o sobem, sai quando a entrada padrão fecha.
 
 ## Compilar o app do Windows
 

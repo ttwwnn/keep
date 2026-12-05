@@ -108,6 +108,10 @@ sabotage $S "a command's own key is written to the file" \
     'object[command.id] = chord == defaultChord(command) ? nil : (chord?.text ?? "")|||object[command.id] = chord?.text ?? ""' || ok=1
 sabotage $S "a key it may not have is written" \
     'if let chord, refusal(of: chord, for: command) != nil { return object }|||_ = 0' || ok=1
+sabotage $S "config.lua's key beats the file's on another command" \
+    'return entry.flatMap { key in chosen.values.contains { $0 == key } ? nil : key }|||return entry' || ok=1
+sabotage $S "config.lua's keys are left out" \
+    'if let entry = lua[command] {|||if let entry = lua[command], false {' || ok=1
 sabotage $S "Back has another key" \
     '.focusBack: "alt+cmd+[",|||.focusBack: "ctrl+cmd+[",' || ok=1
 sabotage $H "a visit does not cut what lay ahead" \

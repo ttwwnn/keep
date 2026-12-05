@@ -15,6 +15,7 @@ mod fonts;
 mod glass;
 mod ia;
 mod links;
+mod lua;
 mod memory;
 mod names;
 mod quick;
@@ -322,6 +323,43 @@ fn choose_shell(command: String) -> Answer<()> {
 #[tauri::command]
 async fn installed_fonts() -> Answer<Vec<Vec<String>>> {
     tauri::async_runtime::spawn_blocking(fonts::installed_families).await.map_err(|e| e.to_string())
+}
+
+/// How the windows hear of config.lua (lua.rs): every one of them, each change.
+fn lua_avisa(app: &AppHandle) -> lua::Avisa {
+    let app = app.clone();
+    Arc::new(move |estado| {
+        use tauri::Emitter;
+        let _ = app.emit(lua::EVENT, estado);
+    })
+}
+
+/// Start reading config.lua, and its runner: asked by the window that leads once the tabs of a restart are back.
+#[tauri::command]
+fn lua_comecar(app: AppHandle, lua: State<Arc<lua::Lua>>) {
+    if !lua::roda() {
+        return;
+    }
+    let resources = resources(&app);
+    let nucleo: lua::Nucleo = Arc::new(move || ia::core_command(resources.as_deref(), &daemon::address()));
+    lua::comecar(Arc::clone(&lua), nucleo, lua_avisa(&app));
+}
+
+#[tauri::command]
+fn lua_estado(lua: State<Arc<lua::Lua>>) -> lua::Estado {
+    lua.estado()
+}
+
+/// The footer's ×: the line away, in every window, until something else is wrong.
+#[tauri::command]
+fn lua_dispensar(app: AppHandle, lua: State<Arc<lua::Lua>>, linha: String) {
+    lua.dispensar(&lua_avisa(&app), linha);
+}
+
+/// What of the terminal's look is the file's now, kept for the next reading.
+#[tauri::command]
+fn lua_aplicado(lua: State<Arc<lua::Lua>>, look: lua::Look) {
+    lua.guardar_aplicado(look);
 }
 
 /// Whether the core is here to ask about AI accounts and worktrees.
@@ -739,6 +777,7 @@ pub fn run() {
         .manage(quick::Quick::default())
         .manage(glass::Glass::default())
         .manage(chat_files::Readers::default())
+        .manage(Arc::new(lua::Lua::default()))
         .setup(|app| {
             // Awake for the whole run, on this (the main) thread: no idle sleep with the screen locked (docs/restauro.md).
             #[cfg(windows)]
@@ -797,6 +836,10 @@ pub fn run() {
             shells,
             choose_shell,
             installed_fonts,
+            lua_comecar,
+            lua_estado,
+            lua_dispensar,
+            lua_aplicado,
             ia_info,
             memory_now,
             memory_monitor,
