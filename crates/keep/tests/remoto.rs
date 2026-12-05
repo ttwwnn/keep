@@ -70,6 +70,11 @@ impl Lado {
             }
         };
         std::fs::create_dir_all(dir.join("home")).unwrap();
+        std::fs::create_dir_all(dir.join("tmp")).unwrap();
+        // What opens things here (`keep abrir`): it notes what it was given.
+        let abre = dir.join("abre");
+        std::fs::write(&abre, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$KEEP_TESTE_ABERTOS\"\n").unwrap();
+        std::fs::set_permissions(&abre, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         Lado { local: dir.join("local.sock"), dir, ssh, host, remoto, log }
     }
 
@@ -85,7 +90,22 @@ impl Lado {
             ("XDG_CONFIG_HOME", self.dir.join("config").into()),
             ("KEEPD_BIN", keepd_bin().into()),
             ("SHELL", "/bin/sh".into()),
+            ("KEEP_ABRIR", self.dir.join("abre").into()),
+            ("KEEP_TESTE_ABERTOS", self.dir.join("abertos").into()),
+            ("TMPDIR", self.dir.join("tmp").into()),
         ]
+    }
+
+    /// The lines of the ssh log that say `palavra`: how many, and the pid of the last.
+    fn ultima(&self, palavra: &str) -> Option<(usize, i32)> {
+        let log = std::fs::read_to_string(&self.log).ok()?;
+        let linhas: Vec<&str> = log.lines().filter(|l| l.contains(palavra)).collect();
+        let pid = linhas.last()?.split_whitespace().next()?.parse().ok()?;
+        Some((linhas.len(), pid))
+    }
+
+    fn abertos(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.join("abertos")).unwrap_or_default().lines().map(str::to_string).collect()
     }
 
     fn env(&self, cmd: &mut Command) {
@@ -365,6 +385,153 @@ fn a_conexao_que_cai_e_refeita_e_o_host_tem_nome() {
 
     assert!(lado.keep(&["host", "rm", "teste"]).status.success());
     assert_eq!(lado.keep(&["host", "rm", "teste"]).status.code(), Some(3));
+}
+
+/// Files go there and come back whole; a file there is replaced, a folder there is not; a copy this side could not
+/// read whole leaves nothing there, not even what it was unpacked in.
+#[test]
+fn a_copia_vai_e_volta_inteira() {
+    let lado = Lado::novo("copia");
+    let (aqui, la) = (lado.dir.join("aqui"), lado.dir.join("la"));
+    std::fs::create_dir_all(aqui.join("origem/sub")).unwrap();
+    std::fs::create_dir_all(&la).unwrap();
+    std::fs::write(aqui.join("origem/sub/a.txt"), "um").unwrap();
+    std::fs::write(aqui.join("b.txt"), "bê").unwrap();
+    let host = &lado.host;
+    let ali = |caminho: &std::path::Path| format!("{host}:{}", caminho.display());
+    let cp = |args: &[&str]| lado.keep(&[&["cp"], args].concat());
+    let b = aqui.join("b.txt").display().to_string();
+    let origem = aqui.join("origem").display().to_string();
+    assert!(cp(&[&b, &ali(&la)]).status.success());
+    assert_eq!(std::fs::read_to_string(la.join("b.txt")).unwrap(), "bê");
+    assert_eq!(cp(&[&origem, &ali(&la)]).status.code(), Some(2), "a folder without -r");
+    assert!(cp(&["-r", &origem, &ali(&la)]).status.success());
+    assert_eq!(std::fs::read_to_string(la.join("origem/sub/a.txt")).unwrap(), "um");
+    let de_novo = cp(&["-r", &origem, &ali(&la)]);
+    assert_eq!(de_novo.status.code(), Some(1), "a folder there is not replaced: {de_novo:?}");
+    assert_eq!(std::fs::read_to_string(la.join("origem/sub/a.txt")).unwrap(), "um");
+    std::fs::write(aqui.join("b.txt"), "novo").unwrap();
+    assert!(cp(&[&b, &ali(&la.join("b.txt"))]).status.success());
+    assert_eq!(std::fs::read_to_string(la.join("b.txt")).unwrap(), "novo");
+
+    // And back.
+    let volta = lado.dir.join("volta");
+    assert!(cp(&["-r", &ali(&la.join("origem")), &volta.display().to_string()]).status.success());
+    assert_eq!(std::fs::read_to_string(volta.join("sub/a.txt")).unwrap(), "um");
+    assert!(cp(&[&ali(&la.join("b.txt")), &volta.display().to_string()]).status.success());
+    assert_eq!(std::fs::read_to_string(volta.join("b.txt")).unwrap(), "novo");
+    assert_eq!(cp(&[&ali(&la.join("nada")), &volta.display().to_string()]).status.code(), Some(1));
+
+    // A file this side cannot read: the copy is not whole, and nothing is put there.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(aqui.join("ruim")).unwrap();
+    std::fs::write(aqui.join("ruim/ok.txt"), "ok").unwrap();
+    std::fs::write(aqui.join("ruim/fechado.txt"), "x").unwrap();
+    std::fs::set_permissions(aqui.join("ruim/fechado.txt"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    let ruim = cp(&["-r", &aqui.join("ruim").display().to_string(), &ali(&la)]);
+    std::fs::set_permissions(aqui.join("ruim/fechado.txt"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(ruim.status.code(), Some(1), "{ruim:?}");
+    let mut ficou: Vec<String> = std::fs::read_dir(&la).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into()).collect();
+    ficou.sort();
+    assert_eq!(ficou, vec!["b.txt", "origem"], "nothing of the copy that failed, nothing beside");
+}
+
+/// What a program in a tab there asks to open is opened here: a URL, with the localhost port of its OAuth return
+/// forwarded first; a file, copied over first and marked as downloaded.
+#[test]
+fn o_que_a_aba_de_la_abre_abre_aqui() {
+    let lado = Lado::novo("abre");
+    let host = lado.host.clone();
+    let porta = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (mut tela, mut cliente) = lado.pty(&[&format!("{host}:abre")]);
+    assert!(tela.espera(30, |t| t.contains('$') || t.contains('#')), "no prompt there: {:?}", tela.texto());
+    let url = format!("https://exemplo.invalid/entrar?redirect_uri=http%3A%2F%2Flocalhost%3A{porta}%2Fcb");
+    tela.manda(format!("{} abrir '{url}'\r", keep_bin().display()).as_bytes());
+    let fim = Instant::now() + Duration::from_secs(20);
+    while !lado.abertos().contains(&url) && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(lado.abertos(), vec![url.clone()], "{:?}", tela.texto());
+    let pedido = format!("-O forward -L {porta}:localhost:{porta}");
+    assert!(std::fs::read_to_string(&lado.log).unwrap().contains(&pedido), "the port was not forwarded first");
+
+    let la = lado.dir.join("la-remoto.txt");
+    tela.manda(format!("printf conteudo > {}; {} abrir {}\r", la.display(), keep_bin().display(), la.display()).as_bytes());
+    let fim = Instant::now() + Duration::from_secs(20);
+    while lado.abertos().len() < 2 && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let copia = lado.abertos().get(1).cloned().unwrap_or_default();
+    assert!(copia.starts_with(&lado.dir.join("tmp/keep-abrir").display().to_string()), "not copied over: {copia:?}");
+    assert_eq!(std::fs::read_to_string(&copia).unwrap(), "conteudo");
+    #[cfg(target_os = "macos")]
+    {
+        let marcado = Command::new("xattr").args(["-p", "com.apple.quarantine", &copia]).output().unwrap();
+        assert!(marcado.status.success(), "not marked as downloaded");
+    }
+    tela.manda(b"\x1c");
+    assert!(tela.espera(10, |t| t.contains("detached from")), "{:?}", tela.texto());
+    assert!(sai(&mut cliente));
+}
+
+/// A forward kept up: it answers, the connection under it drops, and it answers again. Through a real sshd only:
+/// the ssh of the test forwards nothing.
+#[test]
+fn o_encaminhamento_volta_depois_de_cair() {
+    if std::env::var_os("KEEP_TESTE_SSH").is_none() {
+        return;
+    }
+    use std::io::{Read as _, Write as _};
+    let lado = Lado::novo("encaminha");
+    // A service "there": it answers what it is sent in capitals.
+    let servico = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let la = servico.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut c in servico.incoming().flatten() {
+            let mut b = [0u8; 16];
+            if let Ok(n) = c.read(&mut b) {
+                let _ = c.write_all(&b[..n].to_ascii_uppercase());
+            }
+        }
+    });
+    let aqui = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut cmd = Command::new(keep_bin());
+    cmd.args(["encaminhar", "-L", &format!("{aqui}:127.0.0.1:{la}"), &lado.host]);
+    lado.env(&mut cmd);
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let _grupo = Grupo(cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+    let responde = || {
+        std::net::TcpStream::connect(("127.0.0.1", aqui))
+            .and_then(|mut s| {
+                s.set_read_timeout(Some(Duration::from_secs(2)))?;
+                s.write_all(b"oi")?;
+                let mut b = [0u8; 2];
+                s.read_exact(&mut b)?;
+                Ok(&b == b"OI")
+            })
+            .unwrap_or(false)
+    };
+    let espera = |segundos: u64, cond: &dyn Fn() -> bool| {
+        let fim = Instant::now() + Duration::from_secs(segundos);
+        while !cond() && Instant::now() < fim {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        cond()
+    };
+    assert!(espera(30, &responde), "the forward never answered");
+    let (vezes, pid) = lado.ultima(" -N ").expect("the forward's ssh in the log");
+    assert!(Command::new("kill").args(["-9", &pid.to_string()]).status().unwrap().success());
+    assert!(espera(60, &|| lado.ultima(" -N ").is_some_and(|(n, _)| n > vezes) && responde()), "it did not come back");
+}
+
+/// A process group of the test's, interrupted as Ctrl+C would, when the test ends.
+struct Grupo(std::process::Child);
+
+impl Drop for Grupo {
+    fn drop(&mut self) {
+        let _ = Command::new("kill").args(["-INT", &format!("-{}", self.0.id())]).status();
+        let _ = self.0.wait();
+    }
 }
 
 #[test]

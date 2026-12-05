@@ -854,3 +854,13 @@ Windows sem um Windows: vitest, `tsc` e `cargo check` do app no Mac.
   quebra); com saída chegando enquanto o modo está ligado, o desenho pode deslizar em relação ao texto (o texto copiado
   é o das linhas lidas ao entrar); o keepd de antes da 0.3.124 não guarda painéis flutuantes, e o app avisa que o
   flutuante só vale depois de o computador reiniciar.
+
+## Keep em servidores remotos, fatia 3 (0.3.125)
+
+`keep cp`, `keep encaminhar` e `keep abrir` (`docs/remoto.md`). Feitos no cliente do macOS e do Linux; o app do Mac
+abre o que `keep abrir` pede numa aba local, porque as superfícies dele anexam pelo mesmo cliente.
+
+- [ ] `keep cp`, `keep encaminhar` e `keep abrir` no cliente do Windows: dependem do túnel e da conexão compartilhada
+  da fatia 1, que ficaram de fora lá.
+- [ ] O app do Windows abrir o que uma aba pede (a marca `OSC 7502`): o app lê a saída das abas pelo próprio núcleo
+  (`daemon.rs`), não pelo cliente `keep`; não feito por não haver um Windows para testar o navegador e o Explorer.

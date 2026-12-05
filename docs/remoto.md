@@ -80,6 +80,9 @@ keep srv:                               # escolhe entre os workspaces de srv
 keep ls --host srv [--json]             # a lista de srv, como o keep ls diz lá
 keep ver --host srv projeto 1           # ver, enviar e esperar rodam lá (README, controle)
 keep host [ls] [--json] | keep host rm srv
+keep cp [-r] relatorio.pdf srv:docs/    # para lá ou de lá (srv:docs/a.txt .), inteiro ou nada
+keep encaminhar -L 8080:localhost:3000 srv   # -L e -R do ssh, refeitos depois de uma queda
+keep abrir https://… | keep abrir a.pdf      # numa aba de lá: abre no Mac que olha a aba
 ```
 
 - `srv` é um host nomeado ou um destino do `ssh`: `usuario@host` ou um `Host` do `~/.ssh/config` (porta, chave,
@@ -87,6 +90,36 @@ keep host [ls] [--json] | keep host rm srv
   deste computador. O nome dado com `keep host add` vale antes de um `Host` do `~/.ssh/config` com o mesmo nome.
 - Com `--host`, `ls`, `ver`, `enviar` e `esperar` rodam lá e saem com os códigos de lá, ou com 5 quando o `ssh` não
   chega ou não acha um `keep` lá (com `--json`, `erro` é `sem-conexao` ou `sem-keep`).
+
+### Copiar (`keep cp`)
+
+- Um lado é `host:caminho` (caminho relativo à pasta pessoal de lá; `~/` também vale), o outro é deste computador; um
+  nome daqui com `:` vai como `./nome`. `-r` para pastas.
+- O que chega é desempacotado numa pasta ao lado do destino (`.keep-cp.*`, no mesmo disco) e renomeado para o lugar
+  só quando os dois lados dizem que a cópia foi inteira: nunca aparece cópia pela metade. Um arquivo que já existe
+  lá é trocado de uma vez; uma pasta que já existe não é trocada (a cópia é recusada), para nada do que está nela se
+  perder.
+- O fluxo é o `tar` de cada lado (`--no-xattrs` onde o tar o aceita, sem os `._` do macOS); o `tar` que desempacota
+  aqui recusa `..` e caminhos absolutos, como sempre recusa.
+
+### Encaminhar (`keep encaminhar`)
+
+- `keep encaminhar -L [ender:]porta:host:porta [-R …]… srv` é o `ssh -N -L/-R` mantido de pé: uma conexão só dele
+  (fora da compartilhada, para viver o tempo dele), refeita de 1 s a 10 s depois de cada queda, até o Ctrl+C.
+
+### Abrir (`keep abrir`)
+
+- Numa aba do Keep, `keep abrir URL|ARQUIVO` escreve no terminal da aba a marca `ESC ] 7502 ; open=<base64> ST`, que
+  o keepd passa adiante; o cliente anexado à aba abre do lado de cá (o Mac, num `keep srv:projeto`). Fora de uma
+  aba, abre ali mesmo. `BROWSER="keep abrir"` manda o navegador dos programas de lá pelo mesmo caminho.
+- Só se abre `http` e `https` e arquivos. Antes de abrir uma URL de uma aba de outro computador, as portas de
+  `localhost` que ela nomeia, nela ou no `redirect_uri` decodificado, são encaminhadas para lá pela conexão
+  compartilhada (`ssh -O forward`): o retorno de um login OAuth no navegador do Mac chega ao programa que o espera
+  no servidor.
+- Um arquivo de lá é copiado para `$TMPDIR/keep-abrir` e marcado como baixado (`com.apple.quarantine`), então o
+  macOS o trata como algo que veio de fora: um app ou script passa pelas perguntas do Gatekeeper.
+- Abre só o cliente cuja superfície está à vista (uma janela mantém um cliente para cada aba que já mostrou). Os
+  apps do Mac anexam pelo mesmo cliente, então o `keep abrir` numa aba local abre no Mac também.
 
 ### Instalar no servidor (sem root)
 
@@ -110,10 +143,10 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
 2. **Reconexão e hosts nomeados** (0.3.123): o anexo que se refaz sozinho depois de uma queda, com a tela restaurada
    pelo repintar do keepd; `keep host add|rm|ls`; `keep host instalar` (binários pelo sistema e processador,
    terminfo); `ver`, `enviar` e `esperar` com `--host`.
-3. **`keep cp [-r]`, `keep encaminhar -L/-R` e `keep abrir`:** cópia como fluxo tar atômico (grava ao lado e
-   renomeia); encaminhamento pela conexão compartilhada (`ssh -O forward`), refeito depois de uma queda; `keep abrir
-   URL|ARQUIVO` rodado no servidor (ou `BROWSER="keep abrir"`) abre no Mac por uma sequência na saída da aba que o
-   cliente anexado intercepta, com o `localhost` dos retornos de OAuth encaminhado antes de abrir.
+3. **`keep cp [-r]`, `keep encaminhar -L/-R` e `keep abrir`** (0.3.125): cópia como fluxo tar que aparece inteira ou
+   não aparece; encaminhamento por uma conexão própria, refeita depois de cada queda; `keep abrir URL|ARQUIVO` rodado
+   numa aba (ou `BROWSER="keep abrir"`) abre onde a aba está à vista, com o `localhost` dos retornos de OAuth
+   encaminhado antes.
 4. **Os apps:** o seletor (⌘P) e a barra lateral listam os hosts com um selo, e o estado da conexão aparece na aba.
 
 ## Fora destas fatias

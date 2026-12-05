@@ -616,6 +616,445 @@ fn mesmo_sistema(uname: &str) -> bool {
     sistema == std::env::consts::OS && processador == std::env::consts::ARCH
 }
 
+// ------------------------------------------------------------------------------------------------ keep cp
+
+/// Run by the shell on the receiving side of `keep cp`, with the destination as given and the name of what arrives:
+/// a folder beside the destination (the same disk, so the rename into place is one step), the tar stream unpacked
+/// into it, and its path and the destination's written back. A folder already at the destination stops it (3)
+/// before anything moves.
+const RECEBE: &str = r#"d=$1; n=$2
+case $d in "" | "~") d=$HOME ;; "~/"*) d=$HOME/${d#??} ;; esac
+if [ -d "$d" ]; then a=$d/$n; else a=$d; fi
+if [ -d "$a" ] && [ ! -L "$a" ]; then echo "keep cp: $a já existe e é uma pasta; nada foi trocado" >&2; exit 3; fi
+t=$(mktemp -d "$(dirname "$a")/.keep-cp.XXXXXX") || exit 1
+if tar -xf - -C "$t"; then printf "%s\n%s\n" "$t" "$a"; else rm -rf "$t"; exit 1; fi"#;
+
+/// Put what `RECEBE` unpacked into place, once the sending side said it sent all of it; the folder goes either way.
+const CONFIRMA: &str = r#"t=$1; n=$2; a=$3
+case $t in */.keep-cp.??????) ;; *) exit 1 ;; esac
+if [ -d "$a" ] && [ ! -L "$a" ]; then echo "keep cp: $a já existe e é uma pasta; nada foi trocado" >&2; rm -rf "$t"; exit 3; fi
+mv -f "$t/$n" "$a"; s=$?; rm -rf "$t"; exit $s"#;
+
+/// Throw away what `RECEBE` unpacked, when the sending side could not send all of it.
+const DESCARTA: &str = r#"case $1 in */.keep-cp.??????) rm -rf "$1" ;; esac"#;
+
+/// Run by the shell on the sending side of a copy from there: the tar stream of a path, a folder only with `r`.
+const ENVIA: &str = r#"p=$1
+case $p in "~") p=$HOME ;; "~/"*) p=$HOME/${p#??} ;; esac
+if [ ! -e "$p" ] && [ ! -L "$p" ]; then echo "keep cp: não há $p" >&2; exit 3; fi
+if [ -d "$p" ] && [ ! -L "$p" ] && [ "$2" != r ]; then echo "keep cp: $p é uma pasta: use -r" >&2; exit 2; fi
+x=; tar --no-xattrs --version >/dev/null 2>&1 && x=--no-xattrs
+cd "$(dirname "$p")" && COPYFILE_DISABLE=1 exec tar $x -cf - "$(basename "$p")""#;
+
+/// `sh -c '<texto>' keep-cp <args>`: a script for the shell there, on one line (a csh will not take a quote across
+/// lines), its arguments quoted for it.
+fn script(texto: &str, args: &[&str]) -> String {
+    debug_assert!(!texto.contains('\''));
+    let mut linha = format!("sh -c '{}' keep-cp", texto.lines().collect::<Vec<_>>().join("; "));
+    for a in args {
+        linha.push(' ');
+        linha.push_str(&aspas(a));
+    }
+    linha
+}
+
+/// A side of a copy that is another computer's: `host:caminho`, with the `:` before any `/` (a name of this computer
+/// with a `:` in it goes as `./nome`).
+fn lado(arg: &str) -> Option<(&str, &str)> {
+    let (host, caminho) = arg.split_once(':')?;
+    destino_valido(host).then_some((host, caminho))
+}
+
+/// `keep cp [-r] ORIGEM... DESTINO` (docs/remoto.md): to or from another computer — one side `host:caminho` — as a
+/// tar stream through ssh. What arrives is unpacked in a folder beside the destination and renamed into place only
+/// when both ends say the copy went whole: nothing half-copied is ever seen there, and a file already there is
+/// replaced in one step. A folder already there is refused, so that nothing in it is lost. Exit codes: 0 done;
+/// 1 failed; 2 a bad argument; 5 ssh did not get there.
+pub fn cp(args: &[String]) -> i32 {
+    let opcao = |a: &str| matches!(a, "-r" | "-R" | "--recursivo");
+    let recursivo = args.iter().any(|a| opcao(a));
+    let pos: Vec<&str> = args.iter().map(String::as_str).filter(|a| !opcao(a)).collect();
+    let uso = || {
+        eprintln!("uso: keep cp [-r] ORIGEM... DESTINO (um dos lados é host:caminho; um nome daqui com : vai como ./nome)");
+        2
+    };
+    let Some((destino, origens)) = pos.split_last().filter(|(_, o)| !o.is_empty()) else { return uso() };
+    if pos.iter().any(|a| a.starts_with('-') || a.contains('\n')) {
+        return uso();
+    }
+    match lado(destino) {
+        Some((host, la)) if origens.iter().all(|o| lado(o).is_none()) => envia(host, la, origens, recursivo),
+        None => {
+            let lados: Vec<(&str, &str)> = origens.iter().filter_map(|o| lado(o)).collect();
+            let um_host = lados.iter().all(|(h, c)| *h == lados[0].0 && !c.is_empty());
+            if lados.len() != origens.len() || !um_host {
+                return uso();
+            }
+            let caminhos: Vec<&str> = lados.iter().map(|(_, c)| *c).collect();
+            traz(lados[0].0, &caminhos, destino, recursivo)
+        }
+        Some(_) => uso(),
+    }
+}
+
+/// `keep cp` of this computer's `origens` to `la` on `host`.
+fn envia(host: &str, la: &str, origens: &[&str], recursivo: bool) -> i32 {
+    let destino = destino(host);
+    for origem in origens {
+        let caminho = Path::new(origem.trim_end_matches('/'));
+        let Ok(meta) = std::fs::symlink_metadata(caminho) else {
+            eprintln!("keep: não há {origem}");
+            return 1;
+        };
+        if meta.is_dir() && !recursivo {
+            eprintln!("keep: {origem} é uma pasta: use -r");
+            return 2;
+        }
+        let Some(nome) = caminho.file_name().and_then(|n| n.to_str()) else {
+            eprintln!("keep: {origem} não tem nome que se copie");
+            return 2;
+        };
+        let pai = caminho.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let mut tar = Command::new("tar");
+        tar.env("COPYFILE_DISABLE", "1");
+        if cfg!(target_os = "macos") {
+            tar.arg("--no-xattrs");
+        }
+        tar.arg("-cf").arg("-").arg("-C").arg(pai).arg(nome).stdout(Stdio::piped());
+        let Ok(mut tar) = tar.spawn() else {
+            eprintln!("keep: não consegui rodar o tar");
+            return 1;
+        };
+        let Some(fluxo) = tar.stdout.take() else { return 1 };
+        let recebido =
+            ssh_linha(&destino, &script(RECEBE, &[la, nome]), true).stdin(fluxo).stdout(Stdio::piped()).output();
+        let inteiro = tar.wait().is_ok_and(|s| s.success());
+        let recebido = match recebido {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("keep: não consegui rodar o ssh ({e})");
+                return 1;
+            }
+        };
+        match recebido.status.code() {
+            Some(0) => {}
+            Some(255) => {
+                eprintln!("keep: o ssh não chegou a {host}");
+                return SEM_CONEXAO;
+            }
+            // The shell there said why.
+            _ => return 1,
+        }
+        let texto = String::from_utf8_lossy(&recebido.stdout);
+        let mut linhas = texto.lines();
+        let (Some(temp), Some(alvo)) = (linhas.next(), linhas.next()) else { return 1 };
+        let fim = if inteiro { script(CONFIRMA, &[temp, nome, alvo]) } else { script(DESCARTA, &[temp]) };
+        let posto = ssh_linha(&destino, &fim, true).stdin(Stdio::null()).status().is_ok_and(|s| s.success());
+        if !inteiro {
+            eprintln!("keep: o tar daqui não leu {origem} inteiro; nada foi posto em {host}");
+            return 1;
+        }
+        if !posto {
+            return 1;
+        }
+        println!("{origem} → {host}:{alvo}");
+    }
+    0
+}
+
+/// `keep cp` of `caminhos` of `host` to `aqui`, on this computer.
+fn traz(host: &str, caminhos: &[&str], aqui: &str, recursivo: bool) -> i32 {
+    let destino = destino(host);
+    let aqui = Path::new(aqui);
+    if caminhos.len() > 1 && !aqui.is_dir() {
+        eprintln!("keep: com mais de uma origem, o destino é uma pasta que já existe");
+        return 2;
+    }
+    for caminho in caminhos {
+        match traz_um(&destino, caminho, aqui, recursivo) {
+            Ok(alvo) => println!("{host}:{caminho} → {}", alvo.display()),
+            Err(codigo) => {
+                if codigo == SEM_CONEXAO {
+                    eprintln!("keep: o ssh não chegou a {host}");
+                }
+                return codigo;
+            }
+        }
+    }
+    0
+}
+
+/// One path of `destino` copied to `aqui` (into it, when it is a folder): unpacked in a folder beside it, renamed
+/// into place when both ends say the copy went whole. Where it was put, or the exit code.
+fn traz_um(destino: &str, caminho: &str, aqui: &Path, recursivo: bool) -> Result<PathBuf, i32> {
+    let dentro = aqui.is_dir();
+    let pai = if dentro { aqui } else { aqui.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")) };
+    static VEZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let vez = VEZ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = pai.join(format!(".keep-cp.{}.{vez}", std::process::id()));
+    if let Err(e) = std::fs::create_dir(&temp) {
+        eprintln!("keep: não consegui criar {} ({e})", temp.display());
+        return Err(1);
+    }
+    let feito = (|| {
+        let linha = script(ENVIA, &[caminho, if recursivo { "r" } else { "" }]);
+        let mut ssh = ssh_linha(destino, &linha, true).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(|_| 1)?;
+        let fluxo = ssh.stdout.take().ok_or(1)?;
+        let desempacotado =
+            Command::new("tar").arg("-xf").arg("-").arg("-C").arg(&temp).stdin(fluxo).status().is_ok_and(|s| s.success());
+        match ssh.wait().ok().and_then(|s| s.code()) {
+            Some(0) if desempacotado => {}
+            Some(255) => return Err(SEM_CONEXAO),
+            Some(2) => return Err(2),
+            _ => return Err(1),
+        }
+        // What came is one thing, by the name that computer gives it.
+        let mut itens = std::fs::read_dir(&temp).map_err(|_| 1)?.filter_map(Result::ok);
+        let (Some(item), None) = (itens.next(), itens.next()) else { return Err(1) };
+        let alvo = if dentro { aqui.join(item.file_name()) } else { aqui.to_path_buf() };
+        if std::fs::symlink_metadata(&alvo).is_ok_and(|m| m.is_dir()) {
+            eprintln!("keep: {} já existe e é uma pasta; nada foi trocado", alvo.display());
+            return Err(1);
+        }
+        std::fs::rename(item.path(), &alvo).map_err(|e| {
+            eprintln!("keep: não consegui pôr {} ({e})", alvo.display());
+            1
+        })?;
+        Ok(alvo)
+    })();
+    let _ = std::fs::remove_dir_all(&temp);
+    feito
+}
+
+// ------------------------------------------------------------------------------------------------ keep encaminhar
+
+/// `keep encaminhar [-L|-R ESPEC]... <host>` (docs/remoto.md): the forwards of `ssh -L` and `ssh -R`, kept up — a
+/// connection of their own (`ssh -N`), made again when it drops (1 s to 10 s between tries), until Ctrl+C.
+pub fn encaminhar(args: &[String]) -> i32 {
+    let uso = || {
+        eprintln!("uso: keep encaminhar -L [ender:]porta:host:porta [-R …]… <host>");
+        2
+    };
+    let (mut pedidos, mut host) = (Vec::new(), None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-L" | "-R" => match it.next() {
+                Some(espec) if espec_valida(espec) => pedidos.push((a.clone(), espec.clone())),
+                _ => return uso(),
+            },
+            h if host.is_none() && destino_valido(h) => host = Some(h.to_string()),
+            _ => return uso(),
+        }
+    }
+    let Some(host) = host.filter(|_| !pedidos.is_empty()) else { return uso() };
+    let destino = destino(&host);
+    let ditos: Vec<String> = pedidos.iter().map(|(o, e)| format!("{o} {e}")).collect();
+    let mut espera = Duration::from_secs(1);
+    loop {
+        eprintln!("keep: encaminhando {} por {host} (Ctrl+C encerra)", ditos.join(", "));
+        let inicio = std::time::Instant::now();
+        let mut ssh = Command::new(std::env::var_os("KEEP_SSH").unwrap_or_else(|| "ssh".into()));
+        // A connection of its own, outside the shared one: it lives as long as this and no longer.
+        ssh.args(["-N", "-T", "-a", "-x", "-o", "ExitOnForwardFailure=yes", "-o", "RemoteCommand=none"]);
+        ssh.args(["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "ConnectTimeout=20"]);
+        ssh.args(["-o", "ControlMaster=no", "-o", "ControlPath=none"]);
+        for (opcao, espec) in &pedidos {
+            ssh.arg(opcao).arg(espec);
+        }
+        let _ = ssh.arg("--").arg(&destino).stdin(Stdio::null()).status();
+        if inicio.elapsed() > Duration::from_secs(30) {
+            espera = Duration::from_secs(1);
+        }
+        eprintln!("keep: o encaminhamento por {host} caiu; refazendo em {} s", espera.as_secs());
+        std::thread::sleep(espera);
+        espera = (espera * 2).min(ESPERA_MAX);
+    }
+}
+
+/// What ssh takes after -L and -R (`[ender:]porta:host:porta`), and nothing it could read as an option.
+fn espec_valida(espec: &str) -> bool {
+    !espec.is_empty()
+        && !espec.starts_with('-')
+        && espec.chars().all(|c| c.is_ascii_alphanumeric() || ".:[]_-*".contains(c))
+}
+
+// ------------------------------------------------------------------------------------------------ keep abrir
+
+/// The longest target `keep abrir` sends: in base64 it must fit the mark (`mark::MARK_MAX`).
+const ALVO_MAX: usize = 3000;
+
+/// `keep abrir URL|ARQUIVO` (docs/remoto.md): in a tab of the Keep, a mark on the tab's terminal asks whoever is
+/// looking at the tab to open it — on the Mac of a `keep srv:ws`, with the localhost ports of the URL forwarded first
+/// (the return of an OAuth login), a file copied over first. Outside a tab of the Keep, it is opened here.
+/// `BROWSER="keep abrir"` sends a program's browser the same way. Only http and https, and files.
+pub fn abrir(args: &[String]) -> i32 {
+    let [alvo] = args else {
+        eprintln!("uso: keep abrir URL|ARQUIVO (só http e https, ou um arquivo)");
+        return 2;
+    };
+    let alvo = if e_url(alvo) {
+        alvo.clone()
+    } else if alvo.contains("://") {
+        eprintln!("keep: só se abrem endereços http e https, e arquivos");
+        return 2;
+    } else {
+        match std::fs::canonicalize(alvo) {
+            Ok(caminho) => caminho.display().to_string(),
+            Err(e) => {
+                eprintln!("keep: {alvo}: {e}");
+                return 1;
+            }
+        }
+    };
+    if alvo.chars().any(char::is_control) || alvo.len() > ALVO_MAX {
+        eprintln!("keep: o que abrir tem caracteres de controle, ou mais de {ALVO_MAX} bytes");
+        return 2;
+    }
+    if crate::controle::no_terminal(&keep_proto::mark::open_mark(&alvo)).is_some() {
+        return 0;
+    }
+    if abre_com_o_sistema(&alvo) { 0 } else { 1 }
+}
+
+fn e_url(alvo: &str) -> bool {
+    let minusculo = alvo.get(..8).unwrap_or(alvo).to_ascii_lowercase();
+    minusculo.starts_with("http://") || minusculo.starts_with("https://")
+}
+
+/// What a `keep abrir` in a tab asked, done on this computer (the client attached to the tab hands it over): a URL
+/// in the browser, the localhost ports in it forwarded first when the tab is on `destino`; a file as it is here, or
+/// copied over first from `destino` and marked as downloaded, so that the system checks it as it checks anything that
+/// came from elsewhere. Nothing else is opened: a program in a tab does not get to run things on this computer.
+pub fn abre_aqui(alvo: String, destino: Option<String>) {
+    if alvo.chars().any(char::is_control) || !(e_url(&alvo) || alvo.starts_with('/')) {
+        return;
+    }
+    std::thread::spawn(move || match (e_url(&alvo), destino) {
+        (true, Some(destino)) => {
+            for porta in portas_locais(&alvo) {
+                encaminha_porta(&destino, porta);
+            }
+            abre_com_o_sistema(&alvo);
+        }
+        (true, None) | (false, None) => {
+            abre_com_o_sistema(&alvo);
+        }
+        (false, Some(destino)) => {
+            let Some(pasta) = pasta_de_abrir() else { return };
+            if let Ok(copia) = traz_um(&destino, &alvo, &pasta, false) {
+                marca_baixado(&copia);
+                abre_com_o_sistema(&copia.display().to_string());
+            }
+        }
+    });
+}
+
+/// The localhost ports a URL names — in itself, or in its query once decoded (an OAuth `redirect_uri`): those a
+/// browser here will be sent back to, and that must reach the program waiting on that computer. Ports from 1024 up.
+fn portas_locais(url: &str) -> Vec<u16> {
+    let mut textos = vec![url.to_string()];
+    for _ in 0..2 {
+        let decodificado = percent_decode(textos.last().unwrap());
+        if textos.contains(&decodificado) {
+            break;
+        }
+        textos.push(decodificado);
+    }
+    let mut portas = Vec::new();
+    for texto in &textos {
+        for nome in ["localhost:", "127.0.0.1:", "[::1]:"] {
+            for (i, _) in texto.match_indices(nome) {
+                let digitos: String = texto[i + nome.len()..].chars().take_while(char::is_ascii_digit).collect();
+                if let Ok(porta) = digitos.parse::<u16>() {
+                    if porta >= 1024 && !portas.contains(&porta) {
+                        portas.push(porta);
+                    }
+                }
+            }
+        }
+    }
+    portas
+}
+
+fn percent_decode(texto: &str) -> String {
+    let bytes = texto.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (bytes[i], bytes.get(i + 1).and_then(|&b| hex(b)), bytes.get(i + 2).and_then(|&b| hex(b))) {
+            (b'%', Some(a), Some(b)) => {
+                out.push((a * 16 + b) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `localhost:porta` here forwarded to the same port there, over the shared connection to `destino` (`ssh -O
+/// forward`): it lasts as long as that connection.
+fn encaminha_porta(destino: &str, porta: u16) {
+    let Some(dir) = pasta_de_controle() else { return };
+    let _ = Command::new(std::env::var_os("KEEP_SSH").unwrap_or_else(|| "ssh".into()))
+        .arg("-o")
+        .arg(format!("ControlPath={}/%C", dir.display()))
+        .args(["-O", "forward", "-L", &format!("{porta}:localhost:{porta}"), "--", destino])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// A folder of the user's own for the files copied over to be opened: `$TMPDIR/keep-abrir` (0700).
+fn pasta_de_abrir() -> Option<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    let pasta = std::env::temp_dir().join("keep-abrir");
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&pasta);
+    let m = std::fs::symlink_metadata(&pasta).ok()?;
+    (m.is_dir() && m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o077 == 0).then_some(pasta)
+}
+
+/// Marked as a download (macOS: `com.apple.quarantine`), so that opening it goes through Gatekeeper's questions.
+fn marca_baixado(caminho: &Path) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let segundos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let valor = format!("0081;{segundos:x};Keep;");
+        let (Ok(nome), Ok(arquivo)) =
+            (std::ffi::CString::new("com.apple.quarantine"), std::ffi::CString::new(caminho.as_os_str().as_bytes()))
+        else {
+            return;
+        };
+        // SAFETY: both strings are NUL-terminated and live for the call; the value is the buffer it says it is.
+        unsafe {
+            libc::setxattr(arquivo.as_ptr(), nome.as_ptr(), valor.as_ptr().cast(), valor.len(), 0, 0);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = caminho;
+}
+
+/// The system's way of opening a URL or a file: `open` on macOS, `xdg-open` elsewhere; `KEEP_ABRIR` in their place
+/// when it names a program.
+fn abre_com_o_sistema(alvo: &str) -> bool {
+    let programa = std::env::var_os("KEEP_ABRIR")
+        .unwrap_or_else(|| if cfg!(target_os = "macos") { "open".into() } else { "xdg-open".into() });
+    Command::new(programa)
+        .arg(alvo)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -746,5 +1185,83 @@ mod testes {
         assert!(mesmo_sistema(&aqui), "{aqui}");
         assert!(!mesmo_sistema("FreeBSD amd64"));
         assert!(!mesmo_sistema(if cfg!(target_os = "macos") { "Linux aarch64" } else { "Darwin arm64" }));
+    }
+
+    #[test]
+    fn as_portas_de_volta_de_um_login_sao_achadas() {
+        let oauth = "https://accounts.exemplo.invalid/o/auth?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A8765%2Fcb&s=1";
+        assert_eq!(portas_locais(oauth), vec![8765]);
+        assert_eq!(portas_locais("http://127.0.0.1:9000/x"), vec![9000]);
+        assert_eq!(portas_locais("https://x.invalid/?r=http%253A%252F%252Flocalhost%253A4321"), vec![4321], "encoded twice");
+        assert!(portas_locais("http://localhost:80/").is_empty(), "a port under 1024 is root's here");
+        assert!(portas_locais("https://exemplo.invalid/localhost").is_empty());
+        assert_eq!(percent_decode("a%20b%zz%"), "a b%zz%");
+    }
+
+    #[test]
+    fn so_se_abre_http_https_e_arquivo() {
+        assert!(e_url("https://x.invalid") && e_url("HTTP://x.invalid"));
+        assert!(!e_url("file:///etc/passwd") && !e_url("x-apple.systempreferences:a") && !e_url("/tmp/a"));
+        assert!(espec_valida("8080:localhost:3000") && espec_valida("127.0.0.1:8080:[::1]:3000") && espec_valida("9000"));
+        assert!(!espec_valida("-oProxyCommand=x") && !espec_valida("8080:a b:1") && !espec_valida(""));
+    }
+
+    #[test]
+    fn os_lados_de_uma_copia() {
+        assert_eq!(lado("srv:proj/a.txt"), Some(("srv", "proj/a.txt")));
+        assert_eq!(lado("srv:"), Some(("srv", "")));
+        assert_eq!(lado("./srv:a"), None, "a name of here with a colon");
+        assert_eq!(lado("a.txt"), None);
+        assert_eq!(lado("/tmp/x:y"), None);
+    }
+
+    /// The scripts of `keep cp`, run by a real `sh` as the shell there would run them, on one line.
+    #[test]
+    fn a_copia_so_aparece_inteira_e_nao_apaga_pasta() {
+        let raiz = std::env::temp_dir().join(format!("keep-cp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raiz);
+        std::fs::create_dir_all(raiz.join("origem/sub")).unwrap();
+        std::fs::write(raiz.join("origem/sub/a.txt"), "um").unwrap();
+        std::fs::create_dir_all(raiz.join("la")).unwrap();
+        let roda = |linha: String, entrada: Option<&Path>| {
+            let mut sh = Command::new("/bin/sh");
+            sh.arg("-c").arg(&linha).stdout(Stdio::piped()).stderr(Stdio::null());
+            sh.stdin(match entrada {
+                Some(arquivo) => Stdio::from(std::fs::File::open(arquivo).unwrap()),
+                None => Stdio::null(),
+            });
+            let saida = sh.output().unwrap();
+            (saida.status.code(), String::from_utf8_lossy(&saida.stdout).into_owned())
+        };
+        assert!(!script(RECEBE, &[]).contains('\n'));
+        let tar = raiz.join("fluxo.tar");
+        let feito = Command::new("tar").arg("-cf").arg(&tar).arg("-C").arg(raiz.join("origem")).arg("sub").status().unwrap();
+        assert!(feito.success());
+        let la = raiz.join("la").display().to_string();
+        // Received beside, nothing in place yet; put in place on the word.
+        let (codigo, ditos) = roda(script(RECEBE, &[&la, "sub"]), Some(&tar));
+        assert_eq!(codigo, Some(0));
+        let ditos: Vec<&str> = ditos.lines().collect();
+        assert_eq!(ditos[1], format!("{la}/sub"));
+        assert!(!raiz.join("la/sub").exists(), "nothing at the destination before the word");
+        assert_eq!(roda(script(CONFIRMA, &[ditos[0], "sub", ditos[1]]), None).0, Some(0));
+        assert_eq!(std::fs::read_to_string(raiz.join("la/sub/a.txt")).unwrap(), "um");
+        // A folder already there is refused, and what came is thrown away.
+        assert_eq!(roda(script(RECEBE, &[&la, "sub"]), Some(&tar)).0, Some(3));
+        // A send that did not go whole: thrown away, nothing left beside.
+        let (_, ditos) = roda(script(RECEBE, &[&format!("{la}/outra"), "sub"]), Some(&tar));
+        let temp = ditos.lines().next().unwrap().to_string();
+        assert_eq!(roda(script(DESCARTA, &[&temp]), None).0, Some(0));
+        assert!(!raiz.join("la/outra").exists());
+        let sobras: Vec<_> = std::fs::read_dir(raiz.join("la")).unwrap().filter_map(Result::ok).map(|e| e.file_name()).collect();
+        assert_eq!(sobras, vec![std::ffi::OsString::from("sub")], "nothing left beside");
+        // Discarding is only ever of a folder `RECEBE` made.
+        assert_eq!(roda(script(DESCARTA, &[&la]), None).0, Some(0));
+        assert!(raiz.join("la/sub/a.txt").exists());
+        // The sending side: a folder only with r; what is not there, said.
+        let origem = raiz.join("origem/sub").display().to_string();
+        assert_eq!(roda(script(ENVIA, &[&origem, ""]), None).0, Some(2));
+        assert_eq!(roda(script(ENVIA, &[&raiz.join("nada").display().to_string(), "r"]), None).0, Some(3));
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 }

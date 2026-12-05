@@ -104,12 +104,16 @@ pub struct Options;
 /// `options` come from the embedder too: follow the surface into a mirror,
 /// so that the tab can be kept when the surface goes (`keeper`), and take
 /// over a tab kept that way instead of attaching to it afresh.
+///
+/// `abre` is handed what a program in the tab asked to open (`keep abrir`,
+/// the mark `OSC 7502`), when this client's surface is on screen.
 pub fn attach(
     conecta: &dyn Fn() -> std::io::Result<keep_proto::net::Stream>,
     name: &str,
     tab: u32,
     watching: Option<std::path::PathBuf>,
     options: Options,
+    abre: &dyn Fn(String),
 ) -> Result<Outcome> {
     let (cols, rows) = terminal::size().unwrap_or((80, 24));
 
@@ -274,6 +278,8 @@ pub fn attach(
 
     #[cfg(unix)]
     let watching_now = watching.clone();
+    let watching_abre = watching.clone();
+    let mut marcas = keep_proto::mark::Scanner::default();
 
     // Window size changes. Polling instead of SIGWINCH keeps this portable
     // and costs one cheap syscall every 200ms.
@@ -442,6 +448,14 @@ pub fn attach(
             }
             Ok(Some(ServerMsg::Output(data))) => {
                 flags.observe(&data);
+                // Only where the tab is on screen: a window keeps a client for every tab it ever showed.
+                for marca in marcas.scan(&data) {
+                    if let keep_proto::mark::Mark::Open(alvo) = marca {
+                        if watching_abre.as_ref().is_none_or(|p| is_showing(p)) {
+                            abre(alvo);
+                        }
+                    }
+                }
                 data
             }
             // Which tab we landed on; the caller asked for TAB_ANY.

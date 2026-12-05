@@ -171,6 +171,9 @@ keep host instalar srv                  # keep e keepd em ~/.local/bin de lá, s
 keep srv:projeto                        # anexar a "projeto" em srv; a conexão que cai é refeita sozinha
 keep srv:                               # escolher entre os workspaces de srv
 keep ls --host srv [--json]             # a lista de srv; ver, enviar e esperar também aceitam --host
+keep cp [-r] a.pdf srv:docs/            # para lá ou de lá; a cópia aparece inteira ou não aparece
+keep encaminhar -L 8080:localhost:3000 srv   # -L/-R do ssh, refeitos depois de uma queda
+keep abrir https://…                    # numa aba de lá: abre no Mac (BROWSER="keep abrir"; OAuth incluído)
 ```
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
