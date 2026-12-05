@@ -5,6 +5,8 @@ import { useEffect, useState } from "preact/hooks";
 import * as api from "./api";
 import type { Aba, Codigo, Computador, Workspace } from "./api";
 import { TelaDaAba } from "./terminal";
+import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
+import { fechaSobreposta } from "./voltar";
 import "./estilo.css";
 
 type Tela =
@@ -12,7 +14,8 @@ type Tela =
   | { qual: "parear" }
   | { qual: "confere"; texto: string; codigo: Codigo }
   | { qual: "computador"; computador: Computador }
-  | { qual: "aba"; computador: Computador; workspace: string; aba: Aba };
+  | { qual: "aba"; computador: Computador; workspace: string; aba: Aba }
+  | { qual: "teclas" };
 
 // The phone's network changed (Wi-Fi to mobile data, or back): the open tabs reconnect at once, rather than when
 // the old connection's keepalive gives up.
@@ -35,7 +38,9 @@ function App() {
   const troca = (t: Tela) => setPilha((p) => [...p.slice(0, -1), t]);
   const volta = () => history.back();
   useEffect(() => {
-    const aoVoltar = () => setPilha((p) => (p.length > 1 ? p.slice(0, -1) : p));
+    const aoVoltar = () => {
+      if (!fechaSobreposta()) setPilha((p) => (p.length > 1 ? p.slice(0, -1) : p));
+    };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
   }, []);
@@ -50,7 +55,15 @@ function App() {
 
   switch (tela.qual) {
     case "inicio":
-      return <Inicio abre={(c) => vai({ qual: "computador", computador: c })} parear={() => vai({ qual: "parear" })} />;
+      return (
+        <Inicio
+          abre={(c) => vai({ qual: "computador", computador: c })}
+          parear={() => vai({ qual: "parear" })}
+          teclas={() => vai({ qual: "teclas" })}
+        />
+      );
+    case "teclas":
+      return <Teclas volta={volta} />;
     case "parear":
       return <Parear volta={volta} confere={(texto, codigo) => troca({ qual: "confere", texto, codigo })} />;
     case "confere":
@@ -79,6 +92,7 @@ function App() {
             nomeDoComputador={tela.computador.nome}
             workspace={tela.workspace}
             aba={tela.aba.id}
+            teclas={lidas(guardadas())}
           />
         </div>
       );
@@ -101,7 +115,7 @@ function Barra({ volta, titulo, sub }: { volta?: () => void; titulo: string; sub
   );
 }
 
-function Inicio({ abre, parear }: { abre: (c: Computador) => void; parear: () => void }) {
+function Inicio({ abre, parear, teclas }: { abre: (c: Computador) => void; parear: () => void; teclas: () => void }) {
   const [lista, setLista] = useState<Computador[] | null>(null);
   useEffect(() => {
     void api.computadores().then(setLista);
@@ -130,6 +144,47 @@ function Inicio({ abre, parear }: { abre: (c: Computador) => void; parear: () =>
         <button class="principal" onClick={parear}>
           Parear um computador
         </button>
+        <button onClick={teclas}>Teclas da barra</button>
+      </main>
+    </div>
+  );
+}
+
+/** The keys bar's keys, in its order: names for the special ones (teclas.ts), anything else typed as it is. */
+function Teclas({ volta }: { volta: () => void }) {
+  const [texto, setTexto] = useState(guardadas());
+  const salva = () => {
+    localStorage.setItem(GUARDADAS, texto.trim() || PADRAO);
+    volta();
+  };
+  return (
+    <div class="tela">
+      <Barra volta={volta} titulo="Teclas da barra" />
+      <main>
+        <p>
+          As teclas que ficam sobre o teclado numa aba, na ordem, separadas por espaço. Nomes: Esc, Tab, Ctrl, Alt, ←,
+          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar e Copiar. O resto vai como está
+          escrito.
+        </p>
+        <p class="detalhe">
+          Ctrl e Alt valem para a tecla seguinte, da barra ou do teclado. O joystick manda setas enquanto o dedo fica
+          longe do meio dele, mais rápido quanto mais longe.
+        </p>
+        <label class="campo">
+          Teclas
+          <textarea
+            value={texto}
+            onInput={(e) => setTexto((e.target as HTMLTextAreaElement).value)}
+            rows={3}
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck={false}
+          />
+        </label>
+        <button class="principal" onClick={salva}>
+          Salvar
+        </button>
+        <button onClick={() => setTexto(PADRAO)}>Voltar ao padrão</button>
       </main>
     </div>
   );

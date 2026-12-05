@@ -10,6 +10,7 @@
 #                                          # the list and a tab, the screen read as Android's accessibility reads it
 #
 # KEEP_TESTE_BIN=<pasta> takes the keep and keepd there instead of building them (as tools/android-test.sh does).
+# KEEP_E2E_TELA=<arquivo.png> keeps there what the emulator showed when the test failed.
 #
 # The computer is this Mac: an sshd of the test's own on 127.0.0.1 (the emulator reaches it as 10.0.2.2), with this
 # repository's keep and keepd on a daemon of the test's own; nothing of yours is touched. The emulator is an AVD of
@@ -35,7 +36,10 @@ fi
 [ -f "${APK:-}" ] || { echo "falta o APK: tools/android-build.sh [--debug]"; exit 1; }
 AVD=keep-e2e
 IMAGEM=system-images/android-35/default/arm64-v8a
-T=$(mktemp -d /tmp/keep-e2e.XXXXXX)
+# Lower case and digits only: the test types paths under it through Android's keyboard, and a capital takes a Shift
+# that a keyboard composing words once put into the next word.
+T=/tmp/keep-e2e.$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+mkdir -m 700 "$T"
 PORT=$((20000 + RANDOM % 20000))
 SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN=""
 
@@ -164,7 +168,7 @@ echo "==> o app: $APK"
 sleep 1
 "$ADB" -s "$SERIAL" shell am start -W -n br.ttwwnn.keep/.MainActivity >/dev/null
 
-ADB="$ADB" SERIAL="$SERIAL" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
+ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
     MARCA="$T/marca" node tools/android-e2e.mjs
 
 echo "==> o computador depois"

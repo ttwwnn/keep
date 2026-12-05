@@ -285,6 +285,16 @@ async fn protege(sim: bool, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::protege(&app, sim)).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn copia(texto: String, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::copia(&app, texto)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn cola(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::cola(&app)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -316,7 +326,9 @@ pub fn run() {
             fecha,
             rede_mudou,
             escaneia,
-            protege
+            protege,
+            copia,
+            cola
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

@@ -1,6 +1,6 @@
 //! The device's side, in Kotlin (gen/android/app/src/main/java/br/ttwwnn/keep/AparelhoPlugin.kt): the key in the
-//! Android Keystore, the camera reading a QR, and the screen kept out of screenshots. Elsewhere none of it exists,
-//! and saying so is all this does there.
+//! Android Keystore, the camera reading a QR, the screen kept out of screenshots, and the clipboard. Elsewhere none
+//! of it exists, and saying so is all this does there.
 
 use std::sync::Arc;
 
@@ -82,14 +82,24 @@ pub fn nome_do_aparelho(app: &AppHandle) -> String {
     chama::<Chave>(app, "chave", ()).map(|c| c.modelo).unwrap_or_else(|_| "Android".into())
 }
 
-#[derive(Deserialize)]
-struct Escaneado {
+#[derive(Serialize, Deserialize)]
+struct Texto {
     texto: String,
 }
 
 /// The text of a QR the camera read; an error when the person went back.
 pub fn escaneia(app: &AppHandle) -> Result<String, String> {
-    chama::<Escaneado>(app, "escaneia", ()).map(|e| e.texto)
+    chama::<Texto>(app, "escaneia", ()).map(|e| e.texto)
+}
+
+/// Text into the clipboard, marked sensitive (the system's preview leaves it out).
+pub fn copia(app: &AppHandle, texto: String) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "copia", Texto { texto }).map(|_| ())
+}
+
+/// What the clipboard holds, as text.
+pub fn cola(app: &AppHandle) -> Result<String, String> {
+    chama::<Texto>(app, "cola", ()).map(|t| t.texto)
 }
 
 #[derive(Serialize)]

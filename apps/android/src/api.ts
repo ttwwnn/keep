@@ -45,6 +45,9 @@ export const lista = (id: string) => invoke<Workspace[]>("lista", { id });
 export const redeMudou = () => invoke<void>("rede_mudou");
 export const escaneia = () => invoke<string>("escaneia");
 export const protege = (sim: boolean) => invoke<void>("protege", { sim });
+/** Android's clipboard: what is copied is marked sensitive, so the system's preview does not show it. */
+export const copia = (texto: string) => invoke<void>("copia", { texto });
+export const cola = () => invoke<string>("cola");
 
 export type EventoAba =
   | { tipo: "anexada"; aba: number }
