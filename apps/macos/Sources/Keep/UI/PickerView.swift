@@ -1635,9 +1635,15 @@ extension PickerView: NSTableViewDataSource, NSTableViewDelegate {
         // group and a row is read on its own — and filled-versus-hollow is
         // still the one thing here you take in without reading.
         let badge = NSImageView()
-        badge.image = NSImage(
-            systemSymbolName: item.busy ? "terminal.fill" : "terminal",
-            accessibilityDescription: item.busy ? "running" : "terminal")
+        // A tab of another computer wears the server's mark, and says which in its tooltip (docs/remoto.md).
+        if let host = Daemon.remote(item.workspace)?.host {
+            badge.image = NSImage(systemSymbolName: "server.rack", accessibilityDescription: "terminal em \(host)")
+            badge.toolTip = "em \(host)"
+        } else {
+            badge.image = NSImage(
+                systemSymbolName: item.busy ? "terminal.fill" : "terminal",
+                accessibilityDescription: item.busy ? "running" : "terminal")
+        }
         badge.contentTintColor = item.busy ? .labelColor : .tertiaryLabelColor
         badge.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         badge.translatesAutoresizingMaskIntoConstraints = false

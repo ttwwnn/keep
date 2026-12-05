@@ -31,6 +31,14 @@ const SHAPES: Record<GlyphName, VNode> = {
       <path d="M4.3 6.2l2 1.4-2 1.4M7.8 9h2.2" {...line} stroke="var(--ground)" />
     </>
   ),
+  // A tab of another computer (docs/remoto.md): two units of a rack, as the Mac's SF Symbol `server.rack`.
+  server: (
+    <>
+      <rect x="2" y="2.5" width="10" height="4" rx="1" {...line} />
+      <rect x="2" y="7.5" width="10" height="4" rx="1" {...line} />
+      <path d="M4.2 4.5h.1M4.2 9.5h.1" {...line} />
+    </>
+  ),
   folder: <path d={FOLDER} {...line} />,
   folderPlus: (
     <>

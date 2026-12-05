@@ -217,6 +217,11 @@ enum Daemon {
     /// travels with it (`lastInfo`); a daemon that refuses it is not asked it
     /// again for the rest of its life.
     static func list() throws -> [Workspace] {
+        try localList() + remoteWorkspaces()
+    }
+
+    /// This computer's daemon alone.
+    private static func localList() throws -> [Workspace] {
         let born = startedAt
         // The fifth first, with each pane's float; then the fourth, with each tab's state; the same refusal rule.
         for level in [5, 4, 3] where !refused(level, born) {
@@ -284,8 +289,8 @@ enum Daemon {
     }
 
     /// The third, the fourth or the fifth question: the daemon's identity, then the list.
-    private static func askForList(level: Int) throws -> (Info, [Workspace]) {
-        let sock = try connect()
+    private static func askForList(level: Int, at path: String? = nil) throws -> (Info, [Workspace]) {
+        let sock = try path.map { try connect($0, remote: true) } ?? connect()
         defer { close(sock) }
         try send(sock, tag: level == 5 ? tagList5 : level == 4 ? tagList4 : tagList3, payload: Data())
         let (tag, payload) = try recv(sock)
@@ -345,7 +350,7 @@ enum Daemon {
         splitOf: UInt32 = 0,
         splitDir: UInt8 = 0
     ) throws -> UInt32 {
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -374,7 +379,7 @@ enum Daemon {
     /// tab, so nothing is resized for a keystroke — writes the bytes, and
     /// hangs up. Blocking, a few seconds at most: call it off the main thread.
     static func sendInput(_ bytes: [UInt8], workspace: String, tab: UInt32) throws {
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var limit = timeval(tv_sec: 2, tv_usec: 0)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
@@ -410,7 +415,7 @@ enum Daemon {
     }
 
     static func closeTab(_ tab: UInt32, in workspace: String) throws {
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -428,7 +433,7 @@ enum Daemon {
     /// panes as one, or a lone pane. False when the daemon predates holding — it hangs up on a message it does not
     /// know, and nothing was closed: the caller closes for good instead, as before.
     static func closeLater(_ tabs: [UInt32], in workspace: String) throws -> Bool {
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -445,8 +450,10 @@ enum Daemon {
 
     /// The tabs closed last that the daemon still holds, brought back where they were: their workspace and their
     /// ids, the root first. Nil when none is held, or the daemon predates holding.
-    static func reopen() throws -> (workspace: String, tabs: [UInt32])? {
-        let sock = try connect()
+    /// Asked of the daemon `workspace` is on (the latest closed here), this computer's when nil.
+    static func reopen(on workspace: String? = nil) throws -> (workspace: String, tabs: [UInt32])? {
+        let host = workspace.flatMap(remote)?.host
+        let sock = try host.map { try connect(to: $0) } ?? connect()
         defer { close(sock) }
         try send(sock, tag: tagReopen, payload: Data())
         guard let (tag, payload) = try? recv(sock) else { return nil }
@@ -457,7 +464,7 @@ enum Daemon {
             let count = try r.u32()
             var tabs: [UInt32] = []
             for _ in 0..<min(count, 4096) { tabs.append(try r.u32()) }
-            return (workspace, tabs)
+            return (host.map { "\($0):\(workspace)" } ?? workspace, tabs)
         case tagError: return nil
         default: throw Failure.protocolError("unexpected reply tag \(tag)")
         }
@@ -467,7 +474,7 @@ enum Daemon {
     /// empty, every one held when `workspace` is empty too. How many groups ended.
     @discardableResult
     static func endClosed(_ tabs: [UInt32] = [], in workspace: String = "") throws -> Int {
-        let sock = try connect()
+        let (sock, workspace) = workspace.isEmpty ? (try connect(), workspace) : try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -483,7 +490,7 @@ enum Daemon {
     /// (`ClientMsg::SetFloat`). False when the daemon predates floating panes: it hangs up on the message and
     /// nothing changed. Throws the daemon's refusal — the last pane of a tab left in its split never floats.
     static func setFloat(_ float: PaneFloat, of tab: UInt32, in workspace: String) throws -> Bool {
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -512,7 +519,7 @@ enum Daemon {
     /// Put panes somewhere else in the arrangement, all of them or none.
     static func rearrange(_ moves: [Move], in workspace: String) throws {
         guard !moves.isEmpty else { return }
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -553,7 +560,7 @@ enum Daemon {
     static func preview(
         workspace: String, tab: UInt32, tag: UInt8 = tagPreview
     ) throws -> String {
-        let sock = try connect()
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -572,7 +579,12 @@ enum Daemon {
     /// Move a tab — panes and all — to another workspace. The shells carry
     /// on untouched; the reply is the tab's id in its new home.
     static func moveTab(_ tab: UInt32, from workspace: String, to: String) throws -> UInt32 {
-        let sock = try connect()
+        // A tab moves within one daemon: from a computer to another it would be another shell.
+        guard remote(workspace)?.host == remote(to)?.host else {
+            throw Failure.protocolError("uma aba não muda de computador")
+        }
+        let to = remote(to)?.name ?? to
+        let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
         w.string(workspace)
@@ -612,12 +624,13 @@ enum Daemon {
     static func search(
         _ query: String, limit: UInt32 = 200, scope: (workspace: String, tab: UInt32)? = nil
     ) throws -> [Hit] {
-        let sock = try connect()
+        let host = scope.flatMap { remote($0.workspace) }?.host
+        let (sock, scoped) = try scope.map { try connect(for: $0.workspace) } ?? (connect(), "")
         defer { close(sock) }
         var w = Writer()
         w.string(query)
         w.u32(limit)
-        w.string(scope?.workspace ?? "")
+        w.string(scoped)
         w.u32(scope?.tab ?? 0)
         try send(sock, tag: tagSearch, payload: w.data)
 
@@ -641,7 +654,7 @@ enum Daemon {
                 var after: [String] = []
                 for _ in 0..<(try r.u32()) { after.append(try r.string()) }
                 hits.append(Hit(
-                    workspace: workspace, tab: tab, line: line, total: total, text: text,
+                    workspace: host.map { "\($0):\(workspace)" } ?? workspace, tab: tab, line: line, total: total, text: text,
                     matchStart: matchStart, matchLength: matchLength,
                     before: before, after: after))
             }
@@ -652,7 +665,7 @@ enum Daemon {
     }
 
     static func kill(_ name: String) throws {
-        let sock = try connect()
+        let (sock, name) = try connect(for: name)
         defer { close(sock) }
         var w = Writer()
         w.string(name)
@@ -670,8 +683,9 @@ enum Daemon {
 
     // MARK: - socket
 
-    private static func connect() throws -> Int32 {
-        let path = socketPath
+    /// `remote`: a host's, through `keep host servir`; a question there waits 15 s at most, so that a network gone
+    /// quiet does not hold whoever asked.
+    private static func connect(_ path: String = socketPath, remote: Bool = false) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure.cannotConnect(path) }
 
@@ -699,7 +713,169 @@ enum Daemon {
             close(fd)
             throw Failure.cannotConnect(path)
         }
+        if remote {
+            var limit = timeval(tv_sec: 15, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        }
         return fd
+    }
+
+    // MARK: - other computers (docs/remoto.md)
+
+    /// The daemon `workspace` is on and its name there: a named host's, through `keep host servir`, for
+    /// `host:workspace`; this computer's for anything else. A host the last listing could not reach is not waited on.
+    private static func connect(for workspace: String) throws -> (Int32, String) {
+        guard let (host, name) = remote(workspace) else { return (try connect(), workspace) }
+        return (try connect(to: host), name)
+    }
+
+    private static func connect(to host: String) throws -> Int32 {
+        hostLock.lock()
+        let offline = offlineHosts.contains(host)
+        hostLock.unlock()
+        if offline { throw Failure.cannotConnect(hostSocket(host)) }
+        return try serving(host)
+    }
+
+    /// A connection to `keep host servir <host>`, started when nothing answers yet (it ends by itself when idle).
+    private static func serving(_ host: String) throws -> Int32 {
+        let path = hostSocket(host)
+        if let fd = try? connect(path, remote: true) { return fd }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: KeepCLI.bundledPath)
+        proc.arguments = ["host", "servir", host]
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if let fd = try? connect(path, remote: true) { return fd }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        throw Failure.cannotConnect(path)
+    }
+
+    /// `host:workspace` of a named host: the host and the workspace there. Nil for a workspace of this computer —
+    /// one whose name only looks like that, with no host of that name, included.
+    static func remote(_ workspace: String) -> (host: String, name: String)? {
+        guard let colon = workspace.firstIndex(of: ":") else { return nil }
+        let host = String(workspace[..<colon])
+        guard hostNames.contains(host) else { return nil }
+        return (host, String(workspace[workspace.index(after: colon)...]))
+    }
+
+    /// Where `keep host servir` answers for a host: `keep_proto::host_address`.
+    static func hostSocket(_ host: String) -> String {
+        "/tmp/keep-ssh-\(geteuid())/host-\(host).sock"
+    }
+
+    /// The named hosts (`keep host add`, in `~/.config/keep/hosts.json`), read again when the file changes. A name
+    /// that is not one ssh would take as one is left out, as `keep` leaves it.
+    static var hostNames: [String] {
+        hostLock.lock()
+        defer { hostLock.unlock() }
+        let stamp = (try? FileManager.default.attributesOfItem(atPath: hostsFile))?[.modificationDate] as? Date
+        if stamp != hostsStamp {
+            hostsStamp = stamp
+            let hosts = (try? Data(contentsOf: URL(fileURLWithPath: hostsFile)))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["hosts"] as? [[String: Any]]
+            let valid = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._@%+-"))
+            cachedHostNames = (hosts ?? []).compactMap { $0["nome"] as? String }.filter {
+                !$0.isEmpty && !$0.hasPrefix("-") && $0.unicodeScalars.allSatisfy { $0.isASCII && valid.contains($0) }
+            }
+        }
+        return cachedHostNames
+    }
+
+    private static var hostsFile: String {
+        let env = ProcessInfo.processInfo.environment
+        let base = env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? (NSHomeDirectory() as NSString).appendingPathComponent(".config")
+        return (base as NSString).appendingPathComponent("keep/hosts.json")
+    }
+
+    private static let hostLock = NSLock()
+    nonisolated(unsafe) private static var hostsStamp: Date?
+    nonisolated(unsafe) private static var cachedHostNames: [String] = []
+    /// Each host's last listing, its workspaces named `host:workspace`.
+    nonisolated(unsafe) private static var remoteListings: [String: [Workspace]] = [:]
+    nonisolated(unsafe) private static var offlineHosts: Set<String> = []
+    nonisolated(unsafe) private static var refreshing: Set<String> = []
+
+    /// Ask each named host for its listing, off the caller's thread, one question per host at a time (the poller
+    /// calls this every tick). A host that does not answer keeps its last listing and is marked unreachable.
+    static func refreshRemote() {
+        let names = hostNames
+        hostLock.lock()
+        for gone in remoteListings.keys where !names.contains(gone) {
+            remoteListings[gone] = nil
+            offlineHosts.remove(gone)
+        }
+        let due = names.filter { !refreshing.contains($0) }
+        refreshing.formUnion(due)
+        hostLock.unlock()
+        for host in due {
+            DispatchQueue.global(qos: .utility).async {
+                let listing = try? listHost(host)
+                hostLock.lock()
+                if let listing {
+                    remoteListings[host] = listing
+                    offlineHosts.remove(host)
+                } else {
+                    offlineHosts.insert(host)
+                }
+                refreshing.remove(host)
+                hostLock.unlock()
+            }
+        }
+    }
+
+    /// A host's workspaces, named `host:workspace`. Its processes are another computer's: no tab of it carries a
+    /// process this app could look up here.
+    private static func listHost(_ host: String) throws -> [Workspace] {
+        close(try serving(host))
+        var listing: [Workspace] = []
+        for level in [5, 4] {
+            do {
+                listing = try askForList(level: level, at: hostSocket(host)).1
+                break
+            } catch Failure.protocolError where level == 5 {
+                continue
+            }
+        }
+        return listing.map { workspace in
+            var workspace = workspace
+            workspace.name = "\(host):\(workspace.name)"
+            workspace.tabs = workspace.tabs.map { tab in
+                var tab = tab
+                tab.shellPid = 0
+                return tab
+            }
+            return workspace
+        }
+    }
+
+    /// Every host's last listing. The tabs of one the last question did not reach say so on themselves, in the
+    /// words and the colour of a tab that is waiting on someone (`keep estado`): `sem conexão com <host>`.
+    private static func remoteWorkspaces() -> [Workspace] {
+        hostLock.lock()
+        defer { hostLock.unlock() }
+        return remoteListings.keys.sorted().flatMap { host -> [Workspace] in
+            let listing = remoteListings[host] ?? []
+            guard offlineHosts.contains(host) else { return listing }
+            return listing.map { workspace in
+                var workspace = workspace
+                workspace.tabs = workspace.tabs.map { tab in
+                    var tab = tab
+                    tab.state = 3
+                    tab.stateText = "sem conexão com \(host)"
+                    return tab
+                }
+                return workspace
+            }
+        }
     }
 
     private static func send(_ fd: Int32, tag: UInt8, payload: Data) throws {

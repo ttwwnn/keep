@@ -869,3 +869,20 @@ abre o que `keep abrir` pede numa aba local, porque as superfícies dele anexam 
   da fatia 1, que ficaram de fora lá.
 - [ ] O app do Windows abrir o que uma aba pede (a marca `OSC 7502`): o app lê a saída das abas pelo próprio núcleo
   (`daemon.rs`), não pelo cliente `keep`; não feito por não haver um Windows para testar o navegador e o Explorer.
+
+## Keep em servidores remotos, fatia 4: os apps (0.3.128)
+
+Os workspaces dos hosts nomeados no seletor e na barra lateral, com o selo de um servidor, e o estado da conexão na
+aba (`docs/remoto.md`, "Nos apps"). O núcleo é o mesmo nos dois: `keep host servir` atende o keepd de um host num
+endereço local, e o app pergunta a ele pelo prefixo `host:` do workspace.
+
+- [x] Mac: `Daemon.swift` (endereço por workspace, retrato de cada host em segundo plano, `sem conexão com <host>`),
+  o selo `server.rack` no seletor e no cabeçalho da barra lateral, o `.keep-attach` com `host:workspace`. Testado no
+  KeepDev por `tools/remoto-app-test.sh` (o workspace de lá listado com o selo, aberto pelo ⌘P e anexado lá, e a aba
+  dizendo quando o host não responde).
+- [~] Windows: `daemon.rs` (o mesmo encaminhamento e o mesmo retrato), o anexo de `sessions.rs` pelo `keep host
+  servir`, e o selo (`Glyph` `server`) no seletor e no cabeçalho da barra lateral; o `keep host servir` do Windows
+  abre um `ssh.exe` por conexão, sem `ControlMaster`. Compilado (`cargo check --target x86_64-pc-windows-msvc` do
+  núcleo, `cargo test` do app no Mac, `tsc` e vitest); não visto num Windows de verdade.
+- [ ] Windows: a aba remota que cai não é refeita sozinha (o revezador é do unix), e o Ctrl+Shift+Alt+T só reabre abas
+  deste computador (a página não diz ao núcleo de onde veio a aba fechada).

@@ -1039,6 +1039,19 @@ pub fn socket_path() -> std::path::PathBuf {
     default_socket_path()
 }
 
+/// Where `keep host servir <nome>` answers for a named host (docs/remoto.md): the daemon of that computer, through
+/// ssh, as if it were this one's. Beside ssh's shared connections, in the user's own folder (`/tmp/keep-ssh-<uid>`,
+/// 0700), on unix — the Mac app reckons the same path; a pipe of the user's on Windows.
+pub fn host_address(nome: &str) -> std::path::PathBuf {
+    #[cfg(windows)]
+    return pipe::name_for(std::path::Path::new(&format!(
+        "keep-host-{}-{nome}",
+        std::env::var("USERNAME").unwrap_or_default()
+    )));
+    #[cfg(not(windows))]
+    std::path::PathBuf::from(format!("/tmp/keep-ssh-{}/host-{nome}.sock", unsafe { libc::geteuid() }))
+}
+
 /// A named pipe rather than a file: see `net`. The name carries the user's
 /// SID for the same reason the socket elsewhere carries their name.
 #[cfg(windows)]

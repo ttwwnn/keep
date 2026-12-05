@@ -5,7 +5,9 @@
 //! first launch after a reboot — the app starts it, detached, and from then on
 //! it belongs to nobody.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -91,7 +93,7 @@ pub fn ensure(resources: Option<&Path>) -> Result<()> {
         return Ok(());
     }
     let exe = binary(resources).ok_or_else(|| anyhow!("keepd não encontrado junto do app"))?;
-    spawn(&exe).with_context(|| format!("iniciar {}", exe.display()))?;
+    spawn(&exe, &[]).with_context(|| format!("iniciar {}", exe.display()))?;
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
         if is_running() {
@@ -115,25 +117,26 @@ fn command(exe: &Path) -> std::process::Command {
 
 /// Detached from the app's console and job, so it outlives the app.
 #[cfg(windows)]
-fn spawn(exe: &Path) -> std::io::Result<()> {
+fn spawn(exe: &Path, args: &[&str]) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-    match command(exe).creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn() {
+    match command(exe).args(args).creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn() {
         Ok(_) => Ok(()),
-        Err(_) => command(exe).creation_flags(flags).spawn().map(|_| ()),
+        Err(_) => command(exe).args(args).creation_flags(flags).spawn().map(|_| ()),
     }
 }
 
 #[cfg(not(windows))]
-fn spawn(exe: &Path) -> std::io::Result<()> {
+fn spawn(exe: &Path, args: &[&str]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     // Its own session: a terminal or a launcher that started the app does
     // not take the daemon with it when it goes.
     unsafe {
         command(exe)
+            .args(args)
             .pre_exec(|| {
                 libc_setsid();
                 Ok(())
@@ -163,7 +166,12 @@ fn last_failure() -> Option<String> {
 
 /// One question, one connection, one answer.
 fn ask(question: ClientMsg) -> Result<ServerMsg> {
-    let mut sock = Stream::connect(address()).context("conectar ao keepd")?;
+    ask_at(&address(), question)
+}
+
+/// The same, of the daemon at `endereco` (a named host's, through `keep host servir`).
+fn ask_at(endereco: &Path, question: ClientMsg) -> Result<ServerMsg> {
+    let mut sock = Stream::connect(endereco).context("conectar ao keepd")?;
     sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
     question.write(&mut sock)?;
     ServerMsg::read(&mut sock)?.ok_or_else(|| anyhow!("o keepd fechou sem responder"))
@@ -235,6 +243,8 @@ impl From<Float> for keep_proto::Float {
 pub struct Workspace {
     pub name: String,
     pub tabs: Vec<Tab>,
+    /// The named host it is on, for `host:workspace`; none for this computer's (docs/remoto.md).
+    pub host: Option<String>,
 }
 
 impl From<TabInfo> for Tab {
@@ -263,7 +273,7 @@ impl From<TabInfo> for Tab {
 
 impl From<WorkspaceInfo> for Workspace {
     fn from(w: WorkspaceInfo) -> Self {
-        Workspace { name: w.name, tabs: w.tabs.into_iter().map(Tab::from).collect() }
+        Workspace { name: w.name, tabs: w.tabs.into_iter().map(Tab::from).collect(), host: None }
     }
 }
 
@@ -271,6 +281,15 @@ impl From<WorkspaceInfo> for Workspace {
 /// they outlive the apps, so one can be running still — closes the connection on it, and is asked the older
 /// questions, `List4` first.
 pub fn list() -> Result<Vec<Workspace>> {
+    // The named hosts are asked on their own, and the listing carries what they said last.
+    refresh_remote();
+    let mut list = list_at(&address())?;
+    list.extend(remote_workspaces());
+    Ok(list)
+}
+
+fn list_at(endereco: &Path) -> Result<Vec<Workspace>> {
+    let ask = |question| ask_at(endereco, question);
     if let Ok(ServerMsg::Workspaces5(_, list)) = ask(ClientMsg::List5) {
         return Ok(list.into_iter().map(Workspace::from).collect());
     }
@@ -299,7 +318,8 @@ pub fn new_tab(
     split_dir: u8,
 ) -> Result<u32> {
     let cwd = cwd.filter(|c| !c.trim().is_empty());
-    match ask(ClientMsg::NewTab { workspace: workspace.into(), cwd, cols, rows, split_of, split_dir })? {
+    let (endereco, workspace) = rota(workspace)?;
+    match ask_at(&endereco, ClientMsg::NewTab { workspace, cwd, cols, rows, split_of, split_dir })? {
         ServerMsg::TabCreated { tab } => Ok(tab),
         ServerMsg::Error(e) => bail!(e),
         other => bail!("resposta inesperada: {other:?}"),
@@ -307,16 +327,18 @@ pub fn new_tab(
 }
 
 pub fn close_tab(workspace: &str, tab: u32) -> Result<()> {
-    ok_or_error(ask(ClientMsg::CloseTab { workspace: workspace.into(), tab })?)
+    let (endereco, workspace) = rota(workspace)?;
+    ok_or_error(ask_at(&endereco, ClientMsg::CloseTab { workspace, tab })?)
 }
 
 /// Close tabs so that Ctrl+Shift+Alt+T can bring them back for a while (`ClientMsg::CloseLater`): a tab's root and
 /// its panes as one, or a lone pane. False when the daemon predates holding — it hangs up on a message it does not
 /// know, and nothing was closed: the caller closes for good instead, as before.
 pub fn close_later(workspace: &str, tabs: Vec<u32>) -> Result<bool> {
-    let mut sock = Stream::connect(address()).context("conectar ao keepd")?;
+    let (endereco, workspace) = rota(workspace)?;
+    let mut sock = Stream::connect(endereco).context("conectar ao keepd")?;
     sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    ClientMsg::CloseLater { workspace: workspace.into(), tabs }.write(&mut sock)?;
+    ClientMsg::CloseLater { workspace, tabs }.write(&mut sock)?;
     match ServerMsg::read(&mut sock) {
         Ok(Some(ServerMsg::Ok)) => Ok(true),
         Ok(Some(ServerMsg::Error(e))) => bail!(e),
@@ -338,7 +360,8 @@ pub fn reopen() -> Result<Option<(String, Vec<u32>)>> {
 /// End held tabs now: the groups holding any of `tabs` in `workspace`, every one of `workspace` when `tabs` is empty,
 /// every one held when `workspace` is empty too. How many groups ended.
 pub fn end_closed(workspace: &str, tabs: Vec<u32>) -> Result<u32> {
-    match ask(ClientMsg::EndClosed { workspace: workspace.into(), tabs }) {
+    let (endereco, workspace) = if workspace.is_empty() { (address(), String::new()) } else { rota(workspace)? };
+    match ask_at(&endereco, ClientMsg::EndClosed { workspace, tabs }) {
         Ok(ServerMsg::ClosedEnded(n)) => Ok(n),
         Ok(ServerMsg::Error(e)) => bail!(e),
         Ok(other) => bail!("resposta inesperada: {other:?}"),
@@ -348,11 +371,18 @@ pub fn end_closed(workspace: &str, tabs: Vec<u32>) -> Result<u32> {
 }
 
 pub fn kill(workspace: &str) -> Result<()> {
-    ok_or_error(ask(ClientMsg::Kill { workspace: workspace.into() })?)
+    let (endereco, workspace) = rota(workspace)?;
+    ok_or_error(ask_at(&endereco, ClientMsg::Kill { workspace })?)
 }
 
 pub fn move_tab(workspace: &str, tab: u32, to: &str) -> Result<u32> {
-    match ask(ClientMsg::MoveTab { workspace: workspace.into(), tab, to: to.into() })? {
+    // A tab moves within one daemon: from a computer to another it would be another shell.
+    if remote(workspace).map(|r| r.0) != remote(to).map(|r| r.0) {
+        bail!("uma aba não muda de computador");
+    }
+    let to = remote(to).map(|r| r.1).unwrap_or_else(|| to.to_string());
+    let (endereco, workspace) = rota(workspace)?;
+    match ask_at(&endereco, ClientMsg::MoveTab { workspace, tab, to })? {
         ServerMsg::TabCreated { tab } => Ok(tab),
         ServerMsg::Error(e) => bail!(e),
         other => bail!("resposta inesperada: {other:?}"),
@@ -363,9 +393,10 @@ pub fn move_tab(workspace: &str, tab: u32, to: &str) -> Result<u32> {
 /// the daemon predates floating panes: it hangs up on the message and nothing changed. The daemon's refusal (the
 /// last pane of a split never floats) is an error.
 pub fn set_float(workspace: &str, tab: u32, float: Float) -> Result<bool> {
-    let mut sock = Stream::connect(address()).context("conectar ao keepd")?;
+    let (endereco, workspace) = rota(workspace)?;
+    let mut sock = Stream::connect(endereco).context("conectar ao keepd")?;
     sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    ClientMsg::SetFloat { workspace: workspace.into(), tab, float: float.into() }.write(&mut sock)?;
+    ClientMsg::SetFloat { workspace, tab, float: float.into() }.write(&mut sock)?;
     match ServerMsg::read(&mut sock) {
         Ok(Some(ServerMsg::Ok)) => Ok(true),
         Ok(Some(ServerMsg::Error(e))) => bail!(e),
@@ -375,11 +406,13 @@ pub fn set_float(workspace: &str, tab: u32, float: Float) -> Result<bool> {
 }
 
 pub fn rearrange(workspace: &str, moves: Vec<PaneMove>) -> Result<()> {
-    ok_or_error(ask(ClientMsg::Rearrange { workspace: workspace.into(), moves })?)
+    let (endereco, workspace) = rota(workspace)?;
+    ok_or_error(ask_at(&endereco, ClientMsg::Rearrange { workspace, moves })?)
 }
 
 pub fn preview(workspace: &str, tab: u32) -> Result<String> {
-    match ask(ClientMsg::Preview { workspace: workspace.into(), tab })? {
+    let (endereco, workspace) = rota(workspace)?;
+    match ask_at(&endereco, ClientMsg::Preview { workspace, tab })? {
         ServerMsg::PreviewText(text) => Ok(text),
         ServerMsg::Error(e) => bail!(e),
         other => bail!("resposta inesperada: {other:?}"),
@@ -409,7 +442,8 @@ pub fn preview_vt(workspace: &str, tab: u32) -> Result<Screen> {
         .and_then(|w| w.tabs.into_iter().find(|t| t.id == tab))
         .map(|t| (t.cols, t.rows))
         .unwrap_or((80, 24));
-    match ask(ClientMsg::PreviewVt { workspace: workspace.into(), tab })? {
+    let (endereco, workspace) = rota(workspace)?;
+    match ask_at(&endereco, ClientMsg::PreviewVt { workspace, tab })? {
         ServerMsg::PreviewText(text) => Ok(Screen { cols: size.0, rows: size.1, text }),
         ServerMsg::Error(e) => bail!(e),
         other => bail!("resposta inesperada: {other:?}"),
@@ -447,9 +481,158 @@ impl From<SearchHit> for Hit {
 }
 
 pub fn search(query: &str, limit: u32, workspace: &str, tab: u32) -> Result<Vec<Hit>> {
-    match ask(ClientMsg::Search { query: query.into(), limit, workspace: workspace.into(), tab })? {
-        ServerMsg::SearchHits(hits) => Ok(hits.into_iter().map(Hit::from).collect()),
+    let host = remote(workspace).map(|r| r.0);
+    let (endereco, workspace) = if workspace.is_empty() { (address(), String::new()) } else { rota(workspace)? };
+    match ask_at(&endereco, ClientMsg::Search { query: query.into(), limit, workspace, tab })? {
+        ServerMsg::SearchHits(hits) => Ok(hits
+            .into_iter()
+            .map(Hit::from)
+            .map(|mut h| {
+                if let Some(host) = &host {
+                    h.workspace = format!("{host}:{}", h.workspace);
+                }
+                h
+            })
+            .collect()),
         ServerMsg::Error(e) => bail!(e),
         other => bail!("resposta inesperada: {other:?}"),
     }
+}
+
+// ------------------------------------------------------------------ other computers (docs/remoto.md)
+
+/// The named hosts (`keep host add`), as `keep` keeps them: `hosts.json` in `XDG_CONFIG_HOME/keep`, else in
+/// `.config/keep` of the user's home. A name ssh would not take as one is left out, as `keep` leaves it.
+pub fn host_names() -> Vec<String> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|h| Path::new(&h).join(".config"))
+    });
+    let Some(texto) = base.and_then(|b| std::fs::read(b.join("keep").join("hosts.json")).ok()) else {
+        return Vec::new();
+    };
+    let valido =
+        |n: &str| !n.is_empty() && !n.starts_with('-') && n.chars().all(|c| c.is_ascii_alphanumeric() || "._@%+-".contains(c));
+    serde_json::from_slice::<serde_json::Value>(&texto)
+        .ok()
+        .and_then(|v| v.get("hosts")?.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|h| h.get("nome")?.as_str().map(str::to_string))
+        .filter(|n| valido(n))
+        .collect()
+}
+
+/// `host:workspace` of a named host: the host and the workspace there. None for this computer's — one whose name only
+/// looks like that, with no host of that name, included.
+pub fn remote(workspace: &str) -> Option<(String, String)> {
+    let (host, name) = workspace.split_once(':')?;
+    host_names().iter().any(|h| h == host).then(|| (host.to_string(), name.to_string()))
+}
+
+/// The daemon `workspace` is on and its name there. A host the last listing could not reach is not waited on.
+pub fn rota(workspace: &str) -> Result<(PathBuf, String)> {
+    let Some((host, name)) = remote(workspace) else { return Ok((address(), workspace.to_string())) };
+    if REMOTOS.lock().map_err(|_| anyhow!("estado envenenado"))?.fora.contains(&host) {
+        bail!("sem conexão com {host}");
+    }
+    servindo(&host)?;
+    Ok((keep_proto::host_address(&host), name))
+}
+
+/// `keep host servir <host>` answering, started when nothing does yet (it ends by itself when idle).
+fn servindo(host: &str) -> Result<()> {
+    let endereco = keep_proto::host_address(host);
+    if Stream::connect(&endereco).is_ok() {
+        return Ok(());
+    }
+    let exe = crate::ia::cli(None).ok_or_else(|| anyhow!("o keep.exe não está junto do app"))?;
+    spawn(&exe, &["host", "servir", host]).context("iniciar o keep host servir")?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if Stream::connect(&endereco).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("o keep host servir {host} não respondeu")
+}
+
+#[derive(Default)]
+struct Remotos {
+    /// Each host's last listing, its workspaces named `host:workspace`.
+    listas: HashMap<String, Vec<Workspace>>,
+    /// The hosts the last question did not reach.
+    fora: HashSet<String>,
+    perguntando: HashSet<String>,
+}
+
+static REMOTOS: LazyLock<Mutex<Remotos>> = LazyLock::new(Mutex::default);
+
+/// Ask each named host for its listing, each on a thread of its own and one question per host at a time. A host that
+/// does not answer keeps its last listing and is marked unreachable.
+fn refresh_remote() {
+    let nomes = host_names();
+    let Ok(mut r) = REMOTOS.lock() else { return };
+    r.listas.retain(|h, _| nomes.contains(h));
+    r.fora.retain(|h| nomes.contains(h));
+    let devidos: Vec<String> = nomes.into_iter().filter(|h| !r.perguntando.contains(h)).collect();
+    r.perguntando.extend(devidos.iter().cloned());
+    drop(r);
+    for host in devidos {
+        std::thread::spawn(move || {
+            let lista = list_host(&host);
+            if let Ok(mut r) = REMOTOS.lock() {
+                match lista {
+                    Ok(lista) => {
+                        r.listas.insert(host.clone(), lista);
+                        r.fora.remove(&host);
+                    }
+                    Err(_) => {
+                        r.fora.insert(host.clone());
+                    }
+                }
+                r.perguntando.remove(&host);
+            }
+        });
+    }
+}
+
+/// A host's workspaces, named `host:workspace`. Its processes are another computer's: no tab of it carries one this
+/// app could look up here.
+fn list_host(host: &str) -> Result<Vec<Workspace>> {
+    servindo(host)?;
+    Ok(list_at(&keep_proto::host_address(host))?
+        .into_iter()
+        .map(|mut w| {
+            w.name = format!("{host}:{}", w.name);
+            w.host = Some(host.to_string());
+            for t in &mut w.tabs {
+                t.shell_pid = 0;
+            }
+            w
+        })
+        .collect())
+}
+
+/// Every host's last listing. The tabs of one the last question did not reach say so on themselves, in the words and
+/// the colour of a tab waiting on someone (`keep estado`): `sem conexão com <host>`.
+fn remote_workspaces() -> Vec<Workspace> {
+    let Ok(r) = REMOTOS.lock() else { return Vec::new() };
+    let mut hosts: Vec<&String> = r.listas.keys().collect();
+    hosts.sort();
+    hosts
+        .into_iter()
+        .flat_map(|host| {
+            let fora = r.fora.contains(host);
+            r.listas[host].iter().cloned().map(move |mut w| {
+                if fora {
+                    for t in &mut w.tabs {
+                        t.state = 3;
+                        t.state_text = format!("sem conexão com {host}");
+                    }
+                }
+                w
+            })
+        })
+        .collect()
 }

@@ -44,7 +44,7 @@ import {
 import { closeOverlay } from "../palette/overlay";
 import { act, choose, dismiss } from "../palette/run";
 import { hereFacts, hitRows, homeFolder, paneScope, previewTarget, visits, workspaceFacts } from "../palette/source";
-import { isMac, now } from "../store";
+import { isMac, now, workspaces } from "../store";
 import { FontPicker } from "./FontPicker";
 import { Glyph } from "./Glyph";
 import { KeyCaps } from "./KeyCaps";
@@ -132,9 +132,15 @@ function Entry(props: {
           <span class="pk-context">
             <Marked text={item.context} ranges={on(lit, "context")} />
           </span>
-          <span class={`pk-badge ${item.busy ? "busy" : ""}`}>
-            <Glyph name={item.busy ? "terminalBusy" : "terminal"} size={13} />
-          </span>
+          {/* A tab of another computer wears the server's mark, and says which (docs/remoto.md). */}
+          {(() => {
+            const host = workspaces.value.find((w) => w.name === kind.workspace)?.host;
+            return (
+              <span class={`pk-badge ${item.busy ? "busy" : ""}`} title={host ? `em ${host}` : undefined}>
+                <Glyph name={host ? "server" : item.busy ? "terminalBusy" : "terminal"} size={13} />
+              </span>
+            );
+          })()}
           <span class="row-title pk-title">
             <Marked text={item.title} ranges={on(lit, "title")} />
           </span>

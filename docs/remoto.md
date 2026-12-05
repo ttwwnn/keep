@@ -121,6 +121,27 @@ keep abrir https://… | keep abrir a.pdf      # numa aba de lá: abre no Mac qu
 - Abre só o cliente cuja superfície está à vista (uma janela mantém um cliente para cada aba que já mostrou). Os
   apps do Mac anexam pelo mesmo cliente, então o `keep abrir` numa aba local abre no Mac também.
 
+### Nos apps
+
+- Os workspaces de um host nomeado aparecem no seletor (⌘P, Ctrl+Shift+P) e, escolhidos, na barra lateral, com o
+  nome `host:workspace` e o selo de um servidor (no Mac, o símbolo `server.rack`; no Windows, o mesmo desenho), que
+  diz na dica de que host é. Digitar `host:nome` no seletor cria o workspace lá.
+- Para os apps, um host é mais um keepd: `keep host servir <nome>` atende o keepd do host num endereço local (no Mac e
+  no Linux, `/tmp/keep-ssh-<uid>/host-<nome>.sock`, 0600, conferindo o usuário de cada conexão; no Windows, um pipe
+  do usuário), e cada pergunta do app sobre `host:workspace` vai para lá com o nome `workspace`. O app sobe o `keep
+  host servir` quando precisa; ele sai sozinho depois de 10 minutos sem conexão. Sem senha (`BatchMode`): o host
+  precisa entrar por chave ou agente.
+- O app pergunta a cada host em segundo plano, a cada volta da consulta, e a lista que ele usa leva o último retrato
+  de cada um: uma mudança feita aqui, que relista na hora, não tira da janela as abas de lá.
+- Enquanto um host não responde, as abas dele dizem `sem conexão com <host>` no estado da aba (a cor e o texto de uma
+  aba esperando alguém, ao lado do título e na dica), e as ações sobre elas falham na hora em vez de esperar a rede.
+  Quando ele volta, o estado de lá volta.
+- No Mac, a superfície de uma aba remota anexa pelo cliente `keep` (o `.keep-attach` leva `host:workspace`), com a
+  reconexão de sempre e sem o guardar da aba quando a superfície some (o revezador vive no cliente). No Windows, o
+  anexo vai pelo `keep host servir`, sem reconexão: a aba que cai fecha, e o seletor a abre de novo.
+- As abas de lá não carregam processos daqui (o pid do shell vai zerado), e a Lixeira das worktrees não olha para
+  elas. O ⇧⌘T reabre a última aba fechada no computador dela; a busca em tudo é só deste computador.
+
 ### Instalar no servidor (sem root)
 
 `keep host instalar srv [--de PASTA]` põe o `keep` e o `keepd` em `~/.local/bin` de lá. Sem `--de`, vão os deste
@@ -147,7 +168,8 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
    não aparece; encaminhamento por uma conexão própria, refeita depois de cada queda; `keep abrir URL|ARQUIVO` rodado
    numa aba (ou `BROWSER="keep abrir"`) abre onde a aba está à vista, com o `localhost` dos retornos de OAuth
    encaminhado antes.
-4. **Os apps:** o seletor (⌘P) e a barra lateral listam os hosts com um selo, e o estado da conexão aparece na aba.
+4. **Os apps** (0.3.128): o seletor (⌘P) e a barra lateral listam os workspaces dos hosts nomeados com o selo de um
+   servidor, e a aba de um host fora do ar diz `sem conexão com <host>`; `keep host servir`.
 
 ## Fora destas fatias
 
@@ -156,6 +178,8 @@ ponte responde. O keepd que já rodava lá segue o antigo até ser reiniciado.
   computador (neste Mac, hoje, dizem `xterm-256color`, e o `ssh` comum já leva esse), e a guarda pede mexer no
   `~/.ssh/config` da pessoa. Fica para quando houver o caso.
 
-- **Cliente no Windows:** a biblioteca padrão do Rust não tem par de sockets no Windows e o OpenSSH do Windows não
-  tem `ControlMaster`; `keep ls --host` diz isso e sai com 2 (`docs/paridade-windows.md`).
+- **Cliente `keep` no Windows anexando a `host:workspace`, `ponte` e `abrir`:** a biblioteca padrão do Rust não tem
+  par de sockets no Windows e o OpenSSH de lá não tem `ControlMaster`. Lá valem `keep host`, `keep host servir`
+  (uma conexão ssh por pergunta), `cp`, `encaminhar` e o `--host` dos comandos de controle
+  (`docs/paridade-windows.md`).
 - **Servidor Windows:** a linha remota é `sh`, e o keepd do Windows atende num pipe nomeado.

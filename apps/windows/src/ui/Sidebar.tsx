@@ -60,6 +60,7 @@ import { PasswordKey } from "./Passwords";
 import { AccountChevron } from "./AccountMenu";
 import { ConfineButton, confineContextItems } from "./ConfineButton";
 import { InlineEditor, openMenu } from "./common";
+import { Glyph } from "./Glyph";
 import * as icon from "./icons";
 import { PaneMark } from "./paneIcons";
 import { sidebarMove, startSidebarTabDrag, startWorkspaceDrag } from "./tabDrag";
@@ -213,6 +214,7 @@ function WorkspaceGroup(props: { name: string }) {
   const listed = tabs.filter((t) => t !== general);
   const folded = gui.value.folded.includes(name);
   const current = activeWorkspace.value === name;
+  const host = workspaces.value.find((w) => w.name === name)?.host;
   const workspaceSleeping = tabs.some((t) => isSleeping(name, t));
   const generalAccount = general && tabAccount(name, general.root);
   const generalProgram =
@@ -319,6 +321,12 @@ function WorkspaceGroup(props: { name: string }) {
             {generalLook?.wantsYou && (
               <span class="hand">
                 <icon.Hand />
+              </span>
+            )}
+            {/* A workspace of another computer wears the server's mark, and says which (docs/remoto.md). */}
+            {host && (
+              <span class="host-badge" title={`em ${host}`} aria-label={`em ${host}`}>
+                <Glyph name="server" size={12} />
               </span>
             )}
             <span

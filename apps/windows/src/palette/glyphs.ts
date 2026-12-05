@@ -5,6 +5,7 @@
 export type GlyphName =
   | "terminal"
   | "terminalBusy"
+  | "server"
   | "folder"
   | "folderPlus"
   | "go"

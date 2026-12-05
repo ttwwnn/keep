@@ -33,6 +33,8 @@ final class DaemonPoller {
         // Which listing this is: one an intent has overtaken is dropped.
         let generation = session.generation
         DispatchQueue.global(qos: .utility).async { [weak self] in
+            // The named hosts are asked on their own, and the listing carries what they said last (docs/remoto.md).
+            Daemon.refreshRemote()
             let listing = try? Daemon.list()
             DispatchQueue.main.async {
                 guard let self else { return }
