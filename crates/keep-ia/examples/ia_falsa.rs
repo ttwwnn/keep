@@ -41,6 +41,8 @@
 //!   Esc fica).
 //! - Com `FALSA_MENU_ENGOLE=1`, o primeiro Enter de uma linha com barra só fecha o menu de comandos, e o texto fica
 //!   na caixa, como no Claude que ainda subia ou com o Enter colado ao texto; o Backspace apaga.
+//! - Com `FALSA_EXIT_MUDO=1`, o `/exit` enviado não faz nada e a caixa volta vazia, como na aba em que a pergunta da
+//!   saída era fechada a cada minuto.
 
 #[cfg(unix)]
 fn main() {
@@ -371,6 +373,7 @@ mod falsa {
                     menu_fechado = false;
                     let cmd = std::mem::take(&mut buf);
                     match cmd.trim() {
+                        "/exit" if !codex && var("FALSA_EXIT_MUDO") == "1" => caixa(&mut out, "\r\n"),
                         "/exit" if !codex && (TAREFA.load(Ordering::SeqCst) > 0 || !agendadas.is_empty()) => {
                             // Como o 2.1.337: a lista do que pararia, e a escolha.
                             let mut lista = String::new();

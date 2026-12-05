@@ -658,7 +658,10 @@ nem para fechar a aba".
   mantém a worktree), sem nada digitado na caixa, sem pergunta de saída e sem como a conversa ir para segundo plano
   com outro id. Sem sair em 20 s, o SIGKILL, só com o transcrito parado há 3 s e o processo ainda o mesmo.
 - **O `/exit` digitado ficou para o Windows**, que não tem o sinal, e para o keepd antigo, que não diz o processo
-  da frente. Ele não deixa mais o `/exit` na caixa: o que não pegou sai pelo Backspace.
+  da frente. Ele não deixa mais o `/exit` na caixa: o que não pegou sai pelo Backspace. É um `/exit` por tentativa,
+  e nenhum outro enquanto o último segue sem efeito na tela (`tela::exit_sem_efeito`: o último pedido enviado é o
+  `/exit`, sem nada escrito depois): a tentativa seguinte é a recusa `exit-sem-efeito`, sem digitar. Um pedido
+  depois dele, e o `/exit` volta a valer, uma vez.
 
 Medido no Claude Code 2.1.337 numa aba de rascunho (05/12/2026):
 
@@ -671,8 +674,11 @@ Medido no Claude Code 2.1.337 numa aba de rascunho (05/12/2026):
 | Tarefa agendada só da sessão | para na pergunta "Background work is running" | a tarefa morre sem aviso |
 | Tarefa do Bash em segundo plano | para na mesma pergunta | o comando morre sem aviso |
 
-Os dois últimos são a razão da recusa prévia. Antes desta versão, a rodada de memória digitava o `/exit` a
-cada minuto numa aba de trabalho com tarefa agendada, que nunca saía: mais de 30 vezes numa tarde. O fechar
+Os dois últimos são a razão da recusa prévia. Antes da 0.3.137, a rodada de memória digitava o `/exit` a
+cada minuto numa aba de trabalho com tarefa agendada, que nunca saía: 72 vezes nessa conversa até a 0.3.137 entrar, e nenhuma
+depois. O Claude perguntava pela tarefa, e o Keep fechava a pergunta (Esc): na tela, uma linha `❯ /exit` atrás da
+outra. A aba mostrava também "✔ Update installed · Restart to update" (o 2.1.336 rodando com o 2.1.337 instalado),
+mas não era isso: num 2.1.336 nesse estado, parado, o `/exit` digitado saiu em 2 s, e o sinal em 2,2 s. O fechar
 direto da aba (o CloseTab do keepd) também encerra o Claude de forma limpa, pelo SIGHUP, mas mataria o mesmo
 trabalho; o `keep geral fechar` sai pelo sinal depois das recusas e só então fecha a aba.
 
