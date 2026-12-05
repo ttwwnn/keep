@@ -18,6 +18,7 @@ import { startGlass } from "./glassStore";
 import { installInput, terminalKey } from "./input";
 import { restoreTabs } from "./iaChores";
 import { startIA } from "./iaStore";
+import { startNotifications } from "./notifyStore";
 import { bindCommands } from "./palette/bindings";
 import { bootQuick } from "./quick/boot";
 import { bindQuick } from "./quick/main";
@@ -46,6 +47,7 @@ async function boot() {
     windows: (remap) => openSavedWindows(booted, remap),
   });
   startConfinement();
+  startNotifications();
   // The AI layer after the daemon: its tabs' AI is asked of the daemon the window found.
   await startIA();
   // The scripted check runs in the first window; the others are for it to open.

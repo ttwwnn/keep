@@ -185,6 +185,18 @@ pub fn fecha_aba(ws: &str, tab: u32) -> Result<(), String> {
     }
 }
 
+/// Encerra já as abas fechadas que o keepd ainda segura para o "reabrir" (todas): ocupam memória e já foram
+/// fechadas pela pessoa. Quantos fechamentos encerrou; 0 num keepd de antes do "reabrir", que não as segura.
+pub fn encerra_fechadas() -> Result<u32, String> {
+    match pergunta(ClientMsg::EndClosed { workspace: String::new(), tabs: Vec::new() }) {
+        Ok(ServerMsg::ClosedEnded(n)) => Ok(n),
+        Ok(_) => Err("resposta inesperada do Keep".into()),
+        // O keepd antigo larga a conexão na mensagem que não conhece.
+        Err(_) if conecta().is_ok() => Ok(0),
+        Err(e) => Err(e),
+    }
+}
+
 /// Um teclado ligado a uma aba: o que se manda chega ao programa dela como
 /// se tivesse sido digitado. Entra com o tamanho que a aba já tem, para não
 /// mexer nele; sai ao ser solto.

@@ -138,6 +138,38 @@ async fn close_tab(app: AppHandle, workspace: String, tab: u32) -> Answer<()> {
     closed
 }
 
+/// Close a tab (its root and panes) or a pane so that it can be reopened for a while; false when the daemon predates
+/// that and nothing closed (`daemon::close_later`).
+#[tauri::command]
+async fn close_later(app: AppHandle, workspace: String, tabs: Vec<u32>) -> Answer<bool> {
+    let held = tauri::async_runtime::spawn_blocking(move || daemon::close_later(&workspace, tabs))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(text);
+    windows::daemon_changed(&app);
+    held
+}
+
+/// The tabs closed last that the daemon still holds, back where they were: `[workspace, ids]`, or null.
+#[tauri::command]
+async fn reopen_tab(app: AppHandle) -> Answer<Option<(String, Vec<u32>)>> {
+    let back = tauri::async_runtime::spawn_blocking(daemon::reopen)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(text);
+    windows::daemon_changed(&app);
+    back
+}
+
+/// End held tabs now (`daemon::end_closed`): how many groups ended.
+#[tauri::command]
+async fn end_closed(workspace: String, tabs: Vec<u32>) -> Answer<u32> {
+    tauri::async_runtime::spawn_blocking(move || daemon::end_closed(&workspace, tabs))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(text)
+}
+
 #[tauri::command]
 async fn kill_workspace(app: AppHandle, workspace: String) -> Answer<()> {
     let killed = tauri::async_runtime::spawn_blocking(move || daemon::kill(&workspace))
@@ -628,6 +660,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         // Ctrl+` from anywhere: the drop-down terminal (quick.rs).
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(sessions)
@@ -668,6 +701,9 @@ pub fn run() {
             list,
             new_tab,
             close_tab,
+            close_later,
+            reopen_tab,
+            end_closed,
             kill_workspace,
             move_tab,
             rearrange,

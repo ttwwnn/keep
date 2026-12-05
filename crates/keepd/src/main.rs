@@ -22,6 +22,10 @@ fn main() -> Result<()> {
             return Err(e);
         }
     };
+    // How long a closed tab is held for "reopen", shortened by the tests of the apps (the app reads the same).
+    if let Some(secs) = std::env::var("KEEP_REABRIR_S").ok().and_then(|s| s.parse::<f64>().ok()).filter(|s| *s > 0.0) {
+        server.registry().set_hold(std::time::Duration::from_secs_f64(secs));
+    }
     eprintln!("keepd listening on {}", server.path().display());
     server.run()
 }

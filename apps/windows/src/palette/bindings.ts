@@ -20,6 +20,7 @@ import {
   newWorkspace,
   overlay,
   putAway,
+  reopenClosedTab,
   shownWorkspaces,
   split,
   tabLabel,
@@ -28,6 +29,7 @@ import {
   toggleVerticalTabs,
   zoom,
 } from "../store";
+import { setNotifications } from "../notifyStore";
 import { zoomStep } from "../zoom";
 
 const hasWorkspace = () => activeWorkspace.value !== null;
@@ -56,6 +58,8 @@ export function bindCommands(): void {
 
   registerDefault("newTab", { run: () => void newTab() });
   registerDefault("newWorkspace", { run: () => void newWorkspace() });
+  registerDefault("reopenTab", { run: () => void reopenClosedTab() });
+  registerDefault("toggleNotifications", { run: () => setNotifications(!gui.value.notify) });
   registerDefault("closeTab", {
     run: () => {
       const workspace = activeWorkspace.value;

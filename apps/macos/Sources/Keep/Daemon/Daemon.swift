@@ -128,6 +128,19 @@ enum Daemon {
     private static let tagPreviewText: UInt8 = 0x89
     private static let tagRearrange: UInt8 = 0x0a
     private static let tagSearchHits: UInt8 = 0x9a
+    private static let tagCloseLater: UInt8 = 0x21
+    private static let tagReopen: UInt8 = 0x22
+    private static let tagEndClosed: UInt8 = 0x23
+    private static let tagReopened: UInt8 = 0xa1
+    private static let tagClosedEnded: UInt8 = 0xa2
+
+    /// How long the daemon holds a closed tab for ⇧⌘T, out of sight and still running (`CLOSED_HOLD` in keepd).
+    /// `KEEP_REABRIR_S` shortens it for the tests, in the daemon and here alike.
+    static var closedHold: TimeInterval {
+        guard let secs = ProcessInfo.processInfo.environment["KEEP_REABRIR_S"].flatMap(Double.init), secs > 0
+        else { return 60 }
+        return secs
+    }
 
     static var socketPath: String {
         if let override = ProcessInfo.processInfo.environment["KEEP_SOCKET"] {
@@ -403,6 +416,61 @@ enum Daemon {
             var r = Reader(payload)
             throw Failure.protocolError(try r.string())
         }
+    }
+
+    /// Close tabs so that ⇧⌘T can bring them back for a while (`ClientMsg::CloseLater`): a tab's root and its
+    /// panes as one, or a lone pane. False when the daemon predates holding — it hangs up on a message it does not
+    /// know, and nothing was closed: the caller closes for good instead, as before.
+    static func closeLater(_ tabs: [UInt32], in workspace: String) throws -> Bool {
+        let sock = try connect()
+        defer { close(sock) }
+        var w = Writer()
+        w.string(workspace)
+        w.u32(UInt32(tabs.count))
+        for tab in tabs { w.u32(tab) }
+        try send(sock, tag: tagCloseLater, payload: w.data)
+        guard let (tag, payload) = try? recv(sock) else { return false }
+        if tag == tagError {
+            var r = Reader(payload)
+            throw Failure.protocolError(try r.string())
+        }
+        return true
+    }
+
+    /// The tabs closed last that the daemon still holds, brought back where they were: their workspace and their
+    /// ids, the root first. Nil when none is held, or the daemon predates holding.
+    static func reopen() throws -> (workspace: String, tabs: [UInt32])? {
+        let sock = try connect()
+        defer { close(sock) }
+        try send(sock, tag: tagReopen, payload: Data())
+        guard let (tag, payload) = try? recv(sock) else { return nil }
+        var r = Reader(payload)
+        switch tag {
+        case tagReopened:
+            let workspace = try r.string()
+            let count = try r.u32()
+            var tabs: [UInt32] = []
+            for _ in 0..<min(count, 4096) { tabs.append(try r.u32()) }
+            return (workspace, tabs)
+        case tagError: return nil
+        default: throw Failure.protocolError("unexpected reply tag \(tag)")
+        }
+    }
+
+    /// End held tabs now: the groups holding any of `tabs` in `workspace`, every one of `workspace` when `tabs` is
+    /// empty, every one held when `workspace` is empty too. How many groups ended.
+    @discardableResult
+    static func endClosed(_ tabs: [UInt32] = [], in workspace: String = "") throws -> Int {
+        let sock = try connect()
+        defer { close(sock) }
+        var w = Writer()
+        w.string(workspace)
+        w.u32(UInt32(tabs.count))
+        for tab in tabs { w.u32(tab) }
+        try send(sock, tag: tagEndClosed, payload: w.data)
+        guard let (tag, payload) = try? recv(sock) else { return 0 }
+        var r = Reader(payload)
+        return tag == tagClosedEnded ? Int(try r.u32()) : 0
     }
 
     /// Where one pane should end up.

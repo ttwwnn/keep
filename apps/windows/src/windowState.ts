@@ -32,6 +32,7 @@ const KINDS = {
   theme: "value",
   terminal: "value",
   glass: "value",
+  notify: "value",
 } as const;
 
 export type SharedField = keyof typeof KINDS;
@@ -63,6 +64,7 @@ export function sharedOf(state: GuiState): Shared {
     theme: state.theme,
     terminal: state.terminal,
     glass: state.glass,
+    notify: state.notify,
   };
 }
 

@@ -42,6 +42,12 @@ const T_LIST3: u8 = 0x0e;
 // last announced.
 const T_LIST4: u8 = 0x0f;
 const T_SET_STATE: u8 = 0x10;
+// Closing that can be taken back, taking it back, and ending what is held
+// (`ClientMsg::CloseLater`). Numbered apart from the run above, which other
+// work extends one at a time.
+const T_CLOSE_LATER: u8 = 0x21;
+const T_REOPEN: u8 = 0x22;
+const T_END_CLOSED: u8 = 0x23;
 
 const T_WORKSPACES: u8 = 0x81;
 const T_ERROR: u8 = 0x84;
@@ -61,6 +67,11 @@ const T_WORKSPACES3: u8 = 0x9c;
 /// The answer to [`T_LIST4`]: [`T_WORKSPACES3`] with the state and the exit
 /// code of each tab.
 const T_WORKSPACES4: u8 = 0x9d;
+/// The answer to [`T_REOPEN`]: the workspace the tabs came back to, and their
+/// ids there.
+const T_REOPENED: u8 = 0xa1;
+/// The answer to [`T_END_CLOSED`]: how many held groups ended.
+const T_CLOSED_ENDED: u8 = 0xa2;
 
 // Blob frames carry their payload raw, with no length inside it — the frame
 // header already has one. They were renumbered when that redundant length was
@@ -160,6 +171,20 @@ pub enum ClientMsg {
     /// ([`STATE_NONE`] clears it) and a short text. The daemon keeps it
     /// cleaned of control characters and cut to [`STATE_TEXT_MAX`].
     SetState { workspace: String, tab: u32, level: u8, text: String },
+    /// Close these tabs — a tab's root and its panes, or a lone pane — so that
+    /// they can be taken back for a while ([`ClientMsg::Reopen`]): out of
+    /// every list at once, their shells still running out of sight, until the
+    /// daemon's hold runs out or their workspace is ended. [`ClientMsg::CloseTab`]
+    /// stays the close that cannot be undone. A daemon that predates this
+    /// drops the connection on it, the caller's cue to close for good instead.
+    CloseLater { workspace: String, tabs: Vec<u32> },
+    /// Bring back the tabs closed last that are still held, where they were.
+    /// Answered with [`ServerMsg::Reopened`], or an error when none is held.
+    Reopen,
+    /// End held tabs now: the groups holding any of `tabs` in `workspace`,
+    /// every one of `workspace` when `tabs` is empty, and every one held when
+    /// `workspace` is empty too. Answered with [`ServerMsg::ClosedEnded`].
+    EndClosed { workspace: String, tabs: Vec<u32> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,6 +359,11 @@ pub enum ServerMsg {
     /// gone, which the caller shows as nothing rather than as an error.
     PreviewText(String),
     SearchHits(Vec<SearchHit>),
+    /// The tabs a [`ClientMsg::Reopen`] brought back: their workspace, and
+    /// their ids there — the root first, as they were closed.
+    Reopened { workspace: String, tabs: Vec<u32> },
+    /// How many held groups a [`ClientMsg::EndClosed`] ended.
+    ClosedEnded(u32),
 }
 
 // ---------------------------------------------------------------- encoding
@@ -492,6 +522,24 @@ fn read_workspaces(c: &mut Cursor, level: u8) -> io::Result<Vec<WorkspaceInfo>> 
     Ok(list)
 }
 
+/// A list of tab ids: the count, then each.
+fn write_ids(b: &mut Buf, ids: &[u32]) {
+    b.u32(ids.len() as u32);
+    for id in ids {
+        b.u32(*id);
+    }
+}
+
+fn read_ids(c: &mut Cursor) -> io::Result<Vec<u32>> {
+    let n = c.u32()? as usize;
+    // Never more than the frame can hold: a count is a claim, the bytes are the proof.
+    let mut ids = Vec::with_capacity(n.min(c.0.len() / 4));
+    for _ in 0..n {
+        ids.push(c.u32()?);
+    }
+    Ok(ids)
+}
+
 fn write_frame(w: &mut impl Write, tag: u8, payload: &[u8]) -> io::Result<()> {
     let mut head = [0u8; 5];
     head[0] = tag;
@@ -632,6 +680,17 @@ impl ClientMsg {
                 b.str(text);
                 T_SET_STATE
             }
+            ClientMsg::CloseLater { workspace, tabs } => {
+                b.str(workspace);
+                write_ids(&mut b, tabs);
+                T_CLOSE_LATER
+            }
+            ClientMsg::Reopen => T_REOPEN,
+            ClientMsg::EndClosed { workspace, tabs } => {
+                b.str(workspace);
+                write_ids(&mut b, tabs);
+                T_END_CLOSED
+            }
         };
         write_frame(w, tag, &b.0)
     }
@@ -700,6 +759,9 @@ impl ClientMsg {
                 level: c.u8()?,
                 text: c.str()?,
             },
+            T_CLOSE_LATER => ClientMsg::CloseLater { workspace: c.str()?, tabs: read_ids(&mut c)? },
+            T_REOPEN => ClientMsg::Reopen,
+            T_END_CLOSED => ClientMsg::EndClosed { workspace: c.str()?, tabs: read_ids(&mut c)? },
             _ => return Err(bad("unknown client tag")),
         };
         Ok(Some(msg))
@@ -783,6 +845,15 @@ impl ServerMsg {
             }
             ServerMsg::Ok => T_OK,
             ServerMsg::Ended => T_ENDED,
+            ServerMsg::Reopened { workspace, tabs } => {
+                b.str(workspace);
+                write_ids(&mut b, tabs);
+                T_REOPENED
+            }
+            ServerMsg::ClosedEnded(count) => {
+                b.u32(*count);
+                T_CLOSED_ENDED
+            }
         };
         write_frame(w, tag, &b.0)
     }
@@ -838,6 +909,8 @@ impl ServerMsg {
             }
             T_OK => ServerMsg::Ok,
             T_ENDED => ServerMsg::Ended,
+            T_REOPENED => ServerMsg::Reopened { workspace: c.str()?, tabs: read_ids(&mut c)? },
+            T_CLOSED_ENDED => ServerMsg::ClosedEnded(c.u32()?),
             _ => return Err(bad("unknown server tag")),
         };
         Ok(Some(msg))
@@ -934,6 +1007,11 @@ mod tests {
             split_dir: SPLIT_DOWN,
         });
         roundtrip_client(ClientMsg::CloseTab { workspace: "proj".into(), tab: 7 });
+        roundtrip_client(ClientMsg::CloseLater { workspace: "proj é".into(), tabs: vec![7, 9, 12] });
+        roundtrip_client(ClientMsg::CloseLater { workspace: "p".into(), tabs: vec![] });
+        roundtrip_client(ClientMsg::Reopen);
+        roundtrip_client(ClientMsg::EndClosed { workspace: String::new(), tabs: vec![] });
+        roundtrip_client(ClientMsg::EndClosed { workspace: "proj".into(), tabs: vec![3] });
         roundtrip_client(ClientMsg::Preview { workspace: "proj".into(), tab: 2 });
         roundtrip_client(ClientMsg::PreviewVt { workspace: "proj".into(), tab: 2 });
         roundtrip_client(ClientMsg::MoveTab {
@@ -953,9 +1031,21 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_ids_longer_than_its_frame_is_refused_not_allocated() {
+        let mut buf = Vec::new();
+        ClientMsg::CloseLater { workspace: "w".into(), tabs: vec![1] }.write(&mut buf).unwrap();
+        // The count claims four billion ids; the frame holds one.
+        let at = 5 + 4 + 1;
+        buf[at..at + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(ClientMsg::read(&mut buf.as_slice()).is_err());
+    }
+
+    #[test]
     fn server_messages_round_trip() {
         roundtrip_server(ServerMsg::Ok);
         roundtrip_server(ServerMsg::Ended);
+        roundtrip_server(ServerMsg::Reopened { workspace: "www é".into(), tabs: vec![4, 5] });
+        roundtrip_server(ServerMsg::ClosedEnded(3));
         roundtrip_server(ServerMsg::Error("no such session".into()));
         roundtrip_server(ServerMsg::PreviewText("$ cargo test\n   ok".into()));
         roundtrip_server(ServerMsg::PreviewText(String::new()));

@@ -26,6 +26,8 @@ protocol SessionRendering: AnyObject {
     /// password in a field that hides what is typed. `kept` lists the ones kept, by name, to edit or delete; `note`
     /// says what was just done. `then` gets what was asked, never on Cancelar.
     func askPassword(kept: [AIHelper.KeptPassword], note: String?, then: @escaping (PasswordAnswer) -> Void)
+    /// ⇧⌘T with no closed tab left to bring back.
+    func nothingToReopen()
 }
 
 /// What the passwords sheet asks for.
@@ -85,6 +87,33 @@ final class Session {
     private var signingIn: Set<WindowID> = []
     /// Windows whose question about deleting an account is on its way: the core is asked what it would do first.
     private var askingToRemove: Set<WindowID> = []
+
+    /// Tabs closed so that ⇧⌘T can bring them back — the daemon holds them for `Daemon.closedHold`, out of sight and
+    /// still running — the latest last. What it takes to put one back as it was, and the worktrees its question
+    /// listed, which go to the Trash only once the hold has run out: a tab brought back still has its work.
+    private struct Closed {
+        let id: Int
+        let workspace: String
+        let tabs: [UInt32]
+        let window: WindowID
+        /// Where the workspace sat in that window's list, should it leave the list with its last tab.
+        let place: Int?
+        /// A root pane closed with panes left hands its name to the heir; back as the root, it takes it back.
+        let renamed: (from: TabID, to: TabID)?
+        var trash: Worktrees.Listing?
+    }
+    private var closedTabs: [Closed] = []
+    private var closedSerial = 0
+    /// What a close did: failed, ended the tabs for good, or left them held for ⇧⌘T (the `Closed` it noted).
+    private enum Ending { case failed, ended, held(Int) }
+
+    /// Told what happened in a tab that the person may want to hear about out of sight (`Notifier`).
+    var onTabEvent: ((TabEvent, String) -> Void)?
+    /// A command running in front of each tab's shell: since when, and whether the tab's AI was seen meanwhile —
+    /// whose turns are news of their own, and whose leaving is no command finishing.
+    private var commandRuns: [TabID: (since: Date, ai: Bool)] = [:]
+    /// What each tab last said about itself (`keep estado`); nil before the first look, which is no news.
+    private var saidBefore: [TabID: (activity: ClaudeActivity, since: Date?)]?
 
     /// What each window is pointed at, and who to hand its snapshot to.
     ///
@@ -244,6 +273,7 @@ final class Session {
     /// The app is quitting: what closes from here on is not being put away.
     func prepareToQuit() {
         quitting = true
+        settleClosedTabs()
     }
 
     /// Bring the app up. `carrying` is what the first window had last time,
@@ -384,8 +414,10 @@ final class Session {
         if !vanished.isEmpty, !newDaemon {
             // Gone while the daemon stayed the same: somebody ended them.
             // Nothing to keep a place for. Gone with the daemon, they are
-            // what a restore puts back, and keep their places meanwhile.
-            forget(vanished)
+            // what a restore puts back, and keep their places meanwhile. Gone
+            // with a closed tab the daemon still holds, they may come back
+            // with it: forgotten when the hold runs out (`expire`).
+            forget(vanished.filter { name in !closedTabs.contains { $0.workspace == name } })
         }
 
         for daemon in listing {
@@ -413,6 +445,7 @@ final class Session {
                 SurfacePool.shared.discard(workspace: daemon.name, tab: tab)
             }
         }
+        noteCommands()
         // Nothing sorts `workspaces` any more: the order somebody arranged is
         // per window now, and it is the window's own list.
         let alive = Set(workspaces.map(\.name))
@@ -667,9 +700,9 @@ final class Session {
             guard let id = id ?? views[window]?.tab else { return }
             askToEnd(worktreeTargets(of: [id]), Confirmation(
                 title: "Fechar a aba “\(tabName(id))”?",
-                detail: "O que estiver rodando nela será encerrado.",
+                detail: Self.endingLater("nela"),
                 action: "Fechar Aba"
-            ), about: "desta aba", from: window) { [weak self] in self?.close(tab: id, from: window) ?? false }
+            ), about: "desta aba", from: window) { [weak self] in self?.close(tab: id, from: window) ?? .failed }
 
         case .closePane(let pane):
             guard let tab = shownTab(in: window) else { return }
@@ -682,14 +715,17 @@ final class Session {
             let asked = tab.id
             askToEnd([Worktrees.Target(workspace: tab.id.workspace, tabs: [ending])], Confirmation(
                 title: alone ? "Fechar a aba “\(tabName(tab.id))”?" : "Fechar este painel?",
-                detail: "O que estiver rodando nele será encerrado.",
+                detail: alone ? Self.endingLater("nela") : Self.endingLater("nele", "o"),
                 action: alone ? "Fechar Aba" : "Fechar Painel"
             ), about: alone ? "desta aba" : "deste painel", from: window) { [weak self] in
                 // The pane the question named, in the tab it named — not
                 // whichever has the focus when yes is clicked.
-                guard let self, self.shownTab(in: window)?.id == asked else { return false }
+                guard let self, self.shownTab(in: window)?.id == asked else { return .failed }
                 return self.close(pane: ending, from: window)
             }
+
+        case .reopenClosedTab:
+            reopenClosedTab(in: window)
 
         case .removeWorkspace(let name):
             guard var view = views[window], view.workspaces.contains(name) else { return }
@@ -720,7 +756,7 @@ final class Session {
                 detail: "Todas as abas dele serão encerradas, em todas as janelas.",
                 action: "Fechar Workspace"
             ), about: "deste workspace", from: window) { [weak self] in
-                self?.kill(workspace: name, from: window) ?? false
+                self?.kill(workspace: name, from: window) == true ? .ended : .failed
             }
 
         case .split(let direction):
@@ -1167,10 +1203,10 @@ final class Session {
             // Only the root: `dismiss` closes no panes.
             askToEnd([Worktrees.Target(workspace: tab.workspace, tabs: [tab.root])], Confirmation(
                 title: "Fechar a aba “\(tabName(tab))”?",
-                detail: "O que estiver rodando nela será encerrado.",
+                detail: Self.endingLater("nela"),
                 action: "Fechar Aba"
             ), about: "desta aba", from: window) { [weak self] in
-                self?.dismiss(tab: tab, from: window) ?? false
+                self?.dismiss(tab: tab, from: window) ?? .failed
             }
         }
     }
@@ -1392,7 +1428,7 @@ final class Session {
     /// nothing moves for a close that failed.
     private func askToEnd(
         _ targets: [Worktrees.Target], _ question: Confirmation, about subject: String,
-        from window: WindowID, end: @escaping () -> Bool
+        from window: WindowID, end: @escaping () -> Ending
     ) {
         guard Worktrees.helper != nil, !targets.isEmpty else {
             renderer(window)?.confirm(question) { _ = end() }
@@ -1410,10 +1446,20 @@ final class Session {
                     detail: question.detail + Worktrees.note(for: answer, about: subject),
                     action: question.action)
                 self.renderer(window)?.confirm(asked) { [weak self] in
-                    guard end() else { return }
-                    guard case .listing(let listing) = answer, !(listing.lixeira ?? []).isEmpty
+                    let ending = end()
+                    guard let self, case .listing(let listing) = answer, !(listing.lixeira ?? []).isEmpty
                     else { return }
-                    self?.trash(listing, from: window)
+                    switch ending {
+                    case .failed: return
+                    case .ended: self.trash(listing, from: window)
+                    // Held for ⇧⌘T: the worktrees go when the hold runs out, and stay if the tab comes back.
+                    case .held(let id):
+                        if let at = self.closedTabs.firstIndex(where: { $0.id == id }) {
+                            self.closedTabs[at].trash = listing
+                        } else {
+                            self.trash(listing, from: window)
+                        }
+                    }
                 }
             }
         }
@@ -1472,36 +1518,47 @@ final class Session {
         return Self.plainTitle(title, fallback: "tab \(id.root)")
     }
 
+    /// What the question says will happen to what runs in it: ended, after the minute ⇧⌘T has to bring it back.
+    private static func endingLater(_ inIt: String, _ it: String = "a") -> String {
+        "O que estiver rodando \(inIt) será encerrado em \(Int(Daemon.closedHold)) s; até lá, ⇧⌘T \(it) traz de volta."
+    }
+
     @discardableResult
-    private func close(tab id: TabID, from window: WindowID) -> Bool {
+    private func close(tab id: TabID, from window: WindowID) -> Ending {
         do {
-            // Close the panes first: they are daemon tabs of their own.
             let panes = workspaces.first { $0.name == id.workspace }?
                 .tabs.first { $0.id == id }?.panes ?? []
-            for pane in panes {
-                try? Daemon.closeTab(pane.tab, in: id.workspace)
+            let group = [id.root] + panes.map(\.tab)
+            let held = try Daemon.closeLater(group, in: id.workspace)
+            if !held {
+                // A daemon from before ⇧⌘T: closed for good, as it always was.
+                // The panes first: they are daemon tabs of their own.
+                for pane in panes {
+                    try? Daemon.closeTab(pane.tab, in: id.workspace)
+                }
+                try Daemon.closeTab(id.root, in: id.workspace)
             }
-            try Daemon.closeTab(id.root, in: id.workspace)
-            SurfacePool.shared.discard(workspace: id.workspace, tab: id.root)
-            for pane in panes {
-                SurfacePool.shared.discard(workspace: id.workspace, tab: pane.tab)
+            for tab in group {
+                SurfacePool.shared.discard(workspace: id.workspace, tab: tab)
             }
+            // Noted before the listing: where the workspace sat in this window is gone after it.
+            let ending: Ending = held ? .held(hold(group, in: id.workspace, from: window)) : .ended
             refreshFromDaemon()
             publish()
-            return true
+            return ending
         } catch {
             renderer(window)?.present(error: error.localizedDescription)
-            return false
+            return .failed
         }
     }
 
     @discardableResult
-    private func close(pane: UInt32?, from window: WindowID) -> Bool {
+    private func close(pane: UInt32?, from window: WindowID) -> Ending {
         // Closing the *focused* pane, which for a tab with no splits is
         // the tab itself. A root closed while panes remain is not a hole:
         // the daemon promotes an orphaned pane to stand on its own, so
         // what survives is the rest of the arrangement.
-        guard let workspace = workspace(for: window), let tab = shownTab(in: window) else { return false }
+        guard let workspace = workspace(for: window), let tab = shownTab(in: window) else { return .failed }
         let requested = pane ?? tab.focusedPane
         let target = tab.owns(pane: requested) ? requested : tab.id.root
         // Closing is idempotent on purpose. Pressing ⌘W faster than the
@@ -1510,16 +1567,28 @@ final class Session {
         // quicker than the round trip.
         // A root closed with panes left behind: the first of them stands
         // in — the daemon's rule — and carries the tab's name on.
+        var renamed: (from: TabID, to: TabID)?
         if target == tab.id.root,
            let heir = tab.panes.first(where: { $0.splitOf == tab.id.root }) {
-            nameStore.moveTab(from: tab.id, to: TabID(workspace: tab.id.workspace, root: heir.tab))
+            let to = TabID(workspace: tab.id.workspace, root: heir.tab)
+            nameStore.moveTab(from: tab.id, to: to)
+            renamed = (tab.id, to)
         }
-        let closed = (try? Daemon.closeTab(target, in: workspace.name)) != nil
+        let ending: Ending
+        switch try? Daemon.closeLater([target], in: workspace.name) {
+        case true?:
+            ending = .held(hold([target], in: workspace.name, from: window, renamed: renamed))
+        case false?:
+            // A daemon from before ⇧⌘T: for good, as it always was.
+            ending = (try? Daemon.closeTab(target, in: workspace.name)) != nil ? .ended : .failed
+        case nil:
+            ending = .failed
+        }
         SurfacePool.shared.discard(workspace: workspace.name, tab: target)
         refreshFromDaemon()
         publish()
         renderer(window)?.focusActiveTerminal()
-        return closed
+        return ending
     }
 
     @discardableResult
@@ -1545,15 +1614,145 @@ final class Session {
     }
 
     @discardableResult
-    private func dismiss(tab: TabID, from window: WindowID) -> Bool {
-        let closed = (try? Daemon.closeTab(tab.root, in: tab.workspace)) != nil
+    private func dismiss(tab: TabID, from window: WindowID) -> Ending {
+        let ending: Ending
+        switch try? Daemon.closeLater([tab.root], in: tab.workspace) {
+        case true?: ending = .held(hold([tab.root], in: tab.workspace, from: window))
+        case false?: ending = (try? Daemon.closeTab(tab.root, in: tab.workspace)) != nil ? .ended : .failed
+        case nil: ending = .failed
+        }
         SurfacePool.shared.discard(workspace: tab.workspace, tab: tab.root)
         refreshFromDaemon()
         let items = pickerItems(for: window)
         views[window]?.picker?.items = items
         publish()
-        return closed
+        return ending
     }
+
+    // MARK: - closed tabs held for ⇧⌘T
+
+    /// A close the daemon holds: noted, and seen through once the hold runs out (`expire`).
+    private func hold(
+        _ tabs: [UInt32], in workspace: String, from window: WindowID, renamed: (from: TabID, to: TabID)? = nil
+    ) -> Int {
+        closedSerial += 1
+        let id = closedSerial
+        closedTabs.append(Closed(
+            id: id, workspace: workspace, tabs: tabs, window: window,
+            place: views[window]?.workspaces.firstIndex(of: workspace), renamed: renamed))
+        // A moment past the daemon's own hold, so that its shells have ended when the Trash is asked.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Daemon.closedHold + 1) { [weak self] in
+            self?.expire(id)
+        }
+        return id
+    }
+
+    /// The hold ran out and the daemon ended the tabs: their worktrees go now, and a workspace that left with them is
+    /// forgotten as one somebody ended.
+    private func expire(_ id: Int) {
+        guard let at = closedTabs.firstIndex(where: { $0.id == id }) else { return }
+        let closed = closedTabs.remove(at: at)
+        if let listing = closed.trash { trash(listing, from: closed.window) }
+        if !workspaces.contains(where: { $0.name == closed.workspace }),
+           !closedTabs.contains(where: { $0.workspace == closed.workspace }) {
+            forget([closed.workspace])
+        }
+    }
+
+    /// ⇧⌘T: the tabs closed last that the daemon still holds come back where they were — the same numbers, so the
+    /// same names and the same place in the row — and to the front of this window. Their worktrees stay. Nothing
+    /// held: a beep, from the window.
+    private func reopenClosedTab(in window: WindowID) {
+        let back: (workspace: String, tabs: [UInt32])?
+        do {
+            back = try Daemon.reopen()
+        } catch {
+            renderer(window)?.present(error: error.localizedDescription)
+            return
+        }
+        guard let back, let first = back.tabs.first else {
+            renderer(window)?.nothingToReopen()
+            return
+        }
+        // The daemon's latest held close is this app's latest of that workspace; the same tabs, when it numbered them
+        // the same.
+        let at = closedTabs.lastIndex { $0.workspace == back.workspace && Set($0.tabs) == Set(back.tabs) }
+            ?? closedTabs.lastIndex { $0.workspace == back.workspace }
+        let closed = at.map { closedTabs.remove(at: $0) }
+        if let renamed = closed?.renamed, back.tabs.contains(renamed.from.root) {
+            nameStore.moveTab(from: renamed.to, to: renamed.from)
+        }
+        // A workspace that left this window's list with its last tab goes back where it sat.
+        if let closed, closed.window == window, let place = closed.place,
+           var view = views[window], !view.workspaces.contains(back.workspace) {
+            view.workspaces.insert(back.workspace, at: min(place, view.workspaces.count))
+            views[window] = view
+        }
+        refreshFromDaemon()
+        guard let tab = workspaces.first(where: { $0.name == back.workspace })?
+            .tabs.first(where: { $0.id.root == first || $0.owns(pane: first) })
+        else {
+            publish()
+            return
+        }
+        activate(tab.id, in: window)
+        if tab.id.root != first {
+            // A pane came back: the keyboard goes to it.
+            tab.noteFocus(pane: first)
+            views[window]?.focusedPane[tab.id] = first
+        }
+        publish()
+        renderer(window)?.focusActiveTerminal()
+    }
+
+    /// The app is quitting: nobody can bring a held tab back through it now, so the ones whose worktrees wait for the
+    /// Trash end here and send them, and quitting waits for that (`isTrashing`). The rest the daemon ends on its own.
+    func settleClosedTabs() {
+        for closed in closedTabs {
+            guard let listing = closed.trash else { continue }
+            _ = try? Daemon.endClosed(closed.tabs, in: closed.workspace)
+            trash(listing, from: closed.window)
+        }
+        closedTabs.removeAll { $0.trash != nil }
+    }
+
+    // MARK: - news for the notifications
+
+    /// News for the notifications from the daemon's listing: what the tabs said about themselves (`keep estado`), and
+    /// the commands that ran a while in front of a tab's shell and have finished. A tab whose AI was seen while its
+    /// command ran is left out: its turns are the news, and its leaving is no command finishing.
+    private func noteCommands() {
+        let tabs = workspaces.flatMap(\.tabs)
+        var saidNow: [TabID: (activity: ClaudeActivity, since: Date?)] = [:]
+        for tab in tabs {
+            if let said = tab.said, let activity = said.activity { saidNow[tab.id] = (activity, said.since) }
+        }
+        // What a tab said is the news of its command too: one notification, not two.
+        var told: Set<TabID> = []
+        if let before = saidBefore {
+            for event in TabEvent.said(from: before, to: saidNow) {
+                told.insert(event.tab)
+                onTabEvent?(event, tabName(event.tab))
+            }
+        }
+        saidBefore = saidNow
+        let now = Date()
+        let ai = Set(aiTabs().map(\.0)).union(claudeActivities.keys)
+        var running: [TabID: (since: Date, ai: Bool)] = [:]
+        for tab in tabs {
+            let was = commandRuns[tab.id]
+            if tab.busy {
+                running[tab.id] = (was?.since ?? now, (was?.ai ?? false) || ai.contains(tab.id))
+            } else if let was, !was.ai, !ai.contains(tab.id), !told.contains(tab.id),
+                      now.timeIntervalSince(was.since) >= TabEvent.longCommand {
+                onTabEvent?(TabEvent(tab: tab.id, kind: .commandEnded), tabName(tab.id))
+            }
+        }
+        commandRuns = running
+    }
+
+    /// The tab a window shows, for the notifications: news of a tab the person is looking at is no news.
+    func shownTab(of window: WindowID) -> TabID? { views[window]?.tab }
 
     // MARK: - internals
 
@@ -1983,6 +2182,9 @@ final class Session {
             since[id] = Date()
         }
         waitingSince = since
+        for event in TabEvent.turns(from: claudeActivities, to: nextActivities) {
+            onTabEvent?(event, tabName(event.tab))
+        }
         // A turn that ends out of sight is news until the tab is entered; one that ends on screen is seen.
         let shown = Set(views.values.compactMap(\.tab))
         for (id, activity) in nextActivities where activity == .done

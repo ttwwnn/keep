@@ -280,6 +280,43 @@ pub fn close_tab(workspace: &str, tab: u32) -> Result<()> {
     ok_or_error(ask(ClientMsg::CloseTab { workspace: workspace.into(), tab })?)
 }
 
+/// Close tabs so that Ctrl+Shift+Alt+T can bring them back for a while (`ClientMsg::CloseLater`): a tab's root and
+/// its panes as one, or a lone pane. False when the daemon predates holding — it hangs up on a message it does not
+/// know, and nothing was closed: the caller closes for good instead, as before.
+pub fn close_later(workspace: &str, tabs: Vec<u32>) -> Result<bool> {
+    let mut sock = Stream::connect(address()).context("conectar ao keepd")?;
+    sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    ClientMsg::CloseLater { workspace: workspace.into(), tabs }.write(&mut sock)?;
+    match ServerMsg::read(&mut sock) {
+        Ok(Some(ServerMsg::Ok)) => Ok(true),
+        Ok(Some(ServerMsg::Error(e))) => bail!(e),
+        Ok(Some(other)) => bail!("resposta inesperada: {other:?}"),
+        Ok(None) | Err(_) => Ok(false),
+    }
+}
+
+/// The tabs closed last that the daemon still holds, brought back where they were: their workspace and ids, the root
+/// first. None when none is held, or the daemon predates holding.
+pub fn reopen() -> Result<Option<(String, Vec<u32>)>> {
+    match ask(ClientMsg::Reopen) {
+        Ok(ServerMsg::Reopened { workspace, tabs }) => Ok(Some((workspace, tabs))),
+        Ok(ServerMsg::Error(_)) | Err(_) => Ok(None),
+        Ok(other) => bail!("resposta inesperada: {other:?}"),
+    }
+}
+
+/// End held tabs now: the groups holding any of `tabs` in `workspace`, every one of `workspace` when `tabs` is empty,
+/// every one held when `workspace` is empty too. How many groups ended.
+pub fn end_closed(workspace: &str, tabs: Vec<u32>) -> Result<u32> {
+    match ask(ClientMsg::EndClosed { workspace: workspace.into(), tabs }) {
+        Ok(ServerMsg::ClosedEnded(n)) => Ok(n),
+        Ok(ServerMsg::Error(e)) => bail!(e),
+        Ok(other) => bail!("resposta inesperada: {other:?}"),
+        // A daemon from before holding holds nothing.
+        Err(_) => Ok(0),
+    }
+}
+
 pub fn kill(workspace: &str) -> Result<()> {
     ok_or_error(ask(ClientMsg::Kill { workspace: workspace.into() })?)
 }

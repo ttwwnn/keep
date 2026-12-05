@@ -107,6 +107,12 @@ export const newTab = (
 ) => invoke<number>("new_tab", { workspace, cwd, cols, rows, splitOf, splitDir });
 
 export const closeTab = (workspace: string, tab: number) => invoke<void>("close_tab", { workspace, tab });
+/** Close a tab's root and panes, or a pane, so that it can come back for a while; false from a daemon that predates it. */
+export const closeLater = (workspace: string, tabs: number[]) => invoke<boolean>("close_later", { workspace, tabs });
+/** The tabs closed last that the daemon still holds, back where they were: `[workspace, ids]`, the root first; or null. */
+export const reopenTab = () => invoke<[string, number[]] | null>("reopen_tab");
+/** End held tabs now: those groups of `workspace` (all of it with no `tabs`; all held with no `workspace`). */
+export const endClosed = (workspace: string, tabs: number[]) => invoke<number>("end_closed", { workspace, tabs });
 export const killWorkspace = (workspace: string) => invoke<void>("kill_workspace", { workspace });
 export const moveTab = (workspace: string, tab: number, to: string) =>
   invoke<number>("move_tab", { workspace, tab, to });

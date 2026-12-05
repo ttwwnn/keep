@@ -6,6 +6,8 @@
 import type { Engine } from "../ia";
 import { accountMenu, type ChoiceOrigin, iaAvailable, jev, signIn } from "../iaStore";
 import type { RootTab } from "../layout";
+import { setNotifications } from "../notifyStore";
+import { gui } from "../store";
 import { openMenuAt } from "./common";
 import * as icon from "./icons";
 
@@ -28,17 +30,28 @@ export function openAccountMenu(
   openMenuAt(
     at.x,
     at.y,
-    rows.map((row) =>
-      row.kind === "separator"
-        ? "separator"
-        : {
-            label: row.title,
-            mark: row.mark,
-            help: row.help ?? undefined,
-            disabled: !row.enabled || row.key === null,
-            action: () => choose(row),
-          },
-    ),
+    [
+      ...rows.map((row) =>
+        row.kind === "separator"
+          ? ("separator" as const)
+          : {
+              label: row.title,
+              mark: row.mark,
+              help: row.help ?? undefined,
+              disabled: !row.enabled || row.key === null,
+              action: () => choose(row),
+            },
+      ),
+      // The Keep's notifications, on or off for every tab: here because this is the menu of a tab's AI, whose turns
+      // are most of what they say (also in Configurações and the palette, as on the Mac).
+      "separator" as const,
+      {
+        label: "Notificar quando a IA terminar ou esperar você",
+        mark: gui.value.notify ? ("on" as const) : null,
+        help: "Uma notificação do Windows com o nome da aba, quando ela não está à vista: fim do turno, pergunta à espera, comando longo que terminou. Vale para todas as abas.",
+        action: () => setNotifications(!gui.value.notify),
+      },
+    ],
     true,
   );
 }

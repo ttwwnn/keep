@@ -444,6 +444,75 @@ enum ClaudeActivity: Hashable {
     }
 }
 
+/// Something that happened in a tab that the person may want to hear about while not looking at it (`Notifier`):
+/// which tab and what kind of thing — never what the tab says.
+struct TabEvent: Equatable {
+    enum Kind: Equatable {
+        /// A Claude or Codex turn is over, the work it handed off included.
+        case turnEnded
+        /// A Claude or Codex question, permission or dialog waits on the person.
+        case waitingForYou
+        /// A command that ran for a while in front of the shell has finished.
+        case commandEnded
+        /// The tab said it is done (`keep estado --nivel concluido`).
+        case finished
+    }
+
+    let tab: TabID
+    let kind: Kind
+
+    /// A command is news when it ends after running this long: a shorter one ends while the person still looks.
+    static let longCommand: TimeInterval = 30
+
+    /// The turns' news between two readings of the tabs: a turn that ended — at work, or waiting on the work it
+    /// handed off, before; over now — and a question that came up. A tab not read before says nothing: the app has
+    /// just started, or the tab has just appeared, and neither is news.
+    static func turns(from before: [TabID: ClaudeActivity], to after: [TabID: ClaudeActivity]) -> [TabEvent] {
+        after.compactMap { id, now -> TabEvent? in
+            guard let was = before[id], was != now else { return nil }
+            switch now {
+            case .done where was == .working || was == .waitingForWorkflow: return TabEvent(tab: id, kind: .turnEnded)
+            case .waitingForYou: return TabEvent(tab: id, kind: .waitingForYou)
+            default: return nil
+            }
+        }
+        .sorted { ($0.tab.workspace, $0.tab.root) < ($1.tab.workspace, $1.tab.root) }
+    }
+
+    /// What the tabs said about themselves (`keep estado`) that is news since the last look: done, or waiting on the
+    /// person (blocked), said anew — said on purpose, so news even with nothing said before it. `since` tells a
+    /// second "done" from the first.
+    static func said(
+        from before: [TabID: (activity: ClaudeActivity, since: Date?)],
+        to after: [TabID: (activity: ClaudeActivity, since: Date?)]
+    ) -> [TabEvent] {
+        after.compactMap { id, now -> TabEvent? in
+            if let was = before[id], was.activity == now.activity, was.since == now.since { return nil }
+            switch now.activity {
+            case .done: return TabEvent(tab: id, kind: .finished)
+            case .waitingForYou: return TabEvent(tab: id, kind: .waitingForYou)
+            default: return nil
+            }
+        }
+        .sorted { ($0.tab.workspace, $0.tab.root) < ($1.tab.workspace, $1.tab.root) }
+    }
+
+    /// The same news about the same tab once in a while: a turn read as over, at work and over again within moments
+    /// is the screen read mid-redraw, not three turns.
+    struct Gate {
+        static let quiet: TimeInterval = 20
+        private var last: [TabID: (kind: Kind, at: Date)] = [:]
+
+        mutating func admits(_ event: TabEvent, at now: Date) -> Bool {
+            if let last = last[event.tab], last.kind == event.kind, now.timeIntervalSince(last.at) < Self.quiet {
+                return false
+            }
+            last[event.tab] = (event.kind, now)
+            return true
+        }
+    }
+}
+
 /// The one downward channel. Every mutation in the app enters as one of
 /// these; nothing in the UI reaches past this into state.
 enum Intent {
@@ -487,6 +556,8 @@ enum Intent {
     case newWorkspace(named: String)
     case closeTab(TabID?)             // nil = the active tab, panes and all
     case closePane(UInt32?)           // nil = the focused pane (⌘W)
+    /// ⇧⌘T: the tabs closed last that the daemon still holds come back where they were, in this window.
+    case reopenClosedTab
     /// Take a workspace out of this window's list. Its sessions carry on and
     /// every other window keeps it — this is about what is to hand here, not
     /// about what exists.
@@ -592,8 +663,10 @@ enum Command: Hashable, CaseIterable {
     case newTab
     case newWorkspace
     case closeTab
+    case reopenClosedTab
     case removeWorkspace
     case killWorkspace
+    case toggleNotifications
 
     // How it looks.
     case chooseTheme
@@ -608,9 +681,9 @@ enum Command: Hashable, CaseIterable {
     var group: String {
         switch self {
         case .toggleSidebar, .toggleVerticalTabs, .splitRight, .splitDown,
-             .closePane, .newWindow:
+             .closePane, .newWindow, .toggleNotifications:
             return "window"
-        case .newTab, .newWorkspace, .closeTab, .removeWorkspace, .killWorkspace:
+        case .newTab, .newWorkspace, .closeTab, .reopenClosedTab, .removeWorkspace, .killWorkspace:
             return "workspace"
         case .chooseTheme, .chooseFont, .fontBigger, .fontSmaller, .fontReset,
              .clearTheme:
@@ -629,6 +702,8 @@ enum Command: Hashable, CaseIterable {
         case .newTab: return "New tab"
         case .newWorkspace: return "New workspace…"
         case .closeTab: return "Close this tab"
+        case .reopenClosedTab: return "Reopen the closed tab"
+        case .toggleNotifications: return "Turn notifications on or off"
         case .removeWorkspace: return "Remove this workspace from the window"
         case .killWorkspace: return "Kill this workspace"
         case .chooseTheme: return "Change the theme…"
@@ -651,6 +726,8 @@ enum Command: Hashable, CaseIterable {
         case .newTab: return "plus.rectangle"
         case .newWorkspace: return "folder.badge.plus"
         case .closeTab: return "xmark"
+        case .reopenClosedTab: return "arrow.uturn.left.square"
+        case .toggleNotifications: return "bell"
         case .removeWorkspace: return "eye.slash"
         case .killWorkspace: return "bolt.slash"
         case .chooseTheme: return "paintpalette"
@@ -670,6 +747,7 @@ enum Command: Hashable, CaseIterable {
         case .splitDown: return ["⇧", "⌘", "D"]
         case .closePane: return ["⌘", "W"]
         case .closeTab: return ["⇧", "⌘", "W"]
+        case .reopenClosedTab: return ["⇧", "⌘", "T"]
         case .newTab: return ["⌘", "T"]
         case .newWindow: return ["⇧", "⌘", "N"]
         // ⌘N belongs to the workspace, not the window: a workspace outlives

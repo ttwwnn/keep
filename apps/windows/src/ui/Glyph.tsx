@@ -146,6 +146,13 @@ const SHAPES: Record<GlyphName, VNode> = {
   ),
   reset: <path d="M3.2 7a3.9 3.9 0 1 0 1.2-2.8M3.2 2.6v2.6h2.6" {...line} />,
   undo: <path d="M4.2 5.3H9a2.6 2.6 0 0 1 0 5.2H5.5M6.2 3.2L4 5.3l2.2 2.1" {...line} />,
+  // A bell: what the system says when a tab out of sight has news.
+  bell: (
+    <>
+      <path d="M3.6 9.6V6.4a3.4 3.4 0 0 1 6.8 0v3.2l1 1.2H2.6z" {...line} />
+      <path d="M5.8 11.9a1.3 1.3 0 0 0 2.4 0" {...line} />
+    </>
+  ),
   // ⌘, the Commands button's: a square, and a loop at each corner.
   command: (
     <path
