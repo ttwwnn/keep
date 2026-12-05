@@ -650,6 +650,9 @@ enum Intent {
     /// Keep, edit or delete the passwords the AI uses without them going through the chat — the "Senha" key at the
     /// top of the window. Asked in a sheet on this window.
     case askPassword
+    /// The e-mail accounts the AI sends by, who each may write to and how much — the envelope beside the "Senha" key.
+    /// A sheet on this window.
+    case askEmail
 }
 
 /// Everything the palette can run.

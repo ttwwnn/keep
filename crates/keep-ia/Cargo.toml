@@ -12,6 +12,9 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 getrandom = "0.4"
 keep-proto = { version = "0.0.1", path = "../keep-proto" }
+# O cliente SMTP do `keep ia email`: só a montagem da mensagem e o transporte síncrono, com o TLS do sistema
+# (native-tls, o mesmo do ureq: Security.framework no macOS, SChannel no Windows), sem OpenSSL nem rustls a mais.
+lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "native-tls"] }
 memchr = "2"
 regex = "1"
 ruzstd = "0.9"

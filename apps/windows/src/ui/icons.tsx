@@ -148,6 +148,14 @@ export const ChevronRight = () => (
   </svg>
 );
 
+/** The e-mail accounts for the AI: an envelope, in the round buttons' size. */
+export const Mail = () => (
+  <svg width="15" height="15" viewBox="0 0 14 14" aria-hidden="true" class="icon-glyph">
+    <rect x="1.5" y="3" width="11" height="8" rx="1.3" {...stroke} />
+    <path d="M2 3.8l5 3.7 5-3.7" {...stroke} />
+  </svg>
+);
+
 /** The passwords for the AI: a key, in the round buttons' size. */
 export const Key = () => (
   <svg width="15" height="15" viewBox="0 0 14 14" aria-hidden="true" class="icon-glyph">

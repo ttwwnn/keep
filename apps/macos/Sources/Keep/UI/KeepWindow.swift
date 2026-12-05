@@ -689,6 +689,52 @@ extension MainWindowController {
         alert.beginSheetModal(for: window, completionHandler: answer)
         alert.window.makeFirstResponder(form.name)
     }
+
+    /// The e-mail accounts for the AI (pedido de 05/12/2026): the ones kept, each with its switch, the default,
+    /// Testar, Editar and Apagar, and under them the last attempts; then the form of an account, filled in for the
+    /// services the core knows by the address's domain. Guardar (Return) says what is missing instead of ending the
+    /// sheet; "Cancelar" answers Escape; Apagar ends it with that name. The switch, the default and Testar are done
+    /// with the sheet up, and it says how they went.
+    func askEmail(
+        book: AIHelper.EmailBook, note: String?, draft: (AIHelper.EmailDraft, editing: String?)?,
+        act: @escaping (EmailAction, @escaping (Result<String, AIHelper.Problem>) -> Void) -> Void,
+        then: @escaping (EmailAnswer) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = "E-mail para a IA"
+        alert.informativeText = (note.map { $0 + "\n\n" } ?? "")
+            + "A IA envia por estas contas sem pedir a você, só para quem cada uma permite e dentro dos limites dela. "
+            + "A senha (a de aplicativo do provedor) fica no Chaveiro deste Mac."
+        let form = EmailForm(book: book, draft: draft, act: act)
+        alert.accessoryView = form
+        let save = alert.addButton(withTitle: "Guardar")
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
+        // Guardar checks the form first: what is missing is said, and the sheet stays.
+        save.target = form
+        save.action = #selector(EmailForm.savePressed)
+        form.end = { [weak alert] code in
+            guard let sheet = alert?.window else { return }
+            if let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: code) } else { NSApp.stopModal(withCode: code) }
+        }
+        alert.layout()
+        alert.window.initialFirstResponder = form.name
+        let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            if let name = form.deleting {
+                then(.delete(name))
+            } else if response == .alertFirstButtonReturn, let save = form.answer {
+                then(save)
+            }
+            form.forgetPassword()
+            self?.focusActiveTerminal()
+        }
+        guard let window else {
+            answer(alert.runModal())
+            return
+        }
+        guard window.attachedSheet == nil else { return }
+        alert.beginSheetModal(for: window, completionHandler: answer)
+        alert.window.makeFirstResponder(form.name)
+    }
 }
 
 /// The passwords sheet's body: the ones kept, what the password is for, the password.
@@ -802,6 +848,457 @@ private final class PasswordForm: NSView {
     @objc private func deletePressed(_ sender: NSButton) {
         deleting = kept[sender.tag].name
         onDelete?()
+    }
+
+    private static func label(_ text: String, secondary: Bool) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: secondary ? NSFont.smallSystemFontSize : NSFont.systemFontSize)
+        label.textColor = secondary ? .secondaryLabelColor : .labelColor
+        return label
+    }
+}
+
+/// The e-mail sheet's body: the accounts kept and the last attempts, a line saying how the last thing done went, and
+/// the form of an account.
+// shortcut: sem rolagem, como a das senhas; com mais de umas oito contas a folha passa da tela. Pôr a lista numa
+// NSScrollView quando alguém cadastrar tantas.
+@MainActor
+private final class EmailForm: NSView {
+    /// Ends the sheet with this answer (Guardar, once the form is whole; Apagar).
+    var end: ((NSApplication.ModalResponse) -> Void)?
+    /// The name whose Apagar ended the sheet.
+    private(set) var deleting: String?
+    /// The name of the one being edited.
+    private var editing: String?
+    private let book: AIHelper.EmailBook
+    private let act: (EmailAction, @escaping (Result<String, AIHelper.Problem>) -> Void) -> Void
+
+    let name = NSTextField()
+    private let address = NSTextField()
+    private let display = NSTextField()
+    private let server = NSTextField()
+    private let port = NSTextField()
+    private let security = NSPopUpButton()
+    private let user = NSTextField()
+    private let password = NSSecureTextField()
+    private let allowed = NSTextField()
+    private let anyone = NSButton(checkboxWithTitle: "Permitir qualquer destinatário", target: nil, action: nil)
+    private let perHour = NSTextField()
+    private let perDay = NSTextField()
+    private let sizeMB = NSTextField()
+    private let provider = NSPopUpButton()
+    private let hint = NSTextField(wrappingLabelWithString: "")
+    private let heading = NSTextField(labelWithString: "Nova conta")
+    /// How the last thing done went, or what Guardar misses.
+    private let status = NSTextField(wrappingLabelWithString: "")
+    /// Each row's default button, in the accounts' order.
+    private var defaultButtons: [NSButton] = []
+    /// The service the person picked in the menu: the address then fills nothing in.
+    private var pickedByHand = false
+    private var observers: [NSObjectProtocol] = []
+    private static let width: CGFloat = 470
+    private static let other = "Outro servidor"
+
+    init(
+        book: AIHelper.EmailBook, draft: (AIHelper.EmailDraft, editing: String?)?,
+        act: @escaping (EmailAction, @escaping (Result<String, AIHelper.Problem>) -> Void) -> Void
+    ) {
+        self.book = book
+        self.act = act
+        super.init(frame: .zero)
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        if !book.accounts.isEmpty {
+            stack.addArrangedSubview(Self.label("Contas", secondary: true))
+            for index in book.accounts.indices { stack.addArrangedSubview(row(index)) }
+            stack.setCustomSpacing(12, after: stack.arrangedSubviews[stack.arrangedSubviews.count - 1])
+        }
+        if !book.sent.isEmpty {
+            stack.addArrangedSubview(Self.label("Últimos envios", secondary: true))
+            for sent in book.sent { stack.addArrangedSubview(Self.line(Self.describe(sent))) }
+            stack.setCustomSpacing(12, after: stack.arrangedSubviews[stack.arrangedSubviews.count - 1])
+        }
+        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        status.maximumNumberOfLines = 3
+        status.lineBreakMode = .byTruncatingTail
+        status.setAccessibilityIdentifier("email-situacao")
+        Self.fix(status, lines: 3)
+        stack.addArrangedSubview(status)
+        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        stack.addArrangedSubview(heading)
+        stack.addArrangedSubview(fields())
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        hint.maximumNumberOfLines = 3
+        hint.lineBreakMode = .byTruncatingTail
+        Self.fix(hint, lines: 3)
+        stack.addArrangedSubview(hint)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.widthAnchor.constraint(equalToConstant: Self.width),
+        ])
+        if let draft {
+            fill(draft.0)
+            editing = draft.editing
+            pickedByHand = true
+            if let name = draft.editing { heading.stringValue = "Editar “\(name)”" }
+        } else {
+            fill(AIHelper.EmailDraft())
+        }
+        choose(providerFor: server.stringValue)
+        setFrameSize(fittingSize)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    // MARK: - the form
+
+    /// The fields, each after what it is: a grid of two columns.
+    private func fields() -> NSView {
+        provider.addItems(withTitles: book.providers.map(\.name) + [Self.other])
+        provider.target = self
+        provider.action = #selector(providerPicked)
+        provider.setAccessibilityLabel("Provedor")
+        security.addItems(withTitles: ["STARTTLS", "TLS"])
+        security.target = self
+        security.action = #selector(securityPicked)
+        security.setAccessibilityLabel("Segurança")
+        let texts: [(NSTextField, String, String, CGFloat)] = [
+            (name, "Nome da conta", "Trabalho, Pessoal…", 300),
+            (address, "Endereço do remetente", "voce@example.com", 300),
+            (display, "Nome de exibição", "como o destinatário vê (opcional)", 300),
+            (server, "Servidor SMTP", "smtp.example.com", 180),
+            (port, "Porta", "587", 52),
+            (user, "Usuário", "o mesmo do remetente", 300),
+            (password, "Senha de aplicativo", "a senha de app do provedor", 300),
+            (allowed, "Pode escrever para", "a@example.com, @example.org (além do próprio)", 300),
+            (perHour, "Por hora", "30", 44),
+            (perDay, "Por dia", "100", 52),
+            (sizeMB, "MB por mensagem", "10", 40),
+        ]
+        for (field, label, placeholder, width) in texts {
+            field.placeholderString = placeholder
+            field.setAccessibilityLabel(label)
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.widthAnchor.constraint(equalToConstant: width).isActive = true
+            observers.append(NotificationCenter.default.addObserver(
+                forName: NSControl.textDidChangeNotification, object: field, queue: .main
+            ) { [weak self, weak field] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let field else { return }
+                    self.edited(field)
+                }
+            })
+        }
+        anyone.setAccessibilityLabel("Permitir qualquer destinatário")
+        let serverRow = NSStackView(views: [server, Self.label("Porta", secondary: true), port, security])
+        serverRow.spacing = 6
+        let limits = NSStackView(views: [
+            perHour, Self.label("por hora", secondary: true), perDay, Self.label("por dia", secondary: true),
+            sizeMB, Self.label("MB por mensagem", secondary: true),
+        ])
+        limits.spacing = 4
+        let grid = NSGridView(views: [
+            [Self.label("Provedor", secondary: false), provider],
+            [Self.label("Nome da conta", secondary: false), name],
+            [Self.label("Remetente", secondary: false), address],
+            [Self.label("Nome de exibição", secondary: false), display],
+            [Self.label("Servidor", secondary: false), serverRow],
+            [Self.label("Usuário", secondary: false), user],
+            [Self.label("Senha", secondary: false), password],
+            [Self.label("Pode escrever para", secondary: false), allowed],
+            [NSGridCell.emptyContentView, anyone],
+            [Self.label("Limites", secondary: false), limits],
+        ])
+        grid.rowSpacing = 6
+        grid.columnSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        grid.rowAlignment = .firstBaseline
+        return grid
+    }
+
+    /// What the form holds.
+    private var draft: AIHelper.EmailDraft {
+        let typed = { (field: NSTextField) in field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let sender = typed(self.address)
+        return AIHelper.EmailDraft(
+            name: typed(name), address: sender, display: typed(display), server: typed(server),
+            port: Int(typed(port)) ?? 0, security: security.indexOfSelectedItem == 1 ? "tls" : "starttls",
+            user: typed(user).isEmpty ? sender : typed(user), password: password.stringValue,
+            allowed: typed(allowed), anyone: anyone.state == .on, perHour: Int(typed(perHour)) ?? 0,
+            perDay: Int(typed(perDay)) ?? 0, sizeMB: Int(typed(sizeMB)) ?? 0)
+    }
+
+    /// What Guardar still needs, said as the sheet says it; the core checks the rest (the address, the server).
+    private var missing: String? {
+        let draft = draft
+        if draft.name.isEmpty { return "Dê um nome à conta: é por ele que a IA a escolhe." }
+        if draft.address.isEmpty { return "Diga o endereço do remetente." }
+        if draft.server.isEmpty { return "Diga o servidor SMTP (o provedor preenche sozinho)." }
+        if !(1...65535).contains(draft.port) { return "Diga a porta: 587 com STARTTLS, 465 com TLS." }
+        if editing == nil && draft.password.isEmpty { return "Digite a senha de aplicativo da conta." }
+        if draft.perHour < 1 || draft.perDay < 1 || draft.sizeMB < 1 { return "Os limites são números a partir de 1." }
+        return nil
+    }
+
+    /// What Guardar asks for, or nil while the form is not whole.
+    var answer: EmailAnswer? {
+        missing == nil ? .save(draft, editing: editing) : nil
+    }
+
+    @objc func savePressed() {
+        if let missing {
+            say(missing)
+            NSSound.beep()
+            return
+        }
+        end?(.alertFirstButtonReturn)
+    }
+
+    /// The password leaves the field once the sheet is gone.
+    func forgetPassword() {
+        password.stringValue = ""
+    }
+
+    private func fill(_ draft: AIHelper.EmailDraft) {
+        name.stringValue = draft.name
+        address.stringValue = draft.address
+        display.stringValue = draft.display
+        server.stringValue = draft.server
+        port.stringValue = draft.port > 0 ? String(draft.port) : ""
+        security.selectItem(at: draft.security == "tls" ? 1 : 0)
+        user.stringValue = draft.user == draft.address ? "" : draft.user
+        password.stringValue = draft.password
+        allowed.stringValue = draft.allowed
+        anyone.state = draft.anyone ? .on : .off
+        perHour.stringValue = String(draft.perHour)
+        perDay.stringValue = String(draft.perDay)
+        sizeMB.stringValue = String(draft.sizeMB)
+    }
+
+    /// The address typed: the service of its domain, unless the person picked one; the server typed: no service.
+    private func edited(_ field: NSTextField) {
+        if field === address, !pickedByHand {
+            let domain = address.stringValue.split(separator: "@").last.map { $0.lowercased() } ?? ""
+            if let found = book.providers.first(where: { $0.domains.contains(domain) }) {
+                apply(found)
+            } else {
+                provider.selectItem(withTitle: Self.other)
+                hint.stringValue = ""
+            }
+        } else if field === server {
+            choose(providerFor: server.stringValue)
+        }
+    }
+
+    /// The menu on the service whose server this is, or on "Outro servidor".
+    private func choose(providerFor host: String) {
+        let found = book.providers.first { $0.server == host.lowercased() }
+        provider.selectItem(withTitle: found?.name ?? Self.other)
+        hint.stringValue = found?.hint ?? ""
+    }
+
+    private func apply(_ found: AIHelper.EmailProvider) {
+        provider.selectItem(withTitle: found.name)
+        server.stringValue = found.server
+        port.stringValue = String(found.port)
+        security.selectItem(at: found.security == "tls" ? 1 : 0)
+        hint.stringValue = found.hint
+    }
+
+    @objc private func providerPicked() {
+        pickedByHand = true
+        if let found = book.providers.first(where: { $0.name == provider.titleOfSelectedItem }) {
+            apply(found)
+        } else {
+            hint.stringValue = ""
+        }
+    }
+
+    /// The usual port goes with the security picked, unless another was typed.
+    @objc private func securityPicked() {
+        let tls = security.indexOfSelectedItem == 1
+        if ["", "587", "465"].contains(port.stringValue) { port.stringValue = tls ? "465" : "587" }
+    }
+
+    // MARK: - the accounts kept
+
+    /// A kept one: its switch, its name, its address and rule, and its buttons.
+    private func row(_ index: Int) -> NSView {
+        let account = book.accounts[index]
+        let toggle = NSSwitch()
+        toggle.controlSize = .small
+        toggle.state = account.on ? .on : .off
+        toggle.tag = index
+        toggle.target = self
+        toggle.action = #selector(switched(_:))
+        toggle.setAccessibilityLabel("Ligar “\(account.name)”")
+        let title = Self.label(account.name, secondary: false)
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        var views: [NSView] = [toggle, title, spacer]
+        let standard = smallButton(account.isDefault ? "Padrão" : "Usar como padrão", index, #selector(defaultPressed(_:)))
+        standard.isEnabled = !account.isDefault
+        standard.setAccessibilityLabel("Usar “\(account.name)” como padrão")
+        defaultButtons.append(standard)
+        views.append(standard)
+        for (verb, action) in [
+            ("Testar", #selector(testPressed(_:))), ("Editar", #selector(editPressed(_:))),
+            ("Apagar", #selector(deletePressed(_:))),
+        ] {
+            let pressable = smallButton(verb, index, action)
+            pressable.setAccessibilityLabel("\(verb) “\(account.name)”")
+            views.append(pressable)
+        }
+        let top = NSStackView(views: views)
+        top.orientation = .horizontal
+        top.spacing = 6
+        let rule = account.anyone
+            ? "qualquer destinatário"
+            : "para " + ([account.address] + account.allowed).joined(separator: ", ")
+        let detail = Self.line(
+            "\(account.address) · \(rule) · até \(account.perHour) por hora e \(account.perDay) por dia"
+                + " (\(account.usedHour) na última hora)")
+        let row = NSStackView(views: [top, detail])
+        row.orientation = .vertical
+        row.alignment = .leading
+        row.spacing = 2
+        row.translatesAutoresizingMaskIntoConstraints = false
+        top.translatesAutoresizingMaskIntoConstraints = false
+        top.widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+        return row
+    }
+
+    private func smallButton(_ title: String, _ index: Int, _ action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        button.tag = index
+        return button
+    }
+
+    /// Switched in place: the core is asked, and a no puts the switch back.
+    @objc private func switched(_ sender: NSSwitch) {
+        let account = book.accounts[sender.tag]
+        let on = sender.state == .on
+        sender.isEnabled = false
+        act(.turn(account.name, on: on)) { [weak self, weak sender] result in
+            sender?.isEnabled = true
+            switch result {
+            case .success(let text):
+                self?.say(text)
+            case .failure(let problem):
+                sender?.state = on ? .off : .on
+                self?.say(problem.detail)
+            }
+        }
+    }
+
+    @objc private func defaultPressed(_ sender: NSButton) {
+        let index = sender.tag
+        act(.makeDefault(book.accounts[index].name)) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let text):
+                for (other, button) in defaultButtons.enumerated() {
+                    button.title = other == index ? "Padrão" : "Usar como padrão"
+                    button.isEnabled = other != index
+                }
+                say(text)
+            case .failure(let problem):
+                say(problem.detail)
+            }
+        }
+    }
+
+    /// A message to the account's own address: the sheet stays up and says how it went.
+    @objc private func testPressed(_ sender: NSButton) {
+        let account = book.accounts[sender.tag]
+        sender.isEnabled = false
+        say("Testando “\(account.name)”: uma mensagem para \(account.address)…")
+        act(.test(account.name)) { [weak self, weak sender] result in
+            sender?.isEnabled = true
+            switch result {
+            case .success(let text):
+                self?.say(text)
+            case .failure(let problem):
+                self?.say("O teste de “\(account.name)” não passou: \(problem.detail)")
+            }
+        }
+    }
+
+    /// The account goes to the form, to be changed; the password field, empty, keeps the one kept.
+    @objc private func editPressed(_ sender: NSButton) {
+        let account = book.accounts[sender.tag]
+        editing = account.name
+        pickedByHand = true
+        fill(AIHelper.EmailDraft(
+            name: account.name, address: account.address, display: account.display, server: account.server,
+            port: account.port, security: account.security, user: account.user, password: "",
+            allowed: account.allowed.joined(separator: ", "), anyone: account.anyone, perHour: account.perHour,
+            perDay: account.perDay, sizeMB: account.sizeMB))
+        choose(providerFor: account.server)
+        heading.stringValue = "Editar “\(account.name)”"
+        password.placeholderString = "nova senha (vazia mantém a guardada)"
+        say("")
+        window?.makeFirstResponder(name)
+    }
+
+    @objc private func deletePressed(_ sender: NSButton) {
+        deleting = book.accounts[sender.tag].name
+        end?(.abort)
+    }
+
+    private func say(_ text: String) {
+        status.stringValue = text
+    }
+
+    // MARK: - text
+
+    /// "05/12 14:03 · Trabalho → a@example.com: enviado", from a line of the record.
+    private static func describe(_ sent: AIHelper.EmailSent) -> String {
+        let when = Array(sent.when)
+        let stamp = when.count >= 16
+            ? "\(String(when[8..<10]))/\(String(when[5..<7])) \(String(when[11..<16]))"
+            : sent.when
+        let to = sent.to.joined(separator: ", ")
+        let how = sent.result == "enviado" ? "enviado" : "\(sent.result): \(sent.detail)"
+        return "\(stamp) · \(sent.account) → \(to): \(how)"
+    }
+
+    /// A line of small grey text, cut at the sheet's width.
+    private static func line(_ text: String) -> NSTextField {
+        let line = label(text, secondary: true)
+        line.lineBreakMode = .byTruncatingTail
+        line.translatesAutoresizingMaskIntoConstraints = false
+        line.widthAnchor.constraint(lessThanOrEqualToConstant: width).isActive = true
+        line.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return line
+    }
+
+    /// A text that changes in place keeps the room it was given: the sheet is not laid out again.
+    private static func fix(_ text: NSTextField, lines: Int) {
+        text.preferredMaxLayoutWidth = width
+        text.translatesAutoresizingMaskIntoConstraints = false
+        let font = text.font ?? .systemFont(ofSize: NSFont.smallSystemFontSize)
+        NSLayoutConstraint.activate([
+            text.widthAnchor.constraint(equalToConstant: width),
+            text.heightAnchor.constraint(equalToConstant: ceil((font.ascender - font.descender + font.leading) * CGFloat(lines)) + 2),
+        ])
     }
 
     private static func label(_ text: String, secondary: Bool) -> NSTextField {

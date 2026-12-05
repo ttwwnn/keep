@@ -297,15 +297,22 @@ final class BatteryIndicator: NSView {
 }
 
 /// "Senha" (pedidos de 04/12/2026): the key right of the time, at the top of the window, that opens the sheet of the
-/// passwords the AI uses without them going through the chat (`Session.askPassword`). Always there, with the battery
-/// and the time or where they would be (`SidebarHost`, and `TabStripView` while the sidebar is shut). Made of what the
-/// sidebar toggle and the zoom beside it are made of — a well at rest that deepens under the pointer, a glyph that
-/// brightens — and no colour: it carries no state.
+/// passwords the AI uses without them going through the chat (`Session.askPassword`); and, beside it, the envelope
+/// of "E-mail" (pedido de 05/12/2026), the sheet of the accounts the AI sends mail by (`Session.askEmail`). Always
+/// there, with the battery and the time or where they would be (`SidebarHost`, and `TabStripView` while the sidebar is
+/// shut). Made of what the sidebar toggle and the zoom beside it are made of — a well at rest that deepens under the
+/// pointer, a glyph that brightens — and no colour: they carry no state.
 @MainActor
 final class PasswordKey: NSView {
     /// The toggle's circle across.
     static let side: CGFloat = 26
+    /// Between the key and the envelope.
+    static let pairGap: CGFloat = 6
+    /// The key and the envelope, side by side.
+    static let pairWidth = side * 2 + pairGap
     var onPress: (() -> Void)?
+    private let symbol: String
+    private let label: String
 
     private let ground = AdaptiveLozengeView(
         cornerRadius: PasswordKey.side / 2, lightFill: NSColor.black.withAlphaComponent(0.06))
@@ -313,7 +320,23 @@ final class PasswordKey: NSView {
     private var hovered = false
     private var observers: [NSObjectProtocol] = []
 
-    init() {
+    /// The key of the passwords.
+    convenience init() {
+        self.init(
+            symbol: "key", label: "Senha para a IA",
+            tip: "Digitar uma senha para a IA usar sem que ela passe pelo chat", identifier: "automation-senha")
+    }
+
+    /// The envelope of the e-mail accounts.
+    static func mail() -> PasswordKey {
+        PasswordKey(
+            symbol: "envelope", label: "E-mail para a IA",
+            tip: "Cadastrar uma conta de e-mail para a IA enviar sem pedir a você", identifier: "automation-email")
+    }
+
+    init(symbol: String, label: String, tip: String, identifier: String) {
+        self.symbol = symbol
+        self.label = label
         super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
         addSubview(ground)
         button.isBordered = false
@@ -322,9 +345,9 @@ final class PasswordKey: NSView {
         button.action = #selector(pressed)
         // The keyboard stays with the terminal it was in.
         button.refusesFirstResponder = true
-        button.toolTip = "Digitar uma senha para a IA usar sem que ela passe pelo chat"
-        button.setAccessibilityLabel("Senha para a IA")
-        button.setAccessibilityIdentifier("automation-senha")
+        button.toolTip = tip
+        button.setAccessibilityLabel(label)
+        button.setAccessibilityIdentifier(identifier)
         addSubview(button)
         // The glyph moves with the zoom; the ink follows the terminal's ground.
         for name in [GhosttyApp.textSizeDidChange, GhosttyApp.backgroundDidChange] {
@@ -346,7 +369,7 @@ final class PasswordKey: NSView {
 
     private func retint() {
         let palette = TabStripView.Palette.current
-        button.image = NSImage(systemSymbolName: "key", accessibilityDescription: "Senha para a IA")?
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13 * GhosttyApp.shared.iconScale, weight: .regular))
         button.contentTintColor = hovered ? palette.text : palette.dimText
         ground.set(

@@ -99,6 +99,11 @@ enum KeepCLI {
     /// listens. A test build must never show, measure or send a real login.
     static func environment(_ base: [String: String]) -> [String: String] {
         var environment = base
+        // The app asks for itself, never as a tab: what a tab's shell or Claude Code left in the environment the app
+        // was started from is not the app's, and the core lets only the app change the e-mail accounts, out of any
+        // tab (`keep ia email`, docs/ia.md).
+        environment["KEEP_WORKSPACE"] = nil
+        environment["CLAUDECODE"] = nil
         environment["KEEP_SOCKET"] = Daemon.socketPath
         environment["KEEP_RESTAURO_ESTADO"] = TabRestore.folder
         guard let home = madeUpHome(base) else { return environment }
@@ -346,6 +351,150 @@ enum AIHelper {
     /// Delete the password of this name.
     static func deletePassword(named name: String) -> Result<Void, Problem> {
         ask(["senha", "apagar", "--nome=\(name)", "--json"], within: 20 * timeScale).map { _ in () }
+    }
+
+    /// An e-mail account the AI sends by (pedido de 05/12/2026), as the core lists it: never its password.
+    struct EmailAccount: Equatable {
+        let name: String
+        let address: String
+        let display: String
+        let server: String
+        let port: Int
+        /// "starttls" (the 587) or "tls" (the 465).
+        let security: String
+        let user: String
+        /// Addresses and "@domains" it may write to, besides its own.
+        let allowed: [String]
+        /// "Permitir qualquer destinatário".
+        let anyone: Bool
+        let perHour: Int
+        let perDay: Int
+        let sizeMB: Int
+        let on: Bool
+        let isDefault: Bool
+        /// What it sent in the last hour and in the last day.
+        let usedHour: Int
+        let usedDay: Int
+    }
+
+    /// A mail service the sheet fills the server in for, by the address's domain or by the person's choice.
+    struct EmailProvider: Equatable {
+        let id: String
+        let name: String
+        let server: String
+        let port: Int
+        let security: String
+        let domains: [String]
+        let hint: String
+    }
+
+    /// One attempt from the core's record, which keeps no body and no attachment: when, by which account, to whom,
+    /// the subject, and "enviado", "recusado" (by the Keep) or "falhou" (on the way, or at the server).
+    struct EmailSent: Equatable {
+        let when: String
+        let account: String
+        let to: [String]
+        let subject: String
+        let result: String
+        let detail: String
+    }
+
+    struct EmailBook: Equatable {
+        let accounts: [EmailAccount]
+        let providers: [EmailProvider]
+        let sent: [EmailSent]
+    }
+
+    /// What the sheet's form holds: the account, and its password while it is being kept.
+    struct EmailDraft: Equatable {
+        var name = ""
+        var address = ""
+        var display = ""
+        var server = ""
+        var port = 587
+        var security = "starttls"
+        var user = ""
+        var password = ""
+        /// As typed: addresses and domains separated by commas or spaces.
+        var allowed = ""
+        var anyone = false
+        var perHour = 30
+        var perDay = 100
+        var sizeMB = 10
+    }
+
+    /// The accounts, the services the sheet knows and the last attempts (`keep ia email`).
+    static func emailBook() -> Result<EmailBook, Problem> {
+        ask(["email", "contas", "--json"], within: 10 * timeScale).map { answer in
+            let number = { (item: [String: Any], key: String) in (item[key] as? NSNumber)?.intValue ?? 0 }
+            let accounts = ((answer["contas"] as? [[String: Any]]) ?? []).compactMap { item -> EmailAccount? in
+                guard let name = item["nome"] as? String else { return nil }
+                let used = (item["usados"] as? [String: Any]) ?? [:]
+                return EmailAccount(
+                    name: name, address: (item["endereco"] as? String) ?? "", display: (item["exibicao"] as? String) ?? "",
+                    server: (item["servidor"] as? String) ?? "", port: number(item, "porta"),
+                    security: (item["seguranca"] as? String) ?? "starttls", user: (item["usuario"] as? String) ?? "",
+                    allowed: (item["permitidos"] as? [String]) ?? [], anyone: (item["qualquer"] as? Bool) == true,
+                    perHour: number(item, "por_hora"), perDay: number(item, "por_dia"), sizeMB: number(item, "tamanho_mb"),
+                    on: (item["ligada"] as? Bool) != false, isDefault: (item["padrao"] as? Bool) == true,
+                    usedHour: number(used, "hora"), usedDay: number(used, "dia"))
+            }
+            let providers = ((answer["provedores"] as? [[String: Any]]) ?? []).compactMap { item -> EmailProvider? in
+                guard let id = item["id"] as? String, let name = item["nome"] as? String else { return nil }
+                return EmailProvider(
+                    id: id, name: name, server: (item["servidor"] as? String) ?? "", port: number(item, "porta"),
+                    security: (item["seguranca"] as? String) ?? "starttls", domains: (item["dominios"] as? [String]) ?? [],
+                    hint: (item["dica"] as? String) ?? "")
+            }
+            let sent = ((answer["enviados"] as? [[String: Any]]) ?? []).map { item in
+                EmailSent(
+                    when: (item["quando"] as? String) ?? "", account: (item["conta"] as? String) ?? "",
+                    to: ((item["para"] as? [String]) ?? []) + ((item["cc"] as? [String]) ?? []),
+                    subject: (item["assunto"] as? String) ?? "", result: (item["resultado"] as? String) ?? "",
+                    detail: (item["detalhe"] as? String) ?? "")
+            }
+            return EmailBook(accounts: accounts, providers: providers, sent: sent)
+        }
+    }
+
+    /// Keep the account, by the core: the whole of it in JSON on standard input, the password with it, never on the
+    /// command line. `editing`: the name of the one being edited, which becomes `draft.name`; an empty password then
+    /// keeps the one kept.
+    static func saveEmail(_ draft: EmailDraft, editing: String?) -> Result<Void, Problem> {
+        let account: [String: Any] = [
+            "nome": draft.name, "endereco": draft.address, "exibicao": draft.display, "servidor": draft.server,
+            "porta": draft.port, "seguranca": draft.security, "usuario": draft.user, "senha": draft.password,
+            "permitidos": draft.allowed, "qualquer": draft.anyone, "por_hora": draft.perHour, "por_dia": draft.perDay,
+            "tamanho_mb": draft.sizeMB,
+        ]
+        guard let input = try? JSONSerialization.data(withJSONObject: account) else {
+            return .failure(Problem(reason: "erro", detail: "A conta não virou JSON."))
+        }
+        return ask(["email", "guardar"] + (editing.map { ["--editar=\($0)"] } ?? []) + ["--json"],
+                   within: 20 * timeScale, input: input).map { _ in () }
+    }
+
+    /// Delete the account, and its password from the Keychain.
+    static func deleteEmail(named name: String) -> Result<Void, Problem> {
+        ask(["email", "apagar", "--conta=\(name)", "--json"], within: 20 * timeScale).map { _ in () }
+    }
+
+    /// The one used when the AI names none.
+    static func makeDefaultEmail(named name: String) -> Result<Void, Problem> {
+        ask(["email", "padrao", "--conta=\(name)", "--json"], within: 10 * timeScale).map { _ in () }
+    }
+
+    /// Switched off, the account sends nothing, and the AI is no longer told of it.
+    static func turnEmail(named name: String, on: Bool) -> Result<Void, Problem> {
+        ask(["email", on ? "ligar" : "desligar", "--conta=\(name)", "--json"], within: 10 * timeScale).map { _ in () }
+    }
+
+    /// A message from the account to its own address, through its server: what the server said, in a sentence.
+    static func testEmail(named name: String) -> Result<String, Problem> {
+        ask(["email", "testar", "--conta=\(name)", "--json"], within: 150 * timeScale).map { answer in
+            let to = ((answer["aceitos"] as? [String]) ?? []).joined(separator: ", ")
+            return "Mensagem de teste enviada para \(to); o servidor aceitou."
+        }
     }
 
     /// A new tab in `workspace` where a login to another account is made;

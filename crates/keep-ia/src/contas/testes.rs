@@ -36,6 +36,7 @@ impl Drop for Casa {
             "KEEP_IA_TOKEN_URL",
             "KEEP_IA_TESTE_CHAVEIRO_FALHA",
             "KEEP_IA_TESTE_CHAVEIRO_TRAVA",
+            "KEEP_IA_TESTE_EMAIL_CA",
             "KEEP_IA_GERENTE_EXTERNO",
             "KEEP_IA_CLAUDE_BIN",
             "KEEP_IA_CODEX_BIN",

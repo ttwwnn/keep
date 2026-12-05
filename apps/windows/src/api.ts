@@ -252,6 +252,10 @@ export const iaAsk = (args: string[]) => invoke<CoreAnswer>("ia", { args });
 /** Keep a password for the AI as `name` (editing `editing`): it goes to the core on standard input, never in `args`. */
 export const iaSavePassword = (name: string, editing: string | null, password: string) =>
   invoke<CoreAnswer>("ia_save_password", { name, editing, password });
+/** Keep an e-mail account for the AI (editing `editing`): the account, its password with it, goes to the core on
+ * standard input, never in `args`. */
+export const iaSaveEmail = (account: Record<string, unknown>, editing: string | null) =>
+  invoke<CoreAnswer>("ia_save_email", { account, editing });
 /** The login files as they stand: a change is a login made or an order rewritten. */
 export const iaSignature = () => invoke<string>("ia_signature");
 /** Send listed worktrees to the Recycle Bin, once these processes are gone; what did not go. */

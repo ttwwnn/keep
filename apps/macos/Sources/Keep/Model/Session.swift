@@ -26,11 +26,42 @@ protocol SessionRendering: AnyObject {
     /// password in a field that hides what is typed. `kept` lists the ones kept, by name, to edit or delete; `note`
     /// says what was just done. `then` gets what was asked, never on Cancelar.
     func askPassword(kept: [AIHelper.KeptPassword], note: String?, then: @escaping (PasswordAnswer) -> Void)
+    /// The e-mail accounts the AI sends by (the envelope at the top of the window): the ones kept, each with its
+    /// switch, Testar, Usar como padrão, Editar and Apagar, the last attempts, and the form of an account. `note` says
+    /// what was just done; `draft`, a form to bring back as it was (one Guardar did not keep). `act` does what the
+    /// sheet does in place — a switch, the default, a test — and hands back what to say; `then` gets what ends the
+    /// sheet, never on Cancelar.
+    func askEmail(
+        book: AIHelper.EmailBook, note: String?, draft: (AIHelper.EmailDraft, editing: String?)?,
+        act: @escaping (EmailAction, @escaping (Result<String, AIHelper.Problem>) -> Void) -> Void,
+        then: @escaping (EmailAnswer) -> Void)
     /// ⇧⌘T with no closed tab left to bring back.
     func nothingToReopen()
     /// A key asked for something there is nothing to do it on — ⌥⌘↩ on the one pane of a split, ⌥⌘M with nothing
     /// floating: a beep, from the window.
     func refuse()
+}
+
+/// What ends the e-mail sheet.
+enum EmailAnswer {
+    /// Keep the account; `editing` is the name of the one edited, and an empty password keeps the one kept.
+    case save(AIHelper.EmailDraft, editing: String?)
+    case delete(String)
+}
+
+/// What the e-mail sheet does while it stays up.
+enum EmailAction {
+    case turn(String, on: Bool)
+    case makeDefault(String)
+    case test(String)
+
+    var verb: String {
+        switch self {
+        case .turn(_, let on): on ? "ligar" : "desligar"
+        case .makeDefault: "padrao"
+        case .test: "testar"
+        }
+    }
 }
 
 /// What the passwords sheet asks for.
@@ -1233,6 +1264,9 @@ final class Session {
         case .askPassword:
             askPassword(from: window)
 
+        case .askEmail:
+            askEmail(from: window)
+
         case .dismissPickerItem(let id):
             guard let item = views[window]?.picker?.items.first(where: { $0.id == id }),
                   case .running(let tab) = item.kind
@@ -1447,6 +1481,71 @@ final class Session {
                         detail: problem.detail)
                 case .success:
                     if let deleted { self?.askPassword(from: window, note: "“\(deleted)” foi apagada.") }
+                }
+            }
+        }
+    }
+
+    /// The envelope at the top of the window (pedido de 05/12/2026): e-mail accounts the person keeps for the AI to
+    /// send by without asking; the core keeps each password in the Keychain, checks every message against who the
+    /// account may write to and how much, and tells the Claude of every tab their names (`keep ia email`). The sheet
+    /// comes back after a save or a delete, saying so; a save refused comes back with the form as it was.
+    private func askEmail(from window: WindowID, note: String? = nil, draft: (AIHelper.EmailDraft, editing: String?)? = nil) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let book = AIHelper.emailBook()
+            DispatchQueue.main.async {
+                switch book {
+                case .failure(let problem):
+                    self?.renderer(window)?.present(problem: "Não deu para ler as contas de e-mail", detail: problem.detail)
+                case .success(let book):
+                    self?.renderer(window)?.askEmail(
+                        book: book, note: note, draft: draft,
+                        act: { action, done in Self.act(action, done: done) },
+                        then: { answer in self?.answered(answer, from: window) })
+                }
+            }
+        }
+    }
+
+    private static func act(_ action: EmailAction, done: @escaping (Result<String, AIHelper.Problem>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: Result<String, AIHelper.Problem> = switch action {
+            case .turn(let name, let on):
+                AIHelper.turnEmail(named: name, on: on).map { "“\(name)” \(on ? "ligada" : "desligada")." }
+            case .makeDefault(let name):
+                AIHelper.makeDefaultEmail(named: name).map { "“\(name)” é a conta padrão." }
+            case .test(let name):
+                AIHelper.testEmail(named: name)
+            }
+            Trace.log("ia", "email: \(action.verb) \((try? result.get()) != nil ? "feito" : "falhou")")
+            DispatchQueue.main.async { done(result) }
+        }
+    }
+
+    private func answered(_ answer: EmailAnswer, from window: WindowID) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            switch answer {
+            case .save(let draft, let editing):
+                let done = AIHelper.saveEmail(draft, editing: editing)
+                Trace.log("ia", "email: guardar \((try? done.get()) != nil ? "feito" : "falhou")")
+                DispatchQueue.main.async {
+                    switch done {
+                    case .success:
+                        self?.askEmail(from: window, note: "“\(draft.name)” guardada.")
+                    case .failure(let problem):
+                        self?.askEmail(from: window, note: "Não guardei: \(problem.detail)", draft: (draft, editing))
+                    }
+                }
+            case .delete(let name):
+                let done = AIHelper.deleteEmail(named: name)
+                Trace.log("ia", "email: apagar \((try? done.get()) != nil ? "feito" : "falhou")")
+                DispatchQueue.main.async {
+                    switch done {
+                    case .success:
+                        self?.askEmail(from: window, note: "“\(name)” foi apagada, e a senha dela saiu do Chaveiro.")
+                    case .failure(let problem):
+                        self?.renderer(window)?.present(problem: "Não deu para apagar a conta", detail: problem.detail)
+                    }
                 }
             }
         }

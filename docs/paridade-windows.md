@@ -380,6 +380,21 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   sabotagem) e `cargo check --target x86_64-pc-windows-msvc` do núcleo (o do app para no `tauri-winres`, sem o compilador
   de recursos do Windows neste Mac). Não visto no Windows: o cartão, a
   chave e o Gerenciador de Credenciais de verdade (o roteiro do CI não tem um de mentira; `shortcut` em `senha.rs`).
+- [~] E-mail para a IA (0.3.138): o envelope ao lado da chave (`EmailKey`, `ui/Email.tsx`), no topo da barra lateral
+  ou na barra de título com ela escondida, abre o cartão das contas de envio: cada uma com a chavinha, "Usar como
+  padrão", "Testar", "Editar" e "Apagar" e a regra embaixo, os últimos envios e o formulário (o provedor, escolhido pelo
+  domínio do endereço; servidor, porta, segurança, usuário, a senha de aplicativo num campo `type=password`, os
+  permitidos, "Permitir qualquer destinatário" e os limites). A conta, com a senha, vai ao núcleo em JSON pela entrada
+  padrão (`ia_save_email`, `save_email` em `src-tauri/src/ia.rs`); a página só pede `email contas`, `apagar`, `padrao`,
+  `ligar`, `desligar` e `testar` pelo comando `ia` (`deadline`), nunca `guardar` nem `enviar`. O `run` tira
+  `KEEP_WORKSPACE` e `CLAUDECODE` do que passa ao núcleo, como o app do macOS: de uma aba, o núcleo recusa mudar as
+  contas, e o app aberto de uma aba continua mudando. O núcleo guarda a senha no
+  Gerenciador de Credenciais (`Keep: e-mail para a IA (<nome>)`, pelo cofre da Senha) e envia pelo `lettre` com o TLS do
+  sistema (SChannel). Provado aqui: vitest (`email.test.ts`, com sabotagem), `cargo test` do `ia.rs` (os prazos e a conta
+  pela entrada padrão, com sabotagem) e `cargo check --target x86_64-pc-windows-msvc` do núcleo. Não visto no Windows: o
+  cartão, o envelope, o Gerenciador de Credenciais e o envio pelo SChannel de verdade (os testes de envio do núcleo,
+  contra o servidor SMTP falso, rodam só no macOS); no SChannel, a falha de certificado no TLS direto pode sair com o
+  motivo `conexao` em vez de `tls` (o erro dele vem como `io::Error`).
 - [~] 0.3.127: o "x" dos avisos amarelos do rodapé ("Dispensar aviso"; `Dismissable` em `UsageFooter.tsx`, `.usage-dismiss`
   em `styles.css`): a frase passageira sai na hora (`dismissNotice`), e o aviso da troca de conta sem pedido sai até o
   núcleo dizer outro episódio (`aviso_ate`; `warningSaid`/`warningShown` em `ia.ts`, `dismissAccountWarning` em

@@ -131,7 +131,7 @@ fn escolher(senhas: &[Senha], nome: Option<&str>) -> Result<usize, String> {
 
 /// O cofre do sistema: um item por senha, o JSON `{"senha": …}`.
 #[cfg(target_os = "macos")]
-mod cofre {
+pub(crate) mod cofre {
     use serde_json::{Value, json};
 
     use crate::contas::credencial::{self, Lido, Local};
@@ -156,7 +156,7 @@ mod cofre {
 // shortcut: no Windows, o roteiro do app não tem um Gerenciador de Credenciais de mentira; quando o CI de lá voltar a
 // rodar, dar a este cofre a pasta de `KEEP_IA_TESTE_CHAVEIRO`, como a chave do Jev (com nomes de arquivo sem ":").
 #[cfg(windows)]
-mod cofre {
+pub(crate) mod cofre {
     use serde_json::{Value, json};
 
     use crate::jev::credencial_windows as cred;
@@ -184,7 +184,7 @@ mod cofre {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-mod cofre {
+pub(crate) mod cofre {
     const SO: &str = "as senhas para a IA só existem no macOS e no Windows";
 
     pub fn ler(_: &str) -> Result<Option<String>, String> {
