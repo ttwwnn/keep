@@ -329,7 +329,11 @@ pub fn parse(data: &[u8], code: i32) -> Result<Value, String> {
 /// network, so that a login just made shows at once (the macOS footer's
 /// `AIAccounts.signature`).
 pub fn signature() -> String {
-    let home = home();
+    signature_in(&home())
+}
+
+/// `signature` for the home given: a test's own, as in the macOS footer's `AIAccounts.signature(home:)`.
+fn signature_in(home: &Path) -> String {
     let claude = home.join(".claude");
     let accounts = claude.join("contas");
     let mut files = vec![
@@ -366,13 +370,14 @@ pub fn signature() -> String {
     // in two seconds rather than when OpenRouter catches up.
     files.push(claude.join("jev").join("chamadas.jsonl"));
     // The footer's switches, where the Jev and each AI read them: turned in a
-    // terminal (`jev auto desligar`, `/plugin`) they show as well. The
-    // PR-Agent's skill in each AI, and the PR-Agent itself, which
-    // `uv tool install` puts in ~/.local/bin: installed later, its switch shows.
+    // terminal (`jev auto desligar`, `/plugin`, `keep ia automacao keep
+    // desligar`) they show as well. The skills the core writes in each AI, and
+    // the PR-Agent itself, which `uv tool install` puts in ~/.local/bin:
+    // installed later, its switch shows.
     files.push(claude.join("jev").join("desligado"));
     files.push(claude.join("settings.json"));
     files.push(home.join(".codex").join("config.toml"));
-    for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd"] {
+    for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "keep"] {
         files.push(claude.join("skills").join(skill).join("SKILL.md"));
         files.push(home.join(".codex").join("skills").join(skill).join("SKILL.md"));
     }
@@ -800,6 +805,27 @@ pub fn recorded_path(data: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A switch turned in a terminal shows in the footer: the two-second glance sees each skill the core writes, in
+    /// each AI, come and go — the Keep's own (`keep ia automacao keep desligar`) as well as the PR-Agent's.
+    #[test]
+    fn each_skill_of_the_switches_changes_the_signature() {
+        let home = std::env::temp_dir().join(format!("keep-signature-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "keep"] {
+            for ai in [".claude", ".codex"] {
+                let folder = home.join(ai).join("skills").join(skill);
+                let before = signature_in(&home);
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(folder.join("SKILL.md"), "---\nname: x\n---\n").unwrap();
+                assert_ne!(signature_in(&home), before, "{ai}/skills/{skill} written");
+                std::fs::remove_dir_all(&folder).unwrap();
+                assert_eq!(signature_in(&home), before, "{ai}/skills/{skill} taken out");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     /// The sweep against a stand-in core (a shell script named by
     /// `KEEP_IA_BIN`): what it asks, in what order, and what it reports. The

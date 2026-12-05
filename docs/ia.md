@@ -1002,9 +1002,10 @@ refaz as chaves das decisões pelo caminho canônico, e nenhuma decisão se perd
 Embaixo do "Consumo de IA", um botão de liga e desliga para cada um (14/10/2026, pedido: "Deve ter um botão de
 liga e desliga do Jev e um botão de liga desliga do ponytail no keep"; 06/11/2026, o do PR-Agent: "coloque essa
 skill dentro do keep com uma chave como o jev e o ponytail"; 02/12/2026, os do Impeccable, da Segurança e da
-Engenharia, depois da avaliação de quatro skills: security-audit-skill, Hallmark, Impeccable e mattpocock/skills):
-`keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]`. São duas linhas, cada
-uma sempre numa linha só, os nomes encolhendo juntos numa lateral estreita: Jev, Ponytail e PR Agent na primeira;
+Engenharia, depois da avaliação de quatro skills: security-audit-skill, Hallmark, Impeccable e mattpocock/skills;
+05/12/2026, o da skill do Keep): `keep ia automacao [jev|ponytail|pr-agent|keep|impeccable|seguranca|engenharia
+ligar|desligar]`. São duas linhas, cada uma sempre numa linha só, os nomes encolhendo juntos numa lateral estreita:
+Jev, Ponytail, PR Agent e Keep na primeira;
 Impeccable, Segurança e Engenharia na segunda. O do Jev fica no bloco
 "Jev · OpenRouter", à direita do valor, na coluna das chavinhas das contas, com o mesmo tamanho, aberto e dobrado
 (27/11/2026); sem a chave do OpenRouter não há bloco do Jev, e o botão dele volta para a linha dos outros. Cada conta
@@ -1051,10 +1052,11 @@ acessibilidade lê como "Claude" ou "GPT".
   confirmação, e as referências às skills que não vieram saíram. O resto do repositório ficou de fora: depende de
   fluxo de issues e de entrevistas (`grill-me`, `to-spec`, `triage`) ou repete o que já há (`/code-review`, PR-Agent).
 - Keep (05/12/2026): a skill `keep` (`crates/keep-ia/skills/keep`), que ensina a IA a dirigir o Keep pelo `keep`
-  (README, "Controle pela linha de comando": `quem`, `api llms`, as abas, as esperas com prazo). Vem ligada e não tem
-  botão: a leitura do estado (`keep ia automacao`, que os dois apps fazem) a grava no Claude e no Codex onde falta,
-  até `keep ia automacao keep desligar`, que a tira e deixa a marca `skill-keep-desligada` na pasta de estado do
-  Keep; `ligar` apaga a marca e a grava. Uma skill `keep` da pessoa não é tocada.
+  (README, "Controle pela linha de comando": `quem`, `api llms`, as abas, as esperas com prazo). Vem ligada: a
+  leitura do estado (`keep ia automacao`, que os dois apps fazem) a grava no Claude e no Codex onde falta, até o
+  botão "Keep" (0.3.148, ao lado do PR Agent) ou `keep ia automacao keep desligar` a tirar, deixando a marca
+  `skill-keep-desligada` na pasta de estado do Keep; ligar apaga a marca e a grava. Numa recusa, o rodapé a chama
+  de "a skill do Keep", não "o Keep" (o app). Uma skill `keep` da pessoa não é tocada.
 - Segurança e Engenharia são pacotes como o do PR-Agent (`Pacote` em `automacao.rs`): sem programa a instalar,
   aparecem onde houver o Claude Code ou o Codex. Cada `SKILL.md` leva a marca `keep ia automacao <botão>`; uma skill
   da pessoa com o mesmo nome barra o ligar do pacote inteiro e fica. Ligado = alguma skill do pacote numa IA; na

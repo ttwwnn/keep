@@ -358,9 +358,10 @@ O Keep grava no Claude Code e no Codex a skill `keep` (`~/.claude/skills/keep` e
 `~/.codex/skills/keep`, a partir de `crates/keep-ia/skills/keep`), que ensina uma IA a dirigir
 o Keep por estes comandos: achar o `keep`, ler `keep quem` e `keep api llms`, trabalhar numa
 aba própria, dar prazo às esperas e não mexer nas abas dos outros. Ela vem ligada: os dois apps
-a gravam ao ler o estado do rodapé (`keep ia automacao`), e o Keep a regrava quando muda. `keep
-ia automacao keep desligar` a tira, e ela não volta até `keep ia automacao keep ligar`. Uma skill
-`keep` da pessoa não é tocada. Não leva segredo nenhum.
+a gravam ao ler o estado do rodapé (`keep ia automacao`), e o Keep a regrava quando muda. O botão
+"Keep" do rodapé, ao lado do "PR Agent", ou `keep ia automacao keep desligar` a tira, e ela não
+volta até ser religada pelo botão ou por `keep ia automacao keep ligar`. Uma skill `keep` da pessoa
+não é tocada. Não leva segredo nenhum.
 
 ## Configuração em Lua (macOS, Windows e Linux)
 
