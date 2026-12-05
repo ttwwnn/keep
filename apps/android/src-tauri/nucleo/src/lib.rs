@@ -1,0 +1,90 @@
+//! The Android app's core (docs/android.md). No Tauri and no Android here, so it runs and is tested on any computer
+//! against a real sshd: the app hands it a signer (the Keystore), a pairing code and the paired computers, and gets
+//! back the lists of workspaces and the tabs, each tab a stream of events that outlives the network.
+//!
+//! Each computer is one SSH connection (russh), each question or open tab one channel on it running `keep ponte`
+//! there, as the `keep` client does with its shared connection.
+
+pub mod assinatura;
+mod conexao;
+
+pub use conexao::{Aba, Conexao, Evento, parear};
+pub use keep_proto::pareamento::{Codigo, le_codigo};
+pub use keep_proto::{DaemonInfo, TAB_ANY, TabInfo, WorkspaceInfo};
+
+/// A computer paired with this device: what its pairing code said, without the one-use key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Computador {
+    pub nome: String,
+    pub usuario: String,
+    pub porta: u16,
+    /// Where it may be reached, in the order to try.
+    pub enderecos: Vec<String>,
+    /// Its host key, pinned: a connection that meets another one stops there.
+    pub chave_do_host: Vec<u8>,
+    /// The `keep` there, when it is not in `~/.local/bin` or the PATH.
+    pub keep: Option<String>,
+}
+
+impl Computador {
+    pub fn de_codigo(c: &Codigo) -> Computador {
+        Computador {
+            nome: c.nome.clone(),
+            usuario: c.usuario.clone(),
+            porta: c.porta,
+            enderecos: c.enderecos.clone(),
+            chave_do_host: c.chave_do_host.clone(),
+            keep: c.keep.clone(),
+        }
+    }
+
+    pub fn impressao_digital(&self) -> String {
+        keep_proto::pareamento::impressao_digital(&self.chave_do_host)
+    }
+}
+
+/// The device's key: the Android Keystore on a phone, a key in memory in the tests. The private half never leaves
+/// it; this only asks it to sign.
+pub trait Assinador: Send + Sync + 'static {
+    /// The public point of the P-256 key, uncompressed (65 bytes, `04 || x || y`).
+    fn ponto_publico(&self) -> Result<Vec<u8>, String>;
+    /// An ECDSA signature of `dados` with SHA-256, in DER, as `Signature("SHA256withECDSA")` gives it.
+    fn assina(&self, dados: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+/// What can go wrong, said so the app can tell the person what to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Erro {
+    /// None of the computer's addresses answered.
+    SemRede(String),
+    /// An address answered with another host key than the one paired (and none answered with it): which, and the
+    /// fingerprint of the key it showed. Nothing was sent to it.
+    ChaveDoHostMudou { endereco: String, impressao: String },
+    /// The computer did not take the device's key (removed from its `authorized_keys`, or a pairing code already
+    /// used).
+    Recusado,
+    /// The bridge there did not answer: no `keep` there, the shell's startup files writing too much…
+    Ponte(String),
+    /// The daemon there said no: a tab that ended, a workspace not found.
+    Keepd(String),
+    Outro(String),
+}
+
+impl std::fmt::Display for Erro {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Erro::SemRede(e) => write!(f, "sem conexão ({e})"),
+            Erro::ChaveDoHostMudou { endereco, impressao } => write!(
+                f,
+                "{endereco} respondeu com outra chave ({impressao}): pode ser outro computador nesta rede, ou alguém \
+                 no meio; nada foi enviado. Se a chave do computador mudou de verdade, pareie de novo"
+            ),
+            Erro::Recusado => write!(f, "o computador não aceitou a chave deste aparelho; pareie de novo"),
+            Erro::Ponte(e) => write!(f, "{e}"),
+            Erro::Keepd(e) => write!(f, "o Keep de lá disse: {e}"),
+            Erro::Outro(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for Erro {}

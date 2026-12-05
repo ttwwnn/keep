@@ -51,7 +51,7 @@ fn accepts(peer: libc::uid_t, owner: libc::uid_t) -> bool {
 }
 
 /// The uid of the process at the other end of a unix socket.
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
 fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
     use std::os::fd::AsRawFd;
     let (mut uid, mut gid) = (0 as libc::uid_t, 0 as libc::gid_t);
@@ -62,7 +62,8 @@ fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
     Ok(uid)
 }
 
-#[cfg(target_os = "linux")]
+// Android's libc is Linux's here, and has no getpeereid: the Android app builds this crate for its protocol.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
     use std::os::fd::AsRawFd;
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };

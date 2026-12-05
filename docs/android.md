@@ -1,0 +1,152 @@
+# Keep no Android
+
+O app do Android é só cliente, como o app de iPhone do Rex: não roda keepd no celular. Ele anexa ao keepd dos
+computadores e servidores da pessoa pelo túnel de `docs/remoto.md` (o `ssh` até o `keep ponte` de lá, que liga ao
+socket do keepd) e mostra os mesmos workspaces, abas e painéis, com a tela e o histórico que o keepd guarda.
+
+```text
+app (Android) ── russh ══ uma conexão SSH por computador ══ sshd ── keep ponte ── socket unix ── keepd
+  chave no Keystore          um canal por lista e por aba          (o computador, como o usuário)
+```
+
+## Caminho: Tauri Mobile, com o núcleo Rust dentro do app
+
+Escolhido o caminho (a), o do app do Windows (Tauri 2, Preact, xterm.js) levado ao Android, e não o app nativo em
+Kotlin (b):
+
+- **O protocolo não é reescrito.** O `keep-proto` compila para `aarch64-linux-android` com uma linha a mais (o
+  `SO_PEERCRED` do Linux vale também no Android). No caminho (b), os quadros do protocolo (a lista com os painéis
+  flutuantes, o anexo, a repintura) teriam uma segunda cópia em Kotlin, que a próxima mudança do keepd esqueceria.
+- **O cliente SSH é novo nos dois caminhos.** No Android não há o programa `ssh` que o cliente `keep` chama. Em Rust,
+  o `russh` (só Rust, criptografia do `ring`) aceita uma assinatura feita fora dele (`auth::Signer`), e a chave fica no
+  Keystore do Android; em Kotlin seria o `sshj`, com o mesmo trabalho.
+- **O terminal é o mesmo do Windows.** O xterm.js já desenha as abas no app do Windows, e o desenho do anexo é o
+  dele (`sessions.rs`: um canal por aba, um byte dizendo o que vem). O caminho (b) pediria o emulador do Termux, que
+  roda um processo local e precisaria ser desmontado para falar com um computador.
+- **Projeto próprio, `apps/android`.** O lado Rust do app do Windows é uma casca de desktop sobre o keepd local
+  (janelas, terminal rápido, vidro, contas de IA) e a página dele é uma janela de desktop; levá-lo ao celular
+  pediria desligar quase tudo e arriscaria o app do Windows, que não há como testar num Windows de verdade aqui. O
+  app do Android tem a própria página (lista de computadores, workspaces e abas, terminal) e um núcleo sem Tauri
+  (`apps/android/src-tauri/nucleo`: parear, conectar, listar, anexar, reconectar), testado no Mac contra um sshd de
+  verdade.
+- **O risco que fica:** o teclado do Android numa WebView (a composição do Gboard) sobre o xterm.js. A barra de teclas
+  e a caixa de composição da fatia 2 cobrem o que o teclado virtual não manda bem.
+
+## Segurança
+
+- **Nenhuma porta nova e nenhum segredo do Keep.** O app entra pelo sshd que já existe (no Mac, o Login Remoto), e o
+  keepd de lá só atende o usuário que o SSH autenticou (`peer_is_owner`), como para o cliente `keep`.
+- **A chave do celular nasce e fica no Keystore.** ECDSA P-256 gerada no Android Keystore (no StrongBox quando o
+  aparelho tem), nunca exportada (o app só pede a ele que assine) e nunca em log. O backup do Android fica desligado
+  para o app inteiro (`allowBackup=false` e regras de extração sem nada).
+- **A chave do computador é conferida em toda conexão.** O código de parear traz a chave pública inteira do host; o
+  app só segue se o sshd mostrar exatamente ela. No pareamento, o app mostra a impressão digital (SHA256) para a
+  pessoa conferir com a que o `keep host parear` escreveu no terminal, e só guarda o host depois do toque dela. Uma
+  chave diferente numa conexão é recusada com o aviso; não há "aceitar assim mesmo".
+- **O pareamento abre uma porta de uma vez só.** Ver abaixo: uma chave temporária, restrita a um comando, que vence
+  em 10 minutos e some no primeiro uso.
+- **A chave do celular entra restrita.** Na `authorized_keys` ela vai com `restrict` (sem terminal, sem encaminhar
+  portas, agente ou X11): a ponte não precisa de nada disso.
+- **Tela protegida.** A tela de parear (que mostra o código) e o terminal enquanto ele pede uma senha (a linha do
+  cursor termina em `password:`, `senha:`, `passphrase` e parecidos) ligam o `FLAG_SECURE`: nada de captura de
+  tela nem de gravação. A miniatura do app na lista de recentes não é tirada.
+- **Sem telemetria e sem terceiros.** Nenhuma biblioteca de análise ou de relatório de falha; a rede só vai aos
+  computadores pareados. O QR é lido pelo ZXing, no aparelho, sem o Google Play Services.
+
+## Parear (`keep host parear`)
+
+Rodado no computador que o celular vai alcançar:
+
+- Confere que o sshd responde na porta (no Mac, o Login Remoto, em Ajustes do Sistema > Geral > Compartilhamento) e
+  lê a chave do host (`/etc/ssh/ssh_host_ed25519_key.pub`; ECDSA, quando não há ed25519).
+- Gera uma chave ed25519 temporária (`ssh-keygen`) e a põe na `authorized_keys` com
+  `restrict,command="<keep> host aceitar-aparelho …",expiry-time="…"`: quem entra com ela só roda aquele comando, e
+  só por 10 minutos.
+- Mostra um QR no terminal com o texto `keep-parear:1?…` (`keep_proto::pareamento`): o nome do computador, o usuário,
+  a porta, os endereços (Tailscale primeiro, depois os da rede local), a chave do host, o caminho do `keep` de lá e a
+  semente da chave temporária. Campos desconhecidos são ignorados, para o formato crescer.
+- O app lê o QR (ou o texto colado), confere a chave do host, entra com a chave temporária e manda a chave pública
+  dele na entrada padrão. O `aceitar-aparelho` confere a linha (uma só, um tipo conhecido, o blob do mesmo tipo, sem
+  opções), troca a linha temporária pela do aparelho e avisa o `parear`, que diz a impressão digital do aparelho e
+  sai. Ctrl+C ou os 10 minutos tiram a linha temporária.
+
+## Como funciona
+
+- Uma conexão SSH por computador e um canal por pergunta (a lista) e por aba aberta (o anexo), como o cliente `keep`
+  faz com o `ControlMaster`. Cada canal roda a linha de sempre (`sh -c 'PATH=…' keep ponte --subir`, com o caminho
+  do `keep` que o código trouxe) e lê o protocolo depois da marca da ponte.
+- **Tamanho.** A aba se ajusta ao menor espectador que olha, como sempre. Enquanto a aba está na tela do celular, ele
+  vota com o tamanho dele; com o app em segundo plano ou em outra tela, manda 0×0 e não vota, e a aba volta ao
+  tamanho do computador.
+- **Reconexão.** Conexão morta é notada em uns 15 s (keepalive a cada 5 s, 3 tentativas), ou na hora em que a rede do
+  aparelho muda (Wi-Fi para dados móveis: a página ouve o `change` de `navigator.connection` e o `online`, e o núcleo
+  larga as conexões velhas em vez de esperar o keepalive delas). O app tenta os endereços do computador na ordem, de
+  1 s a 10 s entre as tentativas, e pede a mesma aba com o último tamanho. O keepd responde a todo anexo com a tela e
+  o histórico, e o terminal do app é refeito a partir deles. As teclas digitadas durante a queda não vão a lugar
+  nenhum, como no cliente `keep`; uma faixa sobre o terminal diz que a conexão caiu e por quê.
+- **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
+  até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
+- **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar; sem Tauri, testado no
+  Mac), `apps/android/src-tauri/src` (os comandos da página e o Keystore, pelo plugin Kotlin `AparelhoPlugin`) e
+  `apps/android/src` (a página: Preact e xterm.js).
+
+## Fatias
+
+1. **Parear e conectar**: `keep host parear` e `aceitar-aparelho`; o app lê o QR, guarda a chave no Keystore e confere
+   a do host; lista workspaces e abas; abre uma aba com a tela viva, o teclado e a reconexão.
+2. **Uso no celular**: barra de teclas configurável (Esc, Tab, Ctrl, Alt, setas, |, ~, /), joystick de setas, caixa de
+   composição para prompts longos com anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho digitado na
+   aba), copiar e colar, zoom por pinça, tema claro e escuro.
+3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
+   estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
+   em primeiro plano, sem consulta agressiva); tocar abre a aba; aprovar uma pergunta do Claude por um botão.
+
+## Compilar e instalar
+
+- Requisitos: JDK 17, Android SDK (plataforma 36, build-tools 35), NDK 27, `rustup target add aarch64-linux-android`,
+  Node 22.
+- `tools/android-build.sh` compila o APK de `arm64-v8a` (todo celular Android recente e o emulador dos Macs com Apple
+  Silicon), com a versão do Keep (`apps/windows/package.json`), e o assina com a chave que fica só no Mac do autor,
+  fora do repositório: `~/.local/share/keep-android/assinatura.jks`, a senha no Chaveiro. Sai em
+  `dist/Keep-<versão>.apk`, com o `.sha256` ao lado. `--debug` faz o APK dos testes, assinado com a chave de depuração
+  e com o inspetor da WebView aberto; esse nunca é publicado.
+- Instalar: baixar `Keep-<versão>.apk` dos Releases, conferir o SHA-256 publicado junto e abrir no celular (o
+  Android pede para permitir a instalação vinda do navegador ou do gerenciador de arquivos). Um APK novo instala por
+  cima do anterior enquanto a chave de assinatura for a mesma.
+
+## Testes
+
+- `tools/android-test.sh`: o núcleo contra um sshd de verdade, só dele, em 127.0.0.1, com o `keep` e o `keepd` deste
+  repositório num daemon de teste (nada do usuário é tocado): o pareamento pelo `keep host parear` de verdade e o
+  `authorized_keys` que sobra; o código usado uma segunda vez é recusado; a lista e uma aba, com o que se digita
+  rodando lá; a rede cortada e a rede congelada (com a troca de rede avisada), e a aba de volta com a tela; a chave do
+  computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
+  computador sem o Keep. Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de
+  pedido de senha).
+- `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa: o código do `keep host parear`
+  colado, a impressão digital conferida na tela, a lista, a aba com o teclado da página e o do Android (o app aberto
+  em modo de toque: a primeira tecla física tira o Android dele, e o foco fica no terminal, não vai para a seta de
+  voltar, que o espaço seguinte apertaria), a proteção de tela ligada no código e no pedido de senha (e desligada depois), o Wi-Fi desligado e o modo avião, com a aba de
+  volta e a tela como era, o voltar do Android e o backup desligado; o leitor de QR abre e fecha sem erro. Usa um AVD
+  próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se recusa a
+  criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Com `--release`, o mesmo para o APK assinado, que não tem inspetor: a tela é lida
+  pela acessibilidade do Android, o que se digita na aba aparece num arquivo que ela escreve no computador, e o teste
+  confere que o APK não é de depuração nem abre o inspetor da WebView.
+
+## O que o app ainda não faz
+
+Lista viva; cada fatia tira daqui o que fez.
+
+- **Fatia 2:** barra de teclas (Esc, Tab, Ctrl, Alt, setas, |, ~, /), joystick, caixa de composição com anexo,
+  copiar e colar além do que o teclado do Android faz, zoom por pinça e tema claro. Hoje o terminal recebe o que o
+  teclado do Android manda, e só.
+- **Fatia 3:** o estado das abas além de ocupada e terminada (Claude e Codex trabalhando ou esperando, `keep estado`),
+  notificações, o serviço em primeiro plano e o botão de aprovar. Hoje o app só fala com o computador enquanto está
+  aberto.
+- Revogar o aparelho pelo `keep host` (hoje: apagar a linha `keep-aparelho:` do `authorized_keys` do computador).
+- Dividir, fechar, mover ou criar abas e workspaces pelo celular (o app abre o que existe; uma aba nova sai do
+  computador).
+- Servidor que só aceita senha (o app entra só pela chave do Keystore).
+- Busca no histórico, modo de cópia e painéis flutuantes desenhados por cima da aba (os flutuantes aparecem como
+  painéis da lista).
+- APK para `armeabi-v7a` e `x86_64` (celulares de 32 bits e o emulador em PCs Intel).

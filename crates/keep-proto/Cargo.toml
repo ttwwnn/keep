@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# The pairing code (pareamento.rs): the host's key and the one-use seed in base64, the fingerprint in SHA-256.
+[dependencies]
+base64 = "0.22"
+sha2 = "0.10"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

@@ -23,11 +23,13 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use keep_proto::{ClientMsg, ServerMsg};
+// Shared with the Android app, which runs the same line over its own ssh.
+use keep_proto::{aspas, comando_remoto};
 use serde_json::{Value, json};
 
 /// What the bridge writes first, once it holds a connection to the daemon: whatever comes before it is the noise of
 /// the remote shell's startup files, whatever comes after it is the protocol.
-const MARCA: &[u8] = b"\0keep-ponte 1\n";
+const MARCA: &[u8] = keep_proto::MARCA_DA_PONTE;
 /// The most noise skipped while looking for the mark.
 const RUIDO_MAX: usize = 64 * 1024;
 /// The exit code of `keep ls --host` (and of the other commands run there) when ssh did not get there, or found no
@@ -487,25 +489,6 @@ fn ssh_linha(host: &str, linha: &str, interativo: bool) -> Command {
     };
     cmd.arg("--").arg(host).arg(linha);
     cmd
-}
-
-/// The command line ssh gives the remote shell, which reads it as words: `<programa> <args>`, run by `sh` (any login
-/// shell can start it), each word quoted for it, with `~/.local/bin` ahead in the PATH.
-fn comando_remoto(programa: &str, args: &[&str]) -> String {
-    let mut linha = String::from(r#"sh -c 'PATH="$HOME/.local/bin:$PATH"; export PATH; exec "$0" "$@"'"#);
-    for palavra in std::iter::once(programa).chain(args.iter().copied()) {
-        linha.push(' ');
-        linha.push_str(&aspas(palavra));
-    }
-    linha
-}
-
-/// `s` as one word for a POSIX shell.
-fn aspas(s: &str) -> String {
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_./:=@%+,-".contains(c)) {
-        return s.to_string();
-    }
-    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 /// `/tmp/keep-ssh-<uid>`, for the sockets of the shared connections: the user's alone (made 0700; one that is
@@ -971,6 +954,16 @@ pub fn host_cli(args: &[String]) -> i32 {
             feito
         }
         ["testar", nome] if destino_valido(nome) => testar(nome, json),
+        // A device paired by a QR (docs/android.md); the second is the one-use key's forced command.
+        #[cfg(unix)]
+        ["parear", ..] => crate::parear::parear(args),
+        #[cfg(unix)]
+        ["aceitar-aparelho", ..] => crate::parear::aceitar_aparelho(args),
+        #[cfg(windows)]
+        ["parear" | "aceitar-aparelho", ..] => {
+            eprintln!("keep: o celular pareia com um Mac ou um Linux, não com o Windows (docs/android.md)");
+            2
+        }
         ["servir", nome] if destino_valido(nome) => servir(nome),
         ["instalar", host] if destino_valido(host) => instalar(host, None),
         ["instalar", host, "--de", pasta] if destino_valido(host) => instalar(host, Some(Path::new(pasta))),
@@ -978,7 +971,7 @@ pub fn host_cli(args: &[String]) -> i32 {
             eprintln!(
                 "uso: keep host [ls] [--json] | keep host add <nome> <user@host> [--windows] | keep host rm <nome> |\n     \
                  keep host senha <nome> <nome da senha>|--nenhuma | keep host testar <nome> [--json] |\n     \
-                 keep host instalar <host> [--de PASTA]"
+                 keep host instalar <host> [--de PASTA] | keep host parear [--porta N] [--endereco A]..."
             );
             2
         }

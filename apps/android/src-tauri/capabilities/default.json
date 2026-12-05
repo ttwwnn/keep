@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "O que a página do app do Android pode pedir: só os comandos do próprio app (lib.rs) e os canais deles.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

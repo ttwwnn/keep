@@ -1,0 +1,276 @@
+/* Dark, the terminal's own ground around everything, ink in three strengths (DESIGN.md). */
+
+:root {
+  --fundo: #282c34;
+  --tinta: rgb(255 255 255 / 0.96);
+  --tinta-calma: rgb(255 255 255 / 0.55);
+  --tinta-fraca: rgb(255 255 255 / 0.35);
+  --vidro: rgb(255 255 255 / 0.08);
+  --anexado: oklch(0.76 0.14 150);
+  --ocupado: oklch(0.82 0.15 85);
+  --parado: oklch(0.7 0.05 250);
+  --erro: oklch(0.72 0.16 25);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+  background: var(--fundo);
+  color: var(--tinta);
+  font: 16px/1.4 system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tela {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.tela.cheia {
+  overflow: hidden;
+}
+
+main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 0 8px;
+}
+
+.barra h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.barra p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--tinta-calma);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.titulos {
+  min-width: 0;
+  padding-left: 8px;
+}
+
+.voltar {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 28px;
+  line-height: 1;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+button {
+  font: inherit;
+  color: var(--tinta);
+  background: var(--vidro);
+  border: none;
+  border-radius: 10px;
+  min-height: 48px;
+  padding: 0 16px;
+}
+
+button:disabled {
+  color: var(--tinta-fraca);
+}
+
+button.principal {
+  background: var(--tinta);
+  color: var(--fundo);
+  font-weight: 600;
+}
+
+button.principal:disabled {
+  background: var(--tinta-calma);
+}
+
+button.perigo {
+  background: none;
+  color: var(--erro);
+}
+
+.lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lista li.painel {
+  padding-left: 24px;
+}
+
+.linha {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+  text-align: left;
+  background: none;
+  padding: 8px 4px;
+}
+
+.linha .nome {
+  grid-column: 2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.linha .detalhe {
+  grid-column: 2;
+}
+
+.workspace h2 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tinta-calma);
+}
+
+.ponto {
+  grid-row: span 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ponto.anexado {
+  background: var(--anexado);
+}
+
+.ponto.ocupado {
+  background: var(--ocupado);
+}
+
+.ponto.parado {
+  border: 2px solid var(--parado);
+}
+
+.ponto.vazio {
+  border: 2px solid var(--tinta-fraca);
+}
+
+.detalhe {
+  font-size: 13px;
+  color: var(--tinta-calma);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+p.detalhe {
+  white-space: normal;
+}
+
+.vazio {
+  color: var(--tinta-calma);
+}
+
+.erro {
+  color: var(--erro);
+}
+
+code {
+  font-family: monospace;
+  background: var(--vidro);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.impressao {
+  margin: 0;
+  padding: 12px;
+  font: 18px/1.5 monospace;
+  background: var(--vidro);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.impressao-pequena {
+  font-family: monospace;
+  word-break: break-all;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--tinta-calma);
+  font-size: 14px;
+}
+
+textarea {
+  font: 14px/1.4 monospace;
+  color: var(--tinta);
+  background: var(--vidro);
+  border: none;
+  border-radius: 10px;
+  padding: 10px;
+  resize: none;
+}
+
+.aba {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 0 4px;
+}
+
+.aviso {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 8px 16px;
+  font-size: 14px;
+  background: oklch(0.32 0.05 85 / 0.95);
+  color: var(--tinta);
+}
+
+.aviso.fim {
+  background: oklch(0.3 0.02 250 / 0.95);
+}

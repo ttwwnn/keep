@@ -8,6 +8,8 @@ mod console;
 #[cfg(unix)]
 mod keeper;
 mod lua;
+#[cfg(unix)]
+mod parear;
 mod picker;
 mod remoto;
 

@@ -1,0 +1,45 @@
+[package]
+name = "keep-android"
+version = "0.0.1"
+description = "Keep para Android: as abas dos seus computadores no celular"
+authors = ["ttwwnn"]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/ttwwnn/keep"
+
+# The app's version is the Keep's, from apps/windows/package.json (where every PR raises it), given to the APK by
+# tools/android-build.sh; the crates stay at 0.0.1, like the repository's.
+#
+# Its own workspace, with the core (nucleo) that runs and is tested on any computer: the Rust core of the repository
+# (../../../crates) is built without the app's dependencies, and the app pulls in only the protocol.
+[workspace]
+members = ["nucleo"]
+
+[lib]
+name = "keep_android_lib"
+# cdylib for the APK, rlib for src/main.rs; no staticlib, which only iOS takes.
+crate-type = ["cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+tokio = { version = "1", features = ["sync"] }
+keep-android-nucleo = { path = "nucleo" }
+
+[profile.dev]
+# The debug APK is for the emulator's tests, and the core's tests run on the Mac: line numbers in a panic, not a
+# debugger's worth of symbols on a full disk.
+debug = "line-tables-only"
+
+[profile.release]
+# A phone downloads and keeps it: small, and no symbols to read the code by.
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

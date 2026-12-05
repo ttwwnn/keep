@@ -1,0 +1,449 @@
+//! The app's core against a real sshd: one of the test's own, run as you on 127.0.0.1 with keys of its own (as
+//! tools/remoto-test.sh does for `keep`), with this repository's `keep` and `keepd` behind it, on a daemon of the
+//! test's own. Nothing of yours is touched: not your `authorized_keys`, not your daemon (checked by its pid before
+//! any tab is opened).
+//!
+//! Needs `keep` and `keepd` built at the repository's root; tools/android-test.sh builds them and runs this.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, le_codigo, parear};
+use keep_proto::pareamento::{impressao_digital, le_linha_de_chave, linha_de_chave};
+use russh::keys::ssh_key::private::Ed25519Keypair;
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+use tokio::sync::mpsc;
+
+// ------------------------------------------------------------------------------------------------ the device
+
+/// The Keystore's stand-in: a P-256 key in memory, signing in DER as `SHA256withECDSA` does. Counts its signatures.
+struct ChaveDeTeste {
+    par: EcdsaKeyPair,
+    rng: SystemRandom,
+    assinaturas: AtomicUsize,
+}
+
+impl ChaveDeTeste {
+    fn nova() -> Arc<ChaveDeTeste> {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+        let par = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap();
+        Arc::new(ChaveDeTeste { par, rng, assinaturas: AtomicUsize::new(0) })
+    }
+
+    fn blob(&self) -> Vec<u8> {
+        keep_android_nucleo::assinatura::blob_publico(self.par.public_key().as_ref()).unwrap()
+    }
+}
+
+impl Assinador for ChaveDeTeste {
+    fn ponto_publico(&self) -> Result<Vec<u8>, String> {
+        Ok(self.par.public_key().as_ref().to_vec())
+    }
+
+    fn assina(&self, dados: &[u8]) -> Result<Vec<u8>, String> {
+        self.assinaturas.fetch_add(1, Ordering::SeqCst);
+        self.par.sign(&self.rng, dados).map(|s| s.as_ref().to_vec()).map_err(|e| e.to_string())
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ the computer
+
+fn binario(nome: &str) -> PathBuf {
+    let dir = std::env::var_os("KEEP_TESTE_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/debug"));
+    dir.join(nome)
+        .canonicalize()
+        .unwrap_or_else(|_| panic!("falta {nome} em {}: rode tools/android-test.sh, que compila keep e keepd", dir.display()))
+}
+
+fn porta_livre() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// An sshd of the test's own, and the daemon its sessions reach.
+struct Servidor {
+    dir: PathBuf,
+    porta: u16,
+    sshd: Child,
+}
+
+impl Servidor {
+    fn novo(nome: &str) -> Servidor {
+        // Short: a socket's path has room for about a hundred bytes.
+        let dir = PathBuf::from(format!("/tmp/keep-and-{nome}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("config")).unwrap();
+        std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        gera_chave(&dir.join("host"));
+        std::fs::write(dir.join("authorized_keys"), "").unwrap();
+        let porta = porta_livre();
+        let config = format!(
+            "Port {porta}\nListenAddress 127.0.0.1\nHostKey {d}/host\nAuthorizedKeysFile {d}/authorized_keys\n\
+             PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
+             KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
+             SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico\nLogLevel ERROR\n",
+            d = dir.display(),
+            keepd = binario("keepd").display(),
+        );
+        std::fs::write(dir.join("sshd_config"), config).unwrap();
+        let log = std::fs::File::create(dir.join("sshd.log")).unwrap();
+        let sshd = Command::new("/usr/sbin/sshd")
+            .args(["-D", "-e", "-f"])
+            .arg(dir.join("sshd_config"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log)
+            .spawn()
+            .expect("/usr/sbin/sshd");
+        let fim = Instant::now() + Duration::from_secs(10);
+        while TcpStream::connect(("127.0.0.1", porta)).is_err() {
+            assert!(Instant::now() < fim, "o sshd de teste não abriu a porta: {}", std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Servidor { dir, porta, sshd }
+    }
+
+    /// `keep` here, on the test's daemon.
+    fn keep(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(binario("keep"));
+        cmd.args(args)
+            .env("KEEP_SOCKET", self.dir.join("k.sock"))
+            .env("KEEPD_BIN", binario("keepd"))
+            .env("SHELL", "/bin/sh")
+            .env("HISTFILE", self.dir.join("historico"))
+            .env("XDG_CONFIG_HOME", self.dir.join("config"))
+            .stdin(Stdio::null());
+        cmd
+    }
+
+    /// A workspace of the test's daemon (started by this), and its pid.
+    fn workspace(&self, nome: &str) -> u32 {
+        let feito = self.keep(&["new", nome]).output().unwrap();
+        assert!(feito.status.success(), "keep new: {}", String::from_utf8_lossy(&feito.stderr));
+        self.pid_do_daemon().expect("o daemon de teste não está rodando")
+    }
+
+    fn pid_do_daemon(&self) -> Option<u32> {
+        let saida = self.keep(&["ls", "--json"]).output().ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&saida.stdout).ok()?;
+        v["daemon"]["pid"].as_u64().filter(|p| *p > 1).map(|p| p as u32)
+    }
+
+    fn chave_do_host(&self) -> Vec<u8> {
+        le_linha_de_chave(&std::fs::read_to_string(self.dir.join("host.pub")).unwrap()).unwrap().0
+    }
+
+    /// The device's key put in `authorized_keys` as pairing puts it.
+    fn autoriza(&self, chave: &ChaveDeTeste) {
+        let linha = format!("restrict {}\n", linha_de_chave(&chave.blob(), "keep-aparelho:teste").unwrap());
+        std::fs::write(self.dir.join("authorized_keys"), linha).unwrap();
+    }
+
+    fn computador(&self, porta: u16) -> Computador {
+        Computador {
+            nome: "computador-de-teste".into(),
+            usuario: usuario(),
+            porta,
+            enderecos: vec!["127.0.0.1".into()],
+            chave_do_host: self.chave_do_host(),
+            keep: Some(binario("keep").to_string_lossy().into_owned()),
+        }
+    }
+}
+
+impl Drop for Servidor {
+    fn drop(&mut self) {
+        if let Some(pid) = self.pid_do_daemon() {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+            let fim = Instant::now() + Duration::from_secs(5);
+            while Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+                && Instant::now() < fim
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        let _ = self.sshd.kill();
+        let _ = self.sshd.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn gera_chave(arquivo: &Path) {
+    let feito = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", "teste", "-f"]).arg(arquivo).status().unwrap();
+    assert!(feito.success());
+}
+
+fn usuario() -> String {
+    String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout).unwrap().trim().to_string()
+}
+
+/// The gate: the daemon the core reaches through the test's sshd is the test's, never yours, before any tab is
+/// opened or typed into.
+async fn confere_o_daemon(conexao: &Conexao, servidor: &Servidor, pid: u32) -> Vec<keep_android_nucleo::WorkspaceInfo> {
+    let (info, workspaces) = conexao.lista().await.expect("a lista pelo sshd de teste");
+    assert_eq!(info.pid, pid, "a sessão do sshd de teste chegou a outro daemon; nada foi anexado");
+    assert!(servidor.dir.join("k.sock").exists());
+    workspaces
+}
+
+fn aba_de(workspaces: &[keep_android_nucleo::WorkspaceInfo], nome: &str) -> u32 {
+    workspaces.iter().find(|w| w.name == nome).unwrap_or_else(|| panic!("sem o workspace {nome}")).tabs[0].id
+}
+
+// ------------------------------------------------------------------------------------------------ the network
+
+/// A hop between the app and the sshd that the test can cut, as a network that goes: at once (`corta`), or
+/// silently, the connections left open and nothing passing (`congela`), as TCP sees a Wi-Fi left behind.
+struct Rede {
+    porta: u16,
+    conexoes: Arc<Mutex<Vec<(TcpStream, Arc<AtomicBool>)>>>,
+}
+
+impl Rede {
+    fn nova(destino: u16) -> Rede {
+        let ouvinte = TcpListener::bind("127.0.0.1:0").unwrap();
+        let porta = ouvinte.local_addr().unwrap().port();
+        let conexoes: Arc<Mutex<Vec<(TcpStream, Arc<AtomicBool>)>>> = Arc::default();
+        let lista = Arc::clone(&conexoes);
+        std::thread::spawn(move || {
+            for entrada in ouvinte.incoming() {
+                let Ok(a) = entrada else { continue };
+                let Ok(b) = TcpStream::connect(("127.0.0.1", destino)) else { continue };
+                let parada = Arc::new(AtomicBool::new(false));
+                let mut lista = lista.lock().unwrap();
+                lista.push((a.try_clone().unwrap(), Arc::clone(&parada)));
+                lista.push((b.try_clone().unwrap(), Arc::clone(&parada)));
+                passa(a.try_clone().unwrap(), b.try_clone().unwrap(), Arc::clone(&parada));
+                passa(b, a, parada);
+            }
+        });
+        Rede { porta, conexoes }
+    }
+
+    fn corta(&self) {
+        for (s, _) in self.conexoes.lock().unwrap().drain(..) {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn congela(&self) {
+        for (_, parada) in self.conexoes.lock().unwrap().drain(..) {
+            parada.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+fn passa(mut de: TcpStream, mut para: TcpStream, parada: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            let n = match de.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            // Frozen: what comes is swallowed, and the connection stays open.
+            if parada.load(Ordering::SeqCst) {
+                continue;
+            }
+            if para.write_all(&buf[..n]).is_err() {
+                break;
+            }
+        }
+        if !parada.load(Ordering::SeqCst) {
+            let _ = para.shutdown(Shutdown::Both);
+        }
+    });
+}
+
+// ------------------------------------------------------------------------------------------------ a tab's events
+
+struct Eventos {
+    rx: mpsc::UnboundedReceiver<Evento>,
+    /// What the tab wrote, since the last `Tela` or `ate`.
+    texto: String,
+}
+
+fn anexa(conexao: &Conexao, workspace: &str, aba: u32) -> (Aba, Eventos) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let aba = conexao.anexa(workspace, aba, 80, 24, move |e| {
+        let _ = tx.send(e);
+    });
+    (aba, Eventos { rx, texto: String::new() })
+}
+
+impl Eventos {
+    /// Events until one that `fim` takes, within `segundos`; the screen's text kept, a repaint's included.
+    async fn ate(&mut self, segundos: u64, fim: impl Fn(&Evento, &str) -> bool) -> Evento {
+        let limite = tokio::time::Instant::now() + Duration::from_secs(segundos);
+        loop {
+            let e = match tokio::time::timeout_at(limite, self.rx.recv()).await {
+                Ok(Some(e)) => e,
+                Ok(None) => panic!("a aba parou de mandar eventos; texto: {:?}", self.texto),
+                Err(_) => panic!("{segundos} s sem o evento esperado; texto: {:?}", self.texto),
+            };
+            match &e {
+                Evento::Tela(b) => self.texto = String::from_utf8_lossy(b).into_owned(),
+                Evento::Saida(b) => self.texto.push_str(&String::from_utf8_lossy(b)),
+                _ => {}
+            }
+            if fim(&e, &self.texto) {
+                return e;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ the tests
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_codigo_pareia_e_a_aba_se_abre() {
+    let servidor = Servidor::novo("par");
+    let workspace = format!("teste-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+
+    // `keep host parear` as a person runs it, on the test's sshd and authorized_keys.
+    let mut parear_la = servidor
+        .keep(&["host", "parear", "--sem-qr", "--porta", &servidor.porta.to_string(), "--endereco", "127.0.0.1"])
+        .args(["--chaves"])
+        .arg(servidor.dir.join("authorized_keys"))
+        .arg("--chave-do-host")
+        .arg(servidor.dir.join("host.pub"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut linhas = BufReader::new(parear_la.stdout.take().unwrap()).lines();
+    let texto = loop {
+        match linhas.next() {
+            Some(Ok(l)) if l.starts_with("keep-parear:") => break l,
+            Some(Ok(_)) => {}
+            _ => {
+                let mut erro = String::new();
+                let _ = parear_la.stderr.take().unwrap().read_to_string(&mut erro);
+                panic!("keep host parear não mostrou o código: {erro}");
+            }
+        }
+    };
+    let codigo = le_codigo(&texto).unwrap();
+    assert_eq!(codigo.chave_do_host, servidor.chave_do_host(), "the code pins this computer's host key");
+    assert_eq!(codigo.impressao_digital(), impressao_digital(&servidor.chave_do_host()));
+    // The one-use key's public half (`tk`, for a `keep` that hands the key to the system's ssh) is the seed's.
+    let semente = codigo.semente.expect("a semente");
+    assert_eq!(codigo.publica_temporaria, Some(Ed25519Keypair::from_seed(&semente).public.0));
+
+    let chave = ChaveDeTeste::nova();
+    let computador = parear(&codigo, chave.clone(), "Telefone de teste").await.expect("o pareamento");
+    assert_eq!(computador.chave_do_host, servidor.chave_do_host());
+    // `keep host parear` saw it, and went.
+    let resto: Vec<String> = linhas.map_while(Result::ok).collect();
+    assert!(resto.iter().any(|l| l.starts_with("Pareado: keep-aparelho:Telefone-de-teste")), "{resto:?}");
+    assert!(parear_la.wait().unwrap().success());
+    let chaves = std::fs::read_to_string(servidor.dir.join("authorized_keys")).unwrap();
+    let linha = linha_de_chave(&chave.blob(), "keep-aparelho:Telefone-de-teste").unwrap();
+    assert_eq!(chaves, format!("restrict {linha}\n"), "only the device's key, restricted; the one-use key gone");
+    // The code was good once.
+    match parear(&codigo, ChaveDeTeste::nova(), "outro").await {
+        Err(Erro::Outro(e)) => assert!(e.contains("vale uma vez"), "{e}"),
+        outro => panic!("um código usado pareou de novo: {outro:?}"),
+    }
+
+    let conexao = Conexao::nova(computador, chave.clone());
+    let workspaces = confere_o_daemon(&conexao, &servidor, pid).await;
+    let aba = aba_de(&workspaces, &workspace);
+    let (aberta, mut eventos) = anexa(&conexao, &workspace, aba);
+    assert_eq!(eventos.ate(15, |e, _| matches!(e, Evento::Anexada(_))).await, Evento::Anexada(aba));
+    eventos.ate(15, |e, _| matches!(e, Evento::Tela(_))).await;
+    // The shell there runs what is typed here: the sum is its, not an echo of the keys.
+    aberta.escreve(b"echo marca-$((40+2))\r".to_vec());
+    eventos.ate(15, |_, t| t.contains("marca-42")).await;
+    aberta.fecha();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_aba_volta_quando_a_rede_cai() {
+    let servidor = Servidor::novo("rede");
+    let workspace = format!("rede-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let rede = Rede::nova(servidor.porta);
+    let conexao = Conexao::nova(servidor.computador(rede.porta), chave);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let (aberta, mut eventos) = anexa(&conexao, &workspace, aba);
+    eventos.ate(15, |e, _| matches!(e, Evento::Tela(_))).await;
+    aberta.escreve(b"echo um-$((1+1))\r".to_vec());
+    eventos.ate(15, |_, t| t.contains("um-2")).await;
+
+    // Cut: the drop is said, the keys typed meanwhile go nowhere, and the tab comes back with its screen.
+    rede.corta();
+    eventos.ate(15, |e, _| matches!(e, Evento::Caiu(_))).await;
+    aberta.escreve(b"echo perdido-$((3+3))\r".to_vec());
+    let tela = eventos.ate(20, |e, _| matches!(e, Evento::Tela(_))).await;
+    let Evento::Tela(tela) = tela else { unreachable!() };
+    assert!(String::from_utf8_lossy(&tela).contains("um-2"), "the screen came back as it was");
+    aberta.escreve(b"echo dois-$((2+2))\r".to_vec());
+    eventos.ate(15, |_, t| t.contains("dois-4")).await;
+    assert!(!eventos.texto.contains("perdido-6"), "a key typed while the network was down reached the tab");
+
+    // Silent: nothing closes, and the phone says its network changed; the tab does not wait for the keepalive.
+    rede.congela();
+    let antes = Instant::now();
+    conexao.rede_mudou();
+    eventos.ate(5, |e, _| matches!(e, Evento::Caiu(_))).await;
+    eventos.ate(10, |e, _| matches!(e, Evento::Tela(_))).await;
+    assert!(antes.elapsed() < Duration::from_secs(10), "took {:?}", antes.elapsed());
+    aberta.escreve(b"echo tres-$((3+3))\r".to_vec());
+    eventos.ate(15, |_, t| t.contains("tres-6")).await;
+    aberta.fecha();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn outra_chave_do_host_para_antes_do_login() {
+    let servidor = Servidor::novo("outra");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    gera_chave(&servidor.dir.join("impostor"));
+    let mut computador = servidor.computador(servidor.porta);
+    computador.chave_do_host =
+        le_linha_de_chave(&std::fs::read_to_string(servidor.dir.join("impostor.pub")).unwrap()).unwrap().0;
+    match Conexao::nova(computador, chave.clone()).lista().await {
+        Err(Erro::ChaveDoHostMudou { endereco, impressao }) => {
+            assert_eq!(endereco, "127.0.0.1");
+            assert_eq!(impressao, impressao_digital(&servidor.chave_do_host()), "says which key it met");
+        }
+        outro => panic!("a connection to a host with another key went on: {outro:?}"),
+    }
+    assert_eq!(chave.assinaturas.load(Ordering::SeqCst), 0, "the device signed a login for a host it did not know");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chave_tirada_do_computador_e_recusada() {
+    let servidor = Servidor::novo("tirada");
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), ChaveDeTeste::nova());
+    assert_eq!(conexao.lista().await.unwrap_err(), Erro::Recusado);
+    // An open tab says it once and stops asking.
+    let (_aberta, mut eventos) = anexa(&conexao, "qualquer", 0);
+    assert_eq!(eventos.ate(15, |_, _| true).await, Evento::Erro(Erro::Recusado));
+    assert!(tokio::time::timeout(Duration::from_secs(3), eventos.rx.recv()).await.is_ok_and(|e| e.is_none()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sem_keep_la_a_falha_diz_o_que_falta() {
+    let servidor = Servidor::novo("semkeep");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let mut computador = servidor.computador(servidor.porta);
+    computador.keep = Some(servidor.dir.join("nao-ha/keep").to_string_lossy().into_owned());
+    match Conexao::nova(computador, chave).lista().await {
+        Err(Erro::Ponte(e)) => assert!(e.contains("não achei o Keep"), "{e}"),
+        outro => panic!("{outro:?}"),
+    }
+}

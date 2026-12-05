@@ -1,0 +1,103 @@
+//! The device's side, in Kotlin (gen/android/app/src/main/java/br/ttwwnn/keep/AparelhoPlugin.kt): the key in the
+//! Android Keystore, the camera reading a QR, and the screen kept out of screenshots. Elsewhere none of it exists,
+//! and saying so is all this does there.
+
+use std::sync::Arc;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
+use keep_android_nucleo::Assinador;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use tauri::plugin::{Builder, TauriPlugin};
+use tauri::{AppHandle, Wry};
+
+#[cfg(target_os = "android")]
+struct Aparelho(tauri::plugin::PluginHandle<Wry>);
+
+pub fn plugin() -> TauriPlugin<Wry> {
+    Builder::new("aparelho")
+        .setup(|_app, _api| {
+            #[cfg(target_os = "android")]
+            {
+                use tauri::Manager;
+                _app.manage(Aparelho(_api.register_android_plugin("br.ttwwnn.keep", "AparelhoPlugin")?));
+            }
+            Ok(())
+        })
+        .build()
+}
+
+#[cfg(target_os = "android")]
+fn chama<T: DeserializeOwned>(app: &AppHandle, comando: &str, args: impl Serialize) -> Result<T, String> {
+    use tauri::Manager;
+    app.state::<Aparelho>().0.run_mobile_plugin(comando, args).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+fn chama<T: DeserializeOwned>(_app: &AppHandle, _comando: &str, _args: impl Serialize) -> Result<T, String> {
+    Err("isto só existe no Android".into())
+}
+
+#[derive(Deserialize)]
+struct Chave {
+    /// The P-256 public point, uncompressed, in base64.
+    ponto: String,
+    /// The device's maker and model, for the key's comment on the computer.
+    modelo: String,
+}
+
+#[derive(Serialize)]
+struct Dados {
+    dados: String,
+}
+
+#[derive(Deserialize)]
+struct Assinatura {
+    /// DER, in base64.
+    assinatura: String,
+}
+
+/// The device's key, made in its Keystore the first time it is asked for and never out of it.
+struct Keystore(AppHandle);
+
+impl Assinador for Keystore {
+    fn ponto_publico(&self) -> Result<Vec<u8>, String> {
+        let chave: Chave = chama(&self.0, "chave", ())?;
+        B64.decode(chave.ponto).map_err(|e| e.to_string())
+    }
+
+    fn assina(&self, dados: &[u8]) -> Result<Vec<u8>, String> {
+        let r: Assinatura = chama(&self.0, "assina", Dados { dados: B64.encode(dados) })?;
+        B64.decode(r.assinatura).map_err(|e| e.to_string())
+    }
+}
+
+pub fn assinador(app: &AppHandle) -> Arc<dyn Assinador> {
+    Arc::new(Keystore(app.clone()))
+}
+
+/// What the computer's `authorized_keys` calls this device's key: its maker and model.
+pub fn nome_do_aparelho(app: &AppHandle) -> String {
+    chama::<Chave>(app, "chave", ()).map(|c| c.modelo).unwrap_or_else(|_| "Android".into())
+}
+
+#[derive(Deserialize)]
+struct Escaneado {
+    texto: String,
+}
+
+/// The text of a QR the camera read; an error when the person went back.
+pub fn escaneia(app: &AppHandle) -> Result<String, String> {
+    chama::<Escaneado>(app, "escaneia", ()).map(|e| e.texto)
+}
+
+#[derive(Serialize)]
+struct Protege {
+    sim: bool,
+}
+
+/// The screen kept out of screenshots, recordings and the recents (`FLAG_SECURE`), or let back in.
+pub fn protege(app: &AppHandle, sim: bool) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "protege", Protege { sim }).map(|_| ())
+}

@@ -618,6 +618,7 @@ name = "keep"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "crossterm",
  "keep-ia",
  "keep-proto",
@@ -626,6 +627,7 @@ dependencies = [
  "libc",
  "mlua",
  "portable-pty",
+ "qrcode",
  "serde_json",
  "windows-sys",
 ]
@@ -659,7 +661,9 @@ dependencies = [
 name = "keep-proto"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "libc",
+ "sha2",
  "windows-sys",
 ]
 
@@ -1047,6 +1051,12 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quote"
