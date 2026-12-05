@@ -131,7 +131,8 @@ Para quem usa o Claude Code e o Codex dentro do Keep, sem nada além do próprio
 - **Consumo de IA**, no rodapé da barra lateral: cada conta do Claude e do GPT, na ordem de
   prioridade, com o gasto das janelas de 5 h e da semana (e as por modelo), quando recomeçam
   e o aviso de login com problema. As setas mudam a ordem; o "+" entra em outra conta (o login
-  do Claude Code ou do Codex, numa aba, guardado num lugar só do Keep); ↻ mede agora.
+  do Claude Code ou do Codex, numa aba, guardado num lugar só do Keep); ↻ mede agora. Cada aviso
+  amarelo tem um "x" que o dispensa até a situação mudar.
 - **IA de cada aba**: o menu ao lado do título da aba diz em que IA e conta ela roda e troca —
   de conta (a mesma conversa continua) ou de motor (Claude ↔ Codex, com o contexto da conversa
   num arquivo privado). Se a aba estiver trabalhando, o Keep pergunta antes de interromper.

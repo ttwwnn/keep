@@ -55,10 +55,36 @@ import {
   usageLines,
   usageNotice,
   accountWarning,
+  dismissAccountWarning,
+  dismissNotice,
 } from "../iaStore";
 import { busyMark } from "../claude";
 import { openSignInMenu } from "./AccountMenu";
 import * as icon from "./icons";
+
+/**
+ * A yellow warning and its × (pedido de 04/12/2026): the × at the right of its first line, as faint as the arrows,
+ * sharp while the pointer is over the warning; pressed, the warning goes (`iaStore` says until when). Colour stays the
+ * warning's: the × is ink, as every control of the footer.
+ */
+function Dismissable(props: { name: string; text: string; label?: string; onDismiss: () => void }) {
+  return (
+    <div class="usage-notice-row" data-warning={props.name}>
+      <div class="usage-notice" role="status" aria-label={props.label}>
+        {props.text}
+      </div>
+      <button
+        class="usage-arrow usage-dismiss"
+        title="Dispensar aviso"
+        aria-label="Dispensar aviso"
+        data-dismiss={props.name}
+        onClick={props.onDismiss}
+      >
+        <icon.Close />
+      </button>
+    </div>
+  );
+}
 
 /** Expanded bars: Fable's weekly window before the general "7d"; the folded row keeps the core's order. */
 function fableBeforeTotal<T extends { label: string }>(w: T[]): T[] {
@@ -567,11 +593,14 @@ export function UsageFooter() {
           <icon.Refresh />
         </button>
       </div>
-      {usageNotice.value && <div class="usage-notice">{usageNotice.value}</div>}
+      {usageNotice.value && <Dismissable name="notice" text={usageNotice.value} onDismiss={dismissNotice} />}
       {accountWarning.value && (
-        <div class="usage-notice" role="status" aria-label={`Troca de conta sem pedido: ${accountWarning.value}`}>
-          {accountWarning.value}
-        </div>
+        <Dismissable
+          name="account-warning"
+          text={accountWarning.value}
+          label={`Troca de conta sem pedido: ${accountWarning.value}`}
+          onDismiss={dismissAccountWarning}
+        />
       )}
       <div class={`usage-lines ${folded ? "folded" : ""}`}>
         {lines.map((line, i) =>

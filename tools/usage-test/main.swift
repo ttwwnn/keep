@@ -260,6 +260,48 @@ confere(UsageText.moment(cal.date(byAdding: .hour, value: 19, to: meioDia)!, now
 confere(UsageText.moment(cal.date(byAdding: .day, value: 2, to: meioDia)!, now: meioDia, calendar: cal) == "em 28/09 às 12:00", "momento: data")
 confere(UsageText.ago(t0.addingTimeInterval(-30), now: t0) == "agora" && UsageText.ago(t0.addingTimeInterval(-23 * 60), now: t0) == "há 23 min", "há quanto tempo")
 
+// --- o aviso de troca de conta sem pedido, e o × que o dispensa (pedido de 04/12/2026)
+do {
+    let frase = "1 aba saiu da IA·2 para a IA·1 sem pedido seu: a fila de prioridade foi reordenada. Para desfazer: suba a IA·2."
+    var aviso = FooterWarning()
+    aviso.said("  \(frase)\n", until: 1_796_440_000.25)
+    confere(aviso.shown == frase, "aviso: o que o núcleo diz, sem os brancos", "\(String(describing: aviso.shown))")
+    aviso.dismiss()
+    confere(aviso.shown == nil, "aviso: o × o tira")
+    aviso.said(frase, until: 1_796_440_000.25)
+    confere(aviso.shown == nil, "aviso: dispensado, a rodada seguinte do mesmo episódio não o traz de volta")
+    // Depois de reabrir o app: só a marca guardada, e a rodada que o núcleo diz.
+    var reaberto = FooterWarning()
+    reaberto.dismissed = aviso.dismissed
+    reaberto.said(frase, until: 1_796_440_000.25)
+    confere(reaberto.shown == nil, "aviso: dispensado, segue fora depois de reabrir o app")
+    confere(aviso.dismissed.map { !$0.contains("IA·") } == true, "aviso: o que se guarda é a marca do episódio, não a frase",
+            "\(String(describing: aviso.dismissed))")
+    // Outra troca (outra conta, outro motivo, ou a mesma frase num episódio novo): volta.
+    aviso.said("1 aba saiu da IA·1 para a IA·3 sem pedido seu: a IA·1 passou do teto.", until: 1_796_443_000)
+    confere(aviso.shown?.hasPrefix("1 aba saiu da IA·1") == true, "aviso: outra troca volta a aparecer")
+    aviso.said(frase, until: 1_796_446_000)
+    confere(aviso.shown == frase, "aviso: a mesma frase num episódio novo volta a aparecer")
+    // Resolvido (o núcleo não diz nada) e de novo: volta.
+    aviso.dismiss()
+    aviso.said(nil, until: nil)
+    confere(aviso.shown == nil, "aviso: o núcleo sem aviso, nada")
+    aviso.said(frase, until: 1_796_450_000)
+    confere(aviso.shown == frase, "aviso: um episódio depois de resolvido volta a aparecer")
+    // Sem a marca (um núcleo de antes do app), a frase é o episódio: o × ainda vale, e outra frase volta.
+    var antigo = FooterWarning()
+    antigo.said(frase, until: nil)
+    antigo.dismiss()
+    antigo.said(frase, until: nil)
+    confere(antigo.shown == nil, "aviso sem marca: o × vale para a mesma frase")
+    antigo.said("outra frase", until: nil)
+    confere(antigo.shown == "outra frase", "aviso sem marca: outra frase volta")
+    var vazio = FooterWarning()
+    vazio.said("  ", until: 1)
+    vazio.dismiss()
+    confere(vazio.shown == nil && vazio.dismissed == nil, "aviso: só brancos não é aviso, e não há o que dispensar")
+}
+
 // --- disponibilidade
 func linha(_ conta: AIAccountSummary, _ janelas: [(String, Double)] = [], limite: Bool = false, lida: Bool = true) -> AccountUsage {
     AccountUsage(account: conta,

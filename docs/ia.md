@@ -760,6 +760,16 @@ Nunca sem consentimento (pedido de 25/11/2026):
   seu: a IA·1 passou do teto de 80% da semana que a fila de prioridade dá a ela (a fila de prioridade mudou por
   último: arquivo editado por fora, em 03/11 09:00). Para desfazer: tire ou suba o teto7d da IA·1 em
   ~/.claude/contas/.ordem; as abas voltam sozinhas para ela em até 2 min."
+- **O "x" dos avisos amarelos do rodapé** (pedido de 04/12/2026, Keep 0.3.127): o aviso acima e a frase passageira de
+  uma recusa ("Não deu para mudar a ordem: …") têm um "x" à direita da primeira linha ("Dispensar aviso"), apagado em
+  repouso e nítido com o ponteiro sobre o aviso. A frase passageira sai na hora. O aviso da troca sai e não volta nas
+  rodadas seguintes do mesmo episódio: cada troca sem pedido faz um aviso com outro `aviso_ate`, e é por ele que o app
+  lembra o dispensado (no Mac, `usageFooterDismissedWarning` nos defaults do app; no Windows,
+  `keep.ia.avisoDispensado` no `localStorage`, ao lado das linhas do rodapé), também depois de reabrir. Outra troca
+  (outra conta, outro motivo, ou a mesma frase depois de resolvida) mostra o aviso de novo. Dispensar só esconde a
+  frase: as abas ficam onde o núcleo as pôs, e o núcleo não é chamado. Guarda-se o instante, nunca a frase. As linhas
+  de cada conta ("sem login próprio", "acesso vencido", "medido há…") não são avisos amarelos: ficam em cinza na conta,
+  sem "x".
 
 Quem parou no limite (o que bloqueia uma conta por 5 min, ou até a janela recusada recomeçar, ou até uma medição
 mais nova):
@@ -1026,8 +1036,9 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 - `entrar` → `{"ws", "aba"}`: a aba nova, rodando `keep ia login …`.
 - `sincronizar` → `{"estado": "feito"|"gerente-externo"|"em-andamento"|"sem-keepd"|"chaveiro-trancado", "alvo":
   chave|null, "alteradas": [{"ws", "aba", "feito"}], "pendentes": [{"ws", "aba", "motivo", "detalhe"?}], "aviso":
-  texto|null}`. `aviso`: as abas que trocaram de conta sem pedido na última hora, com o motivo e como desfazer (o
-  rodapé o mostra enquanto vier).
+  texto|null, "aviso_ate": número|null}`. `aviso`: as abas que trocaram de conta sem pedido na última hora, com o
+  motivo e como desfazer (o rodapé o mostra enquanto vier, salvo se dispensado no "x"). `aviso_ate`: quando ele deixa de
+  valer (segundos desde 1970); muda a cada troca sem pedido nova, e marca o episódio que o "x" dispensou.
 - `renovar` → `{"estado": "feito"|"em-andamento", "renovados": [{"conta", "armazem"}], "falhas":
   [{"conta", "armazem", "motivo"}], "abas": {…}}` (ver "Renovação").
 - `pode-confiar` → `{}` quando o Keep pode responder sozinho "sim" à pergunta de confiança do Claude Code

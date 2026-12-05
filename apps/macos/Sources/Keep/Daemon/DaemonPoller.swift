@@ -284,8 +284,9 @@ final class AIChores {
                 case .success(let round):
                     // A tab taken off its account without being asked — a
                     // weekly cap, the order changed — is told in the footer
-                    // for as long as the core says it.
-                    UsageMonitor.shared.warnOfAccounts(round["aviso"] as? String)
+                    // for as long as the core says it, unless put away.
+                    UsageMonitor.shared.warnOfAccounts(
+                        round["aviso"] as? String, until: (round["aviso_ate"] as? NSNumber)?.doubleValue)
                     let moved = (round["alteradas"] as? [Any])?.count ?? 0
                     if moved > 0 {
                         Trace.log("ia", "sincronizar: \(moved) aba(s) para \(round["alvo"] as? String ?? "?")")

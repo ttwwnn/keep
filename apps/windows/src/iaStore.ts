@@ -33,9 +33,12 @@ import {
   refusalText as refusal,
   removalQuestion,
   runsAI,
+  warningSaid,
+  warningShown,
   type Automation,
   type AutomationSwitch,
   type Engine,
+  type FooterWarning,
   type JevLine,
   type MenuRow,
   type ModelSwitch,
@@ -74,6 +77,8 @@ import { isLeader } from "./windowPeers";
 const LINES_KEY = "keep.ia.linhas";
 const JEV_KEY = "keep.ia.jev";
 const FOLDED_KEY = "keep.ia.rodapeRecolhido";
+/** The episode of the warning put away with its × (`aviso_ate`), never its words. */
+const DISMISSED_KEY = "keep.ia.avisoDispensado";
 
 export const iaAvailable = computed(() => iaInfo.value?.available === true);
 /** The footer's lines, in the order of priority. */
@@ -88,11 +93,28 @@ export const claudeModels = signal<ModelSwitch[] | null>(null);
 export const measuring = signal(false);
 /** What the footer has to say for a moment: a change the core refused. */
 export const usageNotice = signal<string | null>(null);
+/** What the last round of `keep ia sincronizar` said of tabs moved without being asked, and which episode. */
+const warningNow = signal<FooterWarning>({ text: null, episode: null });
+/** The episode of that warning put away with its ×: kept across restarts, as the footer's lines are. */
+const dismissedWarning = signal<string | null>(null);
 /**
  * Tabs the core took off their account without being asked — a weekly cap, the order changed — with why and how to
- * undo it; said for as long as the core says it (`keep ia sincronizar`, an hour).
+ * undo it; said for as long as the core says it (`keep ia sincronizar`, an hour), unless put away with its ×.
  */
-export const accountWarning = signal<string | null>(null);
+export const accountWarning = computed(() => warningShown(warningNow.value, dismissedWarning.value));
+
+/** The warning's ×: away until the core says another episode. Only the words go; the tabs stay where they are. */
+export function dismissAccountWarning(): void {
+  const episode = warningNow.value.episode;
+  if (accountWarning.value === null || episode === null) return;
+  dismissedWarning.value = episode;
+  if (!persists()) return;
+  try {
+    localStorage.setItem(DISMISSED_KEY, episode);
+  } catch {
+    /* put away until the app restarts */
+  }
+}
 /** Another tool switches the global login (the author's kit): the core defers to it. */
 export const externalManager = signal(false);
 /** The footer folded to one line per account. A convenience of this machine's. */
@@ -325,6 +347,12 @@ let heldUntil = 0;
 /** One move at a time, in the order clicked: each is a step from where the last left it. */
 let moves: Promise<void> = Promise.resolve();
 let noticeTicket = 0;
+
+/** The × of what the footer says for a moment: it goes now, and nothing brings it back but something new to say. */
+export function dismissNotice(): void {
+  noticeTicket += 1;
+  usageNotice.value = null;
+}
 
 function sayInFooter(text: string): void {
   const ticket = ++noticeTicket;
@@ -691,8 +719,9 @@ async function synchronize(): Promise<void> {
   try {
     const answer = await api.iaAsk(["ia", "sincronizar", "--json"]);
     if (answer.ok === true) {
-      const warning = typeof answer.aviso === "string" && answer.aviso.trim() ? answer.aviso.trim() : null;
-      if (accountWarning.value !== warning) accountWarning.value = warning;
+      const said = warningSaid(answer.aviso, answer.aviso_ate);
+      const now = warningNow.value;
+      if (said.text !== now.text || said.episode !== now.episode) warningNow.value = said;
     }
     if (answer.ok === true && Array.isArray(answer.alteradas) && answer.alteradas.length > 0) {
       void refresh();
@@ -759,6 +788,11 @@ export async function startIA(): Promise<void> {
       usageLines.value = readStoredLines(localStorage.getItem(LINES_KEY));
     } catch {
       /* opens empty */
+    }
+    try {
+      dismissedWarning.value = localStorage.getItem(DISMISSED_KEY) || null;
+    } catch {
+      /* the warning shows again; its × still works */
     }
   }
   // After the status line, which writes the same file: one at a time.

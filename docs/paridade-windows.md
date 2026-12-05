@@ -380,6 +380,11 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   sabotagem) e `cargo check --target x86_64-pc-windows-msvc` do núcleo (o do app para no `tauri-winres`, sem o compilador
   de recursos do Windows neste Mac). Não visto no Windows: o cartão, a
   chave e o Gerenciador de Credenciais de verdade (o roteiro do CI não tem um de mentira; `shortcut` em `senha.rs`).
+- [~] 0.3.127: o "x" dos avisos amarelos do rodapé ("Dispensar aviso"; `Dismissable` em `UsageFooter.tsx`, `.usage-dismiss`
+  em `styles.css`): a frase passageira sai na hora (`dismissNotice`), e o aviso da troca de conta sem pedido sai até o
+  núcleo dizer outro episódio (`aviso_ate`; `warningSaid`/`warningShown` em `ia.ts`, `dismissAccountWarning` em
+  `iaStore.ts`, a marca em `keep.ia.avisoDispensado` no `localStorage`). Testado pelo vitest (com duas sabotagens); no
+  Windows só compilado. Como antes, só a janela mais antiga pergunta ao núcleo, e é só nela que o aviso aparece.
 
 ## Fatia `confine`
 

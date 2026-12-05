@@ -35,8 +35,11 @@ final class UsageMonitor: ObservableObject {
     @Published private(set) var notice: String?
     /// Tabs the core took off their account without being asked — a weekly
     /// cap, the order changed — with why and how to undo it; said for as long
-    /// as the core says it (`keep ia sincronizar`, an hour).
+    /// as the core says it (`keep ia sincronizar`, an hour), unless put away
+    /// with its × (`warning`).
     @Published private(set) var accountWarning: String?
+    /// What the core says of those tabs, and the episode put away.
+    private var warning = FooterWarning()
     /// What the Jev can still spend, when this Mac has a key of its own for
     /// OpenRouter; nil when it has none, and the footer says nothing of it.
     @Published private(set) var jev: JevLine?
@@ -307,12 +310,30 @@ final class UsageMonitor: ObservableObject {
     }
 
     /// What the last round of `keep ia sincronizar` said of tabs that changed
-    /// account without being asked; nil takes it away.
-    func warnOfAccounts(_ text: String?) {
-        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let next = (text?.isEmpty ?? true) ? nil : text
-        if accountWarning != next { accountWarning = next }
+    /// account without being asked, and until when (`aviso_ate`, the episode);
+    /// nil takes it away.
+    func warnOfAccounts(_ text: String?, until: Double?) {
+        warning.said(text, until: until)
+        showWarning()
     }
+
+    /// The warning's ×: away until the core says another episode. Only the
+    /// words go; the tabs stay where the core put them.
+    func dismissAccountWarning() {
+        guard warning.shown != nil else { return }
+        warning.dismiss()
+        Trace.log("usage", "aviso de troca de conta dispensado")
+        rememberDismissed()
+        showWarning()
+    }
+
+    private func showWarning() {
+        if accountWarning != warning.shown { accountWarning = warning.shown }
+    }
+
+    /// The × of what the footer says for a moment: it goes now rather than in
+    /// a few seconds, and nothing brings it back but something new to say.
+    func dismissNotice() { quiet() }
 
     /// Something said in the footer for a few seconds.
     private func say(_ text: String) {
@@ -501,6 +522,8 @@ final class UsageMonitor: ObservableObject {
     private var persists: Bool { KeepCLI.madeUpHome(environment) == nil }
     private static let linesKey = "usageFooterLines"
     private static let jevKey = "usageFooterJev"
+    /// The episode of the warning put away: the moment the core gives it (`aviso_ate`), not its words.
+    private static let dismissedKey = "usageFooterDismissedWarning"
 
     private func restore() {
         guard persists else { return }
@@ -513,6 +536,12 @@ final class UsageMonitor: ObservableObject {
            let saved = try? JSONDecoder().decode(JevLine.self, from: data) {
             jev = saved
         }
+        warning.dismissed = defaults.string(forKey: Self.dismissedKey)
+    }
+
+    private func rememberDismissed() {
+        guard persists else { return }
+        UserDefaults.standard.set(warning.dismissed, forKey: Self.dismissedKey)
     }
 
     private func rememberJev() {
@@ -605,24 +634,26 @@ struct UsageFooter: View {
                 .padding(.top, 7)
                 .padding(.bottom, folded ? 4 : 5)
             if let notice = monitor.notice {
-                Text(notice)
-                    .font(numbers)
-                    .foregroundStyle(UsageInk.attention)
-                    .lineLimit(6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 17)
-                    .padding(.bottom, 6)
+                dismissable("notice", { monitor.dismissNotice() }) {
+                    Text(notice)
+                        .font(numbers)
+                        .foregroundStyle(UsageInk.attention)
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("usage-notice")
+                }
             }
             if let warning = monitor.accountWarning {
-                Text(warning)
-                    .font(numbers)
-                    .foregroundStyle(UsageInk.attention)
-                    .lineLimit(8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 17)
-                    .padding(.bottom, 6)
-                    .accessibilityLabel("Troca de conta sem pedido: \(warning)")
+                dismissable("account-warning", { monitor.dismissAccountWarning() }) {
+                    Text(warning)
+                        .font(numbers)
+                        .foregroundStyle(UsageInk.attention)
+                        .lineLimit(8)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Troca de conta sem pedido: \(warning)")
+                        .accessibilityIdentifier("usage-account-warning")
+                }
             }
             VStack(alignment: .leading, spacing: folded ? 3 : 8) {
                 ForEach(Array(monitor.lines.enumerated()), id: \.element.id) { index, line in
@@ -707,6 +738,34 @@ struct UsageFooter: View {
             .accessibilityLabel("Medir agora")
         }
         .foregroundStyle(UsageInk.inkFaint)
+    }
+
+    /// A yellow warning and its × (pedido de 04/12/2026): the × at the right of its first line, as faint as the
+    /// arrows, sharp while the pointer is over the warning; pressed, the warning goes (`UsageMonitor` says until
+    /// when). Colour stays the warning's: the × is ink, as every control of the footer.
+    private func dismissable<Words: View>(_ name: String, _ dismiss: @escaping () -> Void,
+                                          @ViewBuilder _ words: () -> Words) -> some View {
+        let key = "dismiss \(name)"
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            words()
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 7.5 * scale, weight: .bold))
+                    .frame(width: 12 * scale, height: 12 * scale)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(hoverArrow == key ? UsageInk.ink : UsageInk.inkFaint)
+            .help("Dispensar aviso")
+            .accessibilityLabel("Dispensar aviso")
+            .accessibilityIdentifier("usage-dismiss-\(name)")
+        }
+        .onHover { inside in
+            hoverArrow = inside ? key : (hoverArrow == key ? nil : hoverArrow)
+        }
+        .padding(.horizontal, 17)
+        .padding(.bottom, 6)
     }
 
     /// "Claude · principal": the service and the order's name for the account.
