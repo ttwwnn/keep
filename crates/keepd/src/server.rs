@@ -83,6 +83,19 @@ impl Server {
     }
 
     pub fn run(&self) -> Result<()> {
+        // Closed tabs end when their hold runs out, whether or not anyone asks
+        // the daemon anything meanwhile.
+        let held = Arc::downgrade(&self.registry);
+        std::thread::Builder::new()
+            .name("keepd-closed".into())
+            .spawn(move || {
+                while let Some(registry) = held.upgrade() {
+                    registry.end_expired(std::time::Instant::now());
+                    drop(registry);
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            })
+            .ok();
         for stream in self.listener.incoming() {
             let stream = match stream {
                 Ok(s) => s,
@@ -187,6 +200,26 @@ fn handle(stream: Stream, registry: Arc<Registry>) -> Result<()> {
                 Err(e) => ServerMsg::Error(e.to_string()),
             };
             msg.write(&mut writer)?;
+            Ok(())
+        }
+        ClientMsg::CloseLater { workspace, tabs } => {
+            let msg = match registry.close_later(&workspace, &tabs) {
+                Ok(()) => ServerMsg::Ok,
+                Err(e) => ServerMsg::Error(e.to_string()),
+            };
+            msg.write(&mut writer)?;
+            Ok(())
+        }
+        ClientMsg::Reopen => {
+            let msg = match registry.reopen() {
+                Ok((workspace, tabs)) => ServerMsg::Reopened { workspace, tabs },
+                Err(e) => ServerMsg::Error(e.to_string()),
+            };
+            msg.write(&mut writer)?;
+            Ok(())
+        }
+        ClientMsg::EndClosed { workspace, tabs } => {
+            ServerMsg::ClosedEnded(registry.end_closed(&workspace, &tabs) as u32).write(&mut writer)?;
             Ok(())
         }
         ClientMsg::MoveTab { workspace, tab, to } => {

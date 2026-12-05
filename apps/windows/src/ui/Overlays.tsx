@@ -12,6 +12,7 @@ import { activeView, answer, dialog, info, overlay, type DialogField } from "../
 import { AppearanceSettings } from "./AppearanceSettings";
 import { FontPicker } from "./FontPicker";
 import { LinksSettings } from "./LinksSettings";
+import { NotifySettings } from "./NotifySettings";
 import { Picker } from "./Picker";
 import { PasswordsDialog } from "./Passwords";
 import { QuickSettings } from "./QuickSettings";
@@ -55,6 +56,7 @@ function Settings() {
         <AppearanceSettings />
         <QuickSettings />
         <LinksSettings />
+        <NotifySettings />
         <fieldset>
           <legend>Shell das abas novas</legend>
           {shells === null ? (

@@ -285,8 +285,26 @@ enum AccountMenu {
             }
             menu.addItem(item)
         }
+        // The Keep's notifications, on or off for every tab: here because this is the menu of a tab's AI, whose
+        // turns are most of what they say (also in the app menu and the palette).
+        menu.addItem(.separator())
+        let notify = NSMenuItem(
+            title: "Notificar quando a IA terminar ou esperar você", action: #selector(Notify.toggle(_:)),
+            keyEquivalent: "")
+        notify.target = Notify.shared
+        notify.state = Notifier.shared.isOn ? .on : .off
+        notify.toolTip = "Uma notificação do sistema com o nome da aba, quando ela não está à vista: "
+            + "fim do turno, pergunta à espera, comando longo que terminou. Vale para todas as abas."
+        menu.addItem(notify)
         Trace.log("ia", "menu for \(tab): on \(account ?? "no AI"), running \(command.isEmpty ? "?" : command)")
         return menu
+    }
+
+    /// The notifications' switch, as a menu item's target.
+    @MainActor
+    final class Notify: NSObject {
+        static let shared = Notify()
+        @objc func toggle(_ sender: NSMenuItem) { Notifier.shared.isOn.toggle() }
     }
 
     /// The footer's "+": a login to another account of either service.

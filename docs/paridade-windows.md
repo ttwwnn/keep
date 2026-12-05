@@ -757,3 +757,36 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
   nesse caso o estado dela não chega. A sequência não foi feita lá porque o ConPTY só repassa uma OSC desconhecida
   conforme a versão dele, e não há um Windows para conferir; por isso o teste dela
   (`a_program_says_its_state_and_its_exit_through_the_terminal` em `crates/keepd/tests/state.rs`) é só do unix.
+
+## Desfazer o fechamento de aba e notificações (0.3.119)
+
+Pedido de 04/12/2026. O núcleo é o mesmo nos dois apps: o keepd guarda a aba fechada por 1 minuto, fora de toda lista
+e com o shell rodando (`ClientMsg::CloseLater`, `Reopen`, `EndClosed`; `crates/keepd/tests/reopen.rs`), e a rodada de
+memória do keep-restauro encerra primeiro as abas seguradas quando a memória aperta (`tests/memoria_fechadas.rs`).
+Feito no Windows sem um Windows: vitest, `tsc` e `cargo check`/`cargo test` do app no Mac.
+
+- [~] Fechar aba ou painel de forma reversível (`closeHeld` em `store.ts`, com a pergunta dizendo o prazo), e
+  Ctrl+Shift+Alt+T ou "Reabrir a aba fechada" na paleta (`reopenClosedTab`): a aba volta com o mesmo número, no lugar
+  de onde saiu, e a janela devolve o que esqueceu com ela — o nome, o lugar na fileira (`tabOrder`) e o lugar e o nome
+  do workspace que saiu com a última aba. O painel reaberto volta ao lugar dele e recebe o teclado. Keepd de antes do
+  "reabrir": fecha de vez, como antes. O que a janela guarda é da janela que fechou: reaberta por outra janela, a aba
+  volta no lugar que o keepd guarda, sem o nome que a janela tinha dado (no Mac, os nomes não se perdem: o app inteiro
+  é um processo só). Testado no vitest (o atalho em `logic.test.ts`, a paleta em `palette.test.ts`);
+  não visto no Windows de verdade.
+- [~] A Lixeira das worktrees espera o prazo (`trashWhenEnded`, `expire`): a lista é feita na pergunta, a ida espera
+  o keepd encerrar a aba, e a aba reaberta fica com elas. Diferença do Mac: se a janela que fechou a aba fechar antes
+  do prazo, a lista se perde, e é a varredura das órfãs que leva a worktree depois (20 min de carência); o Mac encerra
+  na saída o fechamento seguro que tem worktrees e as move, e a saída espera.
+- [~] Notificações (`notify.ts` decide o que é notícia, igual ao `TabEvent` do Mac; `notifyStore.ts` manda, com o
+  `tauri-plugin-notification` 2.8): fim do turno e pergunta do Claude ou do Codex, a aba que diz que concluiu ou que
+  está bloqueada (`keep estado`), comando de mais de 30 s que termina. Só a janela mais antiga manda (todas leem as
+  mesmas abas); nada sai da aba que uma janela em frente mostra (`isFocused` de cada janela pelo rótulo). Título = nome
+  da aba, corpo = o que aconteceu, nunca o texto da conversa; um número por aba (`idOf`), então a nova toma o lugar da
+  velha, e a mesma notícia da mesma aba em menos de 20 s não se repete. O clique (`onAction`, `tap`) abre a aba na
+  janela que a mostra ou na que mandou. Interruptor nas Configurações (`NotifySettings`), no menu da IA da aba e na
+  paleta, guardado no estado comum das janelas (`notify`). Limites do Windows: o toast só sai com o app instalado (no
+  `tauri dev`, com o nome e o ícone do PowerShell), e o clique só é avisado enquanto o toast está na tela (na Central
+  de Ações o Windows só abre o app). Testado no vitest (`notify.test.ts`, 12 testes, duas sabotagens vistas cair); não
+  visto no Windows de verdade.
+- [ ] O passo do roteiro de ponta a ponta que fecha a aba com worktree (`e2e.ts`) passou a esperar o minuto de reabrir
+  antes de conferir a Lixeira; não rodou no Windows.

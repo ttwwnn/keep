@@ -120,8 +120,13 @@ describe("chords", () => {
     expect(shortcut(key("KeyR", { ctrlKey: true }))).toBeNull();
     expect(shortcut(key("KeyW", { ctrlKey: true }))).toBeNull();
     expect(shortcut(key("KeyT", { ctrlKey: true }))).toBeNull();
-    expect(shortcut(key("KeyT", { ctrlKey: true, shiftKey: true, altKey: true }))).toBeNull();
+    expect(shortcut(key("KeyT", { ctrlKey: true, altKey: true }))).toBeNull();
     expect(shortcut(key("KeyA"))).toBeNull();
+  });
+  it("brings back the tab closed last with Ctrl+Shift+Alt+T (⇧⌘⌥T on the Mac it is developed on)", () => {
+    expect(shortcut(key("KeyT", { ctrlKey: true, shiftKey: true, altKey: true }))).toEqual({ kind: "reopenTab" });
+    expect(shortcut(key("KeyT", { metaKey: true, shiftKey: true, altKey: true }), true)).toEqual({ kind: "reopenTab" });
+    expect(shortcut(key("KeyT", { ctrlKey: true, shiftKey: true }))).toEqual({ kind: "newTab" });
   });
   it("nothing closes a tab from the keyboard", () => {
     for (const code of ["KeyW", "F4"]) {

@@ -29,4 +29,5 @@ export type GlyphName =
   | "fontSmaller"
   | "reset"
   | "undo"
+  | "bell"
   | "command";

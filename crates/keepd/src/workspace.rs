@@ -32,6 +32,26 @@ pub struct TabRef {
     pub tab: Arc<Tab>,
 }
 
+/// Tabs closed so that they can come back (`Registry::close_later`): the
+/// entries as they stood, where in the order each stood, and what the close
+/// did to the panes that stayed — so that taking it back undoes exactly that.
+pub(crate) struct Aside {
+    /// (id, tab, split_of, split_dir, index in the order), in order.
+    entries: Vec<(u32, Arc<Tab>, u32, u8, usize)>,
+    /// The panes the close handed to an heir: (id, before, after).
+    rehomed: Vec<(u32, (u32, u8), (u32, u8))>,
+}
+
+impl Aside {
+    pub(crate) fn tabs(&self) -> impl Iterator<Item = &Arc<Tab>> {
+        self.entries.iter().map(|e| &e.1)
+    }
+
+    pub(crate) fn holds(&self, id: u32) -> bool {
+        self.entries.iter().any(|e| e.0 == id)
+    }
+}
+
 pub struct Workspace {
     name: String,
     tabs: Mutex<Vec<Entry>>,
@@ -133,6 +153,29 @@ fn rehome(tabs: &mut [Entry], departed: &HashMap<u32, (u32, u8)>) {
             promoted.insert(top, heir);
         }
     }
+}
+
+/// A client rebuilds the arrangement by replaying the list in order,
+/// splitting each pane off one that is already there — so a pane must never
+/// come before the one it hangs off. Creation order guaranteed that for free;
+/// moving panes, and putting closed ones back, does not.
+fn settle(tabs: &mut Vec<Entry>) {
+    let mut ordered: Vec<Entry> = Vec::with_capacity(tabs.len());
+    let mut placed: Vec<u32> = Vec::with_capacity(tabs.len());
+    let mut rest: Vec<Entry> = tabs.drain(..).collect();
+    while !rest.is_empty() {
+        // A pane whose parent is not in the list at all is reported standalone, and is placeable.
+        let next = rest.iter().position(|e| {
+            e.split_of == 0 || placed.contains(&e.split_of) || !rest.iter().any(|o| o.id == e.split_of)
+        });
+        // Nothing placeable means a cycle got past the checks; keep the tabs
+        // rather than drop them, and let the client promote what it cannot place.
+        let at = next.unwrap_or(0);
+        let entry = rest.remove(at);
+        placed.push(entry.id);
+        ordered.push(entry);
+    }
+    *tabs = ordered;
 }
 
 /// A tab that ends sooner than this after opening is written down as it goes
@@ -616,26 +659,7 @@ impl Workspace {
             }
         }
 
-        // A client rebuilds the arrangement by replaying this list in order,
-        // splitting each pane off one that is already there — so a pane must
-        // never come before the one it hangs off. Creation order guaranteed
-        // that for free; moving panes does not.
-        let mut ordered: Vec<Entry> = Vec::with_capacity(guard.len());
-        let mut placed: Vec<u32> = Vec::with_capacity(guard.len());
-        let mut rest: Vec<Entry> = guard.drain(..).collect();
-        while !rest.is_empty() {
-            let next = rest
-                .iter()
-                .position(|e| e.split_of == 0 || placed.contains(&e.split_of));
-            // Nothing placeable means a cycle got past the check above; keep
-            // the tabs rather than drop them, and let the client promote what
-            // it cannot place.
-            let at = next.unwrap_or(0);
-            let entry = rest.remove(at);
-            placed.push(entry.id);
-            ordered.push(entry);
-        }
-        *guard = ordered;
+        settle(&mut guard);
         Ok(())
     }
 
@@ -648,6 +672,76 @@ impl Workspace {
             closed.tab
         };
         tab.kill()
+    }
+
+    /// Take these tabs out of the workspace without ending them, to be put
+    /// back (`put_back`) or ended later. The panes that stay are handed on as
+    /// closing would hand them, and that is written down to be undone.
+    /// Ids that are not here are passed over; none here is an error.
+    pub(crate) fn put_aside(&self, ids: &[u32]) -> Result<Aside> {
+        let mut guard = self.tabs.lock().map_err(|_| anyhow!("workspace poisoned"))?;
+        let mut entries = Vec::new();
+        let mut departed = HashMap::new();
+        for (at, e) in guard.iter().enumerate() {
+            if ids.contains(&e.id) {
+                entries.push((e.id, Arc::clone(&e.tab), e.split_of, e.split_dir, at));
+                departed.insert(e.id, (e.split_of, e.split_dir));
+            }
+        }
+        if entries.is_empty() {
+            return Err(anyhow!("no tab {} to close", ids.first().copied().unwrap_or(0)));
+        }
+        guard.retain(|e| !departed.contains_key(&e.id));
+        let before: Vec<(u32, (u32, u8))> = guard.iter().map(|e| (e.id, (e.split_of, e.split_dir))).collect();
+        rehome(&mut guard, &departed);
+        let rehomed = guard
+            .iter()
+            .zip(before)
+            .filter(|(e, (_, was))| (e.split_of, e.split_dir) != *was)
+            .map(|(e, (id, was))| (id, was, (e.split_of, e.split_dir)))
+            .collect();
+        Ok(Aside { entries, rehomed })
+    }
+
+    /// Put back what `put_aside` took, where it stood: the same ids — so the
+    /// names and the order a client keeps for them hold — at the same places,
+    /// and the panes the close handed on given back, if nothing has moved them
+    /// since. Ids taken meanwhile (a workspace made afresh under the same
+    /// name) are renumbered. The ids it came back as, the root first.
+    pub(crate) fn put_back(&self, aside: Aside) -> Result<Vec<u32>> {
+        let mut guard = self.tabs.lock().map_err(|_| anyhow!("workspace poisoned"))?;
+        let taken = |id: u32, guard: &Vec<Entry>| guard.iter().any(|e| e.id == id);
+        let renumbered = aside.entries.iter().any(|e| taken(e.0, &guard));
+        let renamed: Vec<(u32, u32)> = aside
+            .entries
+            .iter()
+            .map(|e| (e.0, if renumbered { self.next_id.fetch_add(1, Ordering::Relaxed) } else { e.0 }))
+            .collect();
+        let rename = |old: u32| renamed.iter().find(|(o, _)| *o == old).map(|(_, n)| *n);
+        // Never hand out these numbers again.
+        if let Some(top) = renamed.iter().map(|(_, n)| *n).max() {
+            self.next_id.fetch_max(top + 1, Ordering::Relaxed);
+        }
+        let mut back = Vec::new();
+        for (old, tab, split_of, split_dir, at) in aside.entries {
+            let id = rename(old).unwrap_or(old);
+            // Hung off one of its own, or off a tab still here; else on its own.
+            let parent = rename(split_of).or_else(|| (split_of != 0 && taken(split_of, &guard)).then_some(split_of));
+            let at = at.min(guard.len());
+            guard.insert(at, Entry { id, tab, split_of: parent.unwrap_or(0), split_dir });
+            back.push((id, parent.is_none_or(|p| !renamed.iter().any(|(_, n)| *n == p))));
+        }
+        if !renumbered {
+            for (id, was, after) in aside.rehomed {
+                if let Some(e) = guard.iter_mut().find(|e| e.id == id && (e.split_of, e.split_dir) == after) {
+                    (e.split_of, e.split_dir) = was;
+                }
+            }
+        }
+        settle(&mut guard);
+        // The root first: the one not hanging off another of the group.
+        back.sort_by_key(|(_, root)| !*root);
+        Ok(back.into_iter().map(|(id, _)| id).collect())
     }
 
     pub fn kill_all(&self) -> Result<()> {

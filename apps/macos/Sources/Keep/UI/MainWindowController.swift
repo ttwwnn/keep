@@ -380,6 +380,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - SessionRendering
 
+    func nothingToReopen() {
+        NSSound.beep()
+    }
+
     func render(_ snapshot: SessionSnapshot) {
         // Tabs the daemon lost take their hosts with them.
         for id in container.hosts.keys where !snapshot.universe.contains(id) {
@@ -837,6 +841,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             send(.closePane(nil))
         case .closeTab:
             send(.closeTab(nil))
+        case .reopenClosedTab:
+            send(.reopenClosedTab)
+        case .toggleNotifications:
+            Notifier.shared.isOn.toggle()
         case .newTab:
             send(.newTab(in: nil))
         case .newWindow:

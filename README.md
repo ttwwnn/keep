@@ -63,17 +63,22 @@ Cada plataforma tem o seu app nativo por cima (`apps/macos`, `apps/windows`).
 | Ctrl+Shift+D / Ctrl+Shift+E | dividir à direita / abaixo |
 | Ctrl+= / Ctrl+− / Ctrl+0 | zoom |
 | F2 | renomear |
+| Ctrl+Shift+Alt+T | reabrir a última aba fechada (até 1 min depois; repetido, as anteriores) |
 | Ctrl+C / Ctrl+V | copiar a seleção / colar |
 | Shift+Enter | nova linha no Claude Code |
 
-Fechar aba ou workspace sempre pede confirmação (não há atalho para fechar).
+Fechar aba ou workspace sempre pede confirmação (não há atalho para fechar). A aba fechada fica
+guardada no daemon por 1 minuto, com o shell rodando fora de vista: Ctrl+Shift+Alt+T (ou "Reabrir a aba
+fechada" na paleta) a traz de volta no mesmo lugar, com o nome e o painel de onde saiu. Passado o minuto, ou ao
+fechar o workspace, ela é encerrada de verdade; `keep kill` e `keep geral fechar` encerram na hora.
 
 ## macOS
 
 O app nativo (`apps/macos`, Swift/AppKit com o libghostty completo: Metal, as fontes e
 temas do Ghostty) tem barra lateral de workspaces, abas na barra de título, divisões,
 seletor (⌘P), comandos (⌘⇧P), zoom, cores de estado do Claude Code e do Codex, e a IA no
-Keep (abaixo).
+Keep (abaixo). ⇧⌘T (File > Reopen Closed Tab) reabre a última aba fechada, até 1 minuto
+depois, como no Windows.
 
 Compilar:
 
@@ -87,6 +92,14 @@ cd apps/macos && xcodebuild -project Keep.xcodeproj -scheme Keep -configuration 
 O Xcode não copia `keep` e `keepd` para dentro do app: copie `target/release/keep` e
 `target/release/keepd` para `Keep.app/Contents/Resources/` e assine. No Mac do autor isso
 é feito pelo instalador do kit (`instalar-keep-app.sh`), que compila do ramo `main`.
+
+## Notificações (macOS e Windows)
+
+Quando uma aba do Claude ou do Codex termina o turno ou passa a esperar você, quando uma aba diz que
+concluiu ou está bloqueada (`keep estado`) e quando um comando de mais de 30 s termina, o Keep manda uma
+notificação do sistema com o nome da aba e o que aconteceu (nunca o texto da conversa), só se nenhuma
+janela do Keep em frente mostra aquela aba. O clique abre a aba. Ligadas por padrão; o interruptor fica no
+menu do app (Mac), nas Configurações (Windows), no menu da IA de cada aba e na paleta de comandos.
 
 ## IA no Keep (macOS e Windows)
 
@@ -102,7 +115,8 @@ Para quem usa o Claude Code e o Codex dentro do Keep, sem nada além do próprio
   "Seguir a ordem de prioridade" deixa o Keep levar a aba para a primeira conta disponível
   quando a dela chega ao limite.
 - **Lixeira de worktrees**: ao fechar uma aba, as worktrees git que a conversa dela criou vão
-  para a Lixeira (com os commits guardados), depois de você confirmar.
+  para a Lixeira (com os commits guardados), depois de você confirmar e de passar o minuto em que a
+  aba ainda pode ser reaberta.
 
 O Keep lê os logins que o Claude Code e o Codex já guardam (Chaveiro no macOS, arquivos no
 Windows), nunca os copia nem renova, e mede o consumo nos mesmos endereços que eles usam. O

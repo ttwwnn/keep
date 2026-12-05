@@ -519,7 +519,14 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         };
         let mut s = memoria::Situacao { leitura: memoria::ler(), vivas: ias.len().saturating_sub(feitas) };
         let antes = s.falta(mais);
-        if let Some(porque) = &antes {
+        // As abas que a pessoa fechou e o keepd ainda segura para o "reabrir" (60 s) saem primeiro: já foram fechadas,
+        // e a memória que ocupam é de quem está à vista.
+        let fechadas = if antes.is_some() && !seco { daemon::encerra_fechadas().unwrap_or(0) } else { 0 };
+        if fechadas > 0 {
+            std::thread::sleep(Duration::from_secs(1));
+            s.leitura = memoria::ler();
+        }
+        if let Some(porque) = &antes.as_ref().and(s.falta(mais)) {
             ordem_da_memoria(&mut pela_memoria);
             for (parada_ha, geral, i, conversa, volta) in &pela_memoria {
                 // Para uma aba nova, só enquanto hibernar abre o lugar: a pressão sozinha não baixa na hora.
@@ -563,7 +570,7 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
                 }
             }
         }
-        memoria_json = json!({ "aperto": antes, "falta": s.falta(mais), "resumo": s.resumo() });
+        memoria_json = json!({ "aperto": antes, "falta": s.falta(mais), "resumo": s.resumo(), "fechadasEncerradas": fechadas });
     }
     // Uma aba pedida que não roda o Claude: a pessoa apertou o botão e merece saber por que nada saiu.
     if let Some((w, Some(a))) = so_do {

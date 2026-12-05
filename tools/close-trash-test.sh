@@ -2,6 +2,10 @@
 #
 # Closing a tab whose conversation made a worktree, clicked through in the app.
 #
+# Closing is reversible for a while (`KEEP_REABRIR_S`, 3 s here; a minute in use): the tab leaves at once, its
+# worktree goes to the Trash only when the hold runs out, and File > Reopen Closed Tab (⇧⌘T) before that brings the
+# tab back with its worktree where it was.
+#
 # tools/worktrees-test.sh proves Worktrees.swift on its own; this drives the
 # whole of it in KeepDev: File > Close Tab, the question the app puts up with
 # the worktree listed in it, and the two answers — Cancelar, after which
@@ -98,6 +102,8 @@ PY
 
 export KEEP_SOCKET=$SOCKET
 export KEEP_STATE_DIR=$WORK/state
+# The daemon and the app hold a closed tab this long (a minute in use).
+export KEEP_REABRIR_S=3
 mkdir -p "$KEEP_STATE_DIR"
 require_scratch_socket
 rm -f "$SOCKET"
@@ -160,6 +166,7 @@ say "the question, and Cancelar"
 check "File > Close Tab puts up a question naming the worktree" yes "$(question_up && echo yes || echo no)"
 check "it says where the worktree is" yes "$(grep -qF "$WT_NAME (ramo ramo-do-teste; 1 arquivo alterado)" "$WORK/ax.txt" && echo yes || echo no)"
 check "and how to get it back" yes "$(grep -qF "Colocar de volta" "$WORK/ax.txt" && echo yes || echo no)"
+check "and how to take the close back" yes "$(grep -qF "encerrado em 3 s; até lá, ⇧⌘T a traz de volta" "$WORK/ax.txt" && echo yes || echo no)"
 check "the helper was asked which worktrees, and nothing else" "listar" "$(asked)"
 "$AXPRESS" "$APP_NAME" button Cancelar
 sleep 3
@@ -196,7 +203,7 @@ check "escape: the tab stays" 1 "$(tabs)"
 cp "$WORK/listar-um.json" "$WORK/listar.json"
 
 say ""
-say "the question, and Fechar Aba"
+say "Fechar Aba, and the close taken back"
 rm -f "$WORK/chamadas.log"
 check "before: the daemon has the tab" 1 "$(tabs)"
 "$AXPRESS" "$APP_NAME" menu File "Close Tab"
@@ -205,6 +212,23 @@ check "asked again, the question is up again" yes "$(question_up && echo yes || 
 # Read off the sheet rather than typed: a return posted to an app behind
 # presses no default button, whichever there is (measured).
 check "return presses no button of it" "" "$("$AXPRESS" "$APP_NAME" default)"
+"$AXPRESS" "$APP_NAME" button "Fechar Aba"
+sleep 1
+check "Fechar Aba: the tab leaves the daemon's list at once" 0 "$(tabs)"
+check "held: the worktree stays where it is" yes "$([ -f "$WT/arquivo.txt" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" menu File "Reopen Closed Tab"
+sleep 1
+check "File > Reopen Closed Tab: the tab is back" 1 "$(tabs)"
+sleep 6
+check "past the hold, the tab brought back keeps its worktree" yes "$([ -f "$WT/arquivo.txt" ] && echo yes || echo no)"
+check "nothing prepared or concluded for it" "listar" "$(asked)"
+check "and nothing in the Trash" no "$([ -e "$HOME/.Trash/$WT_NAME" ] && echo yes || echo no)"
+
+say ""
+say "Fechar Aba, and the hold running out"
+rm -f "$WORK/chamadas.log"
+"$AXPRESS" "$APP_NAME" menu File "Close Tab"
+check "the question is up for the tab brought back" yes "$(question_up && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" button "Fechar Aba"
 waited=0
 while [ -e "$WT" ] && [ "$waited" -lt 60 ]; do sleep 0.25; waited=$((waited + 1)); done

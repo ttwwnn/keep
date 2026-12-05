@@ -37,6 +37,7 @@ import {
   tabsByWorkspace,
   terminals,
   trashing,
+  trashesBegun,
   workspaces,
   zoom,
 } from "./store";
@@ -624,7 +625,7 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
     return `aba do login: ${shown}`;
   });
 
-  await step("IA: fechar a aba manda a worktree para a Lixeira", async () => {
+  await step("IA: fechar a aba manda a worktree para a Lixeira, passado o minuto de reabrir", async () => {
     const tab = (tabsByWorkspace.value.get(WORKSPACE) ?? []).find((t) => t.root.id === second.root.id);
     if (!tab) throw new Error("a segunda aba sumiu");
     const closing = closeTab(WORKSPACE, tab, tabLabel(WORKSPACE, tab, 1));
@@ -632,8 +633,11 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
     const message = question.message ?? "";
     if (!real && !message.includes("vai para a Lixeira")) throw new Error(`a pergunta não fala da worktree: ${message}`);
     await api.e2eShot("fechar");
+    const begun = trashesBegun.value;
     answer("close");
     await closing;
+    // Held for a minute (Ctrl+Shift+Alt+T brings it back): the worktree goes once the hold runs out.
+    if (!real) await waitFor(() => trashesBegun.value > begun, 75000, 300);
     await waitFor(() => trashing.value === 0, 90000, 300);
     if (dialog.value?.title === "Worktrees") {
       const said = dialog.value.message ?? "";

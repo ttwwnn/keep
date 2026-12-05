@@ -803,6 +803,14 @@ ou Codex) que tinha, no nascimento dela, uma chamada executora em andamento que 
 Nunca: a principal, travada, em uso por outra aba viva, dono duvidoso. O app pergunta antes, lista no
 diálogo e move (macOS: `FileManager.trashItem`, que grava o "Colocar de volta").
 
+Fechar uma aba é reversível por 1 minuto (0.3.119; `ClientMsg::CloseLater` no keepd, ⇧⌘T no Mac, Ctrl+Shift+Alt+T no
+Windows): a lista do diálogo é feita na hora da pergunta, com a conversa ainda rodando, mas a ida à Lixeira espera o
+prazo acabar e o keepd encerrar a aba (o app guarda a lista com o fechamento e move 1 s depois do prazo). A aba
+reaberta antes disso fica com as worktrees, e a lista dela é descartada. Ao sair do app do Mac, o fechamento ainda
+seguro que tem worktrees para a Lixeira é encerrado na hora e as move (a saída espera, como as outras idas); no
+Windows, a lista fica com a janela que fechou a aba, e se ela fechar antes do prazo é a varredura das órfãs (abaixo)
+que leva a worktree. O `indexar` não toma a conversa de uma aba segura por encerrada: o shell dela segue vivo.
+
 A aba que acaba sem o diálogo — o shell sai (`exit`, Ctrl-D), o workspace acaba por outro caminho, o
 computador reinicia e ela não volta — também leva as worktrees dela: o `indexar` anota as conversas
 cujas abas fecharam (`encerradas`, por 30 dias), e logo depois dele o app pergunta `keep worktrees

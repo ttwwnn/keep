@@ -6,6 +6,7 @@
 
 export type Action =
   | { kind: "newTab" }
+  | { kind: "reopenTab" }
   | { kind: "newWorkspace" }
   | { kind: "newWindow" }
   | { kind: "nextTab" }
@@ -72,7 +73,11 @@ export function shortcut(ev: KeyLike, mac = false): Action | null {
   // the find bar on the screen (Ctrl+Alt+F; Ctrl+F is the search of the pane's history),
   // and workspace to workspace: Ctrl+Alt+PageDown / PageUp (Ctrl+Alt+Tab is the system's).
   if (mod && ev.altKey && !otherMod) {
-    if (ev.shiftKey) return ev.code === "KeyP" ? { kind: "palette" } : ev.code === "KeyN" ? { kind: "newWindow" } : null;
+    // Ctrl+Shift+Alt+T brings back the tab closed last (the Mac's ⇧⌘T; Ctrl+Shift+T is the new tab here).
+    if (ev.shiftKey) {
+      if (ev.code === "KeyT") return { kind: "reopenTab" };
+      return ev.code === "KeyP" ? { kind: "palette" } : ev.code === "KeyN" ? { kind: "newWindow" } : null;
+    }
     if (ev.code === "PageDown") return { kind: "nextWorkspace" };
     if (ev.code === "PageUp") return { kind: "previousWorkspace" };
     if (ev.code === "KeyF") return { kind: "findOnScreen" };

@@ -315,6 +315,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // once — a Carbon hotkey outlives whoever registered it, and two
         // registrations would mean two toggles per press.
         QuickTerminal.shared.registerHotkey()
+
+        // What happens in a tab out of sight, said by the system; the tab a
+        // window in front shows is being looked at, and says nothing.
+        Notifier.shared.isLookingAt = { [weak self] id in
+            guard NSApp.isActive, let self else { return false }
+            return self.controllers.contains { controller in
+                guard let window = controller.window, window.isVisible, !window.isMiniaturized else { return false }
+                return self.session.shownTab(of: controller.windowID) == id
+            }
+        }
+        Notifier.shared.open = { [weak self] id in self?.open(id) }
+        session.onTabEvent = { event, name in Notifier.shared.post(event, name: name) }
+        Notifier.shared.start()
+    }
+
+    /// A notification clicked: the Keep in front, in the window already showing the tab, or the one in front.
+    private func open(_ id: TabID) {
+        NSApp.activate()
+        let controller = controllers.first { session.shownTab(of: $0.windowID) == id } ?? focused
+        guard let controller else { return }
+        controller.window?.makeKeyAndOrderFront(nil)
+        session.dispatch(.activateTab(id), from: controller.windowID)
     }
 
     /// The app is a viewer; the daemon keeps the work. Closing the window is
@@ -364,6 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func findGlobal(_ sender: Any?) { send(.toggleSearch(global: true)) }
     @objc func closePane(_ sender: Any?) { send(.closePane(nil)) }
     @objc func closeTab(_ sender: Any?) { send(.closeTab(nil)) }
+    @objc func reopenClosedTab(_ sender: Any?) { send(.reopenClosedTab) }
+    @objc func toggleNotifications(_ sender: Any?) { Notifier.shared.isOn.toggle() }
     @objc func splitRight(_ sender: Any?) { send(.split(1)) }
     @objc func splitDown(_ sender: Any?) { send(.split(2)) }
     @objc func nextTab(_ sender: Any?) { send(.nextTab) }
@@ -448,6 +472,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if item.action == #selector(toggleVerticalTabs(_:)) {
             item.state = focused?.isVerticalTabs == true ? .on : .off
         }
+        if item.action == #selector(toggleNotifications(_:)) {
+            item.state = Notifier.shared.isOn ? .on : .off
+        }
         if item.action == #selector(chooseAppearance(_:)),
            Self.appearances.indices.contains(item.tag)
         {
@@ -461,6 +488,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        // The app's one setting of this kind, where a Mac app keeps them; also in
+        // the menu of a tab's AI and in the palette.
+        appMenu.addItem(
+            withTitle: "Notificações", action: #selector(toggleNotifications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: "Quit Keep", action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
@@ -492,6 +524,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             withTitle: "Close Pane", action: #selector(closePane(_:)), keyEquivalent: "")
         fileMenu.addItem(
             withTitle: "Close Tab", action: #selector(closeTab(_:)), keyEquivalent: "")
+        // Closing has no chord; taking it back does, as in a browser: the
+        // daemon holds a closed tab for a minute (`Daemon.closedHold`).
+        let reopenItem = NSMenuItem(
+            title: "Reopen Closed Tab", action: #selector(reopenClosedTab(_:)), keyEquivalent: "t")
+        reopenItem.keyEquivalentModifierMask = [.command, .shift]
+        fileMenu.addItem(reopenItem)
         // AppKit's own, so the routing to the key window is the system's and
         // not ours to get wrong.
         fileMenu.addItem(

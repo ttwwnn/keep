@@ -68,6 +68,7 @@ import { adopt, carriedByAll, carriedOf, orphansOf, readPeers, remove, settledOr
 import { isLeader, peers, severalWindows, windowLabel } from "./windowPeers";
 import { joinState } from "./windowState";
 import { zoomStep, zoomedSize } from "./zoom";
+import { noteListing, noteTurns } from "./notifyStore";
 
 // ------------------------------------------------------------------ state
 
@@ -126,6 +127,8 @@ export const maximized = signal(false);
 export const iaInfo = signal<api.IaInfo | null>(null);
 /** Worktrees on their way to the Recycle Bin. */
 export const trashing = signal(0);
+/** How many moves to the Recycle Bin have begun: one that began and ended between two looks still counts (e2e.ts). */
+export const trashesBegun = signal(0);
 
 export interface DialogButton {
   label: string;
@@ -483,6 +486,10 @@ function applyList(list: WorkspaceInfo[], fresh = false): void {
     loaded.value = true;
     reconcile(list, previous);
   });
+  // The panes whose AI was read or is running: their turns are the news, not a command finishing.
+  const ai = new Set(activities.value.keys());
+  for (const w of list) for (const t of w.tabs) if (isAiProgram(programOf(t.command, t.title))) ai.add(viewKey(w.name, t.id));
+  noteListing(ai);
 }
 
 /** Bring the window's own state in line with what the daemon says exists. */
@@ -801,6 +808,7 @@ function readScreensFrom(unseen: ReadonlyMap<string, string>): void {
     const before = previousActivities.get(key);
     if (activity === "done" && before !== undefined && before !== "done" && !shown.has(key)) unseenNow.add(key);
   }
+  noteTurns(previousActivities, nextActivities);
   batch(() => {
     if (unseenNow.size !== unseenDone.value.size || [...unseenNow].some((k) => !unseenDone.value.has(k))) unseenDone.value = unseenNow;
     if (!same(nextActivities, previousActivities)) activities.value = nextActivities;
@@ -1215,6 +1223,7 @@ function trashAfter(answer: WorktreeAnswer): void {
   const going = answer.listing.lixeira ?? [];
   if (going.length === 0) return;
   trashing.value += 1;
+  trashesBegun.value += 1;
   void api
     .iaTrash(
       going.map((item) => ({ caminho: item.caminho, nasceu_ns: item.nasceu_ns ?? null })),
@@ -1259,38 +1268,149 @@ async function askToEnd(
 /** A question about ending something is up, or on its way: a second one waits its turn. */
 let asking = false;
 
-/** Close a whole tab — its panes with it — after asking. */
+/** Close a whole tab — its panes with it — after asking. Held for a minute: Ctrl+Shift+Alt+T brings it back. */
 export async function closeTab(workspace: string, tab: RootTab, label: string): Promise<boolean> {
   const worktrees = await askToEnd([targetOf(workspace, tab)], "desta aba", {
     title: `Fechar a aba “${label}”?`,
-    message: "O que estiver rodando nela será encerrado.",
+    message: endingLater("nela"),
     action: "Fechar a aba",
   });
   if (!worktrees) return false;
-  // The panes first: closing the root alone would hand them a tab of their own.
-  let closed = true;
-  for (const pane of [...tab.panes].reverse()) {
-    await api.closeTab(workspace, pane.id).catch(() => (closed = false));
-  }
+  const ending = await closeHeld(workspace, tab.panes.map((p) => p.id), tab.root.id);
   await refresh();
-  if (closed) trashAfter(worktrees);
+  trashWhenEnded(ending, worktrees);
   return true;
 }
 
 export async function closePane(workspace: string, pane: number): Promise<boolean> {
   const worktrees = await askToEnd([{ workspace, tabs: [pane] }], "deste painel", {
     title: "Fechar este painel?",
-    message: "O que estiver rodando nele será encerrado.",
+    message: endingLater("nele", "o"),
     action: "Fechar o painel",
   });
   if (!worktrees) return false;
-  const closed = await api.closeTab(workspace, pane).then(
-    () => true,
-    () => false,
-  );
+  const ending = await closeHeld(workspace, [pane], pane);
   await refresh();
-  if (closed) trashAfter(worktrees);
+  trashWhenEnded(ending, worktrees);
   return true;
+}
+
+// ------------------------------------------------------------------ closed tabs held for Ctrl+Shift+Alt+T
+
+/** How long the daemon holds a closed tab, out of sight and still running (`CLOSED_HOLD` in keepd). */
+const CLOSED_HOLD_MS = 60_000;
+
+/** What the question says will happen to what runs in it: ended, after the minute it can still be brought back. */
+const endingLater = (inIt: string, it = "a") =>
+  `O que estiver rodando ${inIt} será encerrado em ${CLOSED_HOLD_MS / 1000} s; até lá, Ctrl+Shift+Alt+T ${it} traz de volta.`;
+
+/**
+ * A close the daemon holds, as this window saw it: what it takes to put the tab back as it was — its name, its place
+ * in the row, its workspace's place and name, which the window forgets with the tab — and the worktrees its question
+ * listed, which go to the Recycle Bin only once the hold has run out: a tab brought back still has its work.
+ */
+interface Closed {
+  id: number;
+  workspace: string;
+  tabs: number[];
+  name: string | undefined;
+  order: number[] | undefined;
+  workspaceAt: number;
+  workspaceName: string | undefined;
+  trash: WorktreeAnswer | null;
+  timer: ReturnType<typeof setTimeout>;
+}
+const closedTabs: Closed[] = [];
+let closedSerial = 0;
+
+type Ending = { kind: "failed" } | { kind: "ended" } | { kind: "held"; id: number };
+
+/**
+ * Close daemon tabs so that they can come back (`api.closeLater`); a daemon from before that closes them for good,
+ * as it always did, the panes before the root. `nameOf` is the tab whose name the window keeps for it.
+ */
+async function closeHeld(workspace: string, tabs: number[], nameOf: number): Promise<Ending> {
+  const s = gui.value;
+  const seen = {
+    name: s.tabNames[tabKey(workspace, nameOf)],
+    order: s.tabOrder[workspace] ? [...s.tabOrder[workspace]] : undefined,
+    workspaceAt: s.order.indexOf(workspace),
+    workspaceName: s.workspaceNames[workspace],
+  };
+  let held: boolean;
+  try {
+    held = await api.closeLater(workspace, tabs);
+  } catch {
+    return { kind: "failed" };
+  }
+  if (!held) {
+    let closed = true;
+    for (const tab of [...tabs].reverse()) await api.closeTab(workspace, tab).catch(() => (closed = false));
+    return closed ? { kind: "ended" } : { kind: "failed" };
+  }
+  const id = ++closedSerial;
+  // A moment past the daemon's own hold, so that its shells have ended when the Recycle Bin is asked.
+  const timer = setTimeout(() => expire(id), CLOSED_HOLD_MS + 1_000);
+  closedTabs.push({ id, workspace, tabs, ...seen, trash: null, timer });
+  return { kind: "held", id };
+}
+
+/** The worktrees go once the tabs ended: now, or when the hold runs out (`expire`), or never if the tab comes back. */
+function trashWhenEnded(ending: Ending, worktrees: WorktreeAnswer): void {
+  if (ending.kind === "ended") trashAfter(worktrees);
+  if (ending.kind !== "held") return;
+  const closed = closedTabs.find((c) => c.id === ending.id);
+  if (closed) closed.trash = worktrees;
+  else trashAfter(worktrees);
+}
+
+/** The hold ran out and the daemon ended the tabs: their worktrees go now. */
+function expire(id: number): void {
+  const at = closedTabs.findIndex((c) => c.id === id);
+  if (at < 0) return;
+  const [closed] = closedTabs.splice(at, 1);
+  if (closed.trash) trashAfter(closed.trash);
+}
+
+/**
+ * Ctrl+Shift+Alt+T: the tabs closed last that the daemon still holds come back where they were — the same numbers —
+ * with the name, the place in the row and the workspace's place and name this window kept, and to the front.
+ * Their worktrees stay.
+ */
+export async function reopenClosedTab(): Promise<void> {
+  const back = await api.reopenTab().catch(() => null);
+  if (!back || back[1].length === 0) {
+    say("Nenhuma aba fechada para reabrir", 4);
+    return;
+  }
+  const [workspace, tabs] = back;
+  const same = (c: Closed) => c.workspace === workspace && c.tabs.length === tabs.length && c.tabs.every((t) => tabs.includes(t));
+  const lastWhere = (ok: (c: Closed) => boolean) => closedTabs.map(ok).lastIndexOf(true);
+  let at = lastWhere(same);
+  if (at < 0) at = lastWhere((c) => c.workspace === workspace);
+  const closed = at >= 0 ? closedTabs.splice(at, 1)[0] : null;
+  if (closed) clearTimeout(closed.timer);
+  await refresh();
+  const tab = (tabsByWorkspace.value.get(workspace) ?? []).find((t) => t.panes.some((p) => p.id === tabs[0]));
+  if (closed && tab) {
+    update((s) => {
+      if (closed.workspaceAt >= 0) {
+        s.order = s.order.filter((n) => n !== workspace);
+        s.order.splice(Math.min(closed.workspaceAt, s.order.length), 0, workspace);
+      }
+      if (closed.workspaceName && !s.workspaceNames[workspace]) s.workspaceNames[workspace] = closed.workspaceName;
+      if (closed.name && tab.root.id === tabs[0]) s.tabNames[tabKey(workspace, tab.root.id)] = closed.name;
+      if (closed.order) {
+        // Before the first tab that came after it then and is still here.
+        const from = closed.order.indexOf(tab.root.id);
+        const next = from < 0 ? undefined : closed.order.slice(from + 1).find((id) => s.tabOrder[workspace]?.includes(id));
+        s.tabOrder[workspace] = insertBefore(s.tabOrder[workspace] ?? closed.order, tab.root.id, next ?? null);
+      }
+    });
+  }
+  if (!tab) return;
+  if (tab.root.id !== tabs[0]) focusedPane.value = { ...focusedPane.value, [tabKey(workspace, tab.root.id)]: tabs[0] };
+  select(workspace, tab.root.id);
 }
 
 export async function closeWorkspace(workspace: string): Promise<boolean> {

@@ -50,6 +50,8 @@ export interface GuiState {
   terminal: { cursor: CursorShape; blink: boolean; scrollback: number };
   /** The translucent ground and what is behind it (glass.ts); opaque unless asked. */
   glass: Glass;
+  /** System notifications for what happens in a tab out of sight (notifyStore.ts); on unless switched off. */
+  notify: boolean;
   /**
    * The daemon the window last saw, as `api.daemonIdentity` says it: tab numbers
    * (the names given, the tab in front) are one daemon's, and a new one counts
@@ -108,6 +110,7 @@ export function defaultState(): GuiState {
     theme: "",
     terminal: { cursor: "bar", blink: true, scrollback: DEFAULT_SCROLLBACK },
     glass: defaultGlass(),
+    notify: true,
     daemon: "",
   };
 }
@@ -182,6 +185,7 @@ export function normalizeState(raw: unknown): GuiState {
       scrollback: normalizeScrollback(terminal.scrollback),
     },
     glass: normalizeGlass(raw.glass),
+    notify: raw.notify !== false,
     daemon: typeof raw.daemon === "string" ? raw.daemon : "",
   };
 }

@@ -310,6 +310,13 @@ rather than AppKit's to reopen whenever it likes.
   **pane** — for a tab with no splits the two are the same thing — and the
   daemon hands a closed pane's children to its parent, so closing one pane
   never takes the arrangement apart.
+- A closed tab or pane is held by the daemon for a minute, out of every
+  list with its shell running (`CloseLater`); ⇧⌘T asks for it back
+  (`Reopen`) with the same ids, so the names and the order the app keeps for
+  them hold, and the daemon gives the panes the close handed on back to it.
+  The app keeps only what the daemon cannot: where the workspace sat in the
+  window, and the worktrees the question listed, which go to the Trash once
+  the hold has run out (`Session.Closed`).
 - Unchanged values are silent: snapshots are Equatable and every applier
   diffs, so a quiet poll produces zero view churn (and zero accessibility
   noise for window managers to react to).

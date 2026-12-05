@@ -3,17 +3,44 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use keep_proto::{DaemonInfo, SearchHit, TabInfo, WorkspaceInfo};
 
 use crate::Workspace;
-use crate::workspace::Filling;
+use crate::workspace::{Aside, Filling};
+
+/// How long a closed tab is held, out of sight and still running, for
+/// `Reopen` to bring back (`Registry::close_later`).
+pub const CLOSED_HOLD: Duration = Duration::from_secs(60);
+
+/// Tabs closed so that they can come back: from which workspace — the very
+/// one, kept even if the reaper drops it from the list meanwhile, so the ids
+/// mean the same thing when they return — and until when.
+struct Closed {
+    workspace: Arc<Workspace>,
+    aside: Aside,
+    until: Instant,
+}
+
+impl Closed {
+    fn end(self) {
+        for tab in self.aside.tabs() {
+            tab.kill().ok();
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Registry {
     workspaces: Mutex<HashMap<String, Arc<Workspace>>>,
+    /// Closed tabs still held, the latest last.
+    closed: Mutex<Vec<Closed>>,
+    /// How long they are held, in milliseconds; 0 means `CLOSED_HOLD`.
+    hold_ms: AtomicU64,
     /// When this daemon started, in unix milliseconds: with its pid, what
     /// tells one daemon's tab 3 from the next one's.
     started_ms: u64,
@@ -211,12 +238,104 @@ impl Registry {
         target.adopt_tree(tree)
     }
 
+    /// End a workspace: its tabs, and the closed ones of it still held.
     pub fn kill(&self, name: &str) -> Result<()> {
+        let held = self.end_closed(name, &[]);
         let workspace = {
             let mut guard = self.workspaces.lock().map_err(|_| anyhow!("registry poisoned"))?;
-            guard.remove(name).ok_or_else(|| anyhow!("no such workspace: {name}"))?
+            match guard.remove(name) {
+                Some(workspace) => workspace,
+                // Only held tabs were left of it: they were the workspace.
+                None if held > 0 => return Ok(()),
+                None => return Err(anyhow!("no such workspace: {name}")),
+            }
         };
         workspace.kill_all()
+    }
+
+    /// Hold closed tabs this long from now on (tests; the daemon holds them `CLOSED_HOLD`).
+    pub fn set_hold(&self, hold: Duration) {
+        self.hold_ms.store((hold.as_millis() as u64).max(1), Ordering::Relaxed);
+    }
+
+    fn hold(&self) -> Duration {
+        match self.hold_ms.load(Ordering::Relaxed) {
+            0 => CLOSED_HOLD,
+            ms => Duration::from_millis(ms),
+        }
+    }
+
+    /// Close tabs so that they can come back: out of their workspace — and so
+    /// out of every list — at once, their shells running on, out of sight,
+    /// until `Reopen` brings them back, the hold runs out (`end_expired`) or
+    /// their workspace is ended. One call is one group: a tab and its panes
+    /// come back together.
+    pub fn close_later(&self, name: &str, tabs: &[u32]) -> Result<()> {
+        let workspace = self.get(name).ok_or_else(|| anyhow!("no such workspace: {name}"))?;
+        let aside = workspace.put_aside(tabs)?;
+        let until = Instant::now() + self.hold();
+        self.closed.lock().map_err(|_| anyhow!("registry poisoned"))?.push(Closed { workspace, aside, until });
+        Ok(())
+    }
+
+    /// Bring back the tabs closed last that are still held, where they were:
+    /// the workspace and the ids they came back as, the root first. A group
+    /// whose shells have all ended meanwhile is passed over, for the one
+    /// before it.
+    pub fn reopen(&self) -> Result<(String, Vec<u32>)> {
+        let closed = loop {
+            let last = self.closed.lock().map_err(|_| anyhow!("registry poisoned"))?.pop();
+            let Some(closed) = last else { return Err(anyhow!("no closed tab to reopen")) };
+            if closed.aside.tabs().all(|t| t.is_finished()) {
+                closed.end();
+                continue;
+            }
+            break closed;
+        };
+        let name = closed.workspace.name().to_string();
+        // Into the workspace of that name; if the reaper dropped it, it goes
+        // back to the list, held as being filled until the tabs are in.
+        let target = {
+            let mut guard = self.workspaces.lock().map_err(|_| anyhow!("registry poisoned"))?;
+            let workspace = guard.entry(name.clone()).or_insert_with(|| Arc::clone(&closed.workspace));
+            Workspace::hold(workspace)
+        };
+        let ids = target.put_back(closed.aside)?;
+        Ok((name, ids))
+    }
+
+    /// End held tabs now: the groups holding any of `tabs` in `workspace`,
+    /// every group of `workspace` when `tabs` is empty, and every one when
+    /// `workspace` is empty too — the memory needing them (`keep restauro`),
+    /// or the app that closed them quitting. How many groups ended.
+    pub fn end_closed(&self, workspace: &str, tabs: &[u32]) -> usize {
+        let matches = |c: &Closed| {
+            workspace.is_empty()
+                || (c.workspace.name() == workspace && (tabs.is_empty() || tabs.iter().any(|t| c.aside.holds(*t))))
+        };
+        self.end_where(matches)
+    }
+
+    /// End the groups whose hold ran out by `now`.
+    pub fn end_expired(&self, now: Instant) -> usize {
+        self.end_where(|c| c.until <= now)
+    }
+
+    fn end_where(&self, ends: impl Fn(&Closed) -> bool) -> usize {
+        let ending: Vec<Closed> = match self.closed.lock() {
+            Ok(mut guard) => {
+                let (gone, kept): (Vec<Closed>, Vec<Closed>) = guard.drain(..).partition(|c| ends(c));
+                *guard = kept;
+                gone
+            }
+            Err(_) => return 0,
+        };
+        // Outside the lock: ending a shell waits a moment for it to go.
+        let count = ending.len();
+        for closed in ending {
+            closed.end();
+        }
+        count
     }
 
     /// Drop dead tabs, then workspaces left with nothing in them. How the

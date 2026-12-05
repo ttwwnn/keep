@@ -24,6 +24,7 @@ import {
   newTab,
   newWorkspace,
   overlay,
+  reopenClosedTab,
   split,
   startRename,
   stepTab,
@@ -51,6 +52,9 @@ export function perform(action: Action): void {
       break;
     case "newWindow":
       void openNewWindow();
+      break;
+    case "reopenTab":
+      void reopenClosedTab();
       break;
     case "nextTab":
       stepTab(1);

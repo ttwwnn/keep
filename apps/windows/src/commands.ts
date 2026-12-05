@@ -36,6 +36,8 @@ export type CommandId =
   | "newTab"
   | "newWorkspace"
   | "closeTab"
+  | "reopenTab"
+  | "toggleNotifications"
   | "removeWorkspace"
   | "killWorkspace"
   | "pasteImage"
@@ -77,12 +79,14 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: "closePane", title: "Fechar este painel", group: "janela", icon: "closePane", keys: [], destructive: true },
   { id: "newWindow", title: "Nova janela", group: "janela", icon: "newWindow", keys: ["Ctrl", "Shift", "Alt", "N"] },
   { id: "settings", title: "Configurações", group: "janela", icon: "settings", keys: ["Ctrl", ","] },
+  { id: "toggleNotifications", title: "Ligar ou desligar as notificações", group: "janela", icon: "bell", keys: [] },
   { id: "fullscreen", title: "Tela cheia", group: "janela", icon: "fullscreen", keys: ["F11"] },
   { id: "quickWindow", title: "Janela rápida", group: "janela", icon: "quickWindow", keys: [], chord: quickChord },
 
   { id: "newTab", title: "Nova aba", group: "workspace", icon: "newTab", keys: ["Ctrl", "Shift", "T"] },
   { id: "newWorkspace", title: "Novo workspace…", group: "workspace", icon: "folderPlus", keys: ["Ctrl", "Shift", "N"] },
   { id: "closeTab", title: "Fechar esta aba", group: "workspace", icon: "close", keys: [], destructive: true },
+  { id: "reopenTab", title: "Reabrir a aba fechada", group: "workspace", icon: "undo", keys: ["Ctrl", "Shift", "Alt", "T"] },
   {
     id: "removeWorkspace",
     title: "Remover este workspace da janela",
