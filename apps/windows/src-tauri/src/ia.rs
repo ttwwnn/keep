@@ -220,38 +220,11 @@ fn run(
     within: Duration,
     input: Option<&[u8]>,
 ) -> Result<Value, String> {
-    let exe = cli(resources).ok_or_else(|| "o keep.exe não está junto do app".to_string())?;
-    let mut cmd = Command::new(&exe);
+    let mut cmd = core_command(resources, daemon)?;
     cmd.args(args)
-        .env("KEEP_SOCKET", daemon)
-        // The app asks for itself, never as a tab: the core lets only the app change the e-mail accounts, out of any
-        // tab (`keep ia email`, docs/ia.md), whatever environment the app was started from.
-        .env_remove("KEEP_WORKSPACE")
-        .env_remove("CLAUDECODE")
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    // The program a registered claude-cli:// link opens is this one (`keep links instalar`).
-    if let Ok(app) = std::env::current_exe() {
-        cmd.env("KEEP_APP_EXE", app);
-    }
-    // What the core keeps beside the app's own: the pictures of the tabs and
-    // the names given to them (docs/restauro.md). A test app, with a daemon
-    // of its own, never reads the person's.
-    if let Some(dir) = crate::settings::keep_dir() {
-        if std::env::var_os("KEEP_STATE_DIR").is_none() {
-            cmd.env("KEEP_STATE_DIR", &dir);
-        }
-        if std::env::var_os("KEEP_RESTAURO_ESTADO").is_none() {
-            cmd.env("KEEP_RESTAURO_ESTADO", dir.join("restauro"));
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
     let mut child = cmd.spawn().map_err(|e| format!("o keep não abriu: {e}"))?;
     if let (Some(input), Some(mut entry)) = (input, child.stdin.take()) {
         // Dropped at the end of the block: the core reads to the end of its input.
@@ -279,6 +252,40 @@ fn run(
     };
     let data = reader.join().unwrap_or_default();
     parse(&data, status.code().unwrap_or(-1))
+}
+
+/// The core's command line, told which daemon the app uses and where its state is kept, with no console window of
+/// its own: `run`'s, and config.lua's (lua.rs).
+pub fn core_command(resources: Option<&Path>, daemon: &Path) -> Result<Command, String> {
+    let exe = cli(resources).ok_or_else(|| "o keep.exe não está junto do app".to_string())?;
+    let mut cmd = Command::new(&exe);
+    cmd.env("KEEP_SOCKET", daemon)
+        // The app asks for itself, never as a tab: the core lets only the app change the e-mail accounts, out of any
+        // tab (`keep ia email`, docs/ia.md), whatever environment the app was started from.
+        .env_remove("KEEP_WORKSPACE")
+        .env_remove("CLAUDECODE");
+    // The program a registered claude-cli:// link opens is this one (`keep links instalar`).
+    if let Ok(app) = std::env::current_exe() {
+        cmd.env("KEEP_APP_EXE", app);
+    }
+    // What the core keeps beside the app's own: the pictures of the tabs and
+    // the names given to them (docs/restauro.md). A test app, with a daemon
+    // of its own, never reads the person's.
+    if let Some(dir) = crate::settings::keep_dir() {
+        if std::env::var_os("KEEP_STATE_DIR").is_none() {
+            cmd.env("KEEP_STATE_DIR", &dir);
+        }
+        if std::env::var_os("KEEP_RESTAURO_ESTADO").is_none() {
+            cmd.env("KEEP_RESTAURO_ESTADO", dir.join("restauro"));
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    Ok(cmd)
 }
 
 /// The object the core printed, with its exit code in `"_saida"`.

@@ -597,6 +597,8 @@ final class UsageMonitor: ObservableObject {
 /// down, and a "+" in the heading to sign in to another.
 struct UsageFooter: View {
     @ObservedObject var monitor: UsageMonitor
+    /// What is wrong in the person's config.lua, said here too (`LuaConfigWatcher`).
+    @ObservedObject private var config = LuaConfigWatcher.shared
     /// This window's channel to the session: a login opened from here opens
     /// in the workspace this window is in.
     let dispatch: (Intent) -> Void
@@ -624,7 +626,7 @@ struct UsageFooter: View {
     private var resting: Bool { !inUse && scheme == .dark }
 
     var body: some View {
-        if monitor.lines.isEmpty && !monitor.helperAvailable {
+        if monitor.lines.isEmpty && !monitor.helperAvailable && config.problem == nil {
             // No login found and nothing to sign in with: no footer, not an
             // empty box.
             Color.clear.frame(height: 0)
@@ -672,6 +674,19 @@ struct UsageFooter: View {
                         .textSelection(.enabled)
                         .accessibilityLabel("Troca de conta sem pedido: \(warning)")
                         .accessibilityIdentifier("usage-account-warning")
+                }
+            }
+            // What is wrong in config.lua, with the file and the line: here, never in a window (docs/lua.md).
+            if let problem = config.problem {
+                dismissable("config", { config.dismiss() }) {
+                    Text(problem)
+                        .font(numbers)
+                        .foregroundStyle(UsageInk.attention)
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Problema no config.lua: \(problem)")
+                        .accessibilityIdentifier("usage-config-problem")
                 }
             }
             VStack(alignment: .leading, spacing: folded ? 3 : 8) {

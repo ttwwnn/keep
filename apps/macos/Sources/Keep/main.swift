@@ -324,6 +324,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         claudeModes.start()
         self.claudeModes = claudeModes
         UsageMonitor.shared.start()
+        // The person's config.lua: after the session, so the tabs of a restart are back before its layouts look for
+        // their workspaces.
+        LuaConfigWatcher.shared.start()
         // A tab is named by its account's place in the footer's list: when
         // the order (or the Claude account the order is on) changes, the
         // sidebar is drawn again.

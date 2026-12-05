@@ -14,6 +14,7 @@ import "./styles-windows.css";
 import { render } from "preact";
 import { startAppearance } from "./appearance";
 import { startAtalhos } from "./atalhosStore";
+import { startLua } from "./luaStore";
 import { startConfinement } from "./confinementStore";
 import { startGlass } from "./glassStore";
 import { installInput, terminalKey } from "./input";
@@ -51,6 +52,8 @@ async function boot() {
   });
   startConfinement();
   startNotifications();
+  // config.lua after the restore: its layouts must not make what the restore brings back (docs/lua.md).
+  void startLua().catch(() => {});
   // The AI layer after the daemon: its tabs' AI is asked of the daemon the window found.
   await startIA();
   // The scripted check runs in the first window; the others are for it to open.

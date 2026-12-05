@@ -47,7 +47,28 @@ fn a_right_file_answers_zero_with_what_the_apps_take() {
     assert_eq!(json["existe"], true);
     assert_eq!(json["arquivo"], arquivo.display().to_string());
     assert_eq!(json["config"], serde_json::json!({ "tema": "Nord", "fonte": { "familia": "Menlo" }, "atalhos": {} }));
+    assert_eq!(json["modulos"], serde_json::json!([]));
     assert_eq!(json["problemas"], serde_json::json!([]));
+}
+
+/// The modules the file asked for are said, in the order asked, even one not made yet: what the apps look at, with the
+/// file, to read it again.
+#[test]
+fn the_modules_it_asked_for_are_said_even_one_not_made() {
+    let arquivo = config("modulos", "require 'visual.tema'\nlocal ok = pcall(require, 'falta')\nassert(not ok)");
+    let visual = arquivo.with_file_name("visual");
+    std::fs::create_dir_all(&visual).unwrap();
+    std::fs::write(visual.join("tema.lua"), "keep.config.tema = 'Nord'").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&visual, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(visual.join("tema.lua"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let (codigo, json) = conferir(&arquivo);
+    assert_eq!((codigo, json["config"]["tema"].clone()), (0, Value::from("Nord")), "{json}");
+    let esperados = [visual.join("tema.lua"), arquivo.with_file_name("falta.lua")].map(|m| Value::from(m.display().to_string()));
+    assert_eq!(json["modulos"], Value::from(esperados.to_vec()), "{json}");
 }
 
 #[test]
@@ -73,6 +94,51 @@ fn no_file_answers_zero() {
     assert!(String::from_utf8_lossy(&saida.stdout).starts_with("não há config.lua em"));
     let (codigo, json) = conferir(&arquivo);
     assert_eq!((codigo, json["existe"].clone(), json["config"].clone()), (0, Value::Bool(false), serde_json::json!({})));
+}
+
+/// `keep lua rodar --com-o-app`, as the apps start it: it ends, with 0, when its standard input closes, which is the app
+/// that started it gone; without the option a closed input changes nothing. No daemon: the socket is one of the test's.
+#[test]
+fn the_runner_ends_with_the_app_that_started_it() {
+    use std::process::{Child, Stdio};
+    let arquivo = config("com-o-app", "keep.ao('aba_nova', function() end)");
+    let sobe = |opcoes: &[&str]| -> Child {
+        Command::new(env!("CARGO_BIN_EXE_keep"))
+            .args(["lua", "rodar"])
+            .arg(&arquivo)
+            .args(opcoes)
+            .env("KEEP_SOCKET", arquivo.with_file_name("nada.sock"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let saiu_em = |filho: &mut Child, prazo: Duration| {
+        let inicio = Instant::now();
+        while inicio.elapsed() < prazo {
+            if let Some(s) = filho.try_wait().unwrap() {
+                return Some(s.code());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        None
+    };
+
+    let mut sem = sobe(&[]);
+    drop(sem.stdin.take());
+    let saida = saiu_em(&mut sem, Duration::from_secs(2));
+    let _ = sem.kill();
+    let _ = sem.wait();
+    assert_eq!(saida, None, "sem --com-o-app, o rodar saiu quando a entrada fechou");
+
+    let mut com = sobe(&["--com-o-app"]);
+    assert_eq!(saiu_em(&mut com, Duration::from_millis(1500)), None, "o rodar --com-o-app saiu com a entrada aberta");
+    drop(com.stdin.take());
+    let saida = saiu_em(&mut com, Duration::from_secs(5));
+    let _ = com.kill();
+    let _ = com.wait();
+    assert_eq!(saida, Some(Some(0)), "o rodar --com-o-app não saiu, com 0, quando a entrada fechou");
 }
 
 /// A loop that catches the instruction limit and goes on, and a pattern that runs in C where no instruction is counted:

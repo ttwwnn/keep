@@ -533,11 +533,12 @@ CONFIG (docs/lua.md)
                        Windows) in a Lua that reaches nothing outside, and say
                        what is wrong in it and the theme, font and shortcuts the
                        apps will take from it. Exit 1 when something is wrong
-  keep lua rodar [FILE]
+  keep lua rodar [FILE] [--com-o-app]
                        make its keep.layout workspaces (once per keepd, never
                        over one that exists) and call its keep.ao functions on
                        the tabs' events, through the methods of keep api. Runs
-                       until the file is gone; one per file
+                       until the file is gone; one per file. --com-o-app (what
+                       the apps start): ends when its standard input closes
 
 IN A TAB
   ctrl-\\               detach, leaving everything running
