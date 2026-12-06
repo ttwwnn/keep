@@ -517,7 +517,9 @@ async fn o_vigia_le_as_abas_de_la() {
     assert!(!vista.acabou() && vista.ia.is_none() && vista.estado_da_aba.is_none(), "{vista:?}");
     let mut vigia = Vigia::default();
     let agora = Instant::now();
-    assert!(vigia.olha(&abas, agora, None).is_empty());
+    let gerais = conexao.gerais().await;
+    assert!(gerais.is_empty());
+    assert!(vigia.olha(&abas, &gerais, agora, None).is_empty());
 
     let aba_texto = aba.to_string();
     let feito = servidor
@@ -529,10 +531,18 @@ async fn o_vigia_le_as_abas_de_la() {
     let vista = abas.iter().find(|a| a.workspace == workspace && a.aba == aba).unwrap();
     let dito = vista.estado_da_aba.as_ref().map(|d| (d.nivel.as_str(), d.texto.as_str()));
     assert_eq!(dito, Some(("concluido", "pronto")));
-    let avisos = vigia.olha(&abas, agora + Duration::from_secs(10), None);
+    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(10), None).is_empty());
+
+    let feito = servidor
+        .keep(&["estado", "autorizar", "--nivel", "bloqueado", "--workspace", &workspace, "--aba", &aba_texto])
+        .output()
+        .unwrap();
+    assert!(feito.status.success());
+    let abas = conexao.abas().await.expect("a lista depois do pedido de ação");
+    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(25), None);
     assert_eq!(avisos.iter().map(|a| (a.workspace.as_str(), a.aba, a.novidade)).collect::<Vec<_>>(), [(
         workspace.as_str(),
         aba,
-        Novidade::Concluido
+        Novidade::EsperaVoce
     )]);
 }

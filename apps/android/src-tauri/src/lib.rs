@@ -227,8 +227,8 @@ async fn abas(id: String, estado: State<'_, Estado>) -> Result<Vec<WorkspaceJs>,
 const PASSO: Duration = Duration::from_secs(15);
 
 /// The notifications on or off. On, a foreground service keeps the app alive out of sight, and the CPU awake for
-/// this (VigiaServico.kt); every `PASSO`, each paired computer is asked what its tabs are doing, and the news in it
-/// is posted as the Mac posts it (nucleo/src/vigia.rs). Turned on again, the watching starts over: what is so by
+/// this (VigiaServico.kt); every `PASSO`, each paired computer is asked what its tabs are doing and which are general.
+/// The Android policy lives in nucleo/src/vigia.rs. Turned on again, the watching starts over: what is so by
 /// then is no news.
 #[tauri::command]
 async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
@@ -276,8 +276,8 @@ async fn vigia_roda(app: AppHandle) {
             let id = c.computador().impressao_digital();
             if !sob_olhar.values().any(|v| *v == id) {
                 let tarefa = olhando.spawn(async move {
-                    let abas = c.abas().await;
-                    (c, abas)
+                    let (abas, gerais) = tokio::join!(c.abas(), c.gerais());
+                    (c, abas, gerais)
                 });
                 sob_olhar.insert(tarefa.id(), id);
             }
@@ -285,7 +285,7 @@ async fn vigia_roda(app: AppHandle) {
         // The answers as they come, until the next look is due.
         let proxima = tokio::time::Instant::now() + PASSO;
         while let Ok(Some(olhado)) = tokio::time::timeout_at(proxima, olhando.join_next_with_id()).await {
-            let (c, abas) = match olhado {
+            let (c, abas, gerais) = match olhado {
                 Ok((tarefa, feito)) => {
                     sob_olhar.remove(&tarefa);
                     feito
@@ -309,7 +309,7 @@ async fn vigia_roda(app: AppHandle) {
             }
             let vendo = if agora.frente { estado.vendo.lock().unwrap().clone() } else { None };
             let aqui = vendo.as_ref().filter(|(v, _, _)| *v == id).map(|(_, w, aba)| (w.as_str(), *aba));
-            for aviso in vigias.entry(id.clone()).or_default().olha(&abas, Instant::now(), aqui) {
+            for aviso in vigias.entry(id.clone()).or_default().olha(&abas, &gerais, Instant::now(), aqui) {
                 let (a, id, nome) = (app.clone(), id.clone(), c.computador().nome.clone());
                 let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
             }

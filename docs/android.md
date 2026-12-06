@@ -181,11 +181,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
   a tela apagada, o Android para o app e nada é perguntado. A cada 15 s o app pede o `keep ls --json` de cada
   computador pareado (cada um no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
-  outros) e tira dele as novidades com as regras do app do Mac (`TabEvent`): "Terminou o turno." (a IA
-  estava trabalhando e parou), "Espera você." (apareceu uma pergunta, ou a aba disse `bloqueado`), "O comando
-  terminou." (um comando na frente do shell rodou 30 s ou mais, numa aba sem IA) e "Concluído." (`keep estado --nivel
-  concluido`). A primeira olhada não avisa nada (o que já era assim não é novidade); a mesma novidade da mesma aba não
-  se repete em 20 s (a tela lida no meio de um redesenho); a aba na tela, com o app na frente, não avisa. Uma
+  outros) e consulta `keep geral` para identificar a aba principal. Só dois gatilhos enviam avisos de abas:
+  - **Espera você.** Pergunta ou autorização do Claude ou do Codex, ou pendência declarada com
+    `keep estado --nivel bloqueado`, quando só a pessoa pode dar a resposta, permissão ou ação.
+  - **O workspace terminou.** A aba geral confirma `keep estado --nivel concluido`, e nenhuma outra aba do
+    workspace trabalha ou espera ação. O anfitrião inclui essa instrução no contexto da conversa da aba geral.
+
+  Turno ou comando encerrado em aba comum, progresso, erro rotineiro e troca de estado sem ação não geram aviso.
+  Ociosidade da aba geral sozinha não é confirmação de sucesso. A notificação fixa do serviço não é aviso de aba.
+  A primeira olhada não avisa nada. A mesma novidade da mesma aba não se repete em 20 s, e a aba na tela,
+  com o app na frente, não avisa. Uma
   notificação por aba, trocada pela seguinte; tocada, abre a aba (com o app aberto, por cima do que estiver na tela, e
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;

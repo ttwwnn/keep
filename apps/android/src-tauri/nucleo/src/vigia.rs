@@ -1,7 +1,5 @@
-//! What the tabs of a computer are doing, as `keep ls --json` there tells it, and the news in it for the
-//! notifications: the rules of the Mac app's (TabEvent and Session.noteCommands in apps/macos), so that the phone
-//! tells the same things at the same moments. What an AI is doing is read there, by the `keep` of that computer:
-//! from the Claude's own session, else from the tab's screen.
+//! What the tabs of a computer are doing, as `keep ls --json` there tells it. On Android only a request for the
+//! person or the confirmed completion of a workspace's general tab is notification-worthy.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -16,9 +14,6 @@ use crate::envio::executa;
 
 /// The most of `keep ls --json` that is read: a few hundred tabs take a few hundred KB.
 const LISTA_MAX: usize = 8 << 20;
-
-/// A command is news when it ends after running this long: a shorter one ends while the person still looks.
-pub const COMANDO_LONGO: Duration = Duration::from_secs(30);
 
 /// The same news about the same tab once in a while: a turn read as over, at work and over again within moments is
 /// the screen read mid-redraw, not three turns.
@@ -46,6 +41,8 @@ pub struct AbaVista {
     pub comando: String,
     #[serde(default)]
     pub clientes: u32,
+    #[serde(default)]
+    pub codigo_de_saida: Option<i32>,
     /// What it said about itself (`keep estado`).
     #[serde(default)]
     pub estado_da_aba: Option<Dito>,
@@ -168,27 +165,21 @@ fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Vec<AbaVist
 
 // ------------------------------------------------------------------------------------------------ the news
 
-/// What happened in a tab: never what it says, only what kind of thing (as the Mac's notifications).
+/// What happened in a tab: never what it says, only what kind of thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Novidade {
-    /// A Claude or Codex turn is over.
-    TurnoAcabou,
     /// A Claude or Codex question, permission or dialog waits on the person, or the tab said it is blocked.
     EsperaVoce,
-    /// A command that ran for a while in front of the shell has finished.
-    ComandoAcabou,
-    /// The tab said it is done (`keep estado --nivel concluido`).
-    Concluido,
+    /// The workspace's general tab confirmed completion and no other tab is at work or waiting.
+    WorkspaceConcluido,
 }
 
 impl Novidade {
-    /// The notification's text: the Mac's.
+    /// The Android notification's text.
     pub fn texto(self) -> &'static str {
         match self {
-            Novidade::TurnoAcabou => "Terminou o turno.",
             Novidade::EsperaVoce => "Espera você.",
-            Novidade::ComandoAcabou => "O comando terminou.",
-            Novidade::Concluido => "Concluído.",
+            Novidade::WorkspaceConcluido => "O workspace terminou.",
         }
     }
 }
@@ -202,12 +193,10 @@ pub struct Aviso {
     pub novidade: Novidade,
 }
 
-/// Where a turn stands (the Mac's ClaudeActivity, less the work handed off, which `keep ls` does not tell apart).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Atividade {
-    Trabalhando,
-    EsperaVoce,
-    Acabou,
+enum Espera {
+    Dialogo,
+    Declarada(u64),
 }
 
 type Chave = (String, u32);
@@ -216,12 +205,10 @@ type Chave = (String, u32);
 /// started, and what was already so is no news.
 #[derive(Default)]
 pub struct Vigia {
-    /// Where each tab's AI turn stood at the last look.
-    turnos: HashMap<Chave, Atividade>,
-    /// What each tab had said about itself, and since when; none before the first look.
-    ditos: Option<HashMap<Chave, (Atividade, u64)>>,
-    /// The tabs with a command in front of the shell: since when, and whether an AI was seen in it meanwhile.
-    comandos: HashMap<Chave, (Instant, bool)>,
+    leu: bool,
+    esperas: HashMap<Chave, Espera>,
+    /// The last confirmed completion of each observed general tab. Idle alone is not a successful finish.
+    concluidas: HashMap<Chave, Option<u64>>,
     /// The last news told of each tab, and when.
     contadas: HashMap<Chave, (Novidade, Instant)>,
 }
@@ -229,90 +216,59 @@ pub struct Vigia {
 impl Vigia {
     /// The news since the last look, in the tabs' order. `vendo` is the tab on the screen while the app is in front:
     /// news of it is no news.
-    pub fn olha(&mut self, abas: &[AbaVista], agora: Instant, vendo: Option<(&str, u32)>) -> Vec<Aviso> {
+    pub fn olha(
+        &mut self,
+        abas: &[AbaVista],
+        gerais: &HashMap<String, u32>,
+        agora: Instant,
+        vendo: Option<(&str, u32)>,
+    ) -> Vec<Aviso> {
         let chave = |a: &AbaVista| (a.workspace.clone(), a.aba);
-        let mut novas: Vec<(Chave, Novidade)> = Vec::new();
-
-        // The turns: over after work, or a question that came up. A tab not seen before tells nothing, and a screen
-        // that cannot say leaves what was known standing.
-        let mut turnos = HashMap::new();
-        for a in abas {
-            let Some(ia) = &a.ia else { continue };
-            let antes = self.turnos.get(&chave(a)).copied();
-            let lida = match ia.estado.as_str() {
-                "trabalhando" => Some(Atividade::Trabalhando),
-                "esperando" => Some(Atividade::EsperaVoce),
-                "parado" => Some(Atividade::Acabou),
-                _ => None,
-            };
-            let Some(agora_) = lida.or(antes) else { continue };
-            turnos.insert(chave(a), agora_);
-            match (antes, agora_) {
-                (Some(Atividade::Trabalhando), Atividade::Acabou) => novas.push((chave(a), Novidade::TurnoAcabou)),
-                (Some(antes), Atividade::EsperaVoce) if antes != Atividade::EsperaVoce => {
-                    novas.push((chave(a), Novidade::EsperaVoce))
-                }
-                _ => {}
-            }
-        }
-        self.turnos = turnos;
-
-        // What the tabs said about themselves: done, or waiting on the person, said anew. Said on purpose, so news
-        // even with nothing said before it; the time tells a second "done" from the first.
-        let ditos: HashMap<Chave, (Atividade, u64)> = abas
-            .iter()
-            .filter_map(|a| {
-                let dito = a.estado_da_aba.as_ref()?;
-                let atividade = match dito.nivel.as_str() {
-                    "trabalhando" => Atividade::Trabalhando,
-                    "bloqueado" => Atividade::EsperaVoce,
-                    "concluido" => Atividade::Acabou,
-                    _ => return None,
-                };
-                Some((chave(a), (atividade, dito.desde_ms)))
-            })
+        let e_geral = |a: &AbaVista| a.painel_de.is_none() && gerais.get(&a.workspace) == Some(&a.aba);
+        let em_andamento: HashSet<&str> = abas.iter()
+            .filter(|a| !e_geral(a) && pendente(a))
+            .map(|a| a.workspace.as_str())
             .collect();
-        let mut disseram = HashSet::new();
-        if let Some(antes) = &self.ditos {
-            for a in abas {
-                let Some(agora_) = ditos.get(&chave(a)) else { continue };
-                if antes.get(&chave(a)) == Some(agora_) {
-                    continue;
-                }
-                let novidade = match agora_.0 {
-                    Atividade::Acabou => Novidade::Concluido,
-                    Atividade::EsperaVoce => Novidade::EsperaVoce,
-                    Atividade::Trabalhando => continue,
-                };
-                disseram.insert(chave(a));
-                novas.push((chave(a), novidade));
-            }
-        }
-        self.ditos = Some(ditos);
-
-        // The commands that ran a while in front of a shell and have ended. A tab whose AI was seen while its command
-        // ran is left out: its turns are the news, and its leaving is no command finishing. What a tab said is the
-        // news of its command too: one notification, not two.
-        let mut comandos = HashMap::new();
-        for a in abas {
-            let antes = self.comandos.get(&chave(a)).copied();
-            let com_ia = a.ia.is_some() || self.turnos.contains_key(&chave(a));
-            if a.ocupada() {
-                let desde = antes.map_or(agora, |(desde, _)| desde);
-                comandos.insert(chave(a), (desde, antes.is_some_and(|(_, ia)| ia) || com_ia));
-            } else if let Some((desde, ia)) = antes {
-                if !ia && !com_ia && !disseram.contains(&chave(a)) && agora.duration_since(desde) >= COMANDO_LONGO {
-                    novas.push((chave(a), Novidade::ComandoAcabou));
-                }
-            }
-        }
-        self.comandos = comandos;
-
-        // Told once in a while, and not of the tab on the screen.
-        let nomes: HashMap<Chave, String> = abas.iter().map(|a| (chave(a), a.rotulo())).collect();
-        self.contadas.retain(|c, _| nomes.contains_key(c));
+        let mut esperas = HashMap::new();
+        let mut concluidas = HashMap::new();
         let mut avisos = Vec::new();
-        for (c, novidade) in novas {
+        self.contadas.retain(|c, _| abas.iter().any(|a| a.workspace == c.0 && a.aba == c.1));
+        for a in abas {
+            let c = chave(a);
+            let dita = a.estado_da_aba.as_ref();
+            let turno = turno_de(a);
+            let antes = self.esperas.get(&c).copied();
+            let espera = if a.acabou() {
+                None
+            } else if let Some(d) = dita.filter(|d| d.nivel == "bloqueado") {
+                Some(Espera::Declarada(d.desde_ms))
+            } else {
+                match turno {
+                    Some("esperando") => Some(Espera::Dialogo),
+                    Some("desconhecido") if antes == Some(Espera::Dialogo) => antes,
+                    _ => None,
+                }
+            };
+            let mut noticia = None;
+            if let Some(espera) = espera {
+                esperas.insert(c.clone(), espera);
+                if self.leu && antes != Some(espera) {
+                    noticia = Some(Novidade::EsperaVoce);
+                }
+            }
+            if e_geral(a) {
+                let ja_concluida = self.concluidas.get(&c);
+                let confirmou = dita.filter(|d| d.nivel == "concluido")
+                    .filter(|_| espera.is_none() && turno != Some("trabalhando"))
+                    .filter(|_| !a.acabou() || a.codigo_de_saida.is_none_or(|codigo| codigo == 0))
+                    .filter(|_| !em_andamento.contains(a.workspace.as_str()))
+                    .map(|d| d.desde_ms);
+                if confirmou.is_some() && ja_concluida.is_some_and(|antes| *antes != confirmou) {
+                    noticia = Some(Novidade::WorkspaceConcluido);
+                }
+                concluidas.insert(c.clone(), confirmou.or(ja_concluida.copied().flatten()));
+            }
+            let Some(novidade) = noticia else { continue };
             if vendo == Some((c.0.as_str(), c.1)) {
                 continue;
             }
@@ -322,10 +278,25 @@ impl Vigia {
                 }
             }
             self.contadas.insert(c.clone(), (novidade, agora));
-            avisos.push(Aviso { nome: nomes[&c].clone(), workspace: c.0, aba: c.1, novidade });
+            let nome = if novidade == Novidade::WorkspaceConcluido { a.workspace.clone() } else { a.rotulo() };
+            avisos.push(Aviso { nome, workspace: c.0, aba: c.1, novidade });
         }
+        self.leu = true;
+        self.esperas = esperas;
+        self.concluidas = concluidas;
         avisos
     }
+}
+
+fn turno_de(a: &AbaVista) -> Option<&str> {
+    a.ia.as_ref()
+        .filter(|ia| matches!(ia.programa.as_str(), "claude" | "codex"))
+        .map(|ia| ia.estado.as_str())
+}
+
+fn pendente(a: &AbaVista) -> bool {
+    !a.acabou() && (a.ocupada() || matches!(turno_de(a), Some("trabalhando" | "esperando"))
+        || a.estado_da_aba.as_ref().is_some_and(|d| matches!(d.nivel.as_str(), "trabalhando" | "bloqueado")))
 }
 
 #[cfg(test)]
@@ -343,6 +314,7 @@ mod testes {
             pasta: String::new(),
             comando: String::new(),
             clientes: 0,
+            codigo_de_saida: None,
             estado_da_aba: None,
             ia: None,
         }
@@ -365,103 +337,96 @@ mod testes {
     }
 
     #[test]
-    fn a_primeira_olhada_nao_avisa() {
+    fn fins_comuns_erros_e_progresso_nao_avisam() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        let abas = [com_ia(1, "esperando"), disse(2, "concluido", 5), aba(3, "running")];
-        assert!(v.olha(&abas, t, None).is_empty());
-        // Nothing changed: nothing to tell.
-        assert!(v.olha(&abas, em(t, 60), None).is_empty());
+        let sem_geral = HashMap::new();
+        v.olha(&[com_ia(1, "trabalhando"), aba(2, "running"), aba(3, "idle"), aba(4, "running")],
+            &sem_geral, t, None);
+        let erro = AbaVista { codigo_de_saida: Some(1), ..aba(4, "exited") };
+        assert!(v.olha(
+            &[com_ia(1, "parado"), aba(2, "idle"), disse(3, "concluido", 99), erro],
+            &sem_geral, em(t, 35), None,
+        ).is_empty());
+        assert!(v.olha(&[disse(3, "trabalhando", 100), com_ia(1, "desconhecido")],
+            &sem_geral, em(t, 50), None).is_empty());
+        assert!(v.olha(&[disse(3, "parado", 101), com_ia(1, "trabalhando")],
+            &sem_geral, em(t, 65), None).is_empty());
     }
 
     #[test]
-    fn o_turno_que_acaba_e_a_pergunta_que_aparece() {
+    fn pergunta_do_claude_e_autorizacao_do_codex_avisam() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        assert!(v.olha(&[com_ia(1, "trabalhando")], t, None).is_empty());
-        let avisos = v.olha(&[com_ia(1, "parado")], em(t, 10), None);
-        assert_eq!(novidades(avisos.clone()), [(1, Novidade::TurnoAcabou)]);
-        assert_eq!(avisos[0].nome, "nome 1");
-        assert_eq!(avisos[0].workspace, "w");
-        assert_eq!(novidades(v.olha(&[com_ia(1, "esperando")], em(t, 20), None)), [(1, Novidade::EsperaVoce)]);
-        // A screen that cannot say leaves the question standing: no news when it is read again.
-        assert!(v.olha(&[com_ia(1, "desconhecido")], em(t, 30), None).is_empty());
-        assert!(v.olha(&[com_ia(1, "esperando")], em(t, 40), None).is_empty());
-        // Over without having worked since: no turn ended.
-        assert!(v.olha(&[com_ia(1, "parado")], em(t, 50), None).is_empty());
-        assert!(v.olha(&[com_ia(1, "trabalhando")], em(t, 60), None).is_empty());
-        assert_eq!(novidades(v.olha(&[com_ia(1, "parado")], em(t, 70), None)), [(1, Novidade::TurnoAcabou)]);
+        let sem_geral = HashMap::new();
+        let codex = |estado: &str| AbaVista {
+            ia: Some(Ia { programa: "codex".into(), estado: estado.into() }),
+            ..aba(2, "running")
+        };
+        v.olha(&[com_ia(1, "trabalhando"), codex("trabalhando")], &sem_geral, t, None);
+        let avisos = v.olha(&[com_ia(1, "esperando"), codex("esperando")], &sem_geral, em(t, 15), None);
+        assert_eq!(novidades(avisos), [(1, Novidade::EsperaVoce), (2, Novidade::EsperaVoce)]);
+        assert!(v.olha(&[com_ia(1, "desconhecido"), codex("esperando")], &sem_geral, em(t, 30), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "esperando"), codex("esperando")], &sem_geral, em(t, 45), None).is_empty());
     }
 
     #[test]
-    fn a_mesma_novidade_em_seguida_e_a_tela_lida_no_meio() {
+    fn pendencia_declarada_avisa_uma_vez_sem_revelar_o_texto() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        v.olha(&[com_ia(1, "trabalhando")], t, None);
-        assert_eq!(novidades(v.olha(&[com_ia(1, "parado")], em(t, 10), None)), [(1, Novidade::TurnoAcabou)]);
-        v.olha(&[com_ia(1, "trabalhando")], em(t, 15), None);
-        // Over again within 20 s of the last one: the same news, not told.
-        assert!(v.olha(&[com_ia(1, "parado")], em(t, 25), None).is_empty());
-        v.olha(&[com_ia(1, "trabalhando")], em(t, 30), None);
-        assert_eq!(novidades(v.olha(&[com_ia(1, "parado")], em(t, 31), None)), [(1, Novidade::TurnoAcabou)]);
-        // Another kind of news is told at once.
-        assert_eq!(novidades(v.olha(&[com_ia(1, "esperando")], em(t, 32), None)), [(1, Novidade::EsperaVoce)]);
+        let sem_geral = HashMap::new();
+        v.olha(&[aba(1, "idle")], &sem_geral, t, None);
+        let bloqueada = disse(1, "bloqueado", 50);
+        let avisos = v.olha(&[bloqueada.clone()], &sem_geral, em(t, 10), None);
+        assert_eq!(avisos, [Aviso {
+            workspace: "w".into(), aba: 1, nome: "nome 1".into(), novidade: Novidade::EsperaVoce,
+        }]);
+        assert!(v.olha(&[bloqueada], &sem_geral, em(t, 35), None).is_empty());
+        assert_eq!(novidades(v.olha(&[disse(1, "bloqueado", 150)], &sem_geral, em(t, 50), None)),
+            [(1, Novidade::EsperaVoce)]);
     }
 
     #[test]
-    fn o_que_a_aba_disse() {
+    fn a_geral_so_avisa_quando_as_outras_terminaram() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        v.olha(&[aba(1, "idle")], t, None);
-        assert_eq!(novidades(v.olha(&[disse(1, "concluido", 100)], em(t, 10), None)), [(1, Novidade::Concluido)]);
-        assert!(v.olha(&[disse(1, "concluido", 100)], em(t, 40), None).is_empty());
-        // Done again, said later: news.
-        assert_eq!(novidades(v.olha(&[disse(1, "concluido", 200)], em(t, 50), None)), [(1, Novidade::Concluido)]);
-        assert_eq!(novidades(v.olha(&[disse(1, "bloqueado", 300)], em(t, 60), None)), [(1, Novidade::EsperaVoce)]);
-        assert!(v.olha(&[disse(1, "trabalhando", 400)], em(t, 70), None).is_empty());
-        assert!(v.olha(&[disse(1, "parado", 500)], em(t, 80), None).is_empty());
-        // A tab that appears having said it is blocked: said on purpose, news.
-        let avisos = v.olha(&[disse(1, "parado", 500), disse(2, "bloqueado", 600)], em(t, 90), None);
-        assert_eq!(novidades(avisos), [(2, Novidade::EsperaVoce)]);
+        let gerais = HashMap::from([("w".to_string(), 7)]);
+        v.olha(&[aba(1, "running"), com_ia(7, "trabalhando")], &gerais, t, None);
+        let geral = disse(7, "concluido", 100);
+        assert!(v.olha(&[aba(1, "running"), geral.clone()], &gerais, em(t, 15), None).is_empty());
+        assert_eq!(novidades(v.olha(&[com_ia(1, "esperando"), geral.clone()], &gerais, em(t, 30), None)),
+            [(1, Novidade::EsperaVoce)]);
+        let outro = AbaVista { workspace: "outro".into(), ..aba(7, "running") };
+        assert_eq!(v.olha(&[aba(1, "idle"), geral.clone(), outro], &gerais, em(t, 45), None), [Aviso {
+            workspace: "w".into(), aba: 7, nome: "w".into(), novidade: Novidade::WorkspaceConcluido,
+        }]);
+        assert!(v.olha(&[aba(1, "running"), geral.clone()], &gerais, em(t, 60), None).is_empty());
+        assert!(v.olha(&[aba(1, "idle"), geral], &gerais, em(t, 90), None).is_empty());
     }
 
     #[test]
-    fn o_comando_longo_que_acaba() {
+    fn geral_ociosa_sem_confirmacao_ou_que_saiu_com_erro_nao_avisa() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        v.olha(&[aba(1, "running"), aba(2, "idle"), com_ia(3, "trabalhando")], t, None);
-        v.olha(&[aba(1, "running"), aba(2, "running"), com_ia(3, "trabalhando")], em(t, 10), None);
-        // 1 ran 35 s; 2, 25 s; 3 had an AI in it.
-        let avisos = v.olha(&[aba(1, "idle"), aba(2, "running"), aba(3, "idle")], em(t, 35), None);
-        assert_eq!(novidades(avisos), [(1, Novidade::ComandoAcabou)]);
-        assert!(v.olha(&[aba(1, "idle"), aba(2, "idle"), aba(3, "idle")], em(t, 35), None).is_empty());
-        // A tab that ends is a command that ended.
-        v.olha(&[aba(4, "running")], em(t, 40), None);
-        assert_eq!(novidades(v.olha(&[aba(4, "exited")], em(t, 80), None)), [(4, Novidade::ComandoAcabou)]);
+        let gerais = HashMap::from([("w".to_string(), 7)]);
+        assert!(v.olha(&[com_ia(7, "trabalhando")], &gerais, t, None).is_empty());
+        assert!(v.olha(&[com_ia(7, "parado")], &gerais, em(t, 15), None).is_empty());
+        let saiu = AbaVista { estado: "exited".into(), codigo_de_saida: Some(1), ..disse(7, "concluido", 100) };
+        assert!(v.olha(&[saiu], &gerais, em(t, 30), None).is_empty());
+        let painel = AbaVista { painel_de: Some(1), ..disse(7, "concluido", 101) };
+        assert!(v.olha(&[painel], &gerais, em(t, 45), None).is_empty());
     }
 
     #[test]
-    fn o_que_a_aba_disse_e_a_noticia_do_comando() {
+    fn nao_repete_ao_ligar_os_avisos_nem_avisa_da_aba_na_tela() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        v.olha(&[aba(1, "running")], t, None);
-        let avisos = v.olha(&[disse(1, "concluido", 100)], em(t, 60), None);
-        assert_eq!(novidades(avisos), [(1, Novidade::Concluido)]);
-    }
-
-    #[test]
-    fn a_aba_na_tela_nao_avisa() {
-        let t = Instant::now();
-        let mut v = Vigia::default();
-        v.olha(&[com_ia(1, "trabalhando"), com_ia(2, "trabalhando")], t, None);
-        let avisos = v.olha(&[com_ia(1, "parado"), com_ia(2, "parado")], em(t, 10), Some(("w", 1)));
-        assert_eq!(novidades(avisos), [(2, Novidade::TurnoAcabou)]);
-        // What was not told of the tab on the screen does not hold back the next news of it.
-        v.olha(&[com_ia(1, "trabalhando"), com_ia(2, "parado")], em(t, 12), None);
-        assert_eq!(novidades(v.olha(&[com_ia(1, "parado"), com_ia(2, "parado")], em(t, 14), None)), [(1, Novidade::TurnoAcabou)]);
-        // The same number in another workspace is another tab.
-        v.olha(&[com_ia(1, "trabalhando")], em(t, 40), None);
-        assert_eq!(novidades(v.olha(&[com_ia(1, "parado")], em(t, 60), Some(("outro", 1)))), [(1, Novidade::TurnoAcabou)]);
+        let gerais = HashMap::from([("w".to_string(), 7)]);
+        let fim = disse(7, "concluido", 90);
+        assert!(v.olha(&[com_ia(1, "esperando"), fim.clone()], &gerais, t, None).is_empty());
+        assert!(v.olha(&[com_ia(1, "trabalhando"), fim.clone()], &gerais, em(t, 20), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "esperando"), fim.clone()], &gerais, em(t, 35), Some(("w", 1))).is_empty());
+        assert!(v.olha(&[com_ia(1, "esperando"), fim], &gerais, em(t, 60), None).is_empty());
     }
 
     #[test]
