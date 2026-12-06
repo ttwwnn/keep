@@ -246,8 +246,19 @@ async fn vigia_roda(app: AppHandle) {
     // tried for seconds) holds back only its own news, never the others'.
     let mut olhando = tokio::task::JoinSet::new();
     let mut sob_olhar: HashMap<tokio::task::Id, String> = HashMap::new();
+    let mut sem_resposta = 0;
     loop {
-        let Some(situacao) = vigiando(&app).await else { return };
+        // Android not reached: asked again at the next look (an activity being made again). A minute without it,
+        // the activity is gone, and took the notices with it (AparelhoPlugin.onDestroy).
+        let Some(situacao) = vigiando(&app).await else {
+            sem_resposta += 1;
+            if sem_resposta >= 4 {
+                return;
+            }
+            tokio::time::sleep(PASSO).await;
+            continue;
+        };
+        sem_resposta = 0;
         if !situacao.ligado {
             return;
         }
@@ -285,7 +296,8 @@ async fn vigia_roda(app: AppHandle) {
                 continue;
             }
             // Asked again as each answer comes: turned off, or the app in front on that tab, since the look began.
-            let Some(agora) = vigiando(&app).await else { return };
+            // Android not reached: nothing posted, and the news stays news for the next look.
+            let Some(agora) = vigiando(&app).await else { continue };
             if !agora.ligado {
                 return;
             }

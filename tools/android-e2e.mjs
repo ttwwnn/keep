@@ -545,7 +545,7 @@ function nos() {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, desfaz(v)]));
     const [x1, y1, x2, y2] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
-    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true", marcado: a.checked === "true" };
+    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true" };
   });
 }
 
@@ -708,12 +708,11 @@ async function pelaAcessibilidade() {
     await esperaTela("a aba aberta pela notificação", (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)), 30);
   });
   await tiradoDosRecentes();
-  const ligada = await esperaTela("a chave dos avisos no app aberto de novo", chave, 30);
-  if (!ligada.marcado) throw new Error("aberto de novo, a chave dos avisos está desligada");
-  passo("aberto de novo, os avisos voltam sozinhos: a chave ligada e o serviço de pé");
-  tocaEm(ligada);
+  // The switch's state does not reach uiautomator (the WebView gives it as a state description, not as checked): what
+  // the switch does says it. Tapped, it turns them off, so it was on.
+  tocaEm(await esperaTela("a chave dos avisos no app aberto de novo", chave, 30));
   await esperaServico("desligados os avisos", false);
-  passo("desligados, o serviço para");
+  passo("aberto de novo, os avisos voltaram sozinhos, com a chave ligada: tocada, ela os desliga, e o serviço para");
 
   console.log("==> o APK assinado");
   const pid = adb("shell", "pidof", PACOTE).trim();

@@ -55,8 +55,9 @@ function App() {
     return () => window.removeEventListener("popstate", aoVoltar);
   }, []);
 
-  // A tapped notification opens its tab, over whatever is on the screen; back returns to it. The one that started
-  // the app is asked for once; one tapped with the app running comes as an event (AparelhoPlugin.kt).
+  // A tapped notification opens its tab, over whatever is on the screen; back returns to it. Asked for when the page
+  // is up (the one that started the app, or one tapped while it loaded), and again at each tap told by an event
+  // (AparelhoPlugin.kt).
   const topo = useRef(tela);
   topo.current = tela;
   useEffect(() => {
@@ -68,8 +69,8 @@ function App() {
       if (t.qual === "aba" && t.computador.id === computador.id && t.workspace === a.workspace && t.aba.id === a.aba) return;
       vai({ qual: "aba", computador, workspace: a.workspace, aba: abaDoAviso(a.aba, a.nome) });
     };
-    void api.abertura().then(abre, () => {});
-    const aoAbrir = (e: Event) => void abre((e as CustomEvent<Abertura>).detail);
+    const aoAbrir = () => void api.abertura().then(abre, () => {});
+    aoAbrir();
     window.addEventListener("keep-abre", aoAbrir);
     return () => window.removeEventListener("keep-abre", aoAbrir);
   }, []);

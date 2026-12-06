@@ -5,6 +5,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -15,6 +16,15 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // Back on the first screen sends the app behind, as Android 12 and later do by themselves: on older ones it would
+    // end the activity, and the notices with it (AparelhoPlugin.onDestroy). Registered before the page's own back
+    // (Tauri's AppPlugin, with the WebView's history, added when the page loads), it runs only when that one has
+    // nothing to go back to.
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        moveTaskToBack(true)
+      }
+    })
     segueOTema()
     // The page never under the bars nor under the keyboard, on every Android: the terminal shrinks to what shows,
     // its last line just above the keyboard.

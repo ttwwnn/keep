@@ -18,6 +18,7 @@ import android.util.Base64
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -390,16 +391,13 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** A notification tapped with the app running: the page is told at once (`keep-abre`), or asks for it later. */
     override fun onNewIntent(intent: Intent) {
-        val aba = abaDe(intent) ?: return
-        val pagina = pagina
-        if (pagina == null) {
-            pendente = aba
-            return
-        }
-        pagina.post { pagina.evaluateJavascript("window.dispatchEvent(new CustomEvent('keep-abre', {detail: $aba}))", null) }
+        // Kept until the page asks for it (abertura): told now, a page still loading has no one listening yet, and
+        // asks once it is up.
+        pendente = abaDe(intent) ?: return
+        pagina?.let { p -> p.post { p.evaluateJavascript("window.dispatchEvent(new Event('keep-abre'))", null) } }
     }
 
-    /** The tab of the notification that started the app, or of one tapped before the page was there; once. */
+    /** The tab of the notification that started the app, or of the last one tapped since; once. */
     @Command
     fun abertura(invoke: Invoke) {
         activity.runOnUiThread {
@@ -410,7 +408,18 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** The app taken out of the recents: the notifications end with it, until it is opened again. */
+    /**
+     * The activity gone (the app taken out of the recents, or ended by Android) takes the notices with it, until the
+     * app opens again: without one, the app can neither ask Android anything nor post (wry runs every call on an
+     * activity), and the service would hold the CPU for nothing. Not when it is only made again for a change of
+     * configuration; back on the first screen leaves it (MainActivity).
+     */
+    override fun onDestroy(activity: AppCompatActivity) {
+        if (activity.isChangingConfigurations) return
+        VigiaServico.ligado = false
+        activity.stopService(Intent(activity, VigiaServico::class.java))
+    }
+
     override fun load(webView: WebView) {
         super.load(webView)
         pagina = webView
