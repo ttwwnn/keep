@@ -3,11 +3,11 @@
 
 import { render, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Frame, SidebarFrame, SidebarIcon } from "@keep/ui/app";
+import { Frame, SidebarDisclosure, SidebarFrame, SidebarIcon } from "@keep/ui/app";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
-import { abaDoAviso, detalhe, ponto } from "./estado";
+import { abaDoAviso, abasDoWorkspace, detalhe, estadoDaGeral, ponto } from "./estado";
 import { TelaDaAba } from "./terminal";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { fechaSobreposta, temSobreposta, voltaPilha } from "./voltar";
@@ -493,15 +493,33 @@ function DoComputador({
       {workspaces?.map((w) => {
         const fechado = recolhidos.has(w.nome);
         const id = `abas-${encodeURIComponent(w.nome)}`;
+        const { geral, outras } = abasDoWorkspace(w.abas, w.geral);
+        const atual = ativa?.workspace === w.nome && (fechado || ativa.aba.id === geral?.id);
+        const estado = geral && estadoDaGeral(geral, outras);
+        const seta = (
+          <SidebarDisclosure class={geral ? "dobra-workspace" : "dobra-workspace sem-geral"}
+            expanded={!fechado} controls={id} current={!geral && atual}
+            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${w.nome}` : w.nome}
+            onToggle={() => dobra(w.nome)}>
+            {!geral && <span class="nome">{w.nome}</span>}
+          </SidebarDisclosure>
+        );
         return (
           <section key={w.nome} class="workspace">
-            <h2>
-              <button class="dobra-workspace" aria-expanded={!fechado} aria-controls={id}
-                aria-current={fechado && ativa?.workspace === w.nome ? "true" : undefined}
-                onClick={() => dobra(w.nome)}>{w.nome}</button>
-            </h2>
+            {geral ? (
+              <div class="cabecalho-workspace">
+                <h2>
+                  <button class="geral-workspace" aria-current={atual ? "true" : undefined} disabled={geral.acabou}
+                    onClick={() => abre(w.nome, { ...geral, titulo: w.nome })}>
+                    <span class="nome">{w.nome}</span>
+                    {estado && <span class="estado-geral" data-estado={estado}>{estado}</span>}
+                  </button>
+                </h2>
+                {outras.length > 0 && seta}
+              </div>
+            ) : <h2>{seta}</h2>}
             <ul class="lista" id={id} hidden={fechado}>
-              {w.abas.map((a) => (
+              {outras.map((a) => (
                 <li key={a.id} class={a.painel_de !== null ? "painel" : ""}>
                   <button class="linha" aria-current={ativa?.workspace === w.nome && ativa.aba.id === a.id ? "true" : undefined}
                     disabled={a.acabou} onClick={() => abre(w.nome, a)}>

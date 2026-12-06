@@ -76,6 +76,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const mostrando = useRef(visivel);
   mostrando.current = visivel;
   const mudouVisibilidade = useRef<(() => void) | null>(null);
+  const [tipografia, setTipografia] = useState<{ fontFamily: string; lineHeight: number } | null>(null);
   const [aviso, setAviso] = useState<Aviso>({ texto: `Abrindo a aba em ${nomeDoComputador}…`, fim: false });
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
@@ -93,9 +94,22 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   } | null>(null);
 
   useEffect(() => {
+    const css = getComputedStyle(caixa.current!);
+    const fontFamily = css.fontFamily;
+    const lineHeight = Number(css.getPropertyValue("--entrelinha-terminal"));
+    let vivo = true;
+    // Measure the actual font from the APK, not the fallback before the face is ready.
+    void Promise.allSettled([400, 700].map((peso) => document.fonts.load(`${peso} 13px ${fontFamily}`))).then(() => {
+      if (vivo) setTipografia({ fontFamily, lineHeight });
+    });
+    return () => { vivo = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!tipografia) return;
     const claro = matchMedia("(prefers-color-scheme: light)");
     const term = new Terminal({
-      fontFamily: "monospace",
+      ...tipografia,
       fontSize: Number(localStorage.getItem(FONTE)) || 13,
       cursorBlink: true,
       scrollback: 10000,
@@ -341,7 +355,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       term.dispose();
       if (protegida) void protege(false).catch(() => {});
     };
-  }, [computador, workspace, aba]);
+  }, [computador, workspace, aba, tipografia]);
   useEffect(() => mudouVisibilidade.current?.(), [visivel]);
 
   // The text to copy opens at its end, where the screen was.

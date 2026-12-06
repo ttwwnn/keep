@@ -1,7 +1,17 @@
 /* The phone's theme: dark, the terminal's own ground around everything, ink in three strengths (DESIGN.md); light,
    Keep Claro's white ground with black ink at the strengths the other apps use (apps/windows/src/theme.ts). */
 
+@font-face {
+  font-family: "Cascadia Mono";
+  src: url("/fontes/CascadiaMono.woff2") format("woff2");
+  font-weight: 200 700;
+  font-display: swap;
+}
+
 :root {
+  --fonte-texto: "Cascadia Mono", monospace;
+  --entrelinha-texto: 1.45;
+  --entrelinha-terminal: 1.38;
   --fundo: #282c34;
   --tinta: rgb(255 255 255 / 0.96);
   --tinta-calma: rgb(255 255 255 / 0.55);
@@ -47,7 +57,7 @@ body,
   height: 100%;
   background: var(--fundo);
   color: var(--tinta);
-  font: 16px/1.4 system-ui, sans-serif;
+  font: 16px/var(--entrelinha-texto) var(--fonte-texto);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -123,7 +133,7 @@ main {
   padding: 0;
 }
 
-.app.android .linha[aria-current] {
+.app.android :is(.linha, .geral-workspace, .dobra-workspace)[aria-current] {
   background: var(--vidro);
 }
 
@@ -236,43 +246,79 @@ button.perigo {
 }
 
 .workspace h2 {
-  margin: 8px 0 0;
-  font-size: 13px;
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--tinta-calma);
 }
 
-.dobra-workspace {
-  width: 100%;
+.workspace {
+  margin-top: 8px;
+}
+
+.cabecalho-workspace {
+  display: flex;
+  align-items: center;
+}
+
+.cabecalho-workspace h2 {
+  flex: 1;
+}
+
+.dobra-workspace,
+.geral-workspace {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  padding: 4px;
+  padding: 0 8px;
   background: none;
   color: inherit;
   text-align: left;
-  text-transform: inherit;
 }
 
-.dobra-workspace::before {
-  content: "";
+.dobra-workspace {
+  min-width: 44px;
+  justify-content: center;
+  color: var(--tinta-calma);
+}
+
+.geral-workspace,
+.dobra-workspace.sem-geral {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.dobra-workspace svg,
+.estado-geral {
   flex: none;
-  width: 6px;
-  height: 6px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: rotate(-45deg);
 }
 
-.dobra-workspace[aria-expanded="true"]::before {
-  transform: rotate(45deg);
+.dobra-workspace[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 
-.dobra-workspace[aria-current] {
-  color: var(--tinta);
+:is(.geral-workspace, .dobra-workspace) .nome {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.estado-geral {
+  font-size: 11px;
+}
+
+.estado-geral[data-estado="trabalhando"] {
+  color: var(--ocupado);
+}
+
+.estado-geral[data-estado="espera você"] {
+  color: var(--esperando);
+}
+
+.estado-geral[data-estado="terminou"] {
+  color: var(--anexado);
 }
 
 .workspace .lista[hidden] {
@@ -327,7 +373,7 @@ p.detalhe {
 }
 
 code {
-  font-family: monospace;
+  font-family: inherit;
   background: var(--vidro);
   padding: 1px 4px;
   border-radius: 4px;
@@ -336,7 +382,7 @@ code {
 .impressao {
   margin: 0;
   padding: 12px;
-  font: 18px/1.5 monospace;
+  font: 18px/var(--entrelinha-texto) var(--fonte-texto);
   background: var(--vidro);
   border-radius: 10px;
   white-space: pre-wrap;
@@ -344,7 +390,6 @@ code {
 }
 
 .impressao-pequena {
-  font-family: monospace;
   word-break: break-all;
 }
 
@@ -357,7 +402,7 @@ code {
 }
 
 textarea {
-  font: 14px/1.4 monospace;
+  font: 14px/var(--entrelinha-texto) var(--fonte-texto);
   color: var(--tinta);
   background: var(--vidro);
   border: none;
@@ -508,7 +553,7 @@ textarea {
 .compor textarea {
   flex: 1;
   min-height: 0;
-  font: 16px/1.45 system-ui, sans-serif;
+  font-size: 16px;
   white-space: pre-wrap;
 }
 

@@ -182,11 +182,12 @@ struct AbaJs {
 #[derive(Serialize)]
 struct WorkspaceJs {
     nome: String,
+    geral: Option<u32>,
     abas: Vec<AbaJs>,
 }
 
 /// The tabs, in the daemon's order, under their workspaces.
-fn workspaces_js(abas: Vec<AbaVista>) -> Vec<WorkspaceJs> {
+fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>) -> Vec<WorkspaceJs> {
     let mut workspaces: Vec<WorkspaceJs> = Vec::new();
     for a in abas {
         let dito = a.estado_da_aba.as_ref();
@@ -205,7 +206,11 @@ fn workspaces_js(abas: Vec<AbaVista>) -> Vec<WorkspaceJs> {
         };
         match workspaces.iter_mut().find(|w| w.nome == a.workspace) {
             Some(w) => w.abas.push(js),
-            None => workspaces.push(WorkspaceJs { nome: a.workspace, abas: vec![js] }),
+            None => workspaces.push(WorkspaceJs {
+                geral: gerais.get(&a.workspace).copied(),
+                nome: a.workspace,
+                abas: vec![js],
+            }),
         }
     }
     workspaces
@@ -214,7 +219,8 @@ fn workspaces_js(abas: Vec<AbaVista>) -> Vec<WorkspaceJs> {
 #[tauri::command]
 async fn abas(id: String, estado: State<'_, Estado>) -> Result<Vec<WorkspaceJs>, String> {
     let conexao = estado.conexao(&id)?;
-    Ok(workspaces_js(conexao.abas().await.map_err(|e| e.to_string())?))
+    let (abas, gerais) = tokio::join!(conexao.abas(), conexao.gerais());
+    Ok(workspaces_js(abas.map_err(|e| e.to_string())?, &gerais))
 }
 
 /// How often the computers are asked what their tabs are doing, while the notifications are on.
