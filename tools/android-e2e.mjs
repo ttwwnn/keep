@@ -205,11 +205,9 @@ async function tiradoDosRecentes() {
   await esperaServico("o app aberto de novo", true, 30);
 }
 
-/** The font size made larger in Android's settings and back, with the app in front on a computer's list: the activity
- *  is not made again (every change of configuration is in the manifest's configChanges), and the list stays on the
- *  screen, in the same process. Made again, the activity would take the process with it (MainActivity.onDestroy), and
- *  the app would start over on its first screen; before 3c, the page would stay without Rust, or the process fall. */
-async function aFonteMuda(aListaNaTela) {
+/** Changing Android's font size and restoring it must leave the same screen and process in place. Before 3c the
+ *  activity was recreated, dropping the screen and sometimes leaving the WebView disconnected from Rust. */
+async function aFonteMuda(aTelaContinua) {
   const processo = pidDoApp();
   if (!processo) throw new Error("antes de mudar a fonte, o app não tem processo de pé");
   adb("logcat", "-b", "events", "-c");
@@ -227,8 +225,8 @@ async function aFonteMuda(aListaNaTela) {
     .filter((l) => l.includes(PACOTE) && /relaunch|on_destroy_called|on_create_called/.test(l));
   if (refeita.length) throw new Error(`mudada a fonte, a atividade foi refeita: ${refeita.slice(0, 3).join(" | ")}`);
   if (pidDoApp() !== processo) throw new Error(`mudada a fonte, o processo do app mudou (${processo} → ${pidDoApp() || "nenhum"})`);
-  await aListaNaTela();
-  passo("a fonte do Android maior e de volta, com o app na frente: a atividade não é refeita, e a lista fica na tela, no mesmo processo");
+  await aTelaContinua();
+  passo("a fonte do Android maior e de volta: a tela e o processo do app continuam os mesmos");
 }
 
 /** The QR reader opens over the app, with the camera allowed, and closed with back hands the code screen back. */
@@ -780,6 +778,7 @@ async function pelaAcessibilidade() {
   await esperaProtecao("a tela do código", true);
   passo("a tela do código não sai em captura");
   await abreEFechaOLeitor(tocaNo);
+  await aFonteMuda(() => esperaTela("a tela de pareamento depois da fonte", botaoNa("Escanear o QR")));
   tocaEm(await esperaTela("o campo do código", (ns) => ns.find((n) => n.classe === "android.widget.EditText")));
   // The code has only letters, digits, `-._~/:@?&=,` and `%` with two hex digits: no `%s`, which `input text`
   // types as a space. Typed in pieces, and Continuar only once the field holds all of it: a slow emulator's WebView
