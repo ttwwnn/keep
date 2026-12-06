@@ -656,6 +656,7 @@ enum Intent {
     /// The e-mail accounts the AI sends by, who each may write to and how much — the envelope beside the "Senha" key.
     /// A sheet on this window.
     case askEmail
+    case askPairing
 }
 
 /// The flat "go to" list.

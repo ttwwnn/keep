@@ -57,6 +57,7 @@ import { workspaceState, workspaceTooltip } from "../tooltips";
 import { zoomPercent } from "../zoom";
 import { Battery } from "./Battery";
 import { EmailKey } from "./Email";
+import { PairingKey } from "./PairingKey";
 import { PasswordKey } from "./Passwords";
 import { AccountChevron } from "./AccountMenu";
 import { ConfineButton, confineContextItems } from "./ConfineButton";
@@ -590,6 +591,7 @@ export function Sidebar() {
             <Battery />
             <PasswordKey />
             <EmailKey />
+            <PairingKey />
             <ZoomControl />
             <button class="round-button" title="Esconder a barra lateral" aria-label="Esconder a barra lateral" onClick={toggleSidebar}>
               <icon.Sidebar />

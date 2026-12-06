@@ -242,11 +242,10 @@ instalar apps vindos do navegador ou do gerenciador de arquivos. Android 7 ou ma
 
 **Parear um computador:**
 
-1. No computador, deixe o SSH ligado (no Mac: Ajustes do Sistema > Geral > Compartilhamento > Login Remoto) e rode
-   `keep host parear` numa aba do Keep (fora dele, no Mac: `/Applications/Keep.app/Contents/Resources/keep host
-   parear`).
+1. No computador, deixe o SSH ligado (no Mac: Ajustes do Sistema > Geral > Compartilhamento > Login Remoto) e
+   clique no ícone de QR ao lado do envelope no Keep do Mac. No Linux, rode `keep host parear` fora de uma aba do Keep.
 2. No app, toque em **Parear um computador** e escaneie o QR, ou cole o código escrito embaixo dele.
-3. Confira se a impressão digital que o app mostra é a mesma que o terminal mostra em "Este computador" e toque em
+3. Confira se a impressão digital que o app mostra é a mesma que a folha ou o terminal mostra em "Este computador" e toque em
    **É a mesma: parear**.
 
 O código vale uma vez, por 10 minutos. Com o Tailscale ligado nos dois, o celular alcança o computador de qualquer

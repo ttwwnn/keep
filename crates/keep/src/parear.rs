@@ -74,6 +74,7 @@ pub fn parear(args: &[String]) -> i32 {
     let mut enderecos_dados: Vec<String> = Vec::new();
     let mut nome: Option<String> = None;
     let mut sem_qr = false;
+    let mut pela_janela = false;
     let mut encaminhar = false;
     let mut chaves: Option<PathBuf> = None;
     let mut chave_do_host: Option<PathBuf> = None;
@@ -91,6 +92,11 @@ pub fn parear(args: &[String]) -> i32 {
             // For tests: another authorized_keys and another host key than the sshd's of this computer.
             ("--chaves", Some(v)) => chaves = Some(PathBuf::from(v)),
             ("--chave-do-host", Some(v)) => chave_do_host = Some(PathBuf::from(v)),
+            ("--pela-janela", _) => {
+                pela_janela = true;
+                i += 1;
+                continue;
+            }
             ("--sem-qr", _) => {
                 sem_qr = true;
                 i += 1;
@@ -105,10 +111,14 @@ pub fn parear(args: &[String]) -> i32 {
         }
         i += 2;
     }
-    match faz_parear(porta, enderecos_dados, nome, sem_qr, encaminhar, chaves, chave_do_host) {
+    match faz_parear(porta, enderecos_dados, nome, sem_qr, pela_janela, encaminhar, chaves, chave_do_host) {
         Ok(()) => 0,
         Err(e) => {
-            eprintln!("keep: {e}");
+            if pela_janela {
+                let _ = writeln!(io::stdout().lock(), "{}", serde_json::json!({ "erro": e }));
+            } else {
+                eprintln!("keep: {e}");
+            }
             1
         }
     }
@@ -124,6 +134,7 @@ fn faz_parear(
     enderecos_dados: Vec<String>,
     nome: Option<String>,
     sem_qr: bool,
+    pela_janela: bool,
     encaminhar: bool,
     chaves: Option<PathBuf>,
     chave_do_host: Option<PathBuf>,
@@ -163,6 +174,7 @@ fn faz_parear(
         .ok_or("sem USER, ou um USER que um login não aceita")?;
     let nome = nome.unwrap_or_else(nome_do_computador);
 
+    ouve_cancelamento();
     let nonce = nonce()?;
     let pasta = pasta_de_parear(&home, &nonce)?;
     let feito = (|| -> Result<(), String> {
@@ -174,6 +186,9 @@ fn faz_parear(
         std::fs::write(pasta.join("nonce"), &nonce).map_err(|e| format!("não consegui gravar em {} ({e})", pasta.display()))?;
         let vence = agora() + PRAZO.as_secs();
         let linha = linha_temporaria(&chave_temporaria, &keep, &nonce, &pasta, &chaves, vence, encaminhar)?;
+        if cancelado(pela_janela) {
+            return Err("pareamento cancelado; o código não vale mais".into());
+        }
         edita_chaves(&chaves, None, Some(&linha)).map_err(|e| format!("não consegui gravar {} ({e})", chaves.display()))?;
         let codigo = Codigo {
             nome,
@@ -187,20 +202,36 @@ fn faz_parear(
             vence,
         };
         let texto = escreve_codigo(&codigo);
-        if !sem_qr {
-            println!("{}", qr(&texto)?);
-            println!("Escaneie com o app do Keep no celular (ou cole o código abaixo nele).");
+        if pela_janela {
+            // Only the parent app reads this pipe. No terminal escape codes, arguments or events carry the code.
+            let mut saida = io::stdout().lock();
+            writeln!(saida, "{}", serde_json::json!({
+                "codigo": texto,
+                "impressao": impressao_digital(&chave_do_host),
+                "vence": vence,
+            }))
+            .and_then(|()| saida.flush())
+            .map_err(|_| "a janela do pareamento fechou")?;
+        } else {
+            if !sem_qr {
+                println!("{}", qr(&texto)?);
+                println!("Escaneie com o app do Keep no celular (ou cole o código abaixo nele).");
+            }
+            println!("{texto}");
+            println!("Este computador: {}", impressao_digital(&chave_do_host));
+            println!("O celular mostra essa mesma impressão digital antes de guardar o computador. Ctrl+C cancela; vale por 10 minutos.");
+            // The code has no quote of its own (`'` is percent-encoded): between single quotes, the shell takes it whole.
+            println!("Noutro computador: keep host adicionar '{texto}'");
+            if encaminhar {
+                println!("A chave que entrar poderá encaminhar portas (keep encaminhar, keep abrir).");
+            }
+            let _ = io::stdout().flush();
         }
-        println!("{texto}");
-        println!("Este computador: {}", impressao_digital(&chave_do_host));
-        println!("O celular mostra essa mesma impressão digital antes de guardar o computador. Ctrl+C cancela; vale por 10 minutos.");
-        // The code has no quote of its own (`'` is percent-encoded): between single quotes, the shell takes it whole.
-        println!("Noutro computador: keep host adicionar '{texto}'");
-        if encaminhar {
-            println!("A chave que entrar poderá encaminhar portas (keep encaminhar, keep abrir).");
+        let aceito = espera_aceite(&pasta, vence, pela_janela)?;
+        if !pela_janela {
+            println!("Pareado: {}", aceito.trim());
         }
-        let _ = io::stdout().flush();
-        espera_aceite(&pasta, vence)
+        Ok(())
     })();
     // Whatever happened, the one-use line goes: accepted (gone already), expired, cancelled or failed.
     let _ = edita_chaves(&chaves, Some(&format!("{MARCA_TEMPORARIA}{nonce}")), None);
@@ -208,9 +239,9 @@ fn faz_parear(
     feito
 }
 
-/// Wait for `aceitar-aparelho` to say so, for the time to run out, or for Ctrl+C.
-fn espera_aceite(pasta: &Path, vence: u64) -> Result<(), String> {
-    static PARAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PARAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn ouve_cancelamento() {
     extern "C" fn para(_: libc::c_int) {
         PARAR.store(true, std::sync::atomic::Ordering::SeqCst);
     }
@@ -220,12 +251,28 @@ fn espera_aceite(pasta: &Path, vence: u64) -> Result<(), String> {
             libc::signal(sinal, para as *const () as libc::sighandler_t);
         }
     }
+}
+
+fn cancelado(pela_janela: bool) -> bool {
+    if PARAR.load(std::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    if !pela_janela {
+        return false;
+    }
+    // The app leaves stdin open without ever writing. Closing the sheet (or losing the app) closes that pipe.
+    let mut entrada = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+    // SAFETY: entrada is the one pollfd of this call, with no wait.
+    (unsafe { libc::poll(&mut entrada, 1, 0) }) > 0
+}
+
+/// Wait for acceptance, expiry, or cancellation by the window or Ctrl+C.
+fn espera_aceite(pasta: &Path, vence: u64, pela_janela: bool) -> Result<String, String> {
     loop {
         if let Ok(aceito) = std::fs::read_to_string(pasta.join("aceito")) {
-            println!("Pareado: {}", aceito.trim());
-            return Ok(());
+            return Ok(aceito);
         }
-        if PARAR.load(std::sync::atomic::Ordering::SeqCst) {
+        if cancelado(pela_janela) {
             return Err("pareamento cancelado; o código não vale mais".into());
         }
         if agora() >= vence {
@@ -327,7 +374,9 @@ fn edita_chaves(arquivo: &Path, remover: Option<&str>, acrescentar: Option<&str>
     }
     let trava = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(pasta.join(".keep-parear.trava"))?;
     // SAFETY: the descriptor is the file's own, open for the whole call.
-    unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&trava), libc::LOCK_EX) };
+    if unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&trava), libc::LOCK_EX) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
     let atual = match std::fs::symlink_metadata(arquivo) {
         Ok(m) if m.file_type().is_symlink() => {
             return Err(io::Error::other("é um link; acrescente a chave à mão"));
@@ -338,7 +387,12 @@ fn edita_chaves(arquivo: &Path, remover: Option<&str>, acrescentar: Option<&str>
     };
     let mut linhas: Vec<&str> = atual.lines().collect();
     if let Some(marca) = remover {
-        linhas.retain(|l| !l.trim_end().ends_with(&format!(" {marca}")));
+        let antes = linhas.len();
+        let sufixo = format!(" {marca}");
+        linhas.retain(|l| !l.trim_end().ends_with(&sufixo));
+        if acrescentar.is_some() && linhas.len() == antes {
+            return Err(io::Error::other("este código já foi usado ou cancelado"));
+        }
     }
     if let Some(nova) = acrescentar {
         linhas.push(nova);
@@ -651,6 +705,10 @@ mod tests {
         let aparelho = linha_de_chave(&blob, "keep-aparelho:Pixel-9-de-Ana").unwrap();
         assert_eq!(std::fs::read_to_string(&chaves).unwrap(), format!("ssh-rsa BBBB minha\nrestrict {aparelho}\n"));
         assert!(std::fs::read_to_string(pasta.join("aceito")).unwrap().starts_with("keep-aparelho:Pixel-9-de-Ana ("));
+
+        // A second acceptance cannot put in a key after the one-use line has gone.
+        assert!(aceita(nonce, &pasta, &chaves, false, &mut enviada.as_bytes()).is_err());
+        assert_eq!(std::fs::read_to_string(&chaves).unwrap(), format!("ssh-rsa BBBB minha\nrestrict {aparelho}\n"));
 
         // A computer paired with --encaminhar: its key may forward ports too, and nothing more.
         let outro = "fedcba9876543210fedcba9876543210";

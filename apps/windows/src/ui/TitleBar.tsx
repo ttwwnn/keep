@@ -36,6 +36,7 @@ import { Glyph } from "./Glyph";
 import * as icon from "./icons";
 import { PaneMark } from "./paneIcons";
 import { EmailKey } from "./Email";
+import { PairingKey } from "./PairingKey";
 import { PasswordKey } from "./Passwords";
 import { startStripDrag, stripMove } from "./tabDrag";
 import { tabLook, useBreath } from "./tabLook";
@@ -188,6 +189,7 @@ export function TitleBar() {
       {/* The key and the envelope, in the sidebar's top row while the sidebar is in sight. */}
       {sidebarHidden && <PasswordKey />}
       {sidebarHidden && <EmailKey />}
+      {sidebarHidden && <PairingKey />}
       <nav
         class={`strip ${stripMove.value ? "reordering" : ""}`}
         data-tauri-drag-region

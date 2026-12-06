@@ -42,7 +42,7 @@ Kotlin (b):
   para o app inteiro (`allowBackup=false` e regras de extração sem nada).
 - **A chave do computador é conferida em toda conexão.** O código de parear traz a chave pública inteira do host; o
   app só segue se o sshd mostrar exatamente ela. No pareamento, o app mostra a impressão digital (SHA256) para a
-  pessoa conferir com a que o `keep host parear` escreveu no terminal, e só guarda o host depois do toque dela. Uma
+  pessoa conferir com a da folha **Parear o celular** no Mac ou a do `keep host parear` no terminal, e só guarda o host depois do toque dela. Uma
   chave diferente numa conexão é recusada com o aviso; não há "aceitar assim mesmo".
 - **O pareamento abre uma porta de uma vez só.** Ver abaixo: uma chave temporária, restrita a um comando, que vence
   em 10 minutos e some no primeiro uso.
@@ -61,20 +61,21 @@ Kotlin (b):
 
 ## Parear (`keep host parear`)
 
-Rodado no computador que o celular vai alcançar:
+No computador que o celular vai alcançar, o botão **Parear o celular** no Mac usa o mesmo núcleo de
+`keep host parear`. O comando também pode ser rodado num terminal fora de uma aba do Keep.
 
 - Confere que o sshd responde na porta (no Mac, o Login Remoto, em Ajustes do Sistema > Geral > Compartilhamento) e
   lê a chave do host (`/etc/ssh/ssh_host_ed25519_key.pub`; ECDSA, quando não há ed25519).
 - Gera uma chave ed25519 temporária (`ssh-keygen`) e a põe na `authorized_keys` com
   `restrict,command="<keep> host aceitar-aparelho …",expiry-time="…"`: quem entra com ela só roda aquele comando, e
   só por 10 minutos.
-- Mostra um QR no terminal com o texto `keep-parear:1?…` (`keep_proto::pareamento`): o nome do computador, o usuário,
+- Mostra um QR na folha do Mac ou no terminal com o texto `keep-parear:1?…` (`keep_proto::pareamento`): o nome do computador, o usuário,
   a porta, os endereços (Tailscale primeiro, depois os da rede local), a chave do host, o caminho do `keep` de lá e a
   semente da chave temporária. Campos desconhecidos são ignorados, para o formato crescer.
 - O app lê o QR (ou o texto colado), confere a chave do host, entra com a chave temporária e manda a chave pública
   dele na entrada padrão. O `aceitar-aparelho` confere a linha (uma só, um tipo conhecido, o blob do mesmo tipo, sem
   opções), troca a linha temporária pela do aparelho e avisa o `parear`, que diz a impressão digital do aparelho e
-  sai. Ctrl+C ou os 10 minutos tiram a linha temporária.
+  sai. Fechar a folha, Ctrl+C ou os 10 minutos tiram a linha temporária.
 
 ## Como funciona
 
