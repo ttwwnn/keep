@@ -2119,6 +2119,7 @@ dependencies = [
  "keep-proto",
  "ring",
  "russh",
+ "serde",
  "serde_json",
  "tokio",
 ]

@@ -262,6 +262,13 @@ cada tecla chega como foi digitada.
 cola na aba e aperta Enter. **Anexar arquivo**, na caixa, manda uma foto ou um arquivo do celular ao computador, como o
 `keep cp` manda (para `~/.cache/keep/anexos`), e põe o caminho de lá no texto.
 
+A lista de um computador mostra, e atualiza sozinha, o que cada aba faz: laranja quando espera você (uma pergunta do
+Claude ou do Codex, ou `keep estado --nivel bloqueado`), âmbar trabalhando, e embaixo do nome o que ela disse ou o pé
+do turno. **Avisos das abas**, na tela inicial, liga as notificações com o app fora da tela: "Espera você.",
+"Terminou o turno.", "O comando terminou." (depois de 30 s ou mais) e "Concluído.", com o nome da aba e nunca o que
+ela escreve; tocar abre a aba. Ligados, um aviso fixo mostra que o Keep acompanha as abas, e o celular gasta mais
+bateria; tirar o app dos recentes os desliga até ele abrir de novo.
+
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
 Para um script, ou uma IA em outra aba, ver e dirigir as abas sem abri-las, no estilo do

@@ -1,11 +1,14 @@
 package br.ttwwnn.keep
 
+import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.OpenableColumns
@@ -15,9 +18,18 @@ import android.util.Base64
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -52,17 +64,37 @@ class TextoArgs {
     lateinit var texto: String
 }
 
+@InvokeArg
+class LigaArgs {
+    var liga: Boolean = false
+}
+
+@InvokeArg
+class AvisoArgs {
+    lateinit var computador: String
+    lateinit var nomeDoComputador: String
+    lateinit var workspace: String
+    var aba: Int = 0
+    lateinit var titulo: String
+    lateinit var texto: String
+}
+
 /**
  * The device's side of the app (src-tauri/src/aparelho.rs): its SSH key in the Android Keystore, the camera reading
- * a pairing QR, the screen kept out of captures, the clipboard, and the file picker. Nothing here writes a log: no
- * key, no signature, no code, nothing copied, no file's name.
+ * a pairing QR, the screen kept out of captures, the clipboard, the file picker, and the notifications of the tabs
+ * with the service that keeps the app alive for them (VigiaServico.kt). Nothing here writes a log: no key, no
+ * signature, no code, nothing copied, no file's name, no tab's.
  */
 /** The largest file sent to a computer, as the core says (nucleo/src/envio.rs, `LIMITE`). */
 private const val LIMITE = 100L shl 20
 
-@TauriPlugin
+@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "avisos")])
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     private val apelido = "keep-aparelho"
+    private var pagina: WebView? = null
+
+    /** A tab a tapped notification opens, kept until the page asks for it (`abertura`). */
+    private var pendente: JSObject? = null
 
     private fun keystore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
@@ -250,8 +282,141 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         return total
     }
 
+    // ------------------------------------------------------------------------------------------- notifications
+
+    /** Android's permission to notify, asked when the person turns the notifications on: Android 13 and later ask
+     *  the person; before, it comes with the install, and the person can still turn the app's notifications off. */
+    @Command
+    fun pedeAvisos(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT < 33 || getPermissionState("avisos") == PermissionState.GRANTED) {
+            val permitido = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+            invoke.resolve(JSObject().put("permitido", permitido))
+        } else {
+            requestPermissionForAlias("avisos", invoke, "avisosRespondidos")
+        }
+    }
+
+    @PermissionCallback
+    fun avisosRespondidos(invoke: Invoke) {
+        invoke.resolve(JSObject().put("permitido", getPermissionState("avisos") == PermissionState.GRANTED))
+    }
+
+    /** The foreground service that keeps the app alive for the notifications (VigiaServico.kt), on or off. */
+    @Command
+    fun servico(invoke: Invoke) {
+        val args = invoke.parseArgs(LigaArgs::class.java)
+        val intent = Intent(activity, VigiaServico::class.java)
+        try {
+            if (args.liga) ContextCompat.startForegroundService(activity, intent) else activity.stopService(intent)
+            invoke.resolve()
+        } catch (e: Exception) {
+            // Android 12 and later refuse it to an app out of sight.
+            invoke.reject("os avisos não ligaram (${e.javaClass.simpleName})")
+        }
+    }
+
+    /** Whether the service runs, and whether the app is in front: the tab on its screen then has no news. */
+    @Command
+    fun vigiando(invoke: Invoke) {
+        val frente = (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+        invoke.resolve(JSObject().put("ligado", VigiaServico.ligado).put("frente", frente))
+    }
+
+    /** News in a tab: its name, the computer's, and what kind of thing happened, never what the tab says. One per
+     *  tab, the next replacing it; on the lock screen only that a tab has news, unless the person lets the system
+     *  show more. Tapped, it opens the tab. */
+    @Command
+    fun avisa(invoke: Invoke) {
+        val a = invoke.parseArgs(AvisoArgs::class.java)
+        val contexto = activity.applicationContext
+        val permitido = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(contexto, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!permitido) {
+            invoke.resolve()
+            return
+        }
+        Avisos.canais(contexto)
+        val abre = Intent(contexto, MainActivity::class.java)
+            .setAction(Avisos.ABRE)
+            // Each tab's intent its own: the data tells them apart, so that one's does not take another's extras.
+            .setData(
+                Uri.Builder().scheme("keep").authority("aba")
+                    .appendPath(a.computador).appendPath(a.workspace).appendPath(a.aba.toString()).build()
+            )
+            .putExtra("computador", a.computador)
+            .putExtra("workspace", a.workspace)
+            .putExtra("aba", a.aba)
+            .putExtra("nome", a.titulo)
+            .putExtra("senha", Avisos.senha(contexto))
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val toque = PendingIntent.getActivity(
+            contexto, 0, abre, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val publica = NotificationCompat.Builder(contexto, Avisos.CANAL_ABAS)
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setContentTitle("Keep")
+            .setContentText("Uma aba tem novidade.")
+            .build()
+        val aviso = NotificationCompat.Builder(contexto, Avisos.CANAL_ABAS)
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setContentTitle(a.titulo)
+            .setContentText(a.texto)
+            .setSubText(a.nomeDoComputador)
+            .setContentIntent(toque)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publica)
+            .build()
+        NotificationManagerCompat.from(contexto).notify("${a.computador}/${a.workspace}", a.aba, aviso)
+        invoke.resolve()
+    }
+
+    /** The tab a tapped notification's intent opens; none for an intent of another kind, or without this install's
+     *  secret. */
+    private fun abaDe(intent: Intent?): JSObject? {
+        if (intent?.action != Avisos.ABRE || intent.getStringExtra("senha") != Avisos.senha(activity)) return null
+        val computador = intent.getStringExtra("computador") ?: return null
+        val workspace = intent.getStringExtra("workspace") ?: return null
+        return JSObject().apply {
+            put("computador", computador)
+            put("workspace", workspace)
+            put("aba", intent.getIntExtra("aba", 0))
+            put("nome", intent.getStringExtra("nome") ?: "")
+        }
+    }
+
+    /** A notification tapped with the app running: the page is told at once (`keep-abre`), or asks for it later. */
+    override fun onNewIntent(intent: Intent) {
+        val aba = abaDe(intent) ?: return
+        val pagina = pagina
+        if (pagina == null) {
+            pendente = aba
+            return
+        }
+        pagina.post { pagina.evaluateJavascript("window.dispatchEvent(new CustomEvent('keep-abre', {detail: $aba}))", null) }
+    }
+
+    /** The tab of the notification that started the app, or of one tapped before the page was there; once. */
+    @Command
+    fun abertura(invoke: Invoke) {
+        activity.runOnUiThread {
+            val aba = pendente ?: abaDe(activity.intent)
+            pendente = null
+            if (activity.intent?.action == Avisos.ABRE) activity.intent = Intent(activity, MainActivity::class.java)
+            invoke.resolve(JSObject().put("aba", aba))
+        }
+    }
+
+    /** The app taken out of the recents: the notifications end with it, until it is opened again. */
+    override fun onDestroy(activity: AppCompatActivity) {
+        if (activity.isFinishing) activity.stopService(Intent(activity, VigiaServico::class.java))
+    }
+
     override fun load(webView: WebView) {
         super.load(webView)
+        pagina = webView
         // Copies left by an app that ended mid-send: nothing is being sent yet.
         Thread { anexos().deleteRecursively() }.start()
         // What a tab showed is not left in the recents' thumbnail.

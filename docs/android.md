@@ -52,7 +52,12 @@ Kotlin (b):
   cursor termina em `password:`, `senha:`, `passphrase` e parecidos) ligam o `FLAG_SECURE`: nada de captura de
   tela nem de gravação. A miniatura do app na lista de recentes não é tirada.
 - **Sem telemetria e sem terceiros.** Nenhuma biblioteca de análise ou de relatório de falha; a rede só vai aos
-  computadores pareados. O QR é lido pelo ZXing, no aparelho, sem o Google Play Services.
+  computadores pareados. O QR é lido pelo ZXing, no aparelho, sem o Google Play Services; os avisos saem do próprio
+  aparelho, sem serviço de push.
+- **Avisos sem o conteúdo da aba.** A notificação diz o nome da aba, o computador e o tipo de novidade, nunca o que a
+  aba escreve nem o que ela disse no `keep estado`; na tela bloqueada, só que uma aba tem novidade, a não ser que a
+  pessoa deixe o Android mostrar mais. O toque só abre uma aba quando o intent traz o segredo desta instalação (nas
+  preferências do app, fora do backup): a atividade principal é a do lançador, e qualquer app pode abri-la.
 
 ## Parear (`keep host parear`)
 
@@ -118,11 +123,30 @@ Rodado no computador que o celular vai alcançar:
 - **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para as próximas abas. O tema segue o
   do Android, na hora, com a aba aberta: escuro, o de sempre; claro, o Keep Claro dos outros apps (fundo branco e a
   paleta do GitHub Light). A janela, antes de a página aparecer, já tem o fundo do tema.
+- **Lista viva.** A lista de um computador vem do `keep ls --json` de lá, numa execução só pela conexão SSH (o `keep`
+  de lá lê a IA de cada aba pela sessão do Claude e, na falta dela, pela tela, como o app do computador), e se pede de
+  novo a cada 5 s enquanto está na tela. Os nomes são os dados no app do computador. O ponto de cada aba: laranja
+  quando ela espera você (`keep estado --nivel bloqueado`, ou o Claude ou o Codex com uma pergunta aberta), âmbar
+  trabalhando (a IA no turno, ou um comando na frente do shell), verde com alguém olhando, azul parada, vazio quando
+  acabou; o que a aba disse vem antes da IA dela, como no computador. Embaixo do nome, o que ela disse, senão o pé do
+  turno da IA ("trabalhando", "espera você", "turno encerrado"), senão a pasta.
+- **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
+  serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
+  a tela apagada, o Android para o app e nada é perguntado. A cada 15 s o app pede o `keep ls --json` de cada
+  computador pareado e tira dele as novidades com as regras do app do Mac (`TabEvent`): "Terminou o turno." (a IA
+  estava trabalhando e parou), "Espera você." (apareceu uma pergunta, ou a aba disse `bloqueado`), "O comando
+  terminou." (um comando na frente do shell rodou 30 s ou mais, numa aba sem IA) e "Concluído." (`keep estado --nivel
+  concluido`). A primeira olhada não avisa nada (o que já era assim não é novidade); a mesma novidade da mesma aba não
+  se repete em 20 s (a tela lida no meio de um redesenho); a aba na tela, com o app na frente, não avisa. Uma
+  notificação por aba, trocada pela seguinte; tocada, abre a aba (com o app aberto, por cima do que estiver na tela, e
+  o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
+  e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); desligar a chave para os dois.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
-- **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos; sem Tauri,
-  testado no Mac), `apps/android/src-tauri/src` (os comandos da página e o Keystore, pelo plugin Kotlin
-  `AparelhoPlugin`) e `apps/android/src` (a página: Preact e xterm.js).
+- **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
+  novidades das abas em `vigia.rs`; sem Tauri, testado no Mac), `apps/android/src-tauri/src` (os comandos da página, o
+  vigia dos avisos, e o Keystore e as notificações pelo plugin Kotlin `AparelhoPlugin`, com o serviço em
+  `VigiaServico`) e `apps/android/src` (a página: Preact e xterm.js).
 
 ## Fatias
 
@@ -133,7 +157,7 @@ Rodado no computador que o celular vai alcançar:
    anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho posto no texto) (0.3.156).
 3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
    estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
-   em primeiro plano, sem consulta agressiva); tocar abre a aba; aprovar uma pergunta do Claude por um botão.
+   em primeiro plano); tocar abre a aba (3a, 0.3.157). Na 3b, aprovar uma pergunta do Claude por um botão.
 
 ## Compilar e instalar
 
@@ -157,10 +181,14 @@ Rodado no computador que o celular vai alcançar:
   computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
   computador sem o Keep; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
   um acima do limite recusado sem deixar nada lá; o envio parado, largado pelo vigia; e o arquivo que lá não cabe (uma
-  pasta onde ele iria), que volta logo, com o que o computador disse, em vez de esperar espaço num canal já fechado.
-  Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
+  pasta onde ele iria), que volta logo, com o que o computador disse, em vez de esperar espaço num canal já fechado;
+  e a lista do `keep ls --json` de lá: sem o daemon de lá, dito (e nenhum daemon subido), e, com ele, o `keep estado`
+  de uma aba que vira a novidade "Concluído" no vigia. As regras do vigia têm testes de unidade (a primeira olhada, o
+  turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
+  tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
-  caixa fechada no meio do envio, e quando a caixa avisa que o texto iria linha a linha).
+  caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, e o ponto e a linha de cada aba
+  na lista).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
@@ -177,7 +205,11 @@ Rodado no computador que o celular vai alcançar:
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
     colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
-  - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro.
+  - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
+  - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
+    plano de pé; com o app fora da tela, o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
+    notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; desligados, o
+    serviço para.
 
   Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se
   recusa a criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Num Mac sem
@@ -198,9 +230,12 @@ Lista viva; cada fatia tira daqui o que fez.
   de uma vez (um por toque em Anexar) e receber um arquivo pelo "Compartilhar" de outro app.
 - Escolher o texto com o dedo no próprio terminal (o xterm.js não tem seleção por toque): Copiar abre o texto da aba,
   onde as alças do Android escolhem.
-- **Fatia 3:** o estado das abas além de ocupada e terminada (Claude e Codex trabalhando ou esperando, `keep estado`),
-  notificações, o serviço em primeiro plano e o botão de aprovar. Hoje o app só fala com o computador enquanto está
-  aberto.
+- **Fatia 3b:** aprovar uma pergunta do Claude por um botão, na notificação ou na lista.
+- Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço
+  de push de terceiros; com os avisos ligados, o celular gasta mais bateria. O trabalho que um turno deixou rodando
+  (agentes, shells) não se distingue do turno em andamento, como no Mac. Visto só no emulador (Android 15): o aviso
+  com a tela apagada por horas, a economia de bateria de cada fabricante e o aviso na tela bloqueada não foram vistos
+  num aparelho real.
 - Revogar o aparelho pelo `keep host` (hoje: apagar a linha `keep-aparelho:` do `authorized_keys` do computador).
 - Dividir, fechar, mover ou criar abas e workspaces pelo celular (o app abre o que existe; uma aba nova sai do
   computador).

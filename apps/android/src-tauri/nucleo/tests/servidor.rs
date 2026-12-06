@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, le_codigo, parear};
+use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, Novidade, Vigia, le_codigo, parear};
 use keep_proto::pareamento::{impressao_digital, le_linha_de_chave, linha_de_chave};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use ring::rand::SystemRandom;
@@ -493,4 +493,46 @@ async fn um_arquivo_do_celular_chega_inteiro() {
     let recusado = conexao.envia_arquivo("grande.bin", &no_celular).await.unwrap_err();
     assert!(recusado.to_string().contains("limite"), "{recusado}");
     assert!(!pasta.join("grande.bin").exists());
+}
+
+/// What the tabs there are doing, as `keep ls --json` there tells it: before the daemon runs (said, and none started),
+/// after, and the news in what a tab says about itself (`keep estado`), as the notifications will tell it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_vigia_le_as_abas_de_la() {
+    let servidor = Servidor::novo("vigia");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    match conexao.abas().await {
+        Err(Erro::Ponte(e)) => assert!(e.contains("não está rodando"), "{e}"),
+        outro => panic!("{outro:?}"),
+    }
+    assert!(servidor.pid_do_daemon().is_none(), "a lista subiu o daemon de lá");
+
+    let workspace = format!("vigia-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let abas = conexao.abas().await.expect("a lista de lá");
+    let vista = abas.iter().find(|a| a.workspace == workspace && a.aba == aba).expect("a aba na lista");
+    assert!(!vista.acabou() && vista.ia.is_none() && vista.estado_da_aba.is_none(), "{vista:?}");
+    let mut vigia = Vigia::default();
+    let agora = Instant::now();
+    assert!(vigia.olha(&abas, agora, None).is_empty());
+
+    let aba_texto = aba.to_string();
+    let feito = servidor
+        .keep(&["estado", "pronto", "--nivel", "concluido", "--workspace", &workspace, "--aba", &aba_texto])
+        .output()
+        .unwrap();
+    assert!(feito.status.success(), "keep estado: {}", String::from_utf8_lossy(&feito.stderr));
+    let abas = conexao.abas().await.expect("a lista de lá");
+    let vista = abas.iter().find(|a| a.workspace == workspace && a.aba == aba).unwrap();
+    let dito = vista.estado_da_aba.as_ref().map(|d| (d.nivel.as_str(), d.texto.as_str()));
+    assert_eq!(dito, Some(("concluido", "pronto")));
+    let avisos = vigia.olha(&abas, agora + Duration::from_secs(10), None);
+    assert_eq!(avisos.iter().map(|a| (a.workspace.as_str(), a.aba, a.novidade)).collect::<Vec<_>>(), [(
+        workspace.as_str(),
+        aba,
+        Novidade::Concluido
+    )]);
 }

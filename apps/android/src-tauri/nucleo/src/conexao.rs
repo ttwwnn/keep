@@ -326,7 +326,7 @@ impl Conexao {
     }
 
     /// A session that stopped answering is not handed out again.
-    async fn esquece(&self, velha: &Arc<Handle<Cliente>>) {
+    pub(crate) async fn esquece(&self, velha: &Arc<Handle<Cliente>>) {
         let mut sessao = self.0.sessao.lock().await;
         if sessao.as_ref().is_some_and(|s| Arc::ptr_eq(s, velha)) {
             *sessao = None;

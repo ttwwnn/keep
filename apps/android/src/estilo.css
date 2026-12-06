@@ -10,6 +10,8 @@
   --anexado: oklch(0.76 0.14 150);
   --ocupado: oklch(0.82 0.15 85);
   --parado: oklch(0.7 0.05 250);
+  /* A tab waiting on the person: Claude Code's own orange, as the computer's app badges it (apps/windows). */
+  --esperando: rgb(255 120 20);
   --erro: oklch(0.72 0.16 25);
   --aviso: oklch(0.32 0.05 85 / 0.95);
   --aviso-fim: oklch(0.3 0.02 250 / 0.95);
@@ -26,6 +28,7 @@
     --anexado: oklch(0.54 0.14 150);
     --ocupado: oklch(0.6 0.15 85);
     --parado: oklch(0.48 0.05 250);
+    --esperando: rgb(255 106 0);
     --erro: oklch(0.48 0.19 27);
     --aviso: oklch(0.94 0.06 85 / 0.97);
     --aviso-fim: oklch(0.94 0.02 250 / 0.97);
@@ -195,6 +198,10 @@ button.perigo {
 
 .ponto.ocupado {
   background: var(--ocupado);
+}
+
+.ponto.esperando {
+  background: var(--esperando);
 }
 
 .ponto.parado {
@@ -449,4 +456,57 @@ textarea {
 .compor .acoes button {
   flex: 1;
   padding: 0 8px;
+}
+
+/* The notifications' switch: a row like the list's, its track at the end. */
+.avisos {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.chave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.chave .trilho {
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--tinta-fraca);
+  transition: background 150ms;
+}
+
+.chave .trilho::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--fundo);
+  transition: transform 150ms;
+}
+
+.chave[aria-checked="true"] .trilho {
+  background: var(--anexado);
+}
+
+.chave[aria-checked="true"] .trilho::after {
+  transform: translateX(16px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chave .trilho,
+  .chave .trilho::after {
+    transition: none;
+  }
 }

@@ -1,12 +1,13 @@
 //! The device's side, in Kotlin (gen/android/app/src/main/java/br/ttwwnn/keep/AparelhoPlugin.kt): the key in the
-//! Android Keystore, the camera reading a QR, the screen kept out of screenshots, the clipboard and the file picker.
-//! Elsewhere none of it exists, and saying so is all this does there.
+//! Android Keystore, the camera reading a QR, the screen kept out of screenshots, the clipboard, the file picker, and
+//! the notifications with the service that keeps the app alive for them (VigiaServico.kt). Elsewhere none of it
+//! exists, and saying so is all this does there.
 
 use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::Assinador;
+use keep_android_nucleo::{Assinador, Aviso};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -124,4 +125,81 @@ struct Protege {
 /// The screen kept out of screenshots, recordings and the recents (`FLAG_SECURE`), or let back in.
 pub fn protege(app: &AppHandle, sim: bool) -> Result<(), String> {
     chama::<serde_json::Value>(app, "protege", Protege { sim }).map(|_| ())
+}
+
+#[derive(Serialize)]
+struct Liga {
+    liga: bool,
+}
+
+/// The foreground service that keeps the app alive out of sight, and the CPU awake, for the notifications; or off.
+pub fn servico(app: &AppHandle, liga: bool) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "servico", Liga { liga }).map(|_| ())
+}
+
+/// Whether the service runs, and whether the app is in front.
+#[derive(Deserialize)]
+pub struct Vigiando {
+    pub ligado: bool,
+    pub frente: bool,
+}
+
+pub fn vigiando(app: &AppHandle) -> Result<Vigiando, String> {
+    chama::<Vigiando>(app, "vigiando", ())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AvisoJs<'a> {
+    /// The computer's fingerprint, what the app knows it by.
+    computador: &'a str,
+    nome_do_computador: &'a str,
+    workspace: &'a str,
+    aba: u32,
+    titulo: &'a str,
+    texto: &'a str,
+}
+
+/// A notification of news in a tab: its name and what kind of thing happened, never what it says. One per tab: the
+/// next replaces it. Tapped, it opens the tab.
+pub fn avisa(app: &AppHandle, computador: &str, nome_do_computador: &str, aviso: &Aviso) -> Result<(), String> {
+    let js = AvisoJs {
+        computador,
+        nome_do_computador,
+        workspace: &aviso.workspace,
+        aba: aviso.aba,
+        titulo: &aviso.nome,
+        texto: aviso.novidade.texto(),
+    };
+    chama::<serde_json::Value>(app, "avisa", js).map(|_| ())
+}
+
+/// The tab a tapped notification opens: the computer's fingerprint, the workspace, the tab and its name.
+#[derive(Deserialize, Serialize)]
+pub struct Abertura {
+    pub computador: String,
+    pub workspace: String,
+    pub aba: u32,
+    pub nome: String,
+}
+
+#[derive(Deserialize)]
+struct TalvezAbertura {
+    aba: Option<Abertura>,
+}
+
+/// The tab a tapped notification opens, once: the one that started the app, or one tapped while the page was not
+/// there to be told.
+pub fn abertura(app: &AppHandle) -> Result<Option<Abertura>, String> {
+    chama::<TalvezAbertura>(app, "abertura", ()).map(|t| t.aba)
+}
+
+#[derive(Deserialize)]
+struct Permitido {
+    permitido: bool,
+}
+
+/// Android's permission to notify, asked of the person where Android asks it (13 and later): whether it is given.
+pub fn pede_avisos(app: &AppHandle) -> Result<bool, String> {
+    chama::<Permitido>(app, "pedeAvisos", ()).map(|p| p.permitido)
 }

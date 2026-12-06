@@ -28,7 +28,8 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-tokio = { version = "1", features = ["sync"] }
+# The watching for the notifications: a look at every computer at once, every few seconds.
+tokio = { version = "1", features = ["sync", "rt", "time"] }
 keep-android-nucleo = { path = "nucleo" }
 
 [profile.dev]

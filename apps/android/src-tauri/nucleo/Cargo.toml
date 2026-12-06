@@ -1,6 +1,6 @@
 [package]
 name = "keep-android-nucleo"
-description = "O núcleo do app do Keep para Android: parear, conectar por SSH ao keep ponte, listar, anexar, reconectar e enviar arquivos"
+description = "O núcleo do app do Keep para Android: parear, conectar por SSH ao keep ponte, listar, anexar, reconectar, enviar arquivos e vigiar as abas"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
@@ -18,9 +18,11 @@ russh = { version = "0.66", default-features = false, features = [
     "key-ecdsa",
 ] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "sync", "io-util", "fs"] }
+# `keep ls --json` there, read for the list and the notifications (vigia.rs).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
 # The tests' stand-in for the Keystore: a P-256 key in memory, signing in DER as the Keystore does.
 ring = "0.17"
-serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
