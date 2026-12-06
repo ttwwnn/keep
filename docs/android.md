@@ -145,7 +145,7 @@ Rodado no computador que o celular vai alcançar:
   desligar a chave para os dois.
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
   escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm"
-  embaixo, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em negrito, e
+  embaixo, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em negrito e contornada, e
   uma comprida, que a tela estreita quebrou em duas linhas, inteira. O terminal acima mostra o que a pergunta pede: o
   botão só poupa o teclado.
   - Tocado, ele faz o que uma pessoa faria com as teclas, olhando a tela: leva o ponteiro até a opção, uma seta por

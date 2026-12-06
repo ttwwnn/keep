@@ -315,17 +315,19 @@ textarea {
 }
 
 .opcao {
-  min-height: 44px;
   padding: 6px 12px;
+  border: 1px solid transparent;
   border-radius: 8px;
   font-size: 15px;
   text-align: left;
   user-select: none;
 }
 
+/* The option under the pointer: outlined, and tinted, in the color of a tab that waits for you. */
 .opcao.atual {
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--esperando);
+  border-color: var(--esperando);
+  background: color-mix(in srgb, var(--esperando) 14%, var(--fundo));
 }
 
 /* The keys bar: one row over the keyboard, scrolled sideways when it does not fit. */
