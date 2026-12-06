@@ -837,6 +837,11 @@ async function pelaAcessibilidade() {
     (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)) && !ns.some((n) => /^(Abrindo a aba|Sem conexão)/.test(n.texto)),
     60,
   );
+  await tocaNo("Mostrar o painel de abas");
+  await esperaTela("a gaveta com o workspace", (ns) => ns.some(ehOWorkspace) && botaoNa("Fechar o painel de abas")(ns));
+  await tocaNo("Fechar o painel de abas");
+  await esperaTela("a aba em tela cheia outra vez", botaoNa("Mostrar o painel de abas"));
+  passo("a gaveta abriu no APK assinado e voltou à aba");
   // The page focuses the terminal once the tab is attached, and Android's keyboard comes up for it: on a slow
   // emulator that takes seconds, and keys typed before go nowhere. It is waited for, not required.
   for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
