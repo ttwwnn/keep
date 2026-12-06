@@ -807,17 +807,22 @@ fn trava_das_chavinhas() -> Option<std::fs::File> {
 /// é o único lugar que a grava numa conta nova: todo caminho que traz uma conta passa por `listar`. Nova é a conta cuja
 /// identidade não está entre as conhecidas; a conhecida nunca é tocada (a escolha dela fica, e a ausência da marca segue
 /// sendo o Fable ligado). Sem o arquivo, as contas daqui entram nele como antigas, sem marca; uma sem dono sabido adia
-/// esse começo enquanto ainda puder ser identificada (numa leitura que não perguntou à rede, viva, com o login ilegível
-/// ou com um token que ainda vale), para não ficar de fora e parecer nova quando o dono aparecer. Só a parada de token
-/// vencido, que ninguém identifica mais, fica de fora.
+/// esse começo enquanto ainda puder ser identificada (numa leitura que não perguntou à rede, viva, com um token que ainda
+/// vale, ou ilegível com o Chaveiro trancado), para não ficar de fora e parecer nova quando o dono aparecer. A que
+/// ninguém identifica mais (parada de token vencido, ou ilegível com o Chaveiro aberto) fica de fora: nada espera para
+/// sempre.
 fn estreias(contas: &mut [Conta], perguntar: bool) {
     let claude: Vec<usize> = (0..contas.len()).filter(|&i| contas[i].engine == Motor::Claude).collect();
     let falta = |c: &Conta, k: &BTreeSet<String>| identidade(c).iter().any(|x| !k.contains(x));
     let agora = donos::agora_ms();
-    let adia = |c: &Conta| {
-        identidade(c).is_empty()
-            && (!perguntar || c.roda || c.token.as_ref().is_none_or(|t| t.expira_em.is_none_or(|e| e > agora)))
+    let identificavel = |c: &Conta| {
+        c.roda
+            || match &c.token {
+                Some(t) => t.expira_em.is_none_or(|e| e > agora),
+                None => credencial::usa_chaveiro() && credencial::chaveiro_indisponivel().is_some(),
+            }
     };
+    let adia = |c: &Conta| identidade(c).is_empty() && (!perguntar || identificavel(c));
     match conhecidas() {
         Some(k) if !claude.iter().any(|&i| falta(&contas[i], &k)) => return,
         None if claude.iter().any(|&i| adia(&contas[i])) => return,

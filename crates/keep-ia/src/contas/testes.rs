@@ -656,3 +656,37 @@ fn a_conta_parada_que_a_rede_ainda_pode_identificar_adia_a_lista() {
     assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com"])));
     assert!(desligadas(true).is_empty());
 }
+
+#[test]
+fn sem_token_a_conta_sem_dono_so_adia_a_lista_com_o_chaveiro_trancado() {
+    let c = casa("estreia-sem-token");
+    perfis(&[("F", "u-2", "bia@y.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    // Um slot do kit sem credencial nem dono: ilegível de vez.
+    std::fs::write(crate::caminhos::contas().join("velho.json"), r#"{"apelido":"velho"}"#).unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        // Com o Chaveiro trancado, o que não se lê pode ser só ele, que passa: a lista espera.
+        let kc = c.raiz.join("trancado.keychain-db");
+        let caminho = kc.to_str().unwrap();
+        let sec = |args: &[&str]| {
+            std::process::Command::new("/usr/bin/security")
+                .env("HOME", &c.raiz)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        assert!(sec(&["create-keychain", "-p", "kit", caminho]) && sec(&["lock-keychain", caminho]));
+        // SAFETY: a casa (e a trava) de pé: um teste por vez mexe no ambiente.
+        unsafe { std::env::set_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA", &kc) };
+        let _ = listar(true);
+        unsafe { std::env::remove_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA") };
+        sec(&["delete-keychain", caminho]);
+        assert_eq!(conhecidas(), None, "o Chaveiro trancado passa: a lista espera");
+    }
+    // Com ele aberto, o que não se lê não passa: a lista começa sem a conta, em vez de esperar para sempre.
+    let _ = listar(true);
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com"])));
+    assert!(desligadas(true).is_empty());
+}

@@ -130,9 +130,9 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
 - Conta antiga: a ausência da marca segue sendo o Fable ligado, sem migração. Sem `contas-conhecidas.json` (a
   primeira leitura desta versão, ou a primeira vez que o Keep lê as contas de uma máquina), as contas que já estão
   aqui entram nele como antigas, sem marca; uma sem dono sabido adia esse começo enquanto ainda puder ser identificada
-  (numa leitura que não perguntou o dono à rede, viva, com o login ilegível, como no Chaveiro trancado, ou com um
-  token que ainda vale), para não ficar de fora e parecer nova quando o dono aparecer; só a parada de token vencido,
-  que ninguém identifica mais, fica de fora. Conta sem dono sabido não é marcada: espera ser identificada. O mesmo
+  (numa leitura que não perguntou o dono à rede, viva, com um token que ainda vale, ou ilegível com o Chaveiro
+  trancado), para não ficar de fora e parecer nova quando o dono aparecer; a que ninguém identifica mais (parada de
+  token vencido, ou ilegível com o Chaveiro aberto) fica de fora, e nada espera para sempre. Conta sem dono sabido não é marcada: espera ser identificada. O mesmo
   e-mail é a mesma conta, como no login (`login_claude`). As conhecidas são gravadas antes da marca, para uma falha
   entre as duas nunca desligar de novo o Fable que a pessoa ligou. A fila (`.ordem`) não guarda a marca: editá-la, restaurá-la de uma cópia ou pôr
   nela a chave de uma conta não muda o Fable de nenhuma. O GPT não tem Fable: nada muda nele. Teste: `cargo test -p
