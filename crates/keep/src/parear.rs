@@ -141,11 +141,10 @@ fn faz_parear(
 ) -> Result<(), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("sem HOME")?;
     let chaves = chaves.unwrap_or_else(|| home.join(".ssh").join("authorized_keys"));
-    let chave_do_host = match chave_do_host {
-        Some(arquivo) => le_chave_publica(&arquivo)?,
-        None => chave_deste_host()?,
-    };
     if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], porta).into(), Duration::from_secs(2)).is_err() {
+        if cfg!(target_os = "macos") && pela_janela {
+            return Err("O Acesso Remoto (Login Remoto) pode estar desligado. Ative-o em Ajustes do Sistema > Geral > Compartilhamento e clique em Gerar outro.".into());
+        }
         return Err(format!(
             "nenhum sshd responde na porta {porta} deste computador{}",
             if cfg!(target_os = "macos") {
@@ -155,6 +154,10 @@ fn faz_parear(
             }
         ));
     }
+    let chave_do_host = match chave_do_host {
+        Some(arquivo) => le_chave_publica(&arquivo)?,
+        None => chave_deste_host()?,
+    };
     let keep = std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .map_err(|e| format!("não achei este keep ({e})"))?

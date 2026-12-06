@@ -658,16 +658,23 @@ mod tests {
 
     #[test]
     fn the_clock_counts_the_lua_and_not_the_wait() {
-        let r = Relogio::novo();
+        let mut r = Relogio::novo();
         assert_eq!(r.passou(), None);
         r.comeca("ao aba_nova");
-        std::thread::sleep(Duration::from_millis(30));
+        // Move the clock's origin instead of depending on the thread scheduler to sleep precisely.
+        r.base -= Duration::from_millis(30);
+        let antes = r.agora();
+        let rodou = r.passou().unwrap();
+        assert!(rodou >= Duration::from_millis(30));
         r.pausa();
+        let margem_pausa = r.agora() - antes;
         assert_eq!(r.passou(), None, "waiting for the API is not running");
-        std::thread::sleep(Duration::from_millis(60));
+        r.base -= Duration::from_secs(60);
+        let antes = r.agora();
         r.volta();
         let passou = r.passou().unwrap();
-        assert!(passou >= Duration::from_millis(30) && passou < Duration::from_millis(60), "{passou:?}");
+        let margem = Duration::from_millis(margem_pausa + r.agora() - antes);
+        assert!((rodou..=rodou + margem).contains(&passou), "{passou:?}");
         r.para();
         assert_eq!(r.passou(), None);
     }

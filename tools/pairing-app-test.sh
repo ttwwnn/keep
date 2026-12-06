@@ -52,14 +52,18 @@ echo '# outra chave' > "$T/authorized_keys"
 
 # The helper needs a local listener before it will issue a code; this test
 # does not need to let anyone log in.
-python3 - "$T/port" <<'PY' &
-import socket, sys
+python3 - "$T" <<'PY' &
+from pathlib import Path
+import socket, sys, time
 
+root = Path(sys.argv[1])
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
+    (root / "port").write_text(str(s.getsockname()[1]))
+    while not (root / "enable-ssh").exists():
+        time.sleep(0.05)
     s.listen()
-    with open(sys.argv[1], "w") as port:
-        port.write(str(s.getsockname()[1]))
+    (root / "ssh-ready").touch()
     while True:
         s.accept()[0].close()
 PY
@@ -92,8 +96,39 @@ KEEP_TRACE=1 "$APP/Contents/MacOS/KeepDev" > "$T/app.log" 2>&1 &
 app_pid=$!
 ax() { "$T/axpress" KeepDev "$@"; }
 without_qr() { ax frame pairing-qr-image >/dev/null; [[ $? == 1 ]]; }
+until_ ax frame automation-email
 until_ ax frame pair-cellphone
+if [[ -n ${KEEP_PAIRING_SCREENSHOT:-} ]]; then
+    KEEP_APP_NAME=KeepDev place_on_screen
+    swiftc tools/mousedrag.swift -o "$T/window-id"
+    window=$(KEEP_APP_NAME=KeepDev "$T/window-id" id)
+    screencapture -x -l "$window" "$KEEP_PAIRING_SCREENSHOT"
+fi
+toolbar_buttons() {
+    local email qr email_x email_y email_w email_h qr_x qr_y qr_w qr_h offset
+    email=$(ax frame automation-email) && qr=$(ax frame pair-cellphone) || return 1
+    read -r email_x email_y email_w email_h <<< "$email"
+    read -r qr_x qr_y qr_w qr_h <<< "$qr"
+    offset=$((2 * (qr_y - email_y) + qr_h - email_h))
+    if [[ $qr_w -gt 0 && $email_w -gt 0 && $offset -ge -2 && $offset -le 2 &&
+          $qr_x -ge $((email_x + email_w)) && $qr_x -le $((email_x + email_w + 16)) ]]; then
+        return 0
+    fi
+    printf 'Envelope [%s], QR [%s]\n' "$email" "$qr" >&2
+    return 1
+}
+until_ toolbar_buttons
+echo "KeepDev: botão de QR ao lado do envelope."
+
 ax press pair-cellphone
+remote_notice() { ax value pairing-status | rg -q 'Acesso Remoto .* desligado'; }
+until_ remote_notice
+until_ without_qr
+touch "$T/enable-ssh"
+until_ test -f "$T/ssh-ready"
+can_renew() { [[ $(ax enabled "Gerar outro") == 1 ]]; }
+until_ can_renew
+ax button "Gerar outro"
 until_ ax frame pairing-qr-image
 
 # Renew without leaving the panel, then close it without authorizing.
@@ -120,4 +155,4 @@ if rg -q 'keep-parear:1' "$T/app.log" "$T/daemon.log"; then
     echo "O código foi parar no log."
     exit 1
 fi
-echo "KeepDev: QR visível, renovação, cancelamento e aceite conferidos."
+echo "KeepDev: aviso de Acesso Remoto, QR visível, renovação, cancelamento e aceite conferidos."

@@ -48,6 +48,7 @@ private final class PairingForm: NSView {
         self.alert = alert
         super.init(frame: NSRect(x: 0, y: 0, width: 360, height: 357))
         note.frame = NSRect(x: 0, y: 294, width: 360, height: 63)
+        note.setAccessibilityIdentifier("pairing-status")
         addSubview(note)
         qr.frame = NSRect(x: 68, y: 70, width: 224, height: 224)
         qr.imageScaling = .scaleNone

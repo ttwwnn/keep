@@ -250,7 +250,7 @@ Para alcançar um computador sem mexer no `~/.ssh` de nenhum dos dois (desenho e
 
 No Mac, clique no botão **Parear o celular**, ao lado do envelope no topo, ou use **File > Parear o celular…**.
 A folha é arrastável e não bloqueia o terminal. Ela mostra o QR, o mesmo código de texto do `keep host parear`, a
-impressão digital do computador e a hora em que vence. O Login Remoto do macOS precisa estar ligado. No celular,
+impressão digital do computador e a hora em que vence. Se o Login Remoto não responder, a folha avisa e permite tentar de novo com **Gerar outro**. No celular,
 escaneie o QR ou cole o código e confira a impressão digital antes de confirmar.
 
 O código serve uma vez e vence em dez minutos. Ao parear ou vencer, a folha fecha sozinha. Fechar ou clicar em
