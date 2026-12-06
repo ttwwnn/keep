@@ -117,6 +117,8 @@ menu_of() {  # menu_of <identifier> -> the items, the menu put away again
     "$AXPRESS" "$APP_NAME" cancel
     sleep 0.3
 }
+# The accounts' part of a menu: without the notifications' switch (0.3.119), for every tab and tested apart.
+accounts_part() { grep -vF "Notificar quando a IA terminar ou esperar você" | sed -e '${/^---$/d;}'; }
 choose() {  # choose <identifier> <item title, or its start>
     "$AXPRESS" "$APP_NAME" open "$1" || { say "        (no menu opened for $1)"; return 1; }
     "$AXPRESS" "$APP_NAME" pick "$2" || { say "        (no item '$2')"; "$AXPRESS" "$APP_NAME" cancel; return 1; }
@@ -296,12 +298,12 @@ ax
 check "the sidebar says the account a tab is fixed on" yes "$(has "(IA·4)")"
 check "a chevron on the tab's row in the sidebar" yes "$(present "sidebar-ia-$WS/2")"
 check "named for the tab it opens the menu of" yes "$(has "Escolher a IA da aba claude-falso")"
-SIDEBAR=$(menu_of "sidebar-ia-$WS/2")
+SIDEBAR=$(menu_of "sidebar-ia-$WS/2" | accounts_part)
 sidebar shut
 check "and beside the tab's title in the strip" yes "$(present "strip-ia-$WS/2")"
 MARK=$'✓'
 WANTED=$(printf '\t1\tSeguir a ordem de prioridade\n---\n\t1\tIA·1 · tres@exemplo.com — no limite\n\t1\tIA·2 · jose@exemplo.com\n\t1\tIA·3 · um@exemplo.com\n%s\t1\tIA·4 · dois@exemplo.com' "$MARK")
-STRIP=$(menu_of "strip-ia-$WS/2")
+STRIP=$(menu_of "strip-ia-$WS/2" | accounts_part)
 check "the strip's menu: the order, ✓ on the tab's account, 'no limite' on the full one" "$WANTED" "$STRIP"
 check "the sidebar's menu is the same menu" "$STRIP" "$SIDEBAR"
 check "opening them asked the core to change nothing" 0 "$(ncalls)"
@@ -351,7 +353,7 @@ say "a tab running some other program"
 show_tab 3
 OTHER=$(menu_of "strip-ia-$WS/3")
 check "it says what is running there" "	0	Esta aba está rodando sleep" "$(printf '%s\n' "$OTHER" | head -1)"
-check "and nothing in it can be chosen" 0 "$(printf '%s\n' "$OTHER" | grep -c "	1	")"
+check "and nothing in it can be chosen" 0 "$(printf '%s\n' "$OTHER" | accounts_part | grep -c "	1	")"
 
 say ""
 say "a cell of the strip given to another tab"
@@ -525,6 +527,43 @@ sleep 2
 sidebar shown
 check "selecting Claude moves the mark back" yes "$(present 'usage-active-claude:reserva')"
 check "unselected Codex loses the mark" no "$(present 'usage-active-gpt:principal')"
+
+say ""
+say "an account switched off in the footer (05/12/2026: \"mesmo com a IA3 desligada ela estava sendo usada\")"
+# The real core in the bundle turns IA·3 off in the made-up home, as the footer's switch does, and the app reads the
+# lines again when it starts: the core says `desligada`, and the menu shows the account without offering it.
+KEEP_IA_HOME=$FAKE KEEP_IA_ESTADO=$FAKE/.keep-ia-estado KEEP_IA_SECURITY=/usr/bin/false \
+    "$KEEP" ia ordem desligar claude:principal --json >/dev/null
+launch app-desligada.log
+# The relaunch brings back the tab in use (tab 2, the stand-in Claude) and the sidebar as they were saved. The tab's
+# chevron in the sidebar shows on the tab in use once the app has asked the core what the tabs run on; if it does
+# not come, the sidebar is shut: show it and wait again. Not "Show Tab 2": a tab before it was closed above, and the
+# second place in the strip is another tab now.
+chevron() {
+    local waited=0
+    while [ "$(present "sidebar-ia-$WS/2")" = no ] && [ "$waited" -lt 40 ]; do sleep 0.5; waited=$((waited + 1)); done
+    present "sidebar-ia-$WS/2"
+}
+if [ "$(chevron)" = no ]; then
+    "$AXPRESS" "$APP_NAME" menu View "Toggle Sidebar" >/dev/null 2>&1
+    sleep 1
+    chevron >/dev/null
+fi
+SIDEBAR_SHOWN=yes
+# The lines the app reads when it starts say the account is off; until they are in, the menu has the old ones.
+OFF=""
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    MENU=$(menu_of "sidebar-ia-$WS/2")
+    OFF=$(printf '%s\n' "$MENU" | grep -F "IA·3" || printf '%s' "$MENU")
+    case "$OFF" in *desligada*) break ;; esac
+    sleep 1
+done
+check "the account switched off says so and is not offered" \
+    "$(printf '\t0\tIA·3 · um@exemplo.com — desligada: nenhuma conversa a usa; o consumo segue medido')" "$OFF"
+before=$(ncalls)
+choose "sidebar-ia-$WS/2" "IA·3" >/dev/null 2>&1
+sleep 1.5
+check "and choosing it asks the core nothing" "$before" "$(ncalls)"
 
 say "$PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
