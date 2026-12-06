@@ -54,18 +54,6 @@ button {
   user-select: text;
 }
 
-.app {
-  display: flex;
-  height: 100%;
-}
-
-.main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 /* ------------------------------------------------------------ small parts */
 
 .icon-button {
@@ -112,41 +100,6 @@ button {
    the margin around it. The margin is the card's shadow, cut where the sidebar ends, so the card is never painted
    over the margin (the translucent ground, styles-glass.css, would show twice there). Everything in it is cut by its
    corners. */
-.sidebar {
-  position: relative;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  padding: 8px;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.sidebar-card,
-.files-card {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--panel-rim);
-  border-radius: 18px;
-  background: var(--recessed);
-  box-shadow: 0 0 0 4000px var(--ground);
-}
-
-/* The row the window's controls stand in: the zoom and the sidebar's own button ride its far end, at the height of
-   the row of tabs beside it (52px from the window's top: the card begins 9px down). */
-.sidebar-head {
-  height: calc(var(--titlebar) - 18px);
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 4px 0 6px;
-}
-
 .sidebar-head-items {
   flex: none;
   display: flex;
@@ -157,14 +110,6 @@ button {
 /* macOS: the window's own buttons sit over the corner. */
 .sidebar-head.inset {
   padding-left: 69px;
-}
-
-.sidebar-list {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px 5px 10px;
-  scrollbar-width: thin;
 }
 
 .workspace {
@@ -1571,22 +1516,6 @@ button {
 }
 
 /* ------------------------------------------------------------ terminals */
-
-/* The terminals and, at their right, the files panel of a Claude Code conversation. */
-.work {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-
-.terminal-area {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ground);
-  overflow: hidden;
-}
 
 .tab-view {
   position: absolute;

@@ -1417,7 +1417,6 @@ instalado mantém a leitura sem chavinha. Desligar esmaece o nome e não para a 
 - Windows: teste de unidade da lista de Skills e cenário e2e do rodapé sem chave, nos dois modos, com o
   comando real. Não inspecionado em um Windows real.
 
-
 ## Gasto de 30 dias, crédito e Skills em duas colunas (0.3.170)
 
 No Mac e no Windows, **Jev · OpenRouter** mostra o `spent30d` no rodapé, aberto ou dobrado, com a mesma
@@ -1431,3 +1430,11 @@ esquerda para a direita com as instaladas, sem truncar os nomes.
 - Mac: `tools/usage-footer-test.sh` confere origem do gasto e posição do botão, `tools/status-bar-test.sh`
   confere que os controles não estão sob a conversa e `tools/automation-switch-test.sh` confere as colunas.
 - Windows: testes de formatação no vitest e de localização e geometria no e2e. Sem execução em um Windows real.
+
+## Base responsiva do Android (0.3.171)
+
+- Windows e Android usam a moldura, a estrutura da barra lateral e a área de terminal de `packages/ui`. No
+  Windows o estado, as ações e o comportamento da janela permanecem locais.
+- Android alterna a barra persistente e a gaveta sem encerrar a sessão. O teclado e a barra de teclas preservam
+  a área segura da tela. O inventário do que ainda falta está em [Paridade Android](paridade-android.md).
+- Mac: sem mudança no app Swift ou no protocolo.

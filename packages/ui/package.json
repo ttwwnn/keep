@@ -1,0 +1,13 @@
+{
+  "name": "@keep/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./app": "./app.tsx",
+    "./layout": "./layout.ts"
+  },
+  "peerDependencies": {
+    "preact": "^11.0.0"
+  }
+}

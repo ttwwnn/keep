@@ -1,8 +1,10 @@
 // Keep para Android: the paired computers, pairing one, a computer's workspaces and tabs, a tab, and the
 // notifications of what happens in the tabs.
 
-import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { render, type ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Frame, SidebarFrame, SidebarIcon } from "@keep/ui/app";
+import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, detalhe, ponto } from "./estado";
@@ -16,7 +18,7 @@ type Tela =
   | { qual: "parear" }
   | { qual: "confere"; texto: string; codigo: Codigo }
   | { qual: "computador"; computador: Computador }
-  | { qual: "aba"; computador: Computador; workspace: string; aba: Aba }
+  | { qual: "aba"; computador: Computador; workspace: string; aba: Aba; gaveta?: true }
   | { qual: "teclas" };
 
 // The phone's network changed (Wi-Fi to mobile data, or back): the open tabs reconnect at once, rather than when
@@ -112,30 +114,28 @@ function App() {
         />
       );
     case "computador":
-      return (
-        <DoComputador
-          computador={tela.computador}
-          volta={volta}
-          abre={(workspace, aba) => vai({ qual: "aba", computador: tela.computador, workspace, aba })}
-        />
-      );
     case "aba":
       return (
-        <div class="tela cheia">
-          <Barra volta={volta} titulo={rotulo(tela.aba)} sub={`${tela.workspace} · ${tela.computador.nome}`} />
-          <TelaDaAba
-            computador={tela.computador.id}
-            nomeDoComputador={tela.computador.nome}
-            workspace={tela.workspace}
-            aba={tela.aba.id}
-            teclas={lidas(guardadas())}
-          />
-        </div>
+        <DoComputador
+          key={tela.computador.id}
+          computador={tela.computador}
+          ativa={tela.qual === "aba" ? tela : null}
+          volta={volta}
+          gaveta={() => tela.qual === "aba" && vai({ ...tela, gaveta: true })}
+          abre={(workspace, aba) => {
+            const escolhida = { qual: "aba", computador: tela.computador, workspace, aba } as const;
+            if (tela.qual === "computador") vai(escolhida);
+            else if (tela.workspace !== workspace || tela.aba.id !== aba.id) troca(escolhida);
+            else if (tela.gaveta) volta();
+          }}
+        />
       );
   }
 }
 
-function Barra({ volta, titulo, sub }: { volta?: () => void; titulo: string; sub?: string }) {
+function Barra({ volta, titulo, sub, children }: {
+  volta?: () => void; titulo: string; sub?: string; children?: ComponentChildren;
+}) {
   return (
     <header class="barra">
       {volta && (
@@ -147,6 +147,7 @@ function Barra({ volta, titulo, sub }: { volta?: () => void; titulo: string; sub
         <h1>{titulo}</h1>
         {sub && <p>{sub}</p>}
       </div>
+      {children}
     </header>
   );
 }
@@ -372,16 +373,47 @@ function rotulo(a: Aba): string {
 
 function DoComputador({
   computador,
+  ativa,
   volta,
+  gaveta,
   abre,
 }: {
   computador: Computador;
+  ativa: { workspace: string; aba: Aba; gaveta?: true } | null;
   volta: () => void;
+  gaveta: () => void;
   abre: (workspace: string, aba: Aba) => void;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [esquecendo, setEsquecendo] = useState(false);
+  const [compacto, setCompacto] = useState(() => matchMedia(COMPACT).matches);
+  const modo = sidebarMode(compacto, ativa !== null, ativa?.gaveta === true);
+  const sobreposta = modo === "drawer";
+  const fechar = useRef<HTMLButtonElement>(null);
+  const mostrar = useRef<HTMLButtonElement>(null);
+  const tinhaGaveta = useRef(false);
+  useEffect(() => {
+    const media = matchMedia(COMPACT);
+    const muda = () => setCompacto(media.matches);
+    media.addEventListener("change", muda);
+    muda();
+    return () => media.removeEventListener("change", muda);
+  }, []);
+  // Keep the keyboard out of the xterm while looking for a tab, without taking the session off the screen tree.
+  useLayoutEffect(() => {
+    if (sobreposta) fechar.current?.focus();
+    else if (tinhaGaveta.current) mostrar.current?.focus();
+    tinhaGaveta.current = sobreposta;
+  }, [sobreposta]);
+  useEffect(() => {
+    if (!sobreposta) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") volta();
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [sobreposta, volta]);
   // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
   // last stays while an answer fails.
   useEffect(() => {
@@ -415,40 +447,86 @@ function DoComputador({
       setErro(String(e));
     }
   };
+  const lista = (
+    <SidebarFrame
+      id="workspaces"
+      header={
+        <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
+          sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`}>
+          {sobreposta && (
+            <button class="painel-abas" ref={fechar} aria-label="Fechar o painel de abas" onClick={volta}>
+              <SidebarIcon />
+            </button>
+          )}
+        </Barra>
+      }
+    >
+      {erro && <p class="erro" role="status">{erro}</p>}
+      {workspaces?.length === 0 && <p class="vazio">Nenhum workspace aberto em {computador.nome}.</p>}
+      {workspaces?.map((w) => (
+        <section key={w.nome} class="workspace">
+          <h2>{w.nome}</h2>
+          <ul class="lista">
+            {w.abas.map((a) => (
+              <li key={a.id} class={a.painel_de !== null ? "painel" : ""}>
+                <button class="linha" aria-current={ativa?.workspace === w.nome && ativa.aba.id === a.id ? "true" : undefined}
+                  disabled={a.acabou} onClick={() => abre(w.nome, a)}>
+                  <span class={ponto(a)} />
+                  <span class="nome">{rotulo(a)}</span>
+                  {detalhe(a) && <span class="detalhe">{detalhe(a)}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {!ativa && (
+        <>
+          <p class="detalhe impressao-pequena">{computador.impressao}</p>
+          <button class="perigo" onClick={esquece}>
+            {esquecendo ? "Toque de novo para esquecer" : "Esquecer este computador"}
+          </button>
+          {esquecendo && (
+            <p class="detalhe">
+              Isto apaga o computador deste aparelho. Para que ele deixe de aceitar este aparelho, tire do
+              ~/.ssh/authorized_keys dele a linha que termina em keep-aparelho.
+            </p>
+          )}
+        </>
+      )}
+    </SidebarFrame>
+  );
   return (
-    <div class="tela">
-      <Barra volta={volta} titulo={computador.nome} sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`} />
-      <main>
-        {erro && <p class="erro">{erro}</p>}
-        {workspaces?.length === 0 && <p class="vazio">Nenhum workspace aberto em {computador.nome}.</p>}
-        {workspaces?.map((w) => (
-          <section key={w.nome} class="workspace">
-            <h2>{w.nome}</h2>
-            <ul class="lista">
-              {w.abas.map((a) => (
-                <li key={a.id} class={a.painel_de !== null ? "painel" : ""}>
-                  <button class="linha" disabled={a.acabou} onClick={() => abre(w.nome, a)}>
-                    <span class={ponto(a)} />
-                    <span class="nome">{rotulo(a)}</span>
-                    {detalhe(a) && <span class="detalhe">{detalhe(a)}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        <p class="detalhe impressao-pequena">{computador.impressao}</p>
-        <button class="perigo" onClick={esquece}>
-          {esquecendo ? "Toque de novo para esquecer" : "Esquecer este computador"}
-        </button>
-        {esquecendo && (
-          <p class="detalhe">
-            Isto apaga o computador deste aparelho. Para que ele deixe de aceitar este aparelho, tire do
-            ~/.ssh/authorized_keys dele a linha que termina em keep-aparelho.
-          </p>
-        )}
-      </main>
-    </div>
+    <Frame
+      class="android"
+      sidebar={lista}
+      sidebarMode={modo}
+      drawer={sobreposta}
+      header={
+        <Barra volta={compacto && ativa ? volta : undefined}
+          titulo={ativa ? rotulo(ativa.aba) : "Keep"}
+          sub={ativa ? `${ativa.workspace} · ${computador.nome}` : undefined}>
+          {compacto && ativa && (
+            <button class="painel-abas abre-gaveta" ref={mostrar} aria-label="Mostrar o painel de abas"
+              aria-controls="workspaces" aria-expanded={sobreposta} onClick={gaveta}>
+              <SidebarIcon />
+            </button>
+          )}
+        </Barra>
+      }
+      terminal={ativa ? (
+        <TelaDaAba
+          key={JSON.stringify([ativa.workspace, ativa.aba.id])}
+          computador={computador.id}
+          nomeDoComputador={computador.nome}
+          workspace={ativa.workspace}
+          aba={ativa.aba.id}
+          teclas={lidas(guardadas())}
+          visivel={!sobreposta}
+        />
+      ) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
+      overlays={sobreposta && <div class="sombra-gaveta" aria-hidden="true" onClick={volta} />}
+    />
   );
 }
 

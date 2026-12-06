@@ -371,7 +371,7 @@ export function TerminalArea() {
   const focused = activePane.value;
   const all = orderedWorkspaces.value;
   return (
-    <main class="terminal-area">
+    <>
       {daemonError.value && (
         <div class="banner" role="status">
           Sem conexão com o keepd — tentando de novo. <span class="banner-detail">{daemonError.value}</span>
@@ -425,6 +425,6 @@ export function TerminalArea() {
       )}
       {findOpen.value && <FindBar />}
       <PaneCarryOverlay />
-    </main>
+    </>
   );
 }

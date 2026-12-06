@@ -415,6 +415,28 @@ async function pelaPagina() {
       await espera("o terminal", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`, 60);
     };
     await abreAAba();
+    const terminal = `document.querySelector(".xterm-rows")`;
+    const listaVisivel = `document.querySelector('[aria-label="Workspaces"]').getBoundingClientRect().width > 0`;
+    await avalia(`window.terminalAntesDaGaveta = ${terminal}; true`);
+    await espera("terminal em largura inteira, sem barra lateral", `!(${listaVisivel})`);
+    await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "mostrar o painel de abas");
+    await espera("a gaveta com o mesmo terminal atrás", `${listaVisivel} && ${terminal} === window.terminalAntesDaGaveta`);
+    await tocaNoElemento(`document.querySelector('button[aria-label="Fechar o painel de abas"]')`, "fechar o painel de abas");
+    await espera("o mesmo terminal em tela cheia de novo", `!(${listaVisivel}) && ${terminal} === window.terminalAntesDaGaveta`);
+    passo("a gaveta abre e fecha sem desconectar nem recriar o terminal");
+
+    const tamanhoDaTela = await manda("Emulation.setDeviceMetricsOverride", { width: 900, height: 720, deviceScaleFactor: 1, mobile: true });
+    if (tamanhoDaTela.error) throw new Error(tamanhoDaTela.error.message);
+    try {
+      await espera("a barra lateral ao lado do mesmo terminal em largura de computador",
+        `${listaVisivel} && ${terminal} === window.terminalAntesDaGaveta &&
+          document.querySelector('[aria-label="Workspaces"]').getBoundingClientRect().right <=
+            document.querySelector("main.terminal-area").getBoundingClientRect().left`);
+    } finally {
+      await manda("Emulation.clearDeviceMetricsOverride");
+    }
+    await espera("o layout de celular de volta", `!(${listaVisivel})`);
+    passo("ao alargar a tela, a barra lateral se firma ao lado do mesmo terminal");
     await avalia(anotaAvisos);
     await digita("echo marca-$((40+2))");
     await espera("a saída do comando", `document.querySelector(".xterm-rows").innerText.includes("marca-42")`);
