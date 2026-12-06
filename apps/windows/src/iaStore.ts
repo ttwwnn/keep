@@ -47,7 +47,6 @@ import {
   type MenuRow,
   type ModelSwitch,
   type ProgramKind,
-  type RemovalQuestion,
   type SwitchHold,
   type TabAI,
   type UsageLine,
