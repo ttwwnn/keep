@@ -743,6 +743,9 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
                 // A caixa pode sumir quando o turno começa. Só repita a tecla se o mesmo rascunho ainda estiver lá.
                 match ultima.as_ref() {
                     Some(t) if t.digitado == destaque => {}
+                    // A nossa saiu e o Claude devolveu à caixa um rascunho guardado (o pedido que um gancho
+                    // bloqueou): a mensagem foi, e o rascunho fica como está.
+                    Some(t) if !compacto(&t.digitado).contains(&compacto(&destaque)) => return Ok(()),
                     Some(_) => return Err("a caixa mudou depois do Enter; preservei o texto".into()),
                     None => return Ok(()),
                 }

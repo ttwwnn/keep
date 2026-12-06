@@ -291,6 +291,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         ("atraso", "codex"),
         ("repete", "claude"),
         ("recusa", "claude"),
+        ("rascunho", "claude"),
     ] {
         let w = "Envio";
         let a = daemon::nova_aba(w, Some(&raiz.to_string_lossy()), 220, 30).unwrap();
@@ -316,7 +317,8 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         } else {
             assert!(r.is_ok(), "{agente} / {modo}: {r:?}\n{}", daemon::tela(w, a).unwrap());
             assert!(tela_tem(w, a, if agente == "codex" { "● Feito." } else { "● Feito:" }, 3), "{agente} / {modo}");
-            assert!(continuar::ler_tela(&daemon::tela_vt(w, a).unwrap()).digitado.is_empty());
+            let resta = if modo == "rascunho" { "pedido guardado pelo gancho" } else { "" };
+            assert_eq!(continuar::ler_tela(&daemon::tela_vt(w, a).unwrap()).digitado, resta, "{agente} / {modo}");
         }
         daemon::fecha_aba(w, a).unwrap();
     }

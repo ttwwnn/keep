@@ -42,7 +42,8 @@
 //! - Com `FALSA_MENU_ENGOLE=1`, o primeiro Enter de uma linha com barra só fecha o menu de comandos, e o texto fica
 //!   na caixa, como no Claude que ainda subia ou com o Enter colado ao texto; o Backspace apaga.
 //! - Com `FALSA_ENVIO`, a caixa aceita colagem delimitada e reproduz os casos da regressão de envio:
-//!   `multilinha`, `marcador`, `atraso`, `repete` (engole um Enter) ou `recusa` (engole todos).
+//!   `multilinha`, `marcador`, `atraso`, `repete` (engole um Enter), `recusa` (engole todos) ou `rascunho` (depois
+//!   do envio, a caixa recebe o pedido que um gancho bloqueou).
 //! - Com `FALSA_EXIT_MUDO=1`, o `/exit` enviado não faz nada e a caixa volta vazia, como na aba em que a pergunta da
 //!   saída era fechada a cada minuto.
 
@@ -581,6 +582,12 @@ mod falsa {
                                 let _ = writeln!(f, "{pessoa}\n{resposta}");
                             }
                             caixa(&mut out, &format!("\r\n> {outro}\r\n● Feito: {outro}, conta={conta}"));
+                            if envio == "rascunho" {
+                                // Como o 2.1.337: o pedido que um gancho bloqueou volta à caixa depois do envio.
+                                buf = "pedido guardado pelo gancho".into();
+                                let _ = write!(out, "{buf}");
+                                let _ = out.flush();
+                            }
                         }
                     }
                 }
