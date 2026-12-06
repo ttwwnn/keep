@@ -645,7 +645,8 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
             falhas.push(format!("{rotulo}: a aba roda {}", viva.info.command));
             continue;
         }
-        match crate::restaurar::retoma(&a.workspace, a.aba, &a.ia, &contas, "acordar da aba hibernada (keep restauro)") {
+        let geral = crate::geral::e_geral(&keepd, &a.workspace, a.aba, &a.ia.conversa);
+        match crate::restaurar::retoma(&a.workspace, a.aba, &a.ia, &contas, geral, "acordar da aba hibernada (keep restauro)") {
             Ok(()) => {
                 feitas += 1;
                 acordou.push((a.workspace.clone(), a.aba));

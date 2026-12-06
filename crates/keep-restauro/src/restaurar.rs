@@ -272,7 +272,8 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
             crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone());
             continue;
         }
-        match retoma(&c.workspace, c.aba, ia, &contas, "restauração das abas (keep restauro)") {
+        let geral = crate::geral::e_geral(&origem.keepd, &c.workspace, c.origem, &ia.conversa);
+        match retoma(&c.workspace, c.aba, ia, &contas, geral, "restauração das abas (keep restauro)") {
             Ok(()) => feitas += 1,
             Err(e) if e == keep_ia::uso::AGUARDA_CONTA => {
                 crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone());
@@ -347,7 +348,7 @@ pub(crate) fn subida_na_conta(
 }
 
 /// A conversa `ia` volta na aba `ws`#`tab`. `por`: a rotina que a traz, para o registro da escolha da aba.
-pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], por: &str) -> Result<(), String> {
+pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], geral: bool, por: &str) -> Result<(), String> {
     let manual = ia.para.as_deref().filter(|p| *p != SEGUIR_ORDEM);
     let fable = ia.parametros.iter().enumerate().filter_map(|(i, arg)| {
         arg.strip_prefix("--model=").or_else(|| (arg == "--model").then(|| ia.parametros.get(i + 1).map(String::as_str)).flatten())
@@ -358,7 +359,10 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], por: &str) -
         .flatten()
         .filter(|c| c.engine == Motor::Claude && c.roda)
         .filter(|c| keep_ia::uso::em_cache_de(std::slice::from_ref(*c)).first()
-            .is_some_and(|l| l.disponivel_para(crate::agora_ms() as f64 / 1000.0, fable)));
+            .is_some_and(|l| {
+                let agora = crate::agora_ms() as f64 / 1000.0;
+                if geral { l.claude_com_cota(agora, fable) } else { l.disponivel_para(agora, fable) }
+            }));
     let conta = if let Some(chave) = manual {
         keep_ia::trocar::conferir_ligada(contas, chave).map_err(|e| e.detalhe)?;
         Some(contas::achar(contas, chave).ok_or("a conta escolhida não está no Keep")?.clone())
@@ -369,7 +373,7 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], por: &str) -
     } else if let Some(c) = presa {
         Some(c.clone())
     } else {
-        Some(keep_ia::uso::conta_ao_subir(contas, fable).ok_or(keep_ia::uso::AGUARDA_CONTA)?)
+        Some(keep_ia::uso::conta_ao_subir(contas, fable, geral).ok_or(keep_ia::uso::AGUARDA_CONTA)?)
     };
     let motor = conta.as_ref().map_or(Motor::Codex, |c| c.engine);
     let mudando_motor = ia.agente == "claude" && motor == Motor::Codex;
@@ -483,14 +487,14 @@ mod testes {
         gpt.off = true;
         let contas = [ana, conta(Claude, "bia", "u-2"), gpt];
         let claude = Ia { agente: "claude".into(), conversa: "c-1".into(), conta: "claude:ana".into(), ..Ia::default() };
-        assert_eq!(retoma("W", 1, &claude, &[], "teste").unwrap_err(), keep_ia::uso::AGUARDA_CONTA);
+        assert_eq!(retoma("W", 1, &claude, &[], false, "teste").unwrap_err(), keep_ia::uso::AGUARDA_CONTA);
         let forçada = Ia { para: Some("claude:ana".into()), ..claude };
-        assert!(retoma("W", 1, &forçada, &contas, "teste").unwrap_err().starts_with("A IA·1 está desligada"));
+        assert!(retoma("W", 1, &forçada, &contas, false, "teste").unwrap_err().starts_with("A IA·1 está desligada"));
         // O Codex na conta dele, desligada (dita, ou a principal: sem conta dita, ou com uma que saiu do Keep): não
         // volta, e nada é digitado na aba (a recusa vem antes do daemon, que este teste não tem).
         let codex = |conta: &str| Ia { agente: "codex".into(), conversa: "t-1".into(), conta: conta.into(), ..Ia::default() };
         for escolha in ["gpt:principal", "", "gpt:que-saiu"] {
-            let e = retoma("W", 1, &codex(escolha), &contas, "teste").unwrap_err();
+            let e = retoma("W", 1, &codex(escolha), &contas, false, "teste").unwrap_err();
             assert!(e.starts_with("A IA·3 está desligada no rodapé"), "{escolha:?}: {e}");
         }
     }

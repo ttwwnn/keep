@@ -2,7 +2,8 @@
 //! --examples`) como `claude`: a rodada abre a aba geral no workspace com conversa viva e lhe dá o nome dele; a
 //! aba aberta depois dela que terminou é levada a ela (digitada na caixa), a que já existia só entra nas
 //! novidades; o gancho entrega o papel e as novidades só à aba geral; fechar recusa a aba geral e fecha a outra;
-//! fechada a aba geral, outra é aberta.
+//! fechada a aba geral, outra é aberta; depois de um reinício, a geral de antes fica guardada pela conversa até a
+//! restauração trazê-la, mesmo antes de o workspace dela voltar.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -319,4 +320,25 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         }
         daemon::fecha_aba(w, a).unwrap();
     }
+
+    // ---- depois de um reinício (06/12/2026): a geral guardada noutro keepd não sai do registro nas rodadas de antes
+    // da restauração, nem com o workspace dela ainda por recriar; volta a conversa, ela é achada no número novo.
+    let id = "5e1a7c3d-2b4f-4a6e-9c8d-0f1e2d3c4b5a";
+    let mut arquivo: serde_json::Value = serde_json::from_slice(&std::fs::read(restauro.join("geral.json")).unwrap()).unwrap();
+    arquivo["keepd"] = serde_json::json!({ "pid": 1, "inicio_ms": 1 });
+    arquivo["abas"].as_array_mut().unwrap().push(serde_json::json!({ "workspace": "Volta", "aba": 9, "conversa": id, "desde_ms": 1 }));
+    std::fs::write(restauro.join("geral.json"), arquivo.to_string()).unwrap();
+    let volta = |r: &serde_json::Value| {
+        gerais(&restauro).into_iter().find(|g| g.workspace == "Volta").map(|g| (g.aba, g.conversa)).ok_or(format!("{r:#}"))
+    };
+    for rodada in 1..=2 {
+        let r = geral::rodada(false).unwrap();
+        assert_eq!(volta(&r), Ok((0, id.to_string())), "rodada {rodada}: guardada pela conversa");
+    }
+    let aba = daemon::nova_aba("Volta", Some(&raiz.to_string_lossy()), 220, 30).unwrap();
+    assert!(tela_tem("Volta", aba, "$", 15));
+    assert!(keep_ia::trocar::digita("Volta", aba, &format!("claude --resume {id}"), true).unwrap());
+    assert!(tela_tem("Volta", aba, "Pronto.", 15));
+    let r = geral::rodada(false).unwrap();
+    assert_eq!(volta(&r), Ok((aba, id.to_string())), "achada pela conversa, no número novo");
 }

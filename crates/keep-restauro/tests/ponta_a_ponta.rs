@@ -58,6 +58,7 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
         std::fs::create_dir_all(d).unwrap();
     }
     std::fs::copy(&falsa, bin.join("claude")).unwrap();
+    std::fs::copy(&falsa, bin.join("codex")).unwrap();
     // Um login global de mentira (no Chaveiro de mentira e no arquivo, que é
     // onde fora do macOS ele mora): a conversa volta no armazém de login da
     // aba, só com o acesso dele, como a troca de conta a quente pede.
@@ -100,6 +101,7 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
         std::env::set_var("KEEP_RESTAURO_ESTADO", raiz.join("restauro"));
         std::env::set_var("KEEP_STATE_DIR", &app);
         std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+        std::env::set_var("KEEP_IA_CODEX_BIN", bin.join("codex"));
         std::env::set_var("SHELL", "/bin/sh");
         // A conta da aba de quem roda os testes (o Claude dela num armazém de
         // login próprio) não passa para as abas e IAs falsas do teste.
@@ -111,7 +113,8 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
 
     // ---- antes do reinício
     let global = keep_ia::contas::listar(false).into_iter().find(|c| c.global()).unwrap();
-    contas::uso(&format!("claude:{}", global.key), 20.0, 24.0);
+    contas::uso(&format!("claude:{}", global.key), 99.9, 24.0);
+    contas::gpt();
     let sock1 = raiz.join("k1.sock");
     sobe_daemon(&sock1);
     unsafe { std::env::set_var("KEEP_SOCKET", &sock1) };
@@ -176,7 +179,14 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
     assert!((nomes["daemonStart"].as_f64().unwrap() - nascimento(&sock2)).abs() < 0.01, "{nomes}");
     assert_eq!(nomes["tabs"][format!("A\u{1f}{}", mae.info.id)], "Minha conversa", "{nomes}");
 
-    // fase 2: a conversa, retomada direto, com os parâmetros
+    // A rodada da geral no keepd novo ainda espera que o restauro traga a conversa.
+    let gerais = serde_json::json!({
+        "keepd": retrato::keepd_da_lista(&l, &keep_ia::worktrees::ambiente::Ambiente::do_sistema()),
+        "abas": [{"workspace": "A", "aba": 0, "conversa": id}]
+    });
+    std::fs::write(raiz.join("restauro/geral.json"), gerais.to_string()).unwrap();
+
+    // fase 2: a geral retoma no Claude, com a mesma conversa, mesmo com menos de 1% e o Codex disponível
     let f2 = restaurar::restaurar(false, false).unwrap();
     assert_eq!((f2.abas, f2.conversas, f2.falhas.len()), (0, 1, 0), "{f2:?}");
     assert!(tela_tem("A", mae.info.id, &format!(r#""--effort", "max", "--resume", "{id}""#), 15));

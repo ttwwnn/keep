@@ -424,7 +424,7 @@ fn conta_da_escolha<'a>(lista: &'a [Conta], escolha: &str, manter: Option<&'a Co
             {
                 return Some(c);
             }
-            return uso::destino_ao_subir(&linhas, t, tempo, false, false, |c| contas::ambiente(c).is_ok())
+            return uso::destino_ao_subir(&linhas, t, tempo, false, false, false, |c| contas::ambiente(c).is_ok())
                 .and_then(|alvo| conta_por_dono(lista, &alvo.key))
                 .or_else(|| uso::usavel(c, None).then_some(c));
         }
