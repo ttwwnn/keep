@@ -106,7 +106,7 @@ final class ClaudeStatusBar: NSView {
         self.status = status
         isHidden = status == nil
         guard let status else { return }
-        for label in [agentsLabel, effortDot, agentsDot, jevDot] { label.font = Self.font }
+        for label in [agentsLabel, effortDot, agentsDot] { label.font = Self.font }
         modelButton.attributedTitle = title(status.modelName)
         modelButton.toolTip = "Modelo: \(status.modelID). Clique para trocar."
         effortButton.isHidden = status.effort == nil

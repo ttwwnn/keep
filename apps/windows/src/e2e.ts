@@ -567,6 +567,7 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
     return `${names.join(" | ")} — ${figures.join("; ")}`;
   });
   await step("IA: desconectar o Jev exige confirmação e apaga só a chave local de teste", async () => {
+    if (!(await api.iaInfo()).testHome) throw new Error("a exclusão só pode rodar na casa de teste");
     const trash = await waitFor(
       () => document.querySelector<HTMLButtonElement>('[data-remove="openrouter"][aria-label="Apagar a chave do OpenRouter"]'),
       30000,

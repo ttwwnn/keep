@@ -359,6 +359,9 @@ fn apaga_chave_guardada() -> Result<(), String> {
     if let Some(arq) = chaveiro_de_teste() {
         return crate::contas::credencial::apagar(&crate::contas::credencial::Local::Arquivo(arq));
     }
+    if std::env::var_os("KEEP_IA_HOME").is_some() {
+        return Err("Casa de teste sem cofre de teste: nenhuma chave do Windows foi apagada.".into());
+    }
     credencial_windows::apaga(SERVICO)
 }
 
