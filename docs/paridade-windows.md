@@ -1466,3 +1466,15 @@ O plugin de compactação e o Superpowers completo ficaram de fora nos dois sist
 - Android alterna a barra persistente e a gaveta sem encerrar a sessão e lembra quais workspaces estão recolhidos.
   O teclado e a barra de teclas preservam a área segura da tela. Veja [Paridade Android](paridade-android.md).
 - Mac: sem mudança no app Swift ou no protocolo.
+
+## Conta nova do Claude com o Fable desligado (0.3.184)
+
+Toda conta do Claude que entra no Keep, por qualquer caminho, chega com a chavinha do Fable desligada; as que já
+estavam ficam como estavam. Tudo no núcleo (`contas::estreias`, ver `docs/ia.md`, "Conta nova do Claude"): os dois
+apps mostram o `fableOff` que ele dá, e o Android herda do computador. Nenhuma mudança nos apps.
+
+- Núcleo comum: `cargo test -p keep-ia` cobre a conta nova pelo login (global e pasta fixa), pela adoção, pelo
+  `/login` na aba e pela volta depois da exclusão, a conta antiga intocada, o Fable ligado que um login de novo não
+  desliga e o GPT sem marca. Cada teste novo cai com a marca tirada de `estreias`.
+- Mac e Windows: a leitura do `fableOff` na chavinha já é coberta (`tools/usage-footer-test.sh`, `iaStore.test.ts`);
+  não rodei os testes de interface para esta mudança, que não toca nos apps.

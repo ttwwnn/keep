@@ -632,6 +632,27 @@ mod testes {
         assert_eq!(cara.email.as_deref(), Some("cara@z.com"));
         assert!(contas::ler_ordem().contains(&"claude:cara".to_string()));
         assert_eq!(contas::ambiente(cara).unwrap()[0].0, "CLAUDE_SECURESTORAGE_CONFIG_DIR");
+        // Entra com o Fable desligado, e ligada no resto; a Ana, que já estava aqui, fica como estava.
+        assert!(cara.fable_off && !cara.off);
+        assert!(!lista.iter().find(|c| c.alias == "ana").expect("a Ana").fable_off);
+        // A pessoa liga o Fable dela e faz o login próprio de novo (o menu da aba): o Fable fica ligado.
+        contas::desligar("claude:cara", false, true).unwrap();
+        login_claude(Some("cara"), None, None).unwrap();
+        let cara = contas::listar(false).into_iter().find(|c| c.alias == "cara").expect("a conta");
+        assert!(!cara.fable_off, "o login de novo na mesma conta não desliga o Fable: {:?}", contas::desligadas(true));
+    }
+
+    #[test]
+    fn o_primeiro_login_vai_ao_global_e_entra_com_o_fable_desligado() {
+        let c = casa("login-global");
+        perfis(&[("NOVO", "u-3", "cara@z.com")]);
+        let bin = claude_que_entra(&c.raiz, "NOVO");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe { std::env::set_var("KEEP_IA_CLAUDE_BIN", &bin) };
+        login_claude(None, Some("cara@z.com"), None).unwrap();
+        let lista = contas::listar(false);
+        let cara = lista.iter().find(|c| c.key == "u-3").expect("a conta nova");
+        assert!(cara.global() && cara.fable_off && !cara.off, "{:?}", contas::desligadas(true));
     }
 
     #[test]

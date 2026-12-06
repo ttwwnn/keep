@@ -519,6 +519,7 @@ pub fn excluir(chave: &str, ultima: bool) -> Result<Value, Recusa> {
         return Err(r);
     }
     contas::tirar_da_ordem(&chaves).map_err(|e| Recusa::nova("erro", format!("os logins saíram, mas a fila não mudou: {e}")))?;
+    contas::esquecer(&p.conta);
     drop(rodada);
 
     // 5. O que segue a conta: a lista dos modelos, e as abas que ainda têm o acesso dela.

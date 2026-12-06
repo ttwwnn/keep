@@ -73,6 +73,10 @@ fn a_pasta_fixa_sai_com_o_login_e_a_aba_presa_nela_passa_a_seguir_a_ordem() {
         // A conversa hibernada na Bia volta pela ordem; as outras, como estavam.
         assert_eq!(contas_hibernadas(), ["claude:ordem", "claude:ana", "claude:ordem"]);
         assert!(r["feito"].as_str().unwrap().contains("IA·2"), "{r}");
+        // A Bia volta (o login dela numa pasta nova): volta como conta nova, com o Fable desligado.
+        c.fixa("k-9", Some(("F", "rF")), Some(("bia", "bia@y.com", "u-2")));
+        let bia = contas::achar(&contas::listar(false), "claude:bia").cloned().expect("a Bia de volta");
+        assert!(bia.fable_off && !bia.off, "{:?}", contas::desligadas(true));
     });
 }
 

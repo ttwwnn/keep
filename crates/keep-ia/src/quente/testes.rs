@@ -624,6 +624,9 @@ fn um_login_feito_na_aba_vira_a_escolha_dela_e_o_dono_da_conta_nova() {
         let o = Oauth::de(&le(&caminhos::fixas().join(&novas[0]))).unwrap();
         assert_eq!((o.acesso.as_deref(), o.refresh.as_deref()), (Some("C"), Some("rC")));
         assert!(contas::ler_ordem().contains(&"claude:cara".to_string()), "{:?}", contas::ler_ordem());
+        // A conta nova entra com o Fable desligado; a Ana e a Bia, que já estavam aqui, ficam como estavam.
+        let fable_off = |k: &str| contas::achar(&contas::listar(false), k).unwrap().fable_off;
+        assert!(fable_off("claude:cara") && !fable_off("claude:ana") && !fable_off("claude:bia"), "{:?}", contas::desligadas(true));
         // ... e a aba fica nela, só com o acesso.
         assert_eq!(acesso(&p.pasta), "C");
         sem_refresh_nas_abas();
@@ -642,6 +645,7 @@ fn um_login_feito_na_aba_vira_a_escolha_dela_e_o_dono_da_conta_nova() {
         assert_eq!(pastas_fixas(), antes, "nenhuma pasta nova: a Bia tem dono");
         assert_eq!(acesso(&p.pasta), "F");
         assert_eq!(registro_da_pasta(&p.pasta).unwrap().1.escolha, "claude:bia");
+        assert!(!fable_off("claude:bia"), "o /login de novo numa conta conhecida não mexe no Fable dela");
         sem_refresh_nas_abas();
     });
 }

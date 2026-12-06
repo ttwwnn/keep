@@ -114,6 +114,28 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   --aba`); antes (0.3.102 e 0.3.103) a aba posta à mão numa conta só com o Fable voltava sozinha para outra enquanto
   a conversa estava no Opus. O núcleo diz `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não
   mostra a chavinha.
+- Conta nova do Claude entra com o Fable desligado (06/12/2026, pedido: "sempre que adicionarmos uma nova conta do
+  claude o fable deve ficar desligado por padrão"). A marca é a da chavinha (a chave da conta em
+  `<estado>/contas-sem-fable.json`), gravada num lugar só, `contas::estreias`, que roda em toda leitura das contas
+  (`contas::listar`): nova é a conta do Claude cuja identidade (o uuid do dono e o e-mail) não está em
+  `<estado>/contas-conhecidas.json`; na mesma leitura ela ganha a marca e passa a conhecida. Todo caminho passa por
+  ali, sem nada nos apps: o "+" do rodapé e o `keep ia entrar` (`keep ia login claude`, no login global ou numa pasta
+  fixa), o `/login` dentro de uma aba (`quente`), o login feito fora do Keep, a pasta fixa ou o slot do kit que
+  aparece e a conta excluída pela lixeira que volta (a exclusão a tira das conhecidas, `contas::esquecer`). A conta
+  segue ligada nos outros modelos; o Fable se liga na chavinha, e um login de novo na mesma conta (renovação, `/login`,
+  o "+", o login próprio pedido no menu da aba) não o desliga, porque ela já é conhecida. Os dois apps, e o Android
+  pelo computador, mostram o `fableOff` do núcleo: a chavinha já aparece desligada quando a conta chega ao rodapé.
+  Antes nada gravava a marca numa conta nova: a IA·1 entrou às 18h26 de 06/12/2026 pelo "+" ("login de conta nova"
+  no `ordem.log`) com o Fable ligado.
+- Conta antiga: a ausência da marca segue sendo o Fable ligado, sem migração. Sem `contas-conhecidas.json` (a
+  primeira leitura desta versão, ou a primeira vez que o Keep lê as contas de uma máquina), as contas que já estão
+  aqui entram nele como antigas, sem marca; uma viva ainda sem dono sabido (sem rede) ou com o login ilegível (o
+  Chaveiro trancado) adia esse começo, para não ficar de fora e parecer nova depois. Conta sem dono sabido não é
+  marcada: espera ser identificada. A fila (`.ordem`) não guarda a marca: editá-la, restaurá-la de uma cópia ou pôr
+  nela a chave de uma conta não muda o Fable de nenhuma. O GPT não tem Fable: nada muda nele. Teste: `cargo test -p
+  keep-ia` (`contas::testes::a_conta_do_claude_que_aparece_depois…`, `…sem_a_lista_das_conhecidas…`,
+  `…sem_dono_sabido…`, os do login em `login.rs`, o `/login` na aba em `quente::testes` e a volta da conta excluída em
+  `excluir::testes`).
 - As duas chavinhas mostram o último clique até a palavra do núcleo ser lida (`SwitchHold`, Keep 0.3.130): um clique
   por vez vai ao núcleo, na ordem; a resposta de um clique anterior não desfaz o posterior; e, respondidas todas, a
   chavinha só passa a mostrar o que as linhas dizem quando chega uma leitura pedida depois da última resposta. Recusa
