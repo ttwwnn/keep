@@ -1003,11 +1003,6 @@ button {
   overflow: hidden;
 }
 
-/* The Jev's balance has no bar: the space stays, so its figure lines up with the spending's (pedido de 05/12/2026). */
-.usage-track-none {
-  flex: 1;
-}
-
 .usage-fill {
   position: absolute;
   inset: 0 auto 0 0;
@@ -1042,9 +1037,28 @@ button {
   color: var(--critical);
 }
 
-/* The Jev's dollars: wider than a percentage ("< US$ 0,01"). */
+.usage-jev-spending,
+.usage-jev-balance {
+  color: var(--ink-resting);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-jev-period {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.usage-jev-period-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .usage-dollars {
-  width: calc(74px * var(--s));
+  margin-inline-start: auto;
   flex: none;
   text-align: right;
   white-space: nowrap;
@@ -1174,8 +1188,13 @@ button {
 
 .usage-switches {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   justify-items: start;
-  gap: 4px;
+  gap: 4px 8px;
+}
+
+.usage-switches .usage-switch-track {
+  flex: none;
 }
 
 .usage-switch {
@@ -2497,13 +2516,12 @@ button.danger.primary {
 }
 
 .usage-switch-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-/* "Pôr crédito" in the bar under the conversation, as a link (pedido de 18/11/2026). */
-.ai-credit {
+.usage-credit {
   flex: none;
   padding: 0;
   border: 0;

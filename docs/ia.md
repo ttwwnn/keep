@@ -609,7 +609,8 @@ A conta **⇄ Jev · OpenRouter** aparece no **Consumo de IA** do Mac e do Windo
 instalado, mesmo sem chave. Se houver uma chave sem a instalação do Jev, o rodapé ainda mostra o consumo,
 sem chavinha. A conta não entra na ordem de prioridade e não pode ser escolhida numa aba.
 
-- A chavinha ao lado do nome fica na mesma coluna das outras contas, com o rodapé aberto ou dobrado.
+- Com chave, a chavinha fica à direita do valor do gasto, na coluna das outras contas, com o rodapé
+  aberto ou dobrado. Sem chave, fica ao lado do nome.
   Desligado, o nome fica esmaecido e os ganchos deixam de usar o Jev. Com chave, o consumo segue medido
   por `keep ia jev [--agora] [--cache]`.
 
@@ -622,30 +623,27 @@ sem chavinha. A conta não entra na ordem de prioridade e não pode ser escolhid
   sozinha quando ele destrancar.
 - Mede: `GET https://openrouter.ai/api/v1/credits` (o que a conta comprou e gastou) e `/api/v1/key` (teto e
   gasto da chave do Jev). O que o Jev ainda pode gastar é o menor dos dois saldos.
-- Gasto só do Keep (pedido de 05/12/2026: "a barra de gasto do openrouter deve ser somente o gasto com o keep"). A
-  conta do OpenRouter paga mais que o Keep (outras chaves, outros programas, outras máquinas), então nenhuma barra e
-  nenhum número de gasto do rodapé, da dica ou do rótulo de acessibilidade usa o gasto da conta (`used`):
-  - "gasto": o que a chave do Keep gastou (`keyUsed`, o `usage` de `/api/v1/key`, com o `pending` do livro já
-    somado pelo núcleo, sem contar duas vezes). A barra é esse gasto sobre o teto da chave; sem teto, sobre o crédito
-    que a conta comprou (`total`): a fração do crédito comprado que o Keep consumiu, e a dica diz a porcentagem. O
-    número ao lado é o gasto, em reais. Sem a leitura da chave (o `/api/v1/key` falhou), não há "gasto".
-  - "saldo": o que resta da conta (`total - used`), sem barra, porque a pessoa precisa saber se o Jev vai parar. A
-    cor do número segue o quanto a conta já gastou, como o aviso de que o crédito acaba.
-  - A fonte é a chave, não o livro: o contador do OpenRouter pega também a decisão que a skill não anotou, e o livro
-    só é lido no último 1 MiB. A chave é do Keep desta máquina: em 05/12/2026 o `usage` dela (US$ 0,2598) batia com a
-    soma do livro desta máquina para ela (US$ 0,2593), e nenhuma das chaves dos outros programas é ela. Uma chave por
-    máquina: o "+" do rodapé cria a "Jev (Keep)" de cada uma; a mesma chave em dois computadores somaria os dois.
-  - Dica: o gasto do Keep (desde que a chave foi criada, ou sobre o teto), hoje e no mês (`usage_daily` e
-    `usage_monthly` da chave), em 30 dias (`spent30d`, do livro), o saldo da conta e, com teto, o que o Jev ainda
-    pode gastar.
-  - Dobrado, uma linha com o que o Jev ainda pode gastar (o saldo da conta, ou o resto do teto da chave se for
-    menor), na cor de quão perto ele está de parar.
+- O bloco mostra **Gasto em 30 dias** e **saldo** tanto aberto quanto dobrado. O gasto usa `spent30d`,
+  não o total da chave nem o consumo da conta. A barra compara esse gasto ao teto da chave, ou ao crédito
+  comprado quando não há teto. Sem histórico, a linha tem um traço sem barra. O saldo é o crédito que resta
+  na conta (`total - used`).
+  O botão **Pôr crédito**, entre o rótulo do saldo e o valor, abre os créditos do OpenRouter. Sem leitura
+  do saldo, o botão continua disponível com a conta conectada. Sem chave, nem o botão nem os valores aparecem.
+- A dica separa o gasto da chave do Keep desde a criação, hoje e no mês, do gasto de 30 dias do livro e do
+  saldo da conta. Quando a chave tem teto, a dica também mostra quanto o Jev ainda pode gastar. A mesma chave
+  em dois computadores soma o consumo de ambos na medição da chave.
 - Conectar: o "+" do rodapé oferece "Conectar o Jev ao OpenRouter…" ("Reconectar…" quando já há chave):
   `keep ia entrar openrouter --ws=<W>` abre uma aba com `keep ia login openrouter`, o login do OpenRouter
   no navegador (OAuth PKCE: `https://openrouter.ai/auth` com volta em `http://localhost:<porta>/callback`,
   `POST /api/v1/auth/keys` troca o código pela chave). A chave "Jev (Keep)" é conferida (`/api/v1/key`),
   guardada no lugar acima e lida de volta; o saldo é medido na hora (o rodapé vê o `jev.json` mudar) e a
   aba se fecha. Sem limite de crédito na autorização, a chave usa todo o crédito da conta.
+- Desconectar: a lixeira ao lado de **Jev · OpenRouter** pede a confirmação
+  (`keep ia jev desconectar --seco --json`). Só **Apagar chave** executa `--confirmar`. O núcleo remove a
+  credencial local (serviço `openrouter-api-key` da conta do usuário no Chaveiro ou no Gerenciador de
+  Credenciais, ou `<estado>/openrouter.key`) e a leitura guardada. Não apaga o livro nem mexe na conta ou
+  na chave no servidor. A linha volta a indicar **sem chave** se o Jev está instalado, e o **+** volta a
+  oferecer **Conectar**. O comando recusa uma aba ou uma IA e não remove `OPENROUTER_API_KEY` do ambiente.
 - Uma leitura por minuto (duas consultas de metadados, que o OpenRouter não cobra); "Medir agora" a cada
   15 s; 429 respeita `Retry-After`. Leitura guardada em `<estado>/jev.json`.
 - Tempo real: o OpenRouter leva uns dois minutos para contar uma decisão (2 min 20 s medidos em
@@ -660,14 +658,14 @@ sem chavinha. A conta não entra na ordem de prioridade e não pode ser escolhid
 - Gasto de 30 dias (`spent30d`): o que o Jev gasta no OpenRouter pelo Keep DESTA máquina em 30 dias, sem os
   outros programas da mesma conta (pedido de 23/11/2026): a soma do `custo_usd` das decisões do livro
   (`chamadas.jsonl`, todas as chaves desta máquina) nos últimos 30 dias. Com o livro mais curto que 30 dias, na
-  proporção; com menos de um dia, nada. O rodapé mostra "Gasto em 30 dias: R$ xx,xx" (em reais; abaixo) e "Pôr crédito",
-  que abre `https://openrouter.ai/settings/credits` (pedido de 12/11/2026).
+  proporção; com menos de um dia, não há valor. A linha "Gasto em 30 dias: R$ xx,xx" e o botão "Pôr crédito"
+  ficam apenas no rodapé da barra lateral. O botão abre `https://openrouter.ai/settings/credits`.
 - Os valores do Jev têm duas casas decimais: o número na tela muda quando o gasto acumulado das decisões
   completa um centavo (uma decisão custa de US$ 0,00002 a US$ 0,0002).
 - Resposta: `{"jev": {"credit": {"total", "used", "keyLimit", "keyUsed", "usedToday", "usedThisMonth"},
   "measuredAt", "problem", "pending", "spent30d", "cambio"}}`, em dólares; `credit` já inclui `pending`, que só
   aparece quando há chamada à espera do OpenRouter.
-- **Em reais** (pedido de 27/11/2026): o rodapé, as dicas e a barra do Claude mostram os valores do OpenRouter em
+- **Em reais** (pedido de 27/11/2026): o rodapé e as dicas mostram os valores do OpenRouter em
   reais, "R$ 1.234,56", sempre com duas casas.
   - A conta é R$ = US$ × PTAX × 1,02 (spread) × 1,035 (IOF). O `cambio` traz `data`, `ptax`, `spread`, `iof` e
     `fator` (reais por dólar), e os apps multiplicam por ele (`UsageText.money` no Mac, `money` no Windows).
@@ -1080,9 +1078,10 @@ refaz as chaves das decisões pelo caminho canônico, e nenhuma decisão se perd
 ## Botões do Jev, do Ponytail, do PR-Agent e das skills
 
 No Mac e no Windows, **Skills** começa recolhida abaixo do **Consumo de IA**. Ao expandir, aparece uma
-chavinha por linha, nesta ordem: Ponytail, PR Agent, Keep, Impeccable, Segurança e Engenharia, quando
-instalados. O cabeçalho funciona pelo teclado, anuncia se a seção está expandida ou recolhida e o app
-lembra a escolha ao reabrir. O Jev fica em **Consumo de IA**, fora de **Skills**.
+grade com duas colunas iguais alinhadas à esquerda, na ordem Ponytail, PR Agent, Keep, Impeccable,
+Segurança e Engenharia. Só aparecem as instaladas, da esquerda para a direita, sem truncar os nomes.
+O cabeçalho funciona pelo teclado, anuncia se a seção está expandida ou recolhida e o app lembra a escolha
+ao reabrir. O Jev fica em **Consumo de IA**, fora de **Skills**.
 
 Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|keep|impeccable|seguranca|engenharia
 ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.

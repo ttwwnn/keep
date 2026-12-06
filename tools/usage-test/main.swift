@@ -129,40 +129,10 @@ confere(jev?.measuredAt == Date(timeIntervalSince1970: 1791084861.45), "jev: med
 confere(abs((jev?.credit?.accountLeft ?? 0) - 9.9754) < 1e-9 && abs((jev?.credit?.keyLeft ?? 0) - 4.9958) < 1e-9,
         "jev: o saldo da conta e o da chave")
 confere(abs((jev?.credit?.available ?? 0) - 4.9958) < 1e-9, "jev: o que ainda pode gastar é o menor dos dois")
-confere(abs((jev?.credit?.keepPercent ?? 0) - 0.084) < 1e-9,
-        "jev: com teto, a barra do Keep é o gasto da chave sobre o teto", "\(String(describing: jev?.credit?.keepPercent))")
-// O pedido de 05/12/2026: a conta gastou US$ 3 (outras chaves, outros programas); a chave do Keep, 1 centavo.
-let chaveSemTeto = JevCredit(total: 10, used: 3, keyLimit: nil, keyUsed: 0.0109, usedToday: nil, usedThisMonth: nil)
-confere(chaveSemTeto.keyPercent == nil && abs(chaveSemTeto.available - 7) < 1e-9,
-        "jev: chave sem teto gasta do crédito todo")
-let contadores = chaveSemTeto.counters
-confere(contadores.map(\.label) == ["gasto", "saldo"] && contadores.map(\.says) == ["gastou", "restam"]
-        && contadores.map(\.bar) == [true, false],
-        "jev: o gasto do Keep com barra, e o saldo da conta sem barra", "\(contadores.map(\.label))")
-confere(abs(contadores[0].figure - 0.0109) < 1e-9 && abs(contadores[0].spent - 0.109) < 1e-9,
-        "jev: o gasto é só o da chave do Keep, sobre o crédito comprado, nunca o da conta (US$ 3)",
-        "\(contadores[0].figure) \(contadores[0].spent)")
-confere(contadores[0].help == "Gasto do Jev no Keep desta máquina: US$ 0,01, 0,1% dos US$ 10,00 de crédito comprado; "
-        + "a chave do Keep não tem teto", "jev: a dica do gasto diz de quem é e sobre o quê", contadores[0].help)
-confere(abs(contadores[1].figure - 7) < 1e-9 && abs(contadores[1].spent - 30) < 1e-9,
-        "jev: o saldo é o que resta da conta, e a cor segue o que a conta já gastou", "\(contadores[1].figure)")
-confere(!contadores.contains { $0.help.contains("US$ 3,00") }, "jev: o gasto da conta não aparece em contador nenhum",
-        contadores.map(\.help).joined(separator: " | "))
-let comTeto = jev?.credit?.counters ?? []
-confere(comTeto.map(\.label) == ["gasto", "saldo"] && abs((comTeto.first?.figure ?? 0) - 0.0042) < 1e-9
-        && comTeto.first?.help == "Gasto do Jev no Keep desta máquina: < US$ 0,01 do teto de US$ 5,00 da chave do Keep; "
-            + "restam US$ 5,00",
-        "jev: com teto na chave, o gasto do Keep sobre o teto, e o que resta dele na dica",
-        comTeto.first?.help ?? "")
-confere(JevCredit(total: 10, used: 3, keyLimit: nil, keyUsed: nil, usedToday: nil, usedThisMonth: nil).counters.map(\.label)
-        == ["saldo"], "jev: sem a leitura da chave, nenhum gasto inventado: só o saldo")
-confere(JevCredit(total: 0, used: 0, keyLimit: nil, keyUsed: 0, usedToday: nil, usedThisMonth: nil).keepPercent == 0,
-        "jev: sem crédito comprado e sem gasto, a barra fica vazia")
+confere(jev?.spendingText == nil && jev?.spendingFraction == nil, "jev: sem 30 dias informados, não mostra o gasto da chave no lugar")
 let semTeto = JevCredit(total: 10, used: 12, keyLimit: nil, keyUsed: 15, usedToday: nil, usedThisMonth: nil)
-confere(semTeto.available == 0 && semTeto.keyPercent == nil && semTeto.accountPercent == 100 && semTeto.keepPercent == 100,
-        "jev: gasto além do comprado não dá saldo negativo nem barra além do fim")
-confere(UsageText.share(0.4) == "0,4%" && UsageText.share(0.01) == "menos de 0,1%" && UsageText.share(0) == "0,0%",
-        "jev: a fração do crédito com uma casa", UsageText.share(0.01))
+confere(semTeto.available == 0 && semTeto.accountLeft == 0 && semTeto.keyPercent == nil && semTeto.accountPercent == 100,
+        "jev: gasto além do comprado não dá saldo negativo")
 confere(UsageText.dollars(9.9754) == "US$ 9,98" && UsageText.dollars(0) == "US$ 0,00"
         && UsageText.dollars(0.004) == "< US$ 0,01" && UsageText.dollars(-1) == "US$ 0,00"
         && UsageText.dollars(1500.5) == "US$ 1500,50",
@@ -183,7 +153,7 @@ confere(JevAnswer.decode("lixo".data(using: .utf8)!) == nil, "jev: lixo não é 
 // --- em reais, pela PTAX do dia com spread e IOF (pedido de 27/11/2026)
 let comCambio = JevAnswer.decode("""
 {"ok":true,"jev":{"credit":{"total":20,"used":3.39,"keyLimit":null,"keyUsed":null,"usedToday":null,"usedThisMonth":null},
-"measuredAt":1791084861.45,"problem":null,"cambio":{"data":"2026-11-26","ptax":5.0,"spread":0.02,"iof":0.035,
+"measuredAt":1791084861.45,"problem":null,"spent30d":0.245,"cambio":{"data":"2026-11-26","ptax":5.0,"spread":0.02,"iof":0.035,
 "fator":5.2785}}}
 """.data(using: .utf8)!)?.jev
 let cambio = comCambio?.cambio
@@ -198,9 +168,11 @@ confere(UsageText.money(0, cambio) == "R$ 0,00" && UsageText.money(0.001, cambio
 confere(UsageText.money(16.61, nil) == "US$ 16,61", "reais: sem PTAX ainda, em dólares")
 confere(cambio?.help == "PTAX de venda de 26/11/2026: R$ 5,0000 · spread 2% · IOF 3,5% · R$ 5,2785 por dólar",
         "reais: a dica diz a data, a PTAX, o spread, o IOF e o dólar em reais", cambio?.help ?? "")
-let emReais = comCambio?.credit?.counters(in: cambio) ?? []
-confere(emReais.first?.help == "Saldo da conta no OpenRouter, de onde gastam o Keep e as outras chaves da conta: "
-        + "restam R$ 87,68 de R$ 105,57 comprados", "reais: a dica dos contadores em reais", emReais.first?.help ?? "")
+confere(comCambio?.spendingText == "Gasto em 30 dias: R$ 1,29" && abs((comCambio?.spendingFraction ?? 0) - 0.01225) < 1e-9,
+        "jev: o rodapé formata spent30d em reais e usa esse gasto na barra")
+var gastoDolar = jev
+gastoDolar?.spent30d = 0
+confere(gastoDolar?.spendingText == "Gasto em 30 dias: US$ 0,00", "jev: zero é medido mesmo sem PTAX")
 confere(JevAnswer.decode(respostaDoJev)?.jev?.cambio == nil, "reais: resposta sem câmbio, nenhum")
 if let jev, let guardado = try? JSONEncoder().encode(jev) {
     confere((try? JSONDecoder().decode(JevLine.self, from: guardado)) == jev, "jev: guardado volta igual")

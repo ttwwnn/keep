@@ -71,6 +71,8 @@ $falso = Join-Path $here 'ia-falso.mjs'
 $env:KEEP_IA_HOME = Join-Path $Out 'casa-ia'
 $env:KEEP_IA_ESTADO = Join-Path $Out 'estado-ia'
 $env:KEEP_IA_TESTE_CHAVEIRO = Join-Path $Out 'chaveiro-ia'
+New-Item -ItemType Directory -Force $env:KEEP_IA_TESTE_CHAVEIRO | Out-Null
+Set-Content -Path (Join-Path $env:KEEP_IA_TESTE_CHAVEIRO 'openrouter-api-key') -Value 'fixture'
 Remove-Item Env:OPENROUTER_API_KEY -ErrorAction SilentlyContinue
 & node $falso casa $env:KEEP_IA_HOME
 if ($LASTEXITCODE -ne 0) { throw 'não consegui montar a casa falsa' }
@@ -84,6 +86,8 @@ $porta = (Get-Content $portFile -Raw).Trim()
 $env:KEEP_IA_PERFIL_URL = "http://127.0.0.1:$porta/profile"
 $env:KEEP_IA_CLAUDE_URL = "http://127.0.0.1:$porta/claude"
 $env:KEEP_IA_CODEX_URL = "http://127.0.0.1:$porta/codex"
+$env:KEEP_IA_OPENROUTER_URL = "http://127.0.0.1:$porta/openrouter"
+$env:KEEP_IA_PTAX_URL = "http://127.0.0.1:$porta/ptax"
 $env:KEEP_IA_GERENTE_EXTERNO = '0'
 Write-Host "==> serviço falso de IA em 127.0.0.1:$porta"
 

@@ -19,9 +19,7 @@ import {
   type Choice,
 } from "../aiStatus";
 import { filesOpen, toggleFiles } from "../chatFiles";
-import { OPENROUTER_CREDITS_URL, money } from "../ia";
-import { claudeModels, jev } from "../iaStore";
-import { openUrl } from "../api";
+import { claudeModels } from "../iaStore";
 import { viewKey } from "../terminals";
 import { codexModels, focusPane, picking, runChoice } from "../store";
 import { openMenuAt, type MenuItem } from "./common";
@@ -105,34 +103,6 @@ export function AiStatusBar(props: { workspace: string; root: number; pane: numb
           <span class="ai-agents" data-chip="agents">
             {agentsLabel(status.agents)}
           </span>
-        </>
-      )}
-      {jev.value !== null && (
-        // The Jev's monthly average and the button that buys credit, between the agents and the files (pedido de
-        // 18/11/2026); none without a key of the Jev's here.
-        <>
-          <span class="ai-dot">·</span>
-          {jev.value.spent30d !== null && (
-            <span
-              class="ai-agents"
-              data-chip="jev-average"
-              title="O que o Jev gasta no OpenRouter pelo Keep desta máquina em 30 dias; com menos histórico, na proporção"
-            >
-              Gasto em 30 dias: {money(jev.value.spent30d, jev.value.cambio)}
-            </span>
-          )}
-          <button
-            class="ai-credit"
-            data-chip="jev-credit"
-            title="Abre a página de créditos do OpenRouter"
-            onMouseDown={keepFocus}
-            onClick={(e) => {
-              e.stopPropagation();
-              void openUrl(OPENROUTER_CREDITS_URL);
-            }}
-          >
-            Pôr crédito
-          </button>
         </>
       )}
       {

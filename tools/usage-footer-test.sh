@@ -28,7 +28,7 @@
 #   - each account wears its service's mark (Claude's ✳, Codex's ◆), said
 #     aloud as "Claude" or "GPT"; the Jev's credit remains visible while the
 #     Skills section is collapsed, with no switch beside the credit;
-#   - the Jev's spending is the Keep's key's alone, never the account's, with or
+#   - the Jev's 30-day spending is from this Keep's book, never the account's, with or
 #     without a ceiling on the key, and the account's credit only a balance,
 #     "saldo", under it (pedido de 05/12/2026);
 #   - asked to be 200 points wide, the sidebar keeps the width its rows need
@@ -224,6 +224,10 @@ json.dump({"auth_mode": "chatgpt", "OPENAI_API_KEY": None,
            "tokens": {"access_token": access, "account_id": "ACC", "refresh_token": "never-used"}},
           open(os.path.join(home, ".codex/auth.json"), "w"))
 open(os.path.join(home, "codex-token"), "w").write(access)
+# One purchase in the period, with older history so that it is not extrapolated.
+with open(os.path.join(home, ".claude", "jev", "chamadas.jsonl"), "w") as book:
+    for age, cost in [(31, 1), (1, 0.245)]:
+        print(json.dumps({"quando": time.time() - age * 86400, "custo_usd": cost}), file=book)
 # The Jev's key, in the stand-in Keychain: the one thing that makes the Jev's
 # credit show.
 open(os.path.join(home, "chaveiro", "openrouter-api-key"), "w").write("sk-or-do-teste\n")
@@ -408,18 +412,31 @@ for _ in $(seq 1 50); do
 done
 check "the Jev has a block of its own" yes "$(has "Jev · OpenRouter")"
 # In reais (pedido de 27/11/2026): the dollars × the PTAX of 5 × 1,02 (spread) × 1,035 (IOF) = × 5,2785.
-check "the Keep's spending: what its key spent, half a dollar, in reais" yes "$(has "Jev gasto: gastou R\$ 2,74")"
+check "the footer uses only the last 30 days of this Keep's book" yes "$(has "Gasto em 30 dias: R\$ 1,29")"
+check "the lifetime key spend is no longer a counter" no "$(has "Jev gasto:")"
 check "the account's balance: ten bought, a little spent, in reais" yes "$(has "Jev saldo: restam R\$ 52,66")"
 check "the account's spending nowhere: not 0,13" no "$(grep -F "Jev" "$WORK/ax.txt" | grep -qF "R\$ 0,13" && echo yes || echo no)"
 check "no counter of the account's or the key's of before" "no no" "$(has "Jev conta:") $(has "Jev chave:")"
 check "the spending above the balance" yes \
-    "$(g=$(mid_y "Jev gasto: gastou R\$ 2,74"); b=$(mid_y "Jev saldo: restam R\$ 52,66"); [ -n "$g" ] && [ -n "$b" ] && [ "$g" -lt "$b" ] && echo yes || echo no)"
+    "$(g=$(mid_y usage-jev-spending); b=$(mid_y "Jev saldo: restam R\$ 52,66"); [ -n "$g" ] && [ -n "$b" ] && [ "$g" -lt "$b" ] && echo yes || echo no)"
 check "the PTAX asked of the stand-in, not of the Banco Central" yes \
     "$(grep -qF '"path": "/ptax/CotacaoDolarPeriodo(' "$WORK/requests.jsonl" && echo yes || echo no)"
 check "the credit was asked with the key from the Keychain, on both routes" "/or/credits /or/key" \
     "$(python3 -c 'import json,sys; print(" ".join(sorted({r["path"] for r in map(json.loads, open(sys.argv[1])) if r["token"] == "sk-or-do-teste"})))' "$WORK/requests.jsonl")"
 check "and the key went to no other service" no \
     "$(python3 -c 'import json,sys; print("yes" if any(r["token"] == "sk-or-do-teste" and not r["path"].startswith("/or/") for r in map(json.loads, open(sys.argv[1]))) else "no")' "$WORK/requests.jsonl")"
+
+credit_between() {
+    local label button value
+    label=$(mid_x usage-jev-balance-label)
+    button=$(mid_x usage-jev-credit)
+    value=$(mid_x usage-jev-balance)
+    [ -n "$label" ] && [ -n "$button" ] && [ -n "$value" ] &&
+        [ "$label" -lt "$button" ] && [ "$button" -lt "$value" ] &&
+        [ "$(near "$(mid_y usage-jev-balance-label)" "$(mid_y usage-jev-credit)")" = yes ] &&
+        [ "$(near "$(mid_y usage-jev-credit)" "$(mid_y usage-jev-balance)")" = yes ] && echo yes || echo no
+}
+check "the credit button is between saldo and the amount" yes "$(credit_between)"
 
 say ""
 say "the service of each account, with the Jev's switch in the accounts' column"
@@ -435,10 +452,20 @@ jev_switch_column() {
     account=$(switch_x usage-switch-claude:principal)
     [ -n "$account" ] && [ "$(switch_x usage-switch-jev)" = "$account" ] && echo yes || echo no
 }
-check "the Jev switch is in the accounts' column" yes "$(jev_switch_column)"
+jev_switch_on_spend() {
+    [ "$(jev_switch_column)" = yes ] &&
+        [ "$(near "$(mid_y usage-jev-spending)" "$(mid_y usage-switch-jev)")" = yes ] &&
+        [ "$(mid_x usage-jev-spending)" -lt "$(mid_x usage-switch-jev)" ] && echo yes || echo no
+}
+check "the Jev switch is to the right of the expense, in the accounts' column" yes "$(jev_switch_on_spend)"
+check "the OpenRouter trash is beside the account name" yes "$(
+    [ -n "$(frame usage-remove-openrouter)" ] &&
+        [ "$(near "$(mid_y "Jev · OpenRouter")" "$(mid_y usage-remove-openrouter)")" = yes ] &&
+        [ "$(mid_x "Jev · OpenRouter")" -lt "$(mid_x usage-remove-openrouter)" ] && echo yes || echo no
+)"
 # Disabling the routing does not disable the connected account's counters.
 touch "$FAKE/.claude/jev/desligado"
-check "disabled Jev still shows its counters" "yes yes" "$(has "Jev gasto:") $(has "Jev saldo:")"
+check "disabled Jev still shows its counters" "yes yes" "$(has "Gasto em 30 dias:") $(has "Jev saldo:")"
 
 say ""
 say "each Claude account's Fable switch, beside its Fable bar"
@@ -624,9 +651,11 @@ check "one line an account, and the arrows still beside each" "yes yes yes" \
 check "folded for real: no bars" "no no" "$(has "· Claude 5h") $(has "· Claude 7d")"
 check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
-check "the Jev on one line, with what it can still spend: the key's, the smaller" yes "$(has "Jev OpenRouter restam R\$ 23,65")"
-check "folded for real: no bar of the Jev's" "no no" "$(has "Jev gasto:") $(has "Jev saldo:")"
-check "the Jev switch is in the same column when folded" yes "$(jev_switch_column)"
+check "folded, the Jev keeps the 30-day expense and the account balance" "yes yes" \
+    "$(has "Gasto em 30 dias: R\$ 1,29") $(has "Jev saldo: restam R\$ 52,66")"
+check "folded, the credit button is still between saldo and the amount" yes "$(credit_between)"
+check "folded, the Jev switch is still to the right of the 30-day expense" yes "$(jev_switch_on_spend)"
+check "folded, the OpenRouter trash is still accessible" yes "$(shown usage-remove-openrouter)"
 check "the connected Jev still says off when folded" yes "$(
     case "$("$AXPRESS" "$APP_NAME" value usage-switch-jev 2>/dev/null)" in 0|desligado) echo yes ;; *) echo no ;; esac
 )"
@@ -722,8 +751,8 @@ say "the Jev's key without a ceiling"
 touch "$WORK/jev-sem-teto"
 sleep 15
 "$AXPRESS" "$APP_NAME" press "Medir agora"
-until_text "Jev gasto: gastou R\$ 3,22" 150 >/dev/null
-check "the spending is still the Keep's key's alone, 0,61 now, not the account's" yes "$(has "Jev gasto: gastou R\$ 3,22")"
+ax
+check "a changed key ceiling or key spend does not replace the 30-day figure" yes "$(has "Gasto em 30 dias: R\$ 1,29")"
 check "and the account's balance still under it" yes "$(has "Jev saldo: restam R\$ 52,66")"
 check "the account's spending nowhere" no "$(grep -F "Jev" "$WORK/ax.txt" | grep -qF "R\$ 0,13" && echo yes || echo no)"
 rm -f "$WORK/jev-sem-teto"
@@ -737,14 +766,30 @@ check "the core is asked for the OpenRouter login in this window's workspace" \
     "entrar openrouter --ws=$HOME_WS --json" "$(calls | tail -1)"
 
 say ""
-say "the Jev's key taken away"
-rm -f "$FAKE/chaveiro/openrouter-api-key"
-sleep 15
-"$AXPRESS" "$APP_NAME" press "Medir agora"
+say "the Jev is disconnected only after confirmation"
+# The same command the app sends, refused when it comes from an AI tab.
+blocked=$(KEEP_WORKSPACE=scratch KEEP_IA_HOME="$FAKE" "$KEEP" ia jev desconectar --confirmar --json)
+check "an AI tab cannot disconnect OpenRouter" pessoa "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["motivo"])' <<< "$blocked")"
+check "refusal keeps the saved key" yes "$([ -f "$FAKE/chaveiro/openrouter-api-key" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press usage-remove-openrouter
+check "the trash asks what it will remove" yes "$(until_text "Apagar a chave do OpenRouter?" 100)"
+check "asking has not removed the key" yes "$([ -f "$FAKE/chaveiro/openrouter-api-key" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" button "Cancelar"
+check "cancel keeps the figures and saved key" "yes yes" \
+    "$(shown usage-jev-spending) $([ -f "$FAKE/chaveiro/openrouter-api-key" ] && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press usage-remove-openrouter
+until_text "Apagar a chave do OpenRouter?" 100 >/dev/null
+"$AXPRESS" "$APP_NAME" button "Apagar chave"
 check "without a key, the installed Jev stays and says it has no key" yes "$(until_text_by "sem chave" $((SECONDS + 15)))"
-check "the Jev's switch stays but its counters go" "yes no no" \
-    "$(shown usage-switch-jev) $(has "Jev gasto:") $(has "Jev saldo:")"
+check "only the saved credential was removed, not the book" "no yes" \
+    "$([ -e "$FAKE/chaveiro/openrouter-api-key" ] && echo yes || echo no) $([ -f "$FAKE/.claude/jev/chamadas.jsonl" ] && echo yes || echo no)"
+check "the switch stays and figures, credit button and trash go" "yes no no no no" \
+    "$(shown usage-switch-jev) $(shown usage-jev-spending) $(shown usage-jev-balance) $(shown usage-jev-credit) $(shown usage-remove-openrouter)"
 check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
+"$AXPRESS" "$APP_NAME" open "Entrar em outra conta"
+check "the + offers a new connection, not reconnecting" yes \
+    "$("$AXPRESS" "$APP_NAME" items | grep -qF 'Conectar o Jev ao OpenRouter…' && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" cancel
 
 say ""
 say "the sidebar at its narrowest: no workspace name and no account line cut"

@@ -14,7 +14,7 @@
 # diagnosing-bugs and tdd), with nothing to install; the Keep is the skill
 # `keep`, which the core writes into both until it is turned off (a mark in
 # its state folder). What this checks:
-#   - Skills starts collapsed, shows one switch per line when expanded, and
+#   - Skills starts collapsed, shows two aligned columns when expanded, and
 #     remembers the choice after reopening the app;
 #   - the Jev is an account even without a key, never a skill; its switch
 #     writes and removes the Jev's "off" file;
@@ -238,11 +238,21 @@ frames=$(
         "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null
     done
 )
-check "the six skill switches are one below another, inside the sidebar" yes \
+check "the six skill switches start at two aligned columns inside the sidebar" yes \
     "$(awk '
-        NR == 1 { right = $1 + $3 + 2 }
-        NR > 1 && ($2 <= previous || $1 + $3 > right) { bad = 1 }
-        { previous = $2 }
+        function abs(x) { return x < 0 ? -x : x }
+        NR == 1 { right = $1 + $3 + 2; next }
+        NR == 2 { left = $1; previous = $2; next }
+        $1 + $3 > right || $3 <= 0 || $4 <= 0 { bad = 1 }
+        NR % 2 == 1 {
+            if (abs($1-left) > 1 || $2 <= previous) bad = 1
+            y = $2 + $4/2
+            previous = $2
+        }
+        NR == 4 { second = $1 }
+        NR % 2 == 0 {
+            if (second <= left || abs($1-second) > 1 || abs($2+$4/2-y) > 1) bad = 1
+        }
         END { print (NR == 8 && !bad ? "yes" : "no") }
     ' <<< "$frames")"
 
@@ -254,7 +264,7 @@ check "and the switch says off" desligado "$(until_value jev desligado)"
 "$AXPRESS" "$APP_NAME" press "Consumo de IA" >/dev/null 2>&1
 check "the folded account keeps the switch when off, without a key" desligado "$(until_value jev desligado)"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
-check "the folded account still says it has no key" yes "$(grep -qF 'Jev OpenRouter, sem chave' "$WORK/ax.txt" && echo yes || echo no)"
+check "the folded account still says it has no key" yes "$(grep -qF 'sem chave' "$WORK/ax.txt" && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" press usage-switch-jev >/dev/null 2>&1
 check "pressed again, the file is gone" yes "$(until_true "[ ! -e '$FAKE/.claude/jev/desligado' ]")"
 check "and the switch says on" ligado "$(until_value jev ligado)"

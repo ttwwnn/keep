@@ -52,6 +52,10 @@ pub fn responde(mut corpo: Value) -> i32 {
     if ok { 0 } else { 1 }
 }
 
+pub(crate) fn de_uma_aba() -> bool {
+    ["KEEP_WORKSPACE", "CLAUDECODE"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))
+}
+
 pub fn recusa(motivo: &str, detalhe: &str) -> Value {
     json!({ "ok": false, "motivo": motivo, "detalhe": detalhe })
 }

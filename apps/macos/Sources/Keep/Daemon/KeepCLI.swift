@@ -104,6 +104,7 @@ enum KeepCLI {
         // tab (`keep ia email`, docs/ia.md).
         environment["KEEP_WORKSPACE"] = nil
         environment["CLAUDECODE"] = nil
+        environment["CODEX_THREAD_ID"] = nil
         environment["KEEP_SOCKET"] = Daemon.socketPath
         environment["KEEP_RESTAURO_ESTADO"] = TabRestore.folder
         guard let home = madeUpHome(base) else { return environment }
@@ -305,8 +306,10 @@ enum AIHelper {
     }
 
     static func removalPlan(_ key: String) -> Result<Removal, Problem> {
-        guard isValidKey(key), key != followOrder else { return .failure(invalid(key)) }
-        return ask(["contas", "excluir", key, "--seco", "--json"], within: 20 * timeScale).flatMap { answer in
+        let openRouter = key == "openrouter"
+        guard openRouter || (isValidKey(key) && key != followOrder) else { return .failure(invalid(key)) }
+        let command = openRouter ? ["jev", "desconectar"] : ["contas", "excluir", key]
+        return ask(command + ["--seco", "--json"], within: 20 * timeScale).flatMap { answer in
             guard let question = answer["pergunta"] as? [String: Any],
                   let title = question["titulo"] as? String,
                   let detail = question["detalhe"] as? String,
@@ -315,7 +318,7 @@ enum AIHelper {
                 return .failure(Problem(reason: "erro", detail: "O keep ia não disse o que a exclusão faria."))
             }
             return .success(Removal(
-                key: (answer["conta"] as? String) ?? key, title: title, detail: detail, action: action,
+                key: openRouter ? key : (answer["conta"] as? String) ?? key, title: title, detail: detail, action: action,
                 last: (answer["ultima"] as? Bool) == true))
         }
     }
@@ -324,6 +327,10 @@ enum AIHelper {
     /// its logins leave this Mac and it leaves the order. `last` is that yes to it being the last of its service.
     /// The answer is what was done, in a sentence. Moving tabs can take the seconds a switch takes, each.
     static func removeAccount(_ key: String, last: Bool) -> Result<String, Problem> {
+        if key == "openrouter" {
+            return ask(["jev", "desconectar", "--confirmar", "--json"], within: 30 * timeScale)
+                .map { ($0["feito"] as? String) ?? "" }
+        }
         guard isValidKey(key), key != followOrder else { return .failure(invalid(key)) }
         return ask(["contas", "excluir", key] + (last ? ["--ultima"] : []) + ["--json"], within: 300 * timeScale)
             .map { ($0["feito"] as? String) ?? "" }

@@ -85,6 +85,9 @@ function serve(portFile) {
       response.end(body === undefined ? "" : JSON.stringify(body));
     };
     const route = (request.url ?? "").split("?")[0];
+    if (route === "/openrouter/credits") return send(200, { data: { total_credits: 10, total_usage: 1 } });
+    if (route === "/openrouter/key") return send(200, { data: { usage: 0.5, limit: 2 } });
+    if (route.startsWith("/ptax/")) return send(200, { value: [{ cotacaoVenda: 5, dataHoraCotacao: iso(0).slice(0, 10) + " 13:00:00" }] });
     if (route.endsWith("/profile")) {
       const owner = owners[token];
       return owner ? send(200, { account: { uuid: owner[0], email_address: owner[1] } }) : send(401);

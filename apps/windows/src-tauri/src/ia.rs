@@ -263,7 +263,8 @@ pub fn core_command(resources: Option<&Path>, daemon: &Path) -> Result<Command, 
         // The app asks for itself, never as a tab: the core lets only the app change the e-mail accounts, out of any
         // tab (`keep ia email`, docs/ia.md), whatever environment the app was started from.
         .env_remove("KEEP_WORKSPACE")
-        .env_remove("CLAUDECODE");
+        .env_remove("CLAUDECODE")
+        .env_remove("CODEX_THREAD_ID");
     // The program a registered claude-cli:// link opens is this one (`keep links instalar`).
     if let Ok(app) = std::env::current_exe() {
         cmd.env("KEEP_APP_EXE", app);
