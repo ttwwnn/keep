@@ -248,8 +248,8 @@ async fn vigia_roda(app: AppHandle) {
     let mut sob_olhar: HashMap<tokio::task::Id, String> = HashMap::new();
     let mut sem_resposta = 0;
     loop {
-        // Android not reached: asked again at the next look (an activity being made again). A minute without it,
-        // the activity is gone, and took the notices with it (AparelhoPlugin.onDestroy).
+        // Android not reached (a call to the plugin that failed): asked again at the next look. A minute without it,
+        // the watching ends; the activity that ends takes the process with it (MainActivity.onDestroy).
         let Some(situacao) = vigiando(&app).await else {
             sem_resposta += 1;
             if sem_resposta >= 4 {

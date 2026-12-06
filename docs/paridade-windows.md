@@ -1342,3 +1342,23 @@ quando o Jev julga o pedido importante ou o usuário pede, e nunca no Brokerfy.
 - [~] A decisão do Jev por mensagem é do gancho da skill `jev` (kit-mac, `ganchos.py`), como a do Ponytail, testada
   no `test_ganchos.py` com sabotagem da exceção do Brokerfy. Onde esse gancho não roda, a descrição da skill a deixa
   só para o pedido do usuário.
+
+## App do Android, fatia 3c: o processo acaba com a atividade (0.3.163)
+
+Achado no teste de ponta a ponta da 3b: tirado dos recentes e aberto de novo, o app às vezes abria sem a lista dos
+computadores e sem os avisos. A desmontagem nativa do Tauri, quando a atividade acaba, cai sozinha na maioria das
+vezes (`pthread_mutex_lock called on a destroyed mutex`, no `logcat`), e a abertura seguinte começa do zero; quando o
+processo sobrevive, o Tauri não refaz a atividade nele, e a página aberta de novo não fala com o Rust. Agora a
+atividade que acaba (tirada dos recentes, ou encerrada pelo Android) termina o processo antes dessa desmontagem. E
+nenhuma mudança de configuração a refaz: o manifesto declarava só a rotação, o teclado, o idioma e o tema, e mudar o
+tamanho da fonte ou da tela, ou as cores do papel de parede, refazia a atividade no mesmo processo; agora declara
+todas.
+
+- [x] Android: no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh` e, no APK assinado, por `--release`: a
+  fonte do Android maior e de volta, com o app na frente, não refaz a atividade, e a lista fica na tela no mesmo
+  processo (com o APK da 0.3.159, o teste cai nesse passo); o app sai da frente pelo voltar da tela inicial com o
+  mesmo processo e o serviço de pé; tirado dos recentes, termina o processo sem cair (nenhuma linha fatal dele no
+  `logcat`), e aberto de novo tem a lista e os avisos de volta (sabotado, a atividade sem terminar o processo, o
+  teste cai nesse passo).
+- [ ] Android num aparelho real; ver `docs/android.md`.
+- [x] Mac e Windows: nada muda.
