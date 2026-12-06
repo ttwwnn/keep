@@ -1303,8 +1303,9 @@ do Claude no armazém da aba, a restauração e o acordar, a sincronização (`d
   sabotagem.
 - [x] Mac: o menu da aba não oferece a conta que o núcleo diz `desligada` no `keep ia uso`, e "Seguir a ordem" não
   aponta para ela (`AIChoices`, `AccountUsage.desligada`); a porta das abas é o `keep ia rodar` (o `codex` e o Claude no
-  login global numa conta desligada saem com 1). Testado em `tools/usage-test.sh` (com `--sabotage`) e no
-  `o_keep_ia_rodar_nao_sobe_a_ia_numa_conta_desligada`.
+  login global numa conta desligada saem com 1). Testado em `tools/usage-test.sh` (com `--sabotage`), no
+  `o_keep_ia_rodar_nao_sobe_a_ia_numa_conta_desligada` e na janela, em 06/12/2026, por `tools/account-menu-test.sh`
+  (48/48; com o KeepDev sabotado, o menu oferecendo a desligada, as duas checagens novas caem).
 - [~] Windows: o mesmo menu (`menuRows` em `ia.ts`, testado no vitest com sabotagem), e o "Agora" de "Seguir a ordem"
   olha só o Claude, como o Mac e o núcleo (antes apontava o GPT livre, para onde a aba não vai sozinha); a porta é o
   `keep ia confinar` do `ai.ps1` (`rodar::conta_desligada`), e o `ai.ps1` não sobe o Claude quando o `preparar` diz
