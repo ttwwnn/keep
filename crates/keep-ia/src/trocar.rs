@@ -1767,15 +1767,13 @@ mod ponta_a_ponta {
         assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"), "a Bia no limite não é destino: {r}");
         assert_eq!(r["pendentes"][0]["motivo"], "todas-no-limite", "{r}");
-        // A pessoa sabe uma vez, no rodapé e na aba geral, e não a cada rodada.
-        let aviso = r["aviso"].as_str().unwrap_or_default().to_string();
-        assert!(aviso.starts_with("1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora."), "{r}");
-        let ate = r["aviso_ate"].as_f64().unwrap_or_default();
-        assert_eq!(eventos().matches("ficou na IA·1: nenhuma conta do Claude ligada tem folga").count(), 1, "{}", eventos());
+        // Ficar onde está não é novidade: nem o rodapé nem a aba geral dizem nada, nesta rodada ou na seguinte.
+        assert!(r["aviso"].is_null() && r["aviso_ate"].is_null(), "sem aviso: {r}");
+        assert!(!eventos().contains("ficou na"), "sem novidade na aba geral: {}", eventos());
         let r = crate::sincronizar::rodada();
         assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
-        assert_eq!((r["aviso"].as_str(), r["aviso_ate"].as_f64()), (Some(aviso.as_str()), Some(ate)), "o mesmo aviso: {r}");
-        assert_eq!(eventos().matches("ficou na IA·1").count(), 1, "sem repetir: {}", eventos());
+        assert!(r["aviso"].is_null() && r["aviso_ate"].is_null(), "sem aviso: {r}");
+        assert!(!eventos().contains("ficou na"), "sem novidade na aba geral: {}", eventos());
 
         // A Bia volta a ter folga: a aba sai da Ana.
         semanal_da_bia.store(50, Ordering::SeqCst);

@@ -1242,3 +1242,13 @@ Só o papel e o lembrete da aba geral mudam (`keep_ia::geral`, `docs/restauro.md
 
 - [x] Mac e Windows: o texto é do núcleo e chega pelo mesmo gancho nos dois; testado em `cargo test -p keep-ia --lib
   geral` (com sabotagem: a frase antiga de volta faz o teste cair).
+
+## Sem aviso quando nenhuma conta tem folga (0.3.154)
+
+Pedido de 05/12/2026: o aviso "1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora…"
+nunca deve aparecer. A aba continua sem se mover (pendência `todas-no-limite`), mas o núcleo não põe mais esse texto
+no `aviso` do rodapé nem a novidade na aba geral (`keep_ia::sincronizar`, `docs/ia.md`).
+
+- [x] Mac e Windows: os dois mostram o `aviso` que o núcleo devolve, sem texto próprio; testado em
+  `a_aba_que_segue_a_ordem_so_sai_da_conta_acima_do_teto_para_uma_com_folga` (com sabotagem: o aviso de volta faz o
+  teste cair).

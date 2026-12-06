@@ -136,7 +136,7 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   primeira conta com folga para o modelo da conversa; e a conversa no Fable sem nenhuma vai à primeira com folga fora
   dele, e o Jev troca o modelo na mensagem seguinte (antes ela ficava na conta acima do teto quando só essa tinha o
   Fable ligado). A conversa fora do Fable nunca vai sozinha a uma conta só com o Fable. Sem nenhuma conta com folga, a
-  aba fica onde está ("todas-no-limite") e a pessoa é avisada uma vez (ver "Seguir a ordem"). A escolha da conta pelo
+  aba fica onde está ("todas-no-limite"), sem aviso (ver "Seguir a ordem"). A escolha da conta pelo
   menu não é recusada: acima do teto, a rodada seguinte a tira de novo, para uma conta com folga, com o aviso. Para
   usar a conta além do teto, suba ou tire o `teto7d`.
 - Folga (`uso::Linha::folga_para`, 0.3.135): tem folga a conta sem aviso no login, ligada para o modelo da conversa,
@@ -912,14 +912,11 @@ segundo plano). Uma janela cheia cujo recomeço já passou não conta.
 
 Sem nenhuma conta com folga (pedido de 05/12/2026, 0.3.135: as abas saíam da conta acima do teto para uma em 100% e
 paravam no limite da semana), a aba não se move: a que trabalha continua, a parada no limite espera a janela, e o
-`keep continuar` a retoma. Ela aparece em `pendentes` (`todas-no-limite`), e a pessoa é avisada uma vez, enquanto a
-aba segue assim (`sem_folga` no `ia-prioridade.json`), no rodapé dos dois apps (`aviso`) e na aba geral (`conta`):
-"1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora. A que trabalha continua; a parada no
-limite volta quando a janela recomeçar." O GPT entra na fila só depois de todas do Claude, onde quer que esteja nela, e
-só ligado e com folga; mas a aba não vai sozinha para ele: a troca de motor abre outra conversa, só com um resumo da
-anterior (o contexto em arquivo privado), e a volta ao Claude abre outra ainda, sem retomar a de antes. O aviso então
-acrescenta "A IA·3 (GPT) tem folga, mas o Keep não leva a aba ao GPT sozinho: a troca de motor abre outra conversa, só
-com um resumo desta. Para ir, escolha a IA·3 no menu da aba.", e a pendência leva `detalhe: "só o GPT tem folga"`.
+`keep continuar` a retoma. Ela aparece só em `pendentes` (`todas-no-limite`): nem o rodapé dos apps nem a aba geral
+dizem nada (pedido de 05/12/2026, 0.3.154: o aviso de que a aba ficou era desnecessário). O GPT entra na fila só depois
+de todas do Claude, onde quer que esteja nela, e só ligado e com folga; mas a aba não vai sozinha para ele: a troca de
+motor abre outra conversa, só com um resumo da anterior (o contexto em arquivo privado), e a volta ao Claude abre outra
+ainda, sem retomar a de antes. A pessoa o escolhe no menu da aba, e a pendência leva `detalhe: "só o GPT tem folga"`.
 
 Nunca sem consentimento (pedido de 25/11/2026):
 

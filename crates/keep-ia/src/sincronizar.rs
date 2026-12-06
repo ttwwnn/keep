@@ -7,12 +7,12 @@
 //! nunca é destino; a sem medição, ou com ela velha (o HTTP 429 do serviço
 //! segura a leitura), também não, nem é motivo para a aba sair dela. Sem
 //! nenhuma com folga, a aba fica onde está (a que trabalha continua; a parada
-//! no limite espera a janela, e o `keep continuar` a retoma), e a pessoa é
-//! avisada uma vez (pedido de 05/12/2026: as abas iam da conta acima do teto
-//! para uma em 100%). O GPT é o último da fila, depois de todas do Claude,
-//! onde quer que esteja nela; mas a aba não vai sozinha para ele: a troca de
-//! motor (`trocar`) abre outra conversa, só com um resumo desta, e o aviso diz
-//! que ele tem folga para a pessoa escolhê-lo no menu da aba. E a que está
+//! no limite espera a janela, e o `keep continuar` a retoma), sem aviso
+//! nenhum (pedido de 05/12/2026: as abas iam da conta acima do teto para uma
+//! em 100%; e o aviso de que ficaram era desnecessário). O GPT é o último da
+//! fila, depois de todas do Claude, onde quer que esteja nela; mas a aba não
+//! vai sozinha para ele: a troca de motor (`trocar`) abre outra conversa, só
+//! com um resumo desta, e a pessoa o escolhe no menu da aba. E a que está
 //! numa conta mais abaixo na fila que a primeira com folga sobe para ela,
 //! depois de dois minutos sem uso e com o cache da conversa já vencido
 //! (`sobe`).
@@ -39,7 +39,7 @@
 //!   rodapé, por `aviso`, por uma hora, e à aba geral do workspace), com o
 //!   motivo e como desfazer.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -100,9 +100,6 @@ struct Registro {
     /// nem bloqueia de novo a mesma conta quando o bloqueio vence (aí quem diz
     /// é a medição).
     culpas: BTreeMap<String, f64>,
-    /// As abas (`historico::chave`) que precisavam sair e ficaram, sem conta com folga, e já foram avisadas: uma vez
-    /// enquanto seguem assim, e de novo só depois de sair dessa situação.
-    sem_folga: BTreeSet<String>,
 }
 
 fn arquivo() -> PathBuf {
@@ -254,21 +251,6 @@ fn folga_da_conta(
         return uso::Folga::Cheia;
     }
     medida.map_or(uso::Folga::Desconhecida, |l| l.folga_para(t, fable))
-}
-
-/// O aviso das abas que precisavam sair e ficaram, sem conta com folga para onde ir; `gpt`, o nome da conta do GPT
-/// ligada e com folga, se há.
-fn texto_sem_folga(n: usize, gpt: Option<&str>) -> String {
-    let abas = if n == 1 { "1 aba ficou na conta em que está".to_string() } else { format!("{n} abas ficaram na conta em que estão") };
-    let mut texto = format!(
-        "{abas}: nenhuma conta do Claude ligada tem folga agora. A que trabalha continua; a parada no limite volta quando a janela recomeçar."
-    );
-    if let Some(g) = gpt {
-        texto.push_str(&format!(
-            " A {g} (GPT) tem folga, mas o Keep não leva a aba ao GPT sozinho: a troca de motor abre outra conversa, só com um resumo desta. Para ir, escolha a {g} no menu da aba."
-        ));
-    }
-    texto
 }
 
 fn sobe(ociosa: bool, fala_ms: Option<u64>, reordenada_ms: Option<u64>, agora_ms: u64) -> bool {
@@ -466,10 +448,6 @@ pub fn rodada() -> Value {
         (if fable { c.fable_off } else { c.off })
             || linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_para(t, fable))
     };
-    // As abas que precisavam sair e ficaram sem conta com folga: (a chave da aba, a novidade da aba geral).
-    let mut sem_folga: Vec<(String, crate::geral::Evento)> = Vec::new();
-    let mut gpt_com_folga: Option<String> = None;
-
     let mut alteradas = Vec::new();
     let mut pendentes = Vec::new();
     let mut esperas = BTreeMap::new();
@@ -488,25 +466,11 @@ pub fn rodada() -> Value {
         let reservada_atual = atual.is_some_and(|c| reservada(c, s.fable));
         let para = destino(s.fable, reservada_atual, !atual_livre, &alvo_de, &gpt);
         // O GPT é o último da fila, mas a troca de motor abre outra conversa, só com um resumo desta (`trocar`): a
-        // aba não vai para ele sem a pessoa escolher no menu, e fica como as que não têm para onde ir.
+        // aba não vai para ele sem a pessoa escolher no menu, e fica como as que não têm para onde ir: na pendência,
+        // sem aviso no rodapé nem na aba geral (pedido de 05/12/2026: o aviso de que ficou era desnecessário).
         let Some(alvo) = para.filter(|c| c.engine == contas::Motor::Claude) else {
             if !atual_livre {
-                if let Some(g) = para {
-                    gpt_com_folga = Some(trocar::rotulo_em(&contas, &g.order_key));
-                }
                 pendentes.push(refe("todas-no-limite", if para.is_some() { "só o GPT tem folga" } else { "" }));
-                let onde = i.atual.as_deref().map(|k| trocar::rotulo_em(&contas, k)).unwrap_or_else(|| "conta dela".into());
-                sem_folga.push((
-                    historico::chave(&r, &i.workspace, i.aba),
-                    crate::geral::Evento {
-                        quando_ms: crate::contas::donos::agora_ms(),
-                        workspace: i.workspace.clone(),
-                        aba: i.aba,
-                        nome: String::new(),
-                        tipo: "conta".into(),
-                        texto: format!("ficou na {onde}: nenhuma conta do Claude ligada tem folga agora para onde levá-la."),
-                    },
-                ));
             }
             continue;
         };
@@ -668,25 +632,13 @@ pub fn rodada() -> Value {
         let espera = if creditos { 60.0 } else { CACHE_MS as f64 / 1000.0 };
         esperas.insert(chave_aba, Espera { alvo: REABERTURA.into(), ate: t + espera, motivo, detalhe });
     }
-    // As que ficaram sem folga são avisadas uma vez: a que já foi, e segue assim, não repete a cada 30 s.
-    let mut textos = Vec::new();
-    if !sem_pedir.is_empty() {
-        textos.push(texto_do_aviso(&sem_pedir));
-    }
-    let ficaram_agora: Vec<&(String, crate::geral::Evento)> =
-        sem_folga.iter().filter(|(chave, _)| !anterior.sem_folga.contains(chave)).collect();
-    if !ficaram_agora.is_empty() {
-        novidades.extend(ficaram_agora.iter().map(|(_, e)| e.clone()));
-        textos.push(texto_sem_folga(ficaram_agora.len(), gpt_com_folga.as_deref()));
-    }
-    let aviso = if textos.is_empty() {
+    let aviso = if sem_pedir.is_empty() {
         anterior.aviso.clone().filter(|a| a.ate > t)
     } else {
         crate::geral::anotar(&novidades);
-        Some(Aviso { texto: textos.join(" "), ate: t + AVISO_POR })
+        Some(Aviso { texto: texto_do_aviso(&sem_pedir), ate: t + AVISO_POR })
     };
-    let sem_folga = sem_folga.into_iter().map(|(chave, _)| chave).collect();
-    let novo = Registro { limites: bloqueios, esperas, alvo: alvo.map(|c| c.order_key.clone()), aviso: aviso.clone(), culpas, sem_folga };
+    let novo = Registro { limites: bloqueios, esperas, alvo: alvo.map(|c| c.order_key.clone()), aviso: aviso.clone(), culpas };
     if let Ok(texto) = serde_json::to_vec_pretty(&novo) {
         let tmp = arquivo().with_extension("json.tmp");
         if std::fs::write(&tmp, texto).is_ok() {
@@ -902,17 +854,6 @@ mod testes {
         nao_roda.roda = false;
         assert_eq!(folga_da_conta(&nao_roda, Some(&l), None, || true, false, t), uso::Folga::Cheia);
         assert_eq!(folga_da_conta(&c, None, None, || true, false, t), uso::Folga::Desconhecida, "sem medição");
-    }
-
-    #[test]
-    fn o_aviso_sem_folga_diz_o_que_acontece_e_o_gpt_so_como_escolha_da_pessoa() {
-        assert_eq!(
-            texto_sem_folga(1, None),
-            "1 aba ficou na conta em que está: nenhuma conta do Claude ligada tem folga agora. A que trabalha continua; a parada no limite volta quando a janela recomeçar."
-        );
-        let com_gpt = texto_sem_folga(2, Some("IA·3"));
-        assert!(com_gpt.starts_with("2 abas ficaram na conta em que estão: "), "{com_gpt}");
-        assert!(com_gpt.ends_with("Para ir, escolha a IA·3 no menu da aba."), "{com_gpt}");
     }
 
     #[test]
