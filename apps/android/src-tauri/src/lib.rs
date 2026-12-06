@@ -1,16 +1,18 @@
-//! Keep para Android (docs/android.md): the paired computers, their workspaces and tabs, and a tab on the screen.
-//! The core (nucleo) does the SSH and the protocol; this keeps the computers the person paired, the open tabs, and
-//! the device's side — the Keystore, the camera, the screen's protection, the clipboard, the file picker — through
-//! the plugin in gen/android (AparelhoPlugin.kt).
+//! Keep para Android (docs/android.md): the paired computers, their workspaces and tabs, a tab on the screen, and the
+//! notifications of what happens in the tabs. The core (nucleo) does the SSH, the protocol and the news; this keeps
+//! the computers the person paired, the open tabs, the watching, and the device's side — the Keystore, the camera,
+//! the screen's protection, the clipboard, the file picker, the notifications — through the plugin in gen/android
+//! (AparelhoPlugin.kt).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::{Aba, Assinador, Computador, Conexao, Evento, TabInfo, WorkspaceInfo};
+use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Vigia};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
@@ -84,6 +86,10 @@ struct Estado {
     abas: Mutex<HashMap<u64, Aba>>,
     proxima: AtomicU64,
     assinador: Arc<dyn Assinador>,
+    /// The watching for the notifications, while it runs.
+    vigia: tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// The tab on the screen: the computer, the workspace, the tab.
+    vendo: Mutex<Option<(String, String, u32)>>,
 }
 
 impl Estado {
@@ -156,6 +162,7 @@ fn esquecer(id: String, estado: State<'_, Estado>) -> Result<(), String> {
 #[derive(Serialize)]
 struct AbaJs {
     id: u32,
+    /// What the app there calls it: the name given to it, else its title, else what runs in it.
     titulo: String,
     comando: String,
     pasta: String,
@@ -163,8 +170,12 @@ struct AbaJs {
     acabou: bool,
     /// The tab this one is a pane of, or none.
     painel_de: Option<u32>,
-    estado: u8,
+    /// What it said about itself (`keep estado`): `parado`, `trabalhando`, `bloqueado` or `concluido`; empty when
+    /// it said nothing.
+    nivel: String,
     estado_texto: String,
+    /// Where the turn of the Claude or Codex in it stands: `trabalhando`, `esperando`, `parado` or `desconhecido`.
+    ia: Option<String>,
     clientes: u32,
 }
 
@@ -174,30 +185,159 @@ struct WorkspaceJs {
     abas: Vec<AbaJs>,
 }
 
-fn aba_js(t: &TabInfo) -> AbaJs {
-    AbaJs {
-        id: t.id,
-        titulo: t.title.clone(),
-        comando: t.command.clone(),
-        pasta: t.cwd.clone(),
-        ocupada: t.busy,
-        acabou: t.finished,
-        painel_de: (t.split_of != keep_android_nucleo::TAB_ANY).then_some(t.split_of),
-        estado: t.state,
-        estado_texto: t.state_text.clone(),
-        clientes: t.clients,
+/// The tabs, in the daemon's order, under their workspaces.
+fn workspaces_js(abas: Vec<AbaVista>) -> Vec<WorkspaceJs> {
+    let mut workspaces: Vec<WorkspaceJs> = Vec::new();
+    for a in abas {
+        let dito = a.estado_da_aba.as_ref();
+        let js = AbaJs {
+            id: a.aba,
+            titulo: a.rotulo(),
+            ocupada: a.ocupada(),
+            acabou: a.acabou(),
+            painel_de: a.painel_de,
+            nivel: dito.map(|d| d.nivel.clone()).unwrap_or_default(),
+            estado_texto: dito.map(|d| d.texto.clone()).unwrap_or_default(),
+            ia: a.ia.as_ref().map(|ia| ia.estado.clone()),
+            clientes: a.clientes,
+            comando: a.comando,
+            pasta: a.pasta,
+        };
+        match workspaces.iter_mut().find(|w| w.nome == a.workspace) {
+            Some(w) => w.abas.push(js),
+            None => workspaces.push(WorkspaceJs { nome: a.workspace, abas: vec![js] }),
+        }
     }
-}
-
-fn workspace_js(w: &WorkspaceInfo) -> WorkspaceJs {
-    WorkspaceJs { nome: w.name.clone(), abas: w.tabs.iter().map(aba_js).collect() }
+    workspaces
 }
 
 #[tauri::command]
-async fn lista(id: String, estado: State<'_, Estado>) -> Result<Vec<WorkspaceJs>, String> {
+async fn abas(id: String, estado: State<'_, Estado>) -> Result<Vec<WorkspaceJs>, String> {
     let conexao = estado.conexao(&id)?;
-    let (_, workspaces) = conexao.lista().await.map_err(|e| e.to_string())?;
-    Ok(workspaces.iter().map(workspace_js).collect())
+    Ok(workspaces_js(conexao.abas().await.map_err(|e| e.to_string())?))
+}
+
+/// How often the computers are asked what their tabs are doing, while the notifications are on.
+const PASSO: Duration = Duration::from_secs(15);
+
+/// The notifications on or off. On, a foreground service keeps the app alive out of sight, and the CPU awake for
+/// this (VigiaServico.kt); every `PASSO`, each paired computer is asked what its tabs are doing, and the news in it
+/// is posted as the Mac posts it (nucleo/src/vigia.rs). Turned on again, the watching starts over: what is so by
+/// then is no news.
+#[tauri::command]
+async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
+    // One call at a time, the service and the watching together: one turning them on and one turning them off,
+    // interleaved, would leave the service on and nothing watching.
+    let mut vigia = estado.vigia.lock().await;
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || aparelho::servico(&a, liga)).await.map_err(|e| e.to_string())??;
+    if let Some(velha) = vigia.take() {
+        velha.abort();
+    }
+    if liga {
+        *vigia = Some(tauri::async_runtime::spawn(vigia_roda(app)));
+    }
+    Ok(())
+}
+
+async fn vigia_roda(app: AppHandle) {
+    let mut vigias: HashMap<String, Vigia> = HashMap::new();
+    // The looks under way, by computer: one at a time for each, and a computer away or asleep (each of its addresses
+    // tried for seconds) holds back only its own news, never the others'.
+    let mut olhando = tokio::task::JoinSet::new();
+    let mut sob_olhar: HashMap<tokio::task::Id, String> = HashMap::new();
+    let mut sem_resposta = 0;
+    loop {
+        // Android not reached: asked again at the next look (an activity being made again). A minute without it,
+        // the activity is gone, and took the notices with it (AparelhoPlugin.onDestroy).
+        let Some(situacao) = vigiando(&app).await else {
+            sem_resposta += 1;
+            if sem_resposta >= 4 {
+                return;
+            }
+            tokio::time::sleep(PASSO).await;
+            continue;
+        };
+        sem_resposta = 0;
+        if !situacao.ligado {
+            return;
+        }
+        let estado = app.state::<Estado>();
+        let conexoes: Vec<Conexao> = estado.conexoes.lock().unwrap().clone();
+        let pareados: HashSet<String> = conexoes.iter().map(|c| c.computador().impressao_digital()).collect();
+        vigias.retain(|id, _| pareados.contains(id));
+        for c in conexoes {
+            let id = c.computador().impressao_digital();
+            if !sob_olhar.values().any(|v| *v == id) {
+                let tarefa = olhando.spawn(async move {
+                    let abas = c.abas().await;
+                    (c, abas)
+                });
+                sob_olhar.insert(tarefa.id(), id);
+            }
+        }
+        // The answers as they come, until the next look is due.
+        let proxima = tokio::time::Instant::now() + PASSO;
+        while let Ok(Some(olhado)) = tokio::time::timeout_at(proxima, olhando.join_next_with_id()).await {
+            let (c, abas) = match olhado {
+                Ok((tarefa, feito)) => {
+                    sob_olhar.remove(&tarefa);
+                    feito
+                }
+                Err(e) => {
+                    sob_olhar.remove(&e.id());
+                    continue;
+                }
+            };
+            let id = c.computador().impressao_digital();
+            // A computer away or asleep: no news, and its next look asks again. One forgotten meanwhile: none.
+            let Ok(abas) = abas else { continue };
+            if !estado.conexoes.lock().unwrap().iter().any(|p| p.computador().impressao_digital() == id) {
+                continue;
+            }
+            // Asked again as each answer comes: turned off, or the app in front on that tab, since the look began.
+            // Android not reached: nothing posted, and the news stays news for the next look.
+            let Some(agora) = vigiando(&app).await else { continue };
+            if !agora.ligado {
+                return;
+            }
+            let vendo = if agora.frente { estado.vendo.lock().unwrap().clone() } else { None };
+            let aqui = vendo.as_ref().filter(|(v, _, _)| *v == id).map(|(_, w, aba)| (w.as_str(), *aba));
+            for aviso in vigias.entry(id.clone()).or_default().olha(&abas, Instant::now(), aqui) {
+                let (a, id, nome) = (app.clone(), id.clone(), c.computador().nome.clone());
+                let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
+            }
+        }
+        tokio::time::sleep_until(proxima).await;
+    }
+}
+
+/// The person's word, as the page last gave it, until the app's task goes (VigiaServico.ligado), and whether the app
+/// is in front; none when Android could not be asked.
+async fn vigiando(app: &AppHandle) -> Option<aparelho::Vigiando> {
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || aparelho::vigiando(&a)).await.ok()?.ok()
+}
+
+/// Android's permission to notify, asked of the person where Android asks it: whether it is given.
+#[tauri::command]
+async fn pede_avisos(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::pede_avisos(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// The tab on the screen, or none: while the app is in front, news of it is no news.
+#[tauri::command]
+fn vendo(id: Option<String>, workspace: Option<String>, aba: Option<u32>, estado: State<'_, Estado>) {
+    *estado.vendo.lock().unwrap() = match (id, workspace, aba) {
+        (Some(id), Some(workspace), Some(aba)) => Some((id, workspace, aba)),
+        _ => None,
+    };
+}
+
+/// The tab a tapped notification opens, once: the one that started the app, or one tapped since.
+#[tauri::command]
+async fn abertura(app: AppHandle) -> Result<Option<aparelho::Abertura>, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::abertura(&app)).await.map_err(|e| e.to_string())?
 }
 
 /// The kinds of what a tab sends the page: one byte, then the rest (a tab number, bytes of the screen, a reason).
@@ -342,6 +482,8 @@ pub fn run() {
                 abas: Mutex::default(),
                 proxima: AtomicU64::new(1),
                 assinador,
+                vigia: tokio::sync::Mutex::default(),
+                vendo: Mutex::default(),
             });
             Ok(())
         })
@@ -350,7 +492,7 @@ pub fn run() {
             le_codigo,
             parear,
             esquecer,
-            lista,
+            abas,
             anexa,
             escreve,
             tamanho,
@@ -361,7 +503,11 @@ pub fn run() {
             copia,
             cola,
             escolhe_arquivo,
-            envia_arquivo
+            envia_arquivo,
+            pede_avisos,
+            vigia,
+            vendo,
+            abertura
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

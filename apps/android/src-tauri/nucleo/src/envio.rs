@@ -12,10 +12,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use keep_proto::copia::{CONFIRMA, DESCARTA, RECEBE, script};
 use russh::ChannelMsg;
+use russh::client::Handle;
 use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
 use crate::Erro;
-use crate::conexao::{Conexao, ESPERA_PONTE};
+use crate::conexao::{Cliente, Conexao, ESPERA_PONTE};
 
 /// The largest file sent: a photo, a document, a log; not a backup.
 pub const LIMITE: u64 = 100 << 20;
@@ -148,48 +149,12 @@ impl Conexao {
     ) -> Result<String, Erro> {
         let nome = &self.computador().nome;
         let sessao = self.sessao().await?;
-        let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
-        canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
-        let (mut leitor, escritor) = canal.split();
-        // The input goes while what comes from there is read. A script that ends before it takes all of it (a full
-        // disk there, a folder where the file would go) closes the channel, and russh drops what is written to a closed
-        // channel and then waits for room in it forever: the end there, with what it said, ends the writing here. What
-        // tar there says is what counts: a stream that came short, because a read here failed, it refuses.
-        let escrita = async {
-            if let Some(entrada) = entrada {
-                let _ = escritor.data(entrada).await;
-            }
-            let _ = escritor.eof().await;
-        };
-        let leitura = async {
-            let (mut saida, mut erro, mut codigo) = (Vec::new(), Vec::new(), None);
-            while let Some(msg) = leitor.wait().await {
-                if let Some(a) = andamento {
-                    a.anda();
-                }
-                match msg {
-                    ChannelMsg::Data { data } if saida.len() < 4096 => saida.extend_from_slice(&data),
-                    ChannelMsg::ExtendedData { data, .. } if erro.len() < 4096 => erro.extend_from_slice(&data),
-                    ChannelMsg::ExitStatus { exit_status } => codigo = Some(exit_status),
-                    ChannelMsg::Close => break,
-                    _ => {}
-                }
-            }
-            (saida, erro, codigo)
-        };
-        tokio::pin!(escrita, leitura);
-        let mut escrito = false;
-        let (saida, erro, codigo) = loop {
-            tokio::select! {
-                () = &mut escrita, if !escrito => escrito = true,
-                lido = &mut leitura => break lido,
-            }
-        };
+        let feito = executa(&sessao, linha, entrada, andamento, 4096).await?;
         // The first line says what went wrong; tar's last one only that it ended in error.
-        let disse = String::from_utf8_lossy(&erro);
+        let disse = String::from_utf8_lossy(&feito.erro);
         let disse = disse.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-        match codigo {
-            Some(0) => Ok(String::from_utf8_lossy(&saida).into_owned()),
+        match feito.codigo {
+            Some(0) => Ok(String::from_utf8_lossy(&feito.saida).into_owned()),
             Some(c) if disse.is_empty() => Err(Erro::Outro(format!("{nome} não guardou o arquivo (código {c})"))),
             Some(_) => Err(Erro::Outro(format!("{nome} não guardou o arquivo: {disse}"))),
             None => Err(Erro::SemRede(format!("a conexão com {nome} caiu"))),
@@ -197,9 +162,64 @@ impl Conexao {
     }
 }
 
+/// What a command run there left: its output and its stderr (each up to the limit given), and its exit code, if the
+/// server said it.
+pub(crate) struct Feito {
+    pub saida: Vec<u8>,
+    pub erro: Vec<u8>,
+    pub codigo: Option<u32>,
+}
+
+/// `linha` run on a channel of its own of `sessao`, `entrada` on its input. Every word from there moves `andamento`.
+pub(crate) async fn executa(
+    sessao: &Handle<Cliente>,
+    linha: &str,
+    entrada: Option<impl AsyncRead + Unpin>,
+    andamento: Option<&Andamento>,
+    limite: usize,
+) -> Result<Feito, Erro> {
+    let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+    canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
+    let (mut leitor, escritor) = canal.split();
+    // The input goes while what comes from there is read. A script that ends before it takes all of it (a full
+    // disk there, a folder where the file would go) closes the channel, and russh drops what is written to a closed
+    // channel and then waits for room in it forever: the end there, with what it said, ends the writing here. What
+    // tar there says is what counts: a stream that came short, because a read here failed, it refuses.
+    let escrita = async {
+        if let Some(entrada) = entrada {
+            let _ = escritor.data(entrada).await;
+        }
+        let _ = escritor.eof().await;
+    };
+    let leitura = async {
+        let mut feito = Feito { saida: Vec::new(), erro: Vec::new(), codigo: None };
+        while let Some(msg) = leitor.wait().await {
+            if let Some(a) = andamento {
+                a.anda();
+            }
+            match msg {
+                ChannelMsg::Data { data } if feito.saida.len() < limite => feito.saida.extend_from_slice(&data),
+                ChannelMsg::ExtendedData { data, .. } if feito.erro.len() < 4096 => feito.erro.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => feito.codigo = Some(exit_status),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        feito
+    };
+    tokio::pin!(escrita, leitura);
+    let mut escrito = false;
+    Ok(loop {
+        tokio::select! {
+            () = &mut escrita, if !escrito => escrito = true,
+            lido = &mut leitura => break lido,
+        }
+    })
+}
+
 /// When a send last moved.
 #[derive(Clone)]
-struct Andamento(Arc<Mutex<Instant>>);
+pub(crate) struct Andamento(Arc<Mutex<Instant>>);
 
 impl Andamento {
     fn novo() -> Self {

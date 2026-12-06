@@ -20,6 +20,7 @@ export interface Codigo {
 
 export interface Aba {
   id: number;
+  /** What the app there calls it: the name given to it, else its title, else what runs in it. */
   titulo: string;
   comando: string;
   pasta: string;
@@ -27,8 +28,11 @@ export interface Aba {
   acabou: boolean;
   /** The tab this one is a pane of. */
   painel_de: number | null;
-  estado: number;
+  /** What it said about itself (`keep estado`): parado, trabalhando, bloqueado or concluido; empty when it said nothing. */
+  nivel: string;
   estado_texto: string;
+  /** Where the turn of the Claude or Codex in it stands: trabalhando, esperando, parado or desconhecido. */
+  ia: string | null;
   clientes: number;
 }
 
@@ -41,13 +45,33 @@ export const computadores = () => invoke<Computador[]>("computadores");
 export const leCodigo = (texto: string) => invoke<Codigo>("le_codigo", { texto });
 export const parear = (texto: string) => invoke<Computador>("parear", { texto });
 export const esquecer = (id: string) => invoke<void>("esquecer", { id });
-export const lista = (id: string) => invoke<Workspace[]>("lista", { id });
+/** The workspaces and tabs there, with what each one is doing (`keep ls --json` there). */
+export const abas = (id: string) => invoke<Workspace[]>("abas", { id });
 export const redeMudou = () => invoke<void>("rede_mudou");
 export const escaneia = () => invoke<string>("escaneia");
 export const protege = (sim: boolean) => invoke<void>("protege", { sim });
 /** Android's clipboard: what is copied is marked sensitive, so the system's preview does not show it. */
 export const copia = (texto: string) => invoke<void>("copia", { texto });
 export const cola = () => invoke<string>("cola");
+
+/** Android's permission to notify, asked where Android asks it (13 and later): whether it is given. */
+export const pedeAvisos = () => invoke<boolean>("pede_avisos");
+/** The notifications of the tabs on or off: on, a foreground service keeps the app watching out of sight. */
+export const vigia = (liga: boolean) => invoke<void>("vigia", { liga });
+
+/** The tab on the screen, or none: while the app is in front, news of it is no news. */
+export const vendo = (v: { id: string; workspace: string; aba: number } | null) => invoke<void>("vendo", v ?? {});
+
+/** The tab a tapped notification opens. */
+export interface Abertura {
+  /** The computer's fingerprint. */
+  computador: string;
+  workspace: string;
+  aba: number;
+  nome: string;
+}
+/** The tab of the notification that started the app, or of one tapped before the page was there; once. */
+export const abertura = () => invoke<Abertura | null>("abertura");
 
 /** A file chosen with Android's picker, copied into the app's cache until it is sent. */
 export interface Escolhido {

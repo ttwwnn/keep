@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, MODO = "debug" } = process.env;
+const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
 const adb = (...args) => execFileSync(ADB, ["-s", SERIAL, ...args], { encoding: "utf8" });
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -42,6 +42,79 @@ async function esperaFrente(descricao, parte, segundos = 20) {
     await dorme(300);
   }
   throw new Error(`${segundos} s sem ${descricao}: na frente está ${daFrente() || "nada"}`);
+}
+
+/** Whether the service that keeps the app watching the tabs runs in the foreground (VigiaServico.kt). */
+function servicoDePe() {
+  return /VigiaServico[\s\S]*?isForeground=true/.test(adb("shell", "dumpsys", "activity", "services", PACOTE));
+}
+async function esperaServico(descricao, quer, segundos = 15) {
+  const fim = Date.now() + segundos * 1000;
+  while (Date.now() < fim) {
+    if (servicoDePe() === quer) return;
+    await dorme(300);
+  }
+  throw new Error(`${descricao}: o serviço dos avisos ${quer ? "não subiu" : "não parou"}`);
+}
+
+/** Turned on, the notifications ask for Android's permission (the system's dialog, allowed as a person allows it),
+ *  and the foreground service comes up. */
+async function ligaOsAvisos(tocaNaChave) {
+  await tocaNaChave();
+  const permitir = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^(allow|permitir)$/i.test(n.texto));
+  tocaEm(await esperaTela("o pedido de permissão para notificar", permitir, 30));
+  await esperaServico("ligados os avisos", true);
+  passo("ligados os avisos, o Android pediu a permissão de notificar, e o serviço em primeiro plano está de pé");
+}
+
+/** With the app out of sight, the tab says it waits on the person (as a Claude's question would be read); the
+ *  notification comes with the tab's name and what happened, never what the tab said, and tapped, opens the tab. */
+async function oAvisoAbreAAba(abriu) {
+  // The first look of the watching is only a baseline: what is so when it starts is no news.
+  await dorme(5000);
+  adb("shell", "input", "keyevent", "3");
+  await dorme(1000);
+  const aba = abaDoTeste();
+  const nome = [aba.nome, aba.titulo, aba.comando].map((t) => (t ?? "").trim()).find(Boolean) ?? `aba ${aba.aba}`;
+  execFileSync(KEEP, ["estado", "aprovar o plano", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
+  adb("shell", "cmd", "statusbar", "expand-notifications");
+  const aviso = await esperaTela("a notificação da aba", (ns) => ns.find((n) => n.texto === "Espera você."), 60);
+  const textos = nos().map((n) => n.texto);
+  if (textos.some((t) => t.includes("aprovar o plano"))) throw new Error("a notificação mostrou o que a aba disse");
+  if (!textos.includes(nome)) throw new Error(`a notificação não tem o nome da aba (${nome}): ${JSON.stringify(textos)}`);
+  passo(`com o app fora da tela, a aba que espera você virou notificação: “${nome}”, “Espera você.”`);
+  tocaEm(aviso);
+  await esperaFrente("o app de volta pela notificação", "MainActivity");
+  await abriu();
+  passo("tocada, a notificação abriu a aba");
+}
+
+/** The test's tab, as the keep here lists it. */
+function abaDoTeste() {
+  return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
+}
+
+/** Taken out of the recents, as a person swipes it away (the removal of the task that the recents screen asks of
+ *  Android): the notices end with the app's task, the service stops and news in a tab no longer reaches the phone.
+ *  Then the app opened again, from the launcher: they come back by themselves. */
+async function tiradoDosRecentes() {
+  adb("shell", "input", "keyevent", "3");
+  await dorme(1000);
+  const tarefa = adb("shell", "am", "stack", "list").match(new RegExp(`taskId=(\\d+): ${PACOTE.replace(/\./g, "\\.")}/`))?.[1];
+  if (!tarefa) throw new Error("a tarefa do app não está na lista do Android");
+  adb("shell", "am", "stack", "remove", tarefa);
+  await esperaServico("o app tirado dos recentes", false);
+  execFileSync(KEEP, ["estado", "pronto", "--nivel", "concluido", "--workspace", WORKSPACE, "--aba", String(abaDoTeste().aba)]);
+  // Longer than the watching's interval (15 s): alive, it would have posted it.
+  await dorme(20000);
+  const postadas = adb("shell", "dumpsys", "notification", "--noredact")
+    .split("\n")
+    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
+  if (postadas.length) throw new Error(`tirado dos recentes, o app ainda notifica: ${postadas.join(" | ")}`);
+  passo("tirado dos recentes, o serviço para, e o que a aba diz depois não vira notificação");
+  adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+  await esperaFrente("o app aberto de novo", "MainActivity");
+  await esperaServico("o app aberto de novo", true, 30);
 }
 
 /** The QR reader opens over the app, with the camera allowed, and closed with back hands the code screen back. */
@@ -99,8 +172,9 @@ async function inspetor() {
   let pagina;
   for (let i = 0; i < 60 && !pagina; i++) {
     try {
-      const paginas = await (await fetch("http://127.0.0.1:9333/json")).json();
-      pagina = paginas.find((p) => p.type === "page" && p.webSocketDebuggerUrl);
+      const paginas = (await (await fetch("http://127.0.0.1:9333/json")).json()).filter((p) => p.type === "page" && p.webSocketDebuggerUrl);
+      // Opened again in the same process, the old WebView may linger a while: the one on the screen.
+      pagina = paginas.length === 1 ? paginas[0] : paginas.find((p) => /"visible":\s*true/.test(p.description ?? ""));
     } catch {}
     if (!pagina) await dorme(500);
   }
@@ -130,7 +204,8 @@ async function inspetor() {
 
 async function pelaPagina() {
   dispensaOSistema();
-  const { manda, fecha } = await inspetor();
+  let inspecao = await inspetor();
+  const manda = (method, params) => inspecao.manda(method, params);
 
   async function avalia(expressao) {
     const r = await manda("Runtime.evaluate", { expression: expressao, awaitPromise: true, returnByValue: true });
@@ -411,8 +486,26 @@ async function pelaPagina() {
     passo("o voltar do Android sai da aba para a lista, sem fechar o app");
     semBackup();
 
-    console.log("==> as teclas da barra");
+    console.log("==> os avisos das abas");
     await voltar();
+    await espera("a tela inicial", `!!${botao("Avisos das abas")}`);
+    await ligaOsAvisos(() => toca("Avisos das abas"));
+    await espera("a chave ligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "true"`);
+    await oAvisoAbreAAba(async () => {
+      await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
+    });
+    await tiradoDosRecentes();
+    inspecao.fecha();
+    inspecao = await inspetor();
+    await espera("a tela inicial do app aberto de novo", `!!${botao("Avisos das abas")}`, 30);
+    await espera("a chave ainda ligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "true"`);
+    passo("aberto de novo, os avisos voltam sozinhos: a chave ligada e o serviço de pé");
+    await toca("Avisos das abas");
+    await espera("a chave desligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "false"`);
+    await esperaServico("desligados os avisos", false);
+    passo("desligados, o serviço para");
+
+    console.log("==> as teclas da barra");
     await toca("Teclas da barra");
     await avalia(`(() => {
       const t = document.querySelector("textarea");
@@ -429,7 +522,7 @@ async function pelaPagina() {
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
   } finally {
-    fecha();
+    inspecao.fecha();
   }
 }
 
@@ -606,6 +699,20 @@ async function pelaAcessibilidade() {
   await esperaTela("a lista de novo", (ns) => ns.some(ehOWorkspace));
   passo("o voltar do Android sai da aba para a lista, sem fechar o app");
   semBackup();
+
+  console.log("==> os avisos das abas");
+  const chave = (ns) => ns.find((n) => n.ativo && n.texto.includes("Avisos das abas") && !n.texto.includes("ligados"));
+  await voltar();
+  await ligaOsAvisos(async () => tocaEm(await esperaTela("a chave dos avisos", chave)));
+  await oAvisoAbreAAba(async () => {
+    await esperaTela("a aba aberta pela notificação", (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)), 30);
+  });
+  await tiradoDosRecentes();
+  // The switch's state does not reach uiautomator (the WebView gives it as a state description, not as checked): what
+  // the switch does says it. Tapped, it turns them off, so it was on.
+  tocaEm(await esperaTela("a chave dos avisos no app aberto de novo", chave, 30));
+  await esperaServico("desligados os avisos", false);
+  passo("aberto de novo, os avisos voltaram sozinhos, com a chave ligada: tocada, ela os desliga, e o serviço para");
 
   console.log("==> o APK assinado");
   const pid = adb("shell", "pidof", PACOTE).trim();

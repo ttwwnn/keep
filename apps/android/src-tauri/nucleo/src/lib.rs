@@ -1,7 +1,7 @@
 //! The Android app's core (docs/android.md). No Tauri and no Android here, so it runs and is tested on any computer
 //! against a real sshd: the app hands it a signer (the Keystore), a pairing code and the paired computers, and gets
-//! back the lists of workspaces and the tabs, each tab a stream of events that outlives the network, and sends it
-//! files as `keep cp` does.
+//! back the lists of workspaces and the tabs, each tab a stream of events that outlives the network, sends it
+//! files as `keep cp` does, and tells the news in its tabs for the notifications (vigia.rs).
 //!
 //! Each computer is one SSH connection (russh), each question or open tab one channel on it running `keep ponte`
 //! there, as the `keep` client does with its shared connection.
@@ -9,9 +9,11 @@
 pub mod assinatura;
 mod conexao;
 mod envio;
+mod vigia;
 
 pub use conexao::{Aba, Conexao, Evento, parear};
 pub use envio::{LIMITE, nome_limpo};
+pub use vigia::{AbaVista, Aviso, Dito, Ia, Novidade, Vigia};
 pub use keep_proto::pareamento::{Codigo, le_codigo};
 pub use keep_proto::{DaemonInfo, TAB_ANY, TabInfo, WorkspaceInfo};
 

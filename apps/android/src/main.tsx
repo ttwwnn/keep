@@ -1,9 +1,11 @@
-// Keep para Android: the paired computers, pairing one, a computer's workspaces and tabs, and a tab.
+// Keep para Android: the paired computers, pairing one, a computer's workspaces and tabs, a tab, and the
+// notifications of what happens in the tabs.
 
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
-import type { Aba, Codigo, Computador, Workspace } from "./api";
+import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
+import { abaDoAviso, detalhe, ponto } from "./estado";
 import { TelaDaAba } from "./terminal";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { fechaSobreposta } from "./voltar";
@@ -27,6 +29,14 @@ const mudouARede = () => {
 window.addEventListener("online", mudouARede);
 (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener("change", mudouARede);
 
+/** Whether the person turned the notifications of the tabs on: they come back on with the app. */
+const AVISOS = "keep.avisos";
+const avisosLigados = () => localStorage.getItem(AVISOS) === "1";
+if (avisosLigados()) void api.vigia(true).catch(() => {});
+
+/** How often a computer's list asks again, while it is on the screen. */
+const ATUALIZA_MS = 5000;
+
 function App() {
   // The screens one is in, the last on top: Android's back takes one off (history.back, popstate).
   const [pilha, setPilha] = useState<Tela[]>([{ qual: "inicio" }]);
@@ -44,6 +54,32 @@ function App() {
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
   }, []);
+
+  // A tapped notification opens its tab, over whatever is on the screen; back returns to it. Asked for when the page
+  // is up (the one that started the app, or one tapped while it loaded), and again at each tap told by an event
+  // (AparelhoPlugin.kt).
+  const topo = useRef(tela);
+  topo.current = tela;
+  useEffect(() => {
+    const abre = async (a: Abertura | null) => {
+      if (!a) return;
+      const computador = (await api.computadores()).find((c) => c.id === a.computador);
+      const t = topo.current;
+      if (!computador) return;
+      if (t.qual === "aba" && t.computador.id === computador.id && t.workspace === a.workspace && t.aba.id === a.aba) return;
+      vai({ qual: "aba", computador, workspace: a.workspace, aba: abaDoAviso(a.aba, a.nome) });
+    };
+    const aoAbrir = () => void api.abertura().then(abre, () => {});
+    aoAbrir();
+    window.addEventListener("keep-abre", aoAbrir);
+    return () => window.removeEventListener("keep-abre", aoAbrir);
+  }, []);
+
+  // The tab on the screen: news of it is no news while the app is in front.
+  const vista = tela.qual === "aba" ? { id: tela.computador.id, workspace: tela.workspace, aba: tela.aba.id } : null;
+  useEffect(() => {
+    void api.vendo(vista).catch(() => {});
+  }, [vista?.id, vista?.workspace, vista?.aba]);
 
   // A code on the screen carries the one-use key: kept out of screenshots, as a password prompt is.
   const secreta = tela.qual === "parear" || tela.qual === "confere";
@@ -145,8 +181,45 @@ function Inicio({ abre, parear, teclas }: { abre: (c: Computador) => void; parea
           Parear um computador
         </button>
         <button onClick={teclas}>Teclas da barra</button>
+        <Avisos />
       </main>
     </div>
+  );
+}
+
+/** The notifications of the tabs, on or off: Android's permission is asked when they are turned on. */
+function Avisos() {
+  const [ligado, setLigado] = useState(avisosLigados());
+  const [fazendo, setFazendo] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const alterna = async () => {
+    setFazendo(true);
+    setErro(null);
+    try {
+      if (!ligado && !(await api.pedeAvisos())) {
+        setErro("O Android não deixou o Keep notificar: libere em Ajustes > Apps > Keep > Notificações.");
+      } else {
+        await api.vigia(!ligado);
+        localStorage.setItem(AVISOS, ligado ? "0" : "1");
+        setLigado(!ligado);
+      }
+    } catch (e) {
+      setErro(String(e));
+    }
+    setFazendo(false);
+  };
+  return (
+    <section class="avisos">
+      <button class="chave" role="switch" aria-checked={ligado} disabled={fazendo} onClick={alterna}>
+        <span class="nome">Avisos das abas</span>
+        <span class="trilho" aria-hidden="true" />
+      </button>
+      <p class="detalhe">
+        Avisa quando uma aba espera você, termina o turno ou um comando longo, ou diz que concluiu. Ligado, um aviso
+        fixo mostra que o Keep acompanha as abas, e o celular gasta mais bateria.
+      </p>
+      {erro && <p class="erro">{erro}</p>}
+    </section>
   );
 }
 
@@ -292,17 +365,9 @@ function Confere({
   );
 }
 
-/** What a tab is called in a list: its title, else what runs in it. */
+/** What a tab is called in a list: its name there, else what runs in it. */
 function rotulo(a: Aba): string {
   return a.titulo || a.comando || `aba ${a.id}`;
-}
-
-/** The dot of a tab: as the Mac's sidebar colours them (DESIGN.md). */
-function ponto(a: Aba): string {
-  if (a.acabou) return "ponto vazio";
-  if (a.ocupada) return "ponto ocupado";
-  if (a.clientes > 0) return "ponto anexado";
-  return "ponto parado";
 }
 
 function DoComputador({
@@ -316,20 +381,30 @@ function DoComputador({
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(false);
   const [esquecendo, setEsquecendo] = useState(false);
-  const carrega = async () => {
-    setCarregando(true);
-    setErro(null);
-    try {
-      setWorkspaces(await api.lista(computador.id));
-    } catch (e) {
-      setErro(String(e));
-    }
-    setCarregando(false);
-  };
+  // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
+  // last stays while an answer fails.
   useEffect(() => {
+    let vivo = true;
+    let proxima: number | undefined;
+    const carrega = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const lidos = await api.abas(computador.id);
+          if (!vivo) return;
+          setWorkspaces(lidos);
+          setErro(null);
+        } catch (e) {
+          if (vivo) setErro(String(e));
+        }
+      }
+      if (vivo) proxima = window.setTimeout(carrega, ATUALIZA_MS);
+    };
     void carrega();
+    return () => {
+      vivo = false;
+      clearTimeout(proxima);
+    };
   }, [computador.id]);
   const esquece = async () => {
     if (!esquecendo) return setEsquecendo(true);
@@ -355,16 +430,13 @@ function DoComputador({
                   <button class="linha" disabled={a.acabou} onClick={() => abre(w.nome, a)}>
                     <span class={ponto(a)} />
                     <span class="nome">{rotulo(a)}</span>
-                    {(a.estado_texto || a.pasta) && <span class="detalhe">{a.estado_texto || a.pasta}</span>}
+                    {detalhe(a) && <span class="detalhe">{detalhe(a)}</span>}
                   </button>
                 </li>
               ))}
             </ul>
           </section>
         ))}
-        <button disabled={carregando} onClick={carrega}>
-          {carregando ? "Atualizando…" : "Atualizar"}
-        </button>
         <p class="detalhe impressao-pequena">{computador.impressao}</p>
         <button class="perigo" onClick={esquece}>
           {esquecendo ? "Toque de novo para esquecer" : "Esquecer este computador"}

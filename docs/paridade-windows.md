@@ -1270,3 +1270,21 @@ para o `keep cp` e para o app; o `keep cp` não muda.
 - [ ] Android num aparelho real: o seletor de arquivos de cada fabricante, o ditado e fotos grandes por dados móveis;
   ver `docs/android.md`.
 - [x] Windows: nada muda.
+
+## App do Android, fatia 3a: estado das abas e avisos (0.3.157)
+
+Pedido de 05/12/2026: a fatia 3 de `docs/android.md`, "estado por aba, notificação de serviço em primeiro plano, toque
+abre a aba". A lista do computador vem do `keep ls --json` de lá (a IA de cada aba lida pelo `keep` de lá, como no
+app do computador) e se atualiza sozinha; o ponto laranja é a aba que espera você. "Avisos das abas" liga um serviço
+em primeiro plano que pergunta a cada 15 s e notifica com as regras do `TabEvent` do Mac: "Terminou o turno.",
+"Espera você.", "O comando terminou." e "Concluído.", com o nome da aba e nunca o que ela escreve; tocar abre a aba. O
+botão de aprovar fica para a 3b.
+
+- [x] Android: no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh` e, no APK assinado, por `--release`: a
+  permissão pedida, o serviço de pé, o `keep estado --nivel bloqueado` do computador como notificação, o toque que abre
+  a aba, o app tirado dos recentes (nada mais notificado) e reaberto (os avisos de volta sozinhos) e o serviço que
+  para ao desligar; as regras em testes de unidade do núcleo e a lista de lá contra um sshd de
+  verdade em `tools/android-test.sh` (com sabotagem de cada regra: o teste dela cai).
+- [ ] Android num aparelho real: o aviso com a tela apagada por horas e a economia de bateria de cada fabricante; ver
+  `docs/android.md`.
+- [x] Mac e Windows: nada muda (o `keep ls --json` que o app lê é o de sempre).
