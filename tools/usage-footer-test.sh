@@ -26,8 +26,8 @@
 #     seconds — and stays, though a round of readings that set out before it
 #     lands after;
 #   - each account wears its service's mark (Claude's ✳, Codex's ◆), said
-#     aloud as "Claude" or "GPT"; and the Jev's switch is beside its figure, in
-#     the accounts' switches' column, the same size, open and folded;
+#     aloud as "Claude" or "GPT"; the Jev's credit remains visible while the
+#     Skills section is collapsed, with no switch beside the credit;
 #   - the Jev's spending is the Keep's key's alone, never the account's, with or
 #     without a ceiling on the key, and the account's credit only a balance,
 #     "saldo", under it (pedido de 05/12/2026);
@@ -345,6 +345,7 @@ mkdir -p "$KEEP_STATE_DIR"
 # Unfolded, as the checks below read it: a run cut short while it was folded
 # would otherwise leave the next one reading the other form.
 defaults write dev.luhw.keep.dev usageFooterFolded -bool false 2>/dev/null
+defaults delete dev.luhw.keep.dev skillsFooterExpanded 2>/dev/null
 require_scratch_socket
 rm -f "$SOCKET"
 
@@ -421,18 +422,14 @@ check "and the key went to no other service" no \
     "$(python3 -c 'import json,sys; print("yes" if any(r["token"] == "sk-or-do-teste" and not r["path"].startswith("/or/") for r in map(json.loads, open(sys.argv[1]))) else "no")' "$WORK/requests.jsonl")"
 
 say ""
-say "the service of each account, and the Jev's switch in the accounts' column"
+say "the service of each account, and the Jev's switch only under Skills"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
 check "Claude's accounts wear Claude's mark" yes "$([ -n "$(frame usage-engine-claude:principal)" ] && echo yes || echo no)"
 check "and the Codex one Codex's" yes "$([ -n "$(frame usage-engine-gpt:principal)" ] && echo yes || echo no)"
 check "said aloud as the service" "yes yes" \
     "$(grep -qx "Claude" "$WORK/ax.txt" && echo yes || echo no) $(grep -qx "GPT" "$WORK/ax.txt" && echo yes || echo no)"
-check "the Jev's switch, on" yes "$(case "$("$AXPRESS" "$APP_NAME" value automation-jev 2>/dev/null)" in 1|ligado) echo yes ;; *) echo no ;; esac)"
-check "in the accounts' switches' column" yes "$(near "$(mid_x automation-jev)" "$(mid_x usage-switch-claude:principal)")"
-check "the same size as theirs" yes "$(near "$(width automation-jev)" "$(width usage-switch-claude:principal)")"
-check "on the Jev's line, above its counters" yes \
-    "$(j=$(mid_y automation-jev); c=$(mid_y "Jev gasto: gastou R\$ 2,74"); [ -n "$j" ] && [ -n "$c" ] && [ "$j" -lt "$c" ] && echo yes || echo no)"
-check "and not in a row of its own under the Jev" no "$(has "Ponytail")"
+check "Skills has its own header" yes "$(shown usage-skills)"
+check "no Jev switch beside the expanded credit" no "$(shown automation-jev)"
 
 say ""
 say "each Claude account's Fable switch, beside its Fable bar"
@@ -620,8 +617,7 @@ check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
 check "the Jev on one line, with what it can still spend: the key's, the smaller" yes "$(has "Jev OpenRouter restam R\$ 23,65")"
 check "folded for real: no bar of the Jev's" "no no" "$(has "Jev gasto:") $(has "Jev saldo:")"
-check "folded, the Jev's switch still in the accounts' column" yes "$(near "$(mid_x automation-jev)" "$(mid_x usage-switch-claude:principal)")"
-check "on the Jev's line, beside its figure" yes "$(near "$(mid_y automation-jev)" "$(mid_y "Jev OpenRouter restam R\$ 23,65")")"
+check "no Jev switch beside the folded credit" no "$(shown automation-jev)"
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
 sleep 1
 # The refusal's word is said for a few seconds and then goes, and the footer

@@ -1389,3 +1389,15 @@ movível e não bloqueante das outras perguntas (ver `docs/remoto.md`).
   o pareamento local. A troca de chaves depende da trava e permissões Unix na `authorized_keys`, e o Android
   chama a ponte do computador por `sh`. A implementação no Windows exige o equivalente com ACLs e comandos
   próprios do OpenSSH de lá.
+
+## Skills recolhíveis no rodapé (0.3.167)
+
+Abaixo de Memória RAM e Consumo de IA, **Skills** tem uma divisória e um cabeçalho acionável pelo teclado.
+Começa recolhida e, ao expandir, mostra uma chavinha por linha. O Jev passa para a lista, mas os valores do
+OpenRouter e os avisos continuam no Consumo de IA. As chavinhas usam os mesmos comandos do núcleo.
+
+- Mac: o estado usa as preferências do app, como o recolhimento do Consumo de IA. O teste de interface é
+  `tools/automation-switch-test.sh`, com reabertura do KeepDev.
+- Windows: usa o armazenamento local do WebView, como o Consumo de IA. O teste em `iaStore.test.ts` reprova
+  sem a gravação da preferência e cobre a reabertura nos dois estados. A interface não foi inspecionada em
+  um Windows real.
