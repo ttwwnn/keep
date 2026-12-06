@@ -422,14 +422,23 @@ check "and the key went to no other service" no \
     "$(python3 -c 'import json,sys; print("yes" if any(r["token"] == "sk-or-do-teste" and not r["path"].startswith("/or/") for r in map(json.loads, open(sys.argv[1]))) else "no")' "$WORK/requests.jsonl")"
 
 say ""
-say "the service of each account, and the Jev's switch only under Skills"
+say "the service of each account, with the Jev's switch in the accounts' column"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
 check "Claude's accounts wear Claude's mark" yes "$([ -n "$(frame usage-engine-claude:principal)" ] && echo yes || echo no)"
 check "and the Codex one Codex's" yes "$([ -n "$(frame usage-engine-gpt:principal)" ] && echo yes || echo no)"
 check "said aloud as the service" "yes yes" \
     "$(grep -qx "Claude" "$WORK/ax.txt" && echo yes || echo no) $(grep -qx "GPT" "$WORK/ax.txt" && echo yes || echo no)"
 check "Skills has its own header" yes "$(shown usage-skills)"
-check "no Jev switch beside the expanded credit" no "$(shown automation-jev)"
+switch_x() { frame "$1" | awk '{ print $1 }'; }
+jev_switch_column() {
+    local account
+    account=$(switch_x usage-switch-claude:principal)
+    [ -n "$account" ] && [ "$(switch_x usage-switch-jev)" = "$account" ] && echo yes || echo no
+}
+check "the Jev switch is in the accounts' column" yes "$(jev_switch_column)"
+# Disabling the routing does not disable the connected account's counters.
+touch "$FAKE/.claude/jev/desligado"
+check "disabled Jev still shows its counters" "yes yes" "$(has "Jev gasto:") $(has "Jev saldo:")"
 
 say ""
 say "each Claude account's Fable switch, beside its Fable bar"
@@ -617,7 +626,11 @@ check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
 check "the Jev on one line, with what it can still spend: the key's, the smaller" yes "$(has "Jev OpenRouter restam R\$ 23,65")"
 check "folded for real: no bar of the Jev's" "no no" "$(has "Jev gasto:") $(has "Jev saldo:")"
-check "no Jev switch beside the folded credit" no "$(shown automation-jev)"
+check "the Jev switch is in the same column when folded" yes "$(jev_switch_column)"
+check "the connected Jev still says off when folded" yes "$(
+    case "$("$AXPRESS" "$APP_NAME" value usage-switch-jev 2>/dev/null)" in 0|desligado) echo yes ;; *) echo no ;; esac
+)"
+rm -f "$FAKE/.claude/jev/desligado"
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
 sleep 1
 # The refusal's word is said for a few seconds and then goes, and the footer
@@ -724,6 +737,16 @@ check "the core is asked for the OpenRouter login in this window's workspace" \
     "entrar openrouter --ws=$HOME_WS --json" "$(calls | tail -1)"
 
 say ""
+say "the Jev's key taken away"
+rm -f "$FAKE/chaveiro/openrouter-api-key"
+sleep 15
+"$AXPRESS" "$APP_NAME" press "Medir agora"
+check "without a key, the installed Jev stays and says it has no key" yes "$(until_text_by "sem chave" $((SECONDS + 15)))"
+check "the Jev's switch stays but its counters go" "yes no no" \
+    "$(shown usage-switch-jev) $(has "Jev gasto:") $(has "Jev saldo:")"
+check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
+
+say ""
 say "the sidebar at its narrowest: no workspace name and no account line cut"
 LONG="Workspace de nome comprido"
 "$KEEP" new "$LONG" >/dev/null 2>&1
@@ -747,6 +770,10 @@ while ! grep -aqE "usage +uso devidas: " "$NARROW_LOG" && [ "$waited" -lt 120 ];
 done
 place_on_screen
 sleep 3
+# The restored narrow window can start with the sidebar hidden.
+if [ "$(shown "Consumo de IA")" = no ]; then
+    "$AXPRESS" "$APP_NAME" press "Toggle Sidebar" >/dev/null 2>&1
+fi
 # The app's word on its sidebar: "mínimo N (topo T, linhas L), largura W, falta F" — F the most any row is
 # still short of being whole.
 said() { grep -a "sidebar  *mínimo" "$NARROW_LOG" | tail -1; }
@@ -791,20 +818,6 @@ check "and every line is still whole (short by $(field falta))" yes "$([ "$(fiel
 "$AXPRESS" "$APP_NAME" press keep.zoom.reset >/dev/null 2>&1
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
 sleep 1
-
-say ""
-say "the Jev's key taken away"
-rm -f "$FAKE/chaveiro/openrouter-api-key"
-sleep 15
-"$AXPRESS" "$APP_NAME" press "Medir agora"
-gone=no
-for _ in $(seq 1 150); do
-    ax
-    [ "$(has "Jev · OpenRouter")" = no ] && { gone=yes; break; }
-    sleep 0.1
-done
-check "without a key there is no Jev, and the line goes" yes "$gone"
-check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
 
 say ""
 say "deleting an account, from its bin"

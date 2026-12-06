@@ -10,7 +10,7 @@ import { busyMark, programOf, readActivity } from "./claude";
 import { defaultsOf, parseSettings, statusLineCommand } from "./claudeSettings";
 import { tabsSteps } from "./e2eTabs";
 import { windowsSteps } from "./e2eWindows";
-import { iaName, lineId } from "./ia";
+import { iaName, lineId, readAutomation } from "./ia";
 import { readSleepers } from "./restauro";
 import { tabKey } from "./state";
 import { chooseAccount, e2eHooks, iaAvailable, measureNow, moveOrder, signIn, usageLines } from "./iaStore";
@@ -513,7 +513,7 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
       60000,
     );
     const names = await waitFor(() => {
-      const shown = [...document.querySelectorAll(".usage-footer .usage-name")].map((e) => e.textContent ?? "");
+      const shown = [...document.querySelectorAll('.usage-lines [data-account]:not([data-account="jev"]) .usage-name')].map((e) => e.textContent ?? "");
       return shown.length >= 3 ? shown : null;
     }, 5000);
     // Each account by its place and its service, never by the order's own names.
@@ -523,6 +523,45 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
       (l, i) => `${iaName(i + 1)}: ${l.reading?.windows.map((w) => `${w.label} ${Math.round(w.percent)}%`).join(", ") ?? l.problem}`,
     );
     return `${names.join(" | ")} — ${figures.join("; ")}`;
+  });
+  await step("IA: o Jev fica no Consumo de IA, mesmo sem chave, e não nas Skills", async () => {
+    const selector = '.usage-lines [data-account="jev"] #usage-switch-jev[role="switch"][aria-label="Jev OpenRouter"]';
+    const waitSwitch = (on: boolean) =>
+      waitFor(() => document.querySelector<HTMLButtonElement>(`${selector}[aria-checked="${on}"]`), 10000);
+    const fold = document.querySelector<HTMLButtonElement>(".usage-footer > .usage-head .usage-fold");
+    const skills = document.querySelector<HTMLButtonElement>(".usage-skills .usage-fold");
+    if (!fold || !skills) throw new Error("faltam os cabeçalhos do rodapé");
+    if (fold.getAttribute("aria-expanded") === "false") fold.click();
+    if (skills.getAttribute("aria-expanded") === "false") skills.click();
+    try {
+      const on = await waitSwitch(true);
+      const row = on.closest('[data-account="jev"]');
+      if (!row?.textContent?.includes("sem chave") || row.querySelector(".usage-bar, button:not(#usage-switch-jev)")) {
+        throw new Error("a conta sem chave não deve mostrar barras nem controles da fila");
+      }
+      if (document.querySelector('.usage-skills [data-switch="jev"], .usage-skills #usage-switch-jev')) {
+        throw new Error("o Jev ainda está nas Skills");
+      }
+      const persisted = (wanted: boolean) => waitForAsync(async () => {
+        const state = readAutomation(await api.iaAsk(["ia", "automacao", "--json"]));
+        return state?.jev === wanted ? true : null;
+      }, 10000);
+      on.click();
+      await persisted(false);
+      fold.click();
+      await waitFor(() => document.querySelector('.usage-lines.folded [data-account="jev"]'), 3000);
+      (await waitSwitch(false)).click();
+      await persisted(true);
+      await waitSwitch(true);
+      const changed = await api.iaAsk(["ia", "automacao", "jev", "desligar", "--json"]);
+      if (changed.ok !== true) throw new Error("o núcleo não desligou o Jev");
+      await waitSwitch(false);
+    } finally {
+      await api.iaAsk(["ia", "automacao", "jev", "ligar", "--json"]);
+      if (fold.getAttribute("aria-expanded") === "false") fold.click();
+      if (skills.getAttribute("aria-expanded") === "true") skills.click();
+    }
+    return "chavinha nos dois modos, estado confirmado pelo núcleo e mudança externa vista no rodapé";
   });
   await step("IA: foto do rodapé", async () => {
     await api.e2eShot("rodape");

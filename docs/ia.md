@@ -605,16 +605,19 @@ mesmas nos dois sistemas (`crates/keep-ia/src/ajustar_claude.rs` no Mac):
 
 ## Jev (crédito do OpenRouter)
 
-O Jev (o modelo que decide no lugar da IA, pela skill `jev`: modelo e esforço de cada conversa e as
-perguntas de decisão, no Claude Code e no Codex) gasta crédito do OpenRouter a cada decisão. O rodapé
-"Consumo de IA" mostra, ao lado das contas, quanto o Keep gastou e quanto resta na conta: `keep ia jev [--agora]
-[--cache]`.
+A conta **⇄ Jev · OpenRouter** aparece no **Consumo de IA** do Mac e do Windows quando o Jev está
+instalado, mesmo sem chave. Se houver uma chave sem a instalação do Jev, o rodapé ainda mostra o consumo,
+sem chavinha. A conta não entra na ordem de prioridade e não pode ser escolhida numa aba.
+
+- A chavinha ao lado do nome fica na mesma coluna das outras contas, com o rodapé aberto ou dobrado.
+  Desligado, o nome fica esmaecido e os ganchos deixam de usar o Jev. Com chave, o consumo segue medido
+  por `keep ia jev [--agora] [--cache]`.
 
 - Chave: no macOS, o item `openrouter-api-key` do Chaveiro (`security find-generic-password -w`, o mesmo
   que a skill usa); no Windows, a credencial genérica `openrouter-api-key` do Gerenciador de Credenciais;
   nos outros, `<estado>/openrouter.key` (só do dono). Fora do macOS, `OPENROUTER_API_KEY` vale antes.
-  Sem chave, `jev: null` e o rodapé não mostra nada (a leitura guardada some junto). A chave nunca vai
-  para o cache. Com o Chaveiro trancado, o Keep não chama o `security` (abriria um pedido de senha): fica a
+  Sem chave, `jev: null` e a leitura guardada some. Se o Jev estiver instalado, a linha indica "sem chave"
+  e a dica aponta para **+ → Conectar o Jev ao OpenRouter…**. A chave nunca vai para o cache. Com o Chaveiro trancado, o Keep não chama o `security` (abriria um pedido de senha): fica a
   leitura guardada, com o `problem` "Chaveiro trancado: o saldo volta quando ele destrancar", e a leitura volta
   sozinha quando ele destrancar.
 - Mede: `GET https://openrouter.ai/api/v1/credits` (o que a conta comprou e gastou) e `/api/v1/key` (teto e
@@ -1076,18 +1079,13 @@ refaz as chaves das decisões pelo caminho canônico, e nenhuma decisão se perd
 
 ## Botões do Jev, do Ponytail, do PR-Agent e das skills
 
-Embaixo do "Consumo de IA", um botão de liga e desliga para cada um (14/10/2026, pedido: "Deve ter um botão de
-liga e desliga do Jev e um botão de liga desliga do ponytail no keep"; 06/11/2026, o do PR-Agent: "coloque essa
-skill dentro do keep com uma chave como o jev e o ponytail"; 02/12/2026, os do Impeccable, da Segurança e da
-Engenharia, depois da avaliação de quatro skills: security-audit-skill, Hallmark, Impeccable e mattpocock/skills;
-05/12/2026, o da skill do Keep): `keep ia automacao [jev|ponytail|pr-agent|keep|impeccable|seguranca|engenharia
-ligar|desligar]`. No Mac e no Windows, uma linha separa **Skills** do **Consumo de IA**. Skills começa recolhida, com
-apenas o cabeçalho. Ao expandir, aparece uma chavinha por linha, nesta ordem: Jev, Ponytail, PR Agent, Keep,
-Impeccable, Segurança e Engenharia, quando instalados. O cabeçalho funciona pelo teclado, anuncia se a seção está
-expandida ou recolhida e o app lembra a escolha ao reabrir.
+No Mac e no Windows, **Skills** começa recolhida abaixo do **Consumo de IA**. Ao expandir, aparece uma
+chavinha por linha, nesta ordem: Ponytail, PR Agent, Keep, Impeccable, Segurança e Engenharia, quando
+instalados. O cabeçalho funciona pelo teclado, anuncia se a seção está expandida ou recolhida e o app
+lembra a escolha ao reabrir. O Jev fica em **Consumo de IA**, fora de **Skills**.
 
-O gasto e o saldo de "Jev · OpenRouter" continuam no Consumo de IA, assim como os avisos do rodapé. Cada conta tem o
-símbolo do serviço antes do nome: o `✳` do Claude e o `◆` do Codex, que a acessibilidade lê como "Claude" ou "GPT".
+Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|keep|impeccable|seguranca|engenharia
+ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
 
 - Jev: os ganchos da skill `jev` nada fazem enquanto existir `~/.claude/jev/desligado` (o mesmo arquivo de
   `jev auto desligar`). Desligar grava o arquivo; ligar o apaga. Instalado = existe `~/.claude/jev` ou

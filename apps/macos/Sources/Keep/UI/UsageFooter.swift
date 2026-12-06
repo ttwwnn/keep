@@ -726,7 +726,8 @@ struct UsageFooter: View {
                         block(line, at: index, now: now)
                     }
                 }
-                if let jev = monitor.jev {
+                if monitor.jev != nil || monitor.automation?[.jev] != nil {
+                    let jev = monitor.jev
                     if folded {
                         jevCompact(jev, now: now)
                     } else {
@@ -1043,11 +1044,7 @@ struct UsageFooter: View {
 
     /// The account's switch, as the Jev's: off, no conversation uses it, and its use is still measured.
     private func accountSwitch(_ line: AccountUsage, at index: Int) -> some View {
-            Toggle("", isOn: Binding(get: { monitor.isOn(line) }, set: { monitor.setOff(line, !$0) }))
-                .labelsHidden()
-                .toggleStyle(BlueSwitch())
-                .scaleEffect(0.75)
-                .frame(width: 28, height: 13)
+            accountToggle(Binding(get: { monitor.isOn(line) }, set: { monitor.setOff(line, !$0) }))
                 // A Claude account's is for the models other than Fable, which has its own beside its bar.
                 .help(monitor.isOn(line)
                     ? "Ligada: as conversas\(outsideFable(line)) a usam. Desligar mantém a conta e a medição, e nenhuma conversa\(outsideFable(line)) a usa"
@@ -1055,6 +1052,14 @@ struct UsageFooter: View {
                 .accessibilityLabel("Conta \(title(line)) \(index + 1)")
                 .accessibilityValue(monitor.isOn(line) ? "ligada" : "desligada")
                 .accessibilityIdentifier("usage-switch-\(line.account.order)")
+    }
+
+    private func accountToggle(_ on: Binding<Bool>) -> some View {
+        Toggle("", isOn: on)
+            .labelsHidden()
+            .toggleStyle(BlueSwitch())
+            .scaleEffect(0.75)
+            .frame(width: 28, height: 13)
     }
 
     private func outsideFable(_ line: AccountUsage) -> String { line.account.engine == .claude ? " fora do Fable" : "" }
@@ -1215,7 +1220,7 @@ struct UsageFooter: View {
                 .accessibilityValue(skillsExpanded ? "expandida" : "recolhida")
                 .accessibilityIdentifier("usage-skills")
                 if skillsExpanded, let automation = monitor.automation {
-                    ForEach(Automation.Switch.allCases, id: \.self) { which in
+                    ForEach(Automation.Switch.allCases.filter { $0 != .jev }, id: \.self) { which in
                         if let on = automation[which] { switchButton(which, on: on) }
                     }
                 }
@@ -1230,7 +1235,7 @@ struct UsageFooter: View {
         case .jev:
             return on
                 ? "Jev ligado: escolhe modelo, esforço e Ponytail a cada mensagem do Claude e do Codex, e responde as perguntas de decisão"
-                : "Jev desligado: as mensagens e as perguntas seguem sem ele"
+                : "Jev desligado: as mensagens e as perguntas seguem sem ele, e o consumo segue medido"
         case .ponytail:
             return on
                 ? "Ponytail ligado no Claude e no Codex: entra quando o Jev decide ou quando a própria IA o chama"
@@ -1276,39 +1281,65 @@ struct UsageFooter: View {
 
     // MARK: - the Jev's credit
 
-    /// "Jev · OpenRouter": two counters (`JevCredit.counters`). "gasto" is the
-    /// Keep's alone, what the Keep's key spent, its bar against the key's
-    /// ceiling or the credit bought; "saldo" is what is left of the account's
-    /// credit, with no bar, since the account pays for more than the Keep.
-    private func jevBlock(_ jev: JevLine, now: Date) -> some View {
-        let stale = jev.problem != nil
-            || jev.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
-        return VStack(alignment: .leading, spacing: 3) {
+    @ViewBuilder
+    private func jevSwitch() -> some View {
+        if let on = monitor.automation?[.jev] {
+            accountToggle(Binding(get: { on }, set: { _ in monitor.toggle(.jev) }))
+                .help(switchHelp(.jev, on: on))
+                .accessibilityLabel("Jev OpenRouter")
+                .accessibilityValue(on ? "ligado" : "desligado")
+                .accessibilityIdentifier("usage-switch-jev")
+            // Leave the accounts' arrows' column empty.
+            Color.clear.frame(width: 24 * scale + 1, height: 1).accessibilityHidden(true)
+        }
+    }
+
+    private let jevNoKey = "Sem chave. No menu + do Consumo de IA, escolha Conectar o Jev ao OpenRouter…"
+
+    private func jevHeading(connected: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text("⇄").accessibilityHidden(true)
+            Text("Jev · OpenRouter")
+                .foregroundStyle(monitor.automation?[.jev] == false ? UsageInk.inkFaint : UsageInk.inkResting)
+            if !connected {
+                Text("sem chave").foregroundStyle(UsageInk.inkFaint)
+            }
+        }
+        .font(numbers)
+        .lineLimit(1)
+        .accessibilityIdentifier("usage-heading-jev")
+    }
+
+    /// "gasto" is the Keep's alone, "saldo" is the account's credit left.
+    private func jevBlock(_ jev: JevLine?, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
-                Text("Jev · OpenRouter")
-                    .font(numbers)
-                    .foregroundStyle(UsageInk.inkResting)
-                    .lineLimit(1)
-                    .help(jevHelp(jev, now: now))
+                jevHeading(connected: jev != nil)
+                    .help(jev.map { jevHelp($0, now: now) } ?? jevNoKey)
                 Spacer(minLength: 0)
+                jevSwitch()
             }
             .keptWhole("jev")
-            if let credit = jev.credit {
-                Group {
-                    ForEach(credit.counters(in: jev.cambio), id: \.label) { counter in
-                        creditBar(counter.label, spent: counter.spent, bar: counter.bar, figure: counter.figure,
-                                  says: counter.says, help: counter.help, cambio: jev.cambio)
-                            .keptWhole("jev \(counter.label)")
+            if let jev {
+                if let credit = jev.credit {
+                    let stale = jev.problem != nil
+                        || jev.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
+                    Group {
+                        ForEach(credit.counters(in: jev.cambio), id: \.label) { counter in
+                            creditBar(counter.label, spent: counter.spent, bar: counter.bar, figure: counter.figure,
+                                      says: counter.says, help: counter.help, cambio: jev.cambio)
+                                .keptWhole("jev \(counter.label)")
+                        }
                     }
+                    .opacity(stale ? 0.55 : 1)
                 }
-                .opacity(stale ? 0.55 : 1)
-            }
-            if let note = jevNote(jev, now: now) {
-                Text(note)
-                    .font(numbers)
-                    .foregroundStyle(UsageInk.inkFaint)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let note = jevNote(jev, now: now) {
+                    Text(note)
+                        .font(numbers)
+                        .foregroundStyle(UsageInk.inkFaint)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -1352,28 +1383,29 @@ struct UsageFooter: View {
 
     /// Folded: the Jev on one line, with what it can still spend — the
     /// smaller of the account's credit and its key's ceiling.
-    private func jevCompact(_ jev: JevLine, now: Date) -> some View {
-        let figure = jev.credit.map { UsageText.money($0.available, jev.cambio) } ?? "—"
-        let spent = jev.credit.map { max($0.accountPercent, $0.keyPercent ?? 0) } ?? 0
+    private func jevCompact(_ jev: JevLine?, now: Date) -> some View {
+        let figure = jev.map { line in line.credit.map { UsageText.money($0.available, line.cambio) } ?? "—" }
+        let spent = jev?.credit.map { max($0.accountPercent, $0.keyPercent ?? 0) } ?? 0
         let level = UsageText.level(spent)
         return HStack(spacing: 5) {
-            Text("Jev · OpenRouter")
-                .font(numbers)
-                .foregroundStyle(UsageInk.inkResting)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 4)
-            Text(figure)
-                .font(numbers)
-                .monospacedDigit()
-                .foregroundStyle(level == .normal ? UsageInk.inkResting : UsageInk.fill(level))
-                .lineLimit(1)
-                .layoutPriority(1)
+            HStack(spacing: 5) {
+                jevHeading(connected: jev != nil)
+                Spacer(minLength: 4)
+                if let figure {
+                    Text(figure)
+                        .font(numbers)
+                        .monospacedDigit()
+                        .foregroundStyle(level == .normal ? UsageInk.inkResting : UsageInk.fill(level))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+            }
+            .frame(height: 16 * scale)
+            .help(jev.map { jevHelp($0, now: now) } ?? jevNoKey)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(figure.map { "Jev OpenRouter restam \($0)" } ?? "Jev OpenRouter, sem chave")
+            jevSwitch()
         }
-        .frame(height: 16 * scale)
-        .help(jevHelp(jev, now: now))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Jev OpenRouter restam \(figure)")
         .keptWhole("jev folded")
     }
 

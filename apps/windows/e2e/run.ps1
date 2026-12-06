@@ -70,6 +70,8 @@ Remove-Item -Force -ErrorAction SilentlyContinue $env:KEEP_E2E_REPORT
 $falso = Join-Path $here 'ia-falso.mjs'
 $env:KEEP_IA_HOME = Join-Path $Out 'casa-ia'
 $env:KEEP_IA_ESTADO = Join-Path $Out 'estado-ia'
+$env:KEEP_IA_TESTE_CHAVEIRO = Join-Path $Out 'chaveiro-ia'
+Remove-Item Env:OPENROUTER_API_KEY -ErrorAction SilentlyContinue
 & node $falso casa $env:KEEP_IA_HOME
 if ($LASTEXITCODE -ne 0) { throw 'não consegui montar a casa falsa' }
 $portFile = Join-Path $Out 'porta-ia.txt'
