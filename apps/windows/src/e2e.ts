@@ -625,6 +625,15 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
     }
     return "chavinha nos dois modos, estado confirmado pelo núcleo e mudança externa vista no rodapé";
   });
+  await step("IA: a skill nativa do Keep não tem chavinha e volta nas duas IAs", async () => {
+    const response = await api.iaAsk(["ia", "automacao", "--json"]) as {
+      ok?: boolean; keep?: { claude?: boolean; codex?: boolean };
+    };
+    if (!response.ok || !response.keep?.claude || !response.keep?.codex) {
+      throw new Error("a marca antiga impediu a instalação da skill nativa");
+    }
+    return "instalada nas duas IAs";
+  });
   await step("IA: as Skills ficam alinhadas em duas colunas", async () => {
     const button = document.querySelector<HTMLButtonElement>(".usage-skills .usage-fold");
     const list = document.querySelector<HTMLElement>(".usage-switches");
@@ -632,6 +641,9 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
     if (button.getAttribute("aria-expanded") === "false") button.click();
     try {
       const switches = await waitFor(() => list.children.length >= 2 && list.children, 10000);
+      if (list.querySelector("[data-switch=keep], [role=switch][aria-label=Keep]")) {
+        throw new Error("a skill nativa do Keep ainda tem chavinha");
+      }
       const [first, second] = Array.from(switches, (el) => el.getBoundingClientRect());
       const columns = getComputedStyle(list).gridTemplateColumns.split(" ");
       if (columns.length !== 2 || Math.abs(parseFloat(columns[0]) - parseFloat(columns[1])) > 1 || first.left >= second.left || Math.abs(first.top - second.top) > 1) {

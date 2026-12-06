@@ -347,7 +347,7 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
 - [ ] `arquivos_abertos` no Windows (id da thread do Codex pelos arquivos abertos): o Restart Manager ou o
   `NtQuerySystemInformation` dariam o dado, mas desde o Codex 0.159 os locks são do daemon dele, não da tela
   (o ganho é pouco) e nada disso se prova daqui; fica como está, dito em `processos.rs`.
-- [~] Liga/desliga da conta Jev no **Consumo de IA** e botões de Ponytail, PR Agent, Keep, Impeccable,
+- [~] Liga/desliga da conta Jev no **Consumo de IA** e botões de Ponytail, PR Agent, Impeccable,
   Segurança e Engenharia na seção **Skills** (docs/ia.md, "Botões do Jev, do Ponytail, do PR-Agent e das
   skills"): `keep ia automacao`, o mesmo núcleo do Mac; os arquivos de cada um na assinatura do olhar de 2 s
   (o do PR-Agent é o `pr-agent.exe` de `~/.local/bin`, e o `SKILL.md` de cada skill do Keep em cada IA); cada
@@ -1152,18 +1152,17 @@ outro lado do `keep host parear` da 0.3.146, e `keep host parear --encaminhar`.
 - [ ] Apps: nem o do Mac nem o do Windows têm um botão para parear; os dois usam o host pareado como qualquer host
   nomeado.
 
-## Botão da skill do Keep no rodapé (0.3.148)
+## Skill nativa do Keep no Claude e no Codex
 
-Pedido de 05/12/2026, continuação da 0.3.132. A chavinha "Keep", na primeira linha do rodapé ao lado do "PR Agent",
-liga e desliga a skill `keep` nas duas IAs pelo `keep ia automacao keep ligar|desligar` do núcleo, o mesmo nos dois
-sistemas (docs/ia.md, "Botões do Jev, do Ponytail, do PR-Agent e das skills"). O `SKILL.md` dela em cada IA entra na
-assinatura do olhar de 2 s: a skill tirada ou religada num terminal aparece em segundos.
+No Mac e no Windows, a skill `keep` não tem chavinha. O núcleo a instala ou atualiza nas duas IAs já
+configuradas em cada leitura de `keep ia automacao`, mesmo com a marca antiga de desligamento.
+`keep ia automacao keep ligar|desligar` só retorna o estado, por compatibilidade. O olhar dos dois
+apps ainda acompanha o `SKILL.md` para que o núcleo restaure a skill se ela sumir.
 
-- [x] Mac: testado pelo `tools/automation-switch-test.sh` (ligada de início, tirada das duas IAs e mantida fora nas
-  leituras seguintes, religada, e mudada num terminal) e pelo `tools/usage-test.sh` (a leitura da chave `keep`, a
-  linha e a assinatura).
-- [~] Windows: a mesma chavinha (`ia.ts`, `UsageFooter.tsx`) e a mesma assinatura (`ia.rs`), testadas pelo vitest e
-  pelo `cargo test` do app no Mac; não vistas num Windows de verdade.
+- [x] Mac: `tools/automation-switch-test.sh` cobre a ausência do identificador antigo de acessibilidade,
+  a restauração nas duas IAs e as cinco chavinhas restantes em duas colunas.
+- [x] Windows: vitest verifica a lista e que o JSON não cria a chavinha. O roteiro ponta a ponta
+  verifica a ausência da chavinha, a restauração nas duas IAs e a grade.
 
 ## Perguntas que se movem e não prendem a janela (0.3.149)
 

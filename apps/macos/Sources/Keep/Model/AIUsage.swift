@@ -138,8 +138,8 @@ enum AIAccounts {
         // for: the core adds what OpenRouter has not counted yet.
         parts.append("jev livro " + stamp(home.appendingPathComponent(".claude/jev/chamadas.jsonl")))
         // The footer's switches: the Jev's "off" file, where each AI keeps its
-        // plugins on and off, the skills the core writes in each (the Keep's
-        // own too: `keep ia automacao keep desligar` in a terminal takes it out),
+        // plugins on and off, and the skills the core writes in each (including
+        // the native Keep skill, which the core restores if it is missing),
         // and the PR-Agent itself, which `uv tool install` puts in ~/.local/bin
         // (`keep ia automacao`).
         let skills = ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "keep"].flatMap { skill in
@@ -381,8 +381,7 @@ struct JevAnswer: Decodable {
 /// decides each message's model, effort and whether it takes the Ponytail's
 /// rules; the plugins in Claude and Codex (the Ponytail and the Impeccable);
 /// and the skills the core writes into both (the PR-Agent, which reviews a PR
-/// through `claude -p`; the Keep's, which teaches them to drive its tabs with
-/// `keep`, on until turned off; the Segurança and the Engenharia). Nil is not
+/// through `claude -p`; the Segurança and the Engenharia). Nil is not
 /// installed on this Mac, and the footer shows no switch for it.
 struct Automation: Equatable {
     private var states: [Switch: Bool] = [:]
@@ -393,7 +392,6 @@ struct Automation: Equatable {
         case jev
         case ponytail
         case prAgent = "pr-agent"
-        case keep
         case impeccable
         case seguranca
         case engenharia
@@ -404,18 +402,16 @@ struct Automation: Equatable {
             case .jev: return "Jev"
             case .ponytail: return "Ponytail"
             case .prAgent: return "PR Agent"
-            case .keep: return "Keep"
             case .impeccable: return "Impeccable"
             case .seguranca: return "Segurança"
             case .engenharia: return "Engenharia"
             }
         }
 
-        /// How a sentence names it: "o Jev", "a Segurança"; the Keep's is "a skill do Keep", not the app.
+        /// How a sentence names it: "o Jev", "a Segurança".
         var named: String {
             switch self {
             case .seguranca, .engenharia: return "a " + title
-            case .keep: return "a skill do Keep"
             default: return "o " + title
             }
         }

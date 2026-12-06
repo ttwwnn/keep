@@ -12,8 +12,7 @@
 # installed. The Impeccable is a plugin like the Ponytail; the Segurança and
 # the Engenharia are skills the core writes like the PR-Agent's (security-audit;
 # diagnosing-bugs and tdd), with nothing to install; the Keep is the skill
-# `keep`, which the core writes into both until it is turned off (a mark in
-# its state folder). What this checks:
+# `keep`, which the core always writes into both. What this checks:
 #   - Skills starts collapsed, shows two aligned columns when expanded, and
 #     remembers the choice after reopening the app;
 #   - the Jev is an account even without a key, never a skill; its switch
@@ -24,10 +23,10 @@
 #   - the Impeccable's turns its plugin off and on, and leaves the Ponytail;
 #   - the Segurança's and the Engenharia's write their skills into both AIs
 #     and take them out;
-#   - the Keep's is on from the start, takes its skill out of both AIs and
-#     keeps it out through the readings after, and writes it back (05/12/2026);
+#   - the native Keep skill returns to both AIs even when an old version
+#     left it disabled, and has no switch;
 #   - a switch turned in a terminal (`jev auto desligar`, `keep ia automacao
-#     pr-agent ligar`, `keep ia automacao keep desligar`) shows in the footer
+#     pr-agent ligar`) shows in the footer
 #     within seconds;
 #   - a refusal is said, and the switch goes back to what the AI has;
 #   - what is not installed has no switch, and the PR-Agent's shows when the
@@ -119,7 +118,8 @@ swiftc -O tools/axpress.swift -o "$AXPRESS" 2>/dev/null || { say "could not buil
 
 # ------------------------------------------------------------ a made-up home
 FAKE=$WORK/home
-mkdir -p "$FAKE/.claude/jev" "$FAKE/.codex"
+mkdir -p "$FAKE/.claude/jev" "$FAKE/.codex" "$FAKE/.keep-ia-estado"
+printf 'desligada na versão anterior\n' >"$FAKE/.keep-ia-estado/skill-keep-desligada"
 cat >"$FAKE/.claude/settings.json" <<'JSON'
 {
   "model": "opus[1m]",
@@ -190,16 +190,16 @@ launch_app
 
 say "Skills opens, closes and remembers its state"
 check "collapsed by default, announced by the button" recolhida "$(skills_value)"
-check "no skills are exposed when collapsed" "- - - - - -" \
-    "$(value ponytail) $(value pr-agent) $(value keep) $(value impeccable) $(value seguranca) $(value engenharia)"
+check "no skills are exposed when collapsed" "- - - - -" \
+    "$(value ponytail) $(value pr-agent) $(value impeccable) $(value seguranca) $(value engenharia)"
 check "the Jev is already in Consumo de IA, without a key" ligado "$(until_value jev ligado)"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
 check "the Jev's row says it has no key" yes "$(grep -qF 'sem chave' "$WORK/ax.txt" && echo yes || echo no)"
 press_skills
 check "expanded state is announced" expandida "$(skills_value)"
-check "the list appears" ligado "$(until_value keep ligado)"
+check "the list appears" ligado "$(until_value ponytail ligado)"
 press_skills
-check "the list disappears again" - "$(until_value keep -)"
+check "the list disappears again" - "$(until_value ponytail -)"
 press_skills
 if ! "$AXPRESS" "$APP_NAME" menu "$APP_NAME" "Quit Keep" >/dev/null 2>&1 ||
     [ "$(until_true '! kill -0 "$APP_PID" 2>/dev/null')" != yes ]; then
@@ -225,20 +225,22 @@ check "the Jev's switch is labelled for accessibility" yes "$(
 )"
 check "the Ponytail's switch, on" ligado "$(until_value ponytail ligado)"
 check "the PR-Agent's switch, off: the skill is in no AI yet" desligado "$(until_value pr-agent desligado)"
-check "the Keep's switch, on: its skill comes on" ligado "$(until_value keep ligado)"
+check "the native Keep skill has no accessibility switch" no "$(
+    "$AXPRESS" "$APP_NAME" frame automation-keep >/dev/null 2>&1 && echo yes || echo no
+)"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
-check "named in the footer" yes "$(grep -qF "Ponytail" "$WORK/ax.txt" && grep -qF "PR Agent" "$WORK/ax.txt" && grep -qxF "Keep" "$WORK/ax.txt" && echo yes || echo no)"
+check "named in the footer" yes "$(grep -qF "Ponytail" "$WORK/ax.txt" && grep -qF "PR Agent" "$WORK/ax.txt" && echo yes || echo no)"
 check "the Impeccable's switch, on" ligado "$(until_value impeccable ligado)"
 check "the Segurança's switch, off: nothing to install" desligado "$(until_value seguranca desligado)"
 check "the Engenharia's switch, off" desligado "$(until_value engenharia desligado)"
 frames=$(
     "$AXPRESS" "$APP_NAME" frame "Medir agora" 2>/dev/null
     "$AXPRESS" "$APP_NAME" frame usage-skills 2>/dev/null
-    for s in ponytail pr-agent keep impeccable seguranca engenharia; do
+    for s in ponytail pr-agent impeccable seguranca engenharia; do
         "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null
     done
 )
-check "the six skill switches start at two aligned columns inside the sidebar" yes \
+check "the five skill switches start at two aligned columns inside the sidebar" yes \
     "$(awk '
         function abs(x) { return x < 0 ? -x : x }
         NR == 1 { right = $1 + $3 + 2; next }
@@ -253,7 +255,7 @@ check "the six skill switches start at two aligned columns inside the sidebar" y
         NR % 2 == 0 {
             if (second <= left || abs($1-second) > 1 || abs($2+$4/2-y) > 1) bad = 1
         }
-        END { print (NR == 8 && !bad ? "yes" : "no") }
+        END { print (NR == 7 && !bad ? "yes" : "no") }
     ' <<< "$frames")"
 
 say ""
@@ -294,19 +296,15 @@ check "and from Codex" yes "$([ ! -e "$FAKE/.codex/skills/pr-agent" ] && echo ye
 check "the switch says off" desligado "$(until_value pr-agent desligado)"
 
 say ""
-say "the Keep's switch is its skill in both AIs, on until turned off"
-check "on: the core wrote the skill into Claude as it read the switches" yes "$(until_true "[ -f '$FAKE/.claude/skills/keep/SKILL.md' ]")"
-check "and into Codex" yes "$(until_true "[ -f '$FAKE/.codex/skills/keep/SKILL.md' ]")"
-"$AXPRESS" "$APP_NAME" press automation-keep >/dev/null 2>&1
-check "pressed, it is gone from both" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/keep' ] && [ ! -e '$FAKE/.codex/skills/keep' ]")"
-check "the switch says off" desligado "$(until_value keep desligado)"
-# The files changed, so the app reads the core again at its next look: off, the core does not write the skill back.
-sleep 4
-check "read again, the skill stays out of both" yes "$([ ! -e "$FAKE/.claude/skills/keep" ] && [ ! -e "$FAKE/.codex/skills/keep" ] && echo yes || echo no)"
-check "the switch still says off" desligado "$(value keep)"
-"$AXPRESS" "$APP_NAME" press automation-keep >/dev/null 2>&1
-check "pressed again, it is back in both" yes "$(until_true "[ -f '$FAKE/.claude/skills/keep/SKILL.md' ] && [ -f '$FAKE/.codex/skills/keep/SKILL.md' ]")"
-check "the switch says on" ligado "$(until_value keep ligado)"
+say "the native Keep skill returns even with the old disabled marker"
+check "Claude received it on startup" yes "$(until_true "[ -f '$FAKE/.claude/skills/keep/SKILL.md' ]")"
+check "Codex received it on startup" yes "$(until_true "[ -f '$FAKE/.codex/skills/keep/SKILL.md' ]")"
+check "the legacy disable command is harmless" yes "$(
+    KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao keep desligar --json |
+        python3 -c 'import json,sys; a=json.load(sys.stdin); print("yes" if a["ok"] and a["keep"]["claude"] and a["keep"]["codex"] else "no")'
+)"
+rm -f "$FAKE/.codex/skills/keep/SKILL.md"
+check "the app restores a missing native skill" yes "$(until_true "[ -f '$FAKE/.codex/skills/keep/SKILL.md' ]")"
 
 say ""
 say "the Impeccable's switch is its plugin, and the Ponytail stays"
@@ -346,11 +344,6 @@ KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao pr-agent ligar --json >/dev/null
 check "the PR-Agent turned on outside the app" ligado "$(until_value pr-agent ligado)"
 KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao pr-agent desligar --json >/dev/null
 check "and off" desligado "$(until_value pr-agent desligado)"
-KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao keep desligar --json >/dev/null
-check "the Keep's skill turned off outside the app" desligado "$(until_value keep desligado)"
-KEEP_IA_HOME=$FAKE "$KEEP_IA_BIN" ia automacao keep ligar --json >/dev/null
-check "and on" ligado "$(until_value keep ligado)"
-
 say ""
 say "a refusal is said and taken back"
 touch "$WORK/claude-fails"

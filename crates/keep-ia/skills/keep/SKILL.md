@@ -1,9 +1,9 @@
 ---
 name: keep
-description: Dirige o terminal Keep pela linha de comando — lista as abas e workspaces, lê a tela de outra aba, digita nela, espera um comando terminar, roda um comando numa aba e pega o código de saída, divide painéis, abre, renomeia, move e fecha abas, e marca o estado da própria aba. Use quando o usuário pedir para olhar, acompanhar ou mandar algo para outra aba ou workspace do Keep, para rodar um comando numa aba à parte e esperar o resultado, ou quando esta conversa roda dentro do Keep (variável KEEP_WORKSPACE) e precisa de outra aba.
+description: Skill nativa do Keep para dirigir o terminal pela linha de comando — lista as abas e workspaces, lê a tela de outra aba, digita nela, espera um comando terminar, roda um comando numa aba e pega o código de saída, divide painéis, abre, renomeia, move e fecha abas, e marca o estado da própria aba. Use quando o usuário pedir para olhar, acompanhar ou mandar algo para outra aba ou workspace do Keep, para rodar um comando numa aba à parte e esperar o resultado, ou quando esta conversa roda dentro do Keep (variável KEEP_WORKSPACE) e precisa de outra aba.
 ---
 
-<!-- Instalada e mantida pelo Keep (keep ia automacao keep): o Keep regrava esta pasta quando muda; `keep ia automacao keep desligar` a tira. -->
+<!-- Skill nativa instalada e atualizada pelo Keep (keep ia automacao keep), sem chave de desligamento. -->
 
 # Keep
 

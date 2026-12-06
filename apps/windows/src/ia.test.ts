@@ -571,7 +571,7 @@ describe("the Jev's credit", () => {
 });
 
 describe("the footer's switches", () => {
-  it("reads `keep ia automacao`: what is not installed has no switch", () => {
+  it("reads `keep ia automacao` without a switch for the native Keep skill", () => {
     const all = {
       ok: true,
       versao: 1,
@@ -587,7 +587,6 @@ describe("the footer's switches", () => {
       jev: false,
       ponytail: true,
       "pr-agent": true,
-      keep: false,
       impeccable: false,
       seguranca: true,
       engenharia: false,
@@ -599,25 +598,22 @@ describe("the footer's switches", () => {
         ponytail: { instalado: false },
         "pr-agent": { instalado: false, ligado: false, claude: false, codex: null },
       }),
-    ).toEqual({ jev: null, ponytail: null, "pr-agent": null, keep: null, impeccable: null, seguranca: null, engenharia: null });
+    ).toEqual({ jev: null, ponytail: null, "pr-agent": null, impeccable: null, seguranca: null, engenharia: null });
     // A core from before the PR-Agent and the skills: no switch for them.
     expect(readAutomation({ ok: true, jev: { instalado: true } })).toEqual({
       jev: false,
       ponytail: null,
       "pr-agent": null,
-      keep: null,
       impeccable: null,
       seguranca: null,
       engenharia: null,
     });
     expect(AUTOMATION_TITLES["pr-agent"]).toBe("PR Agent");
     expect(SKILL_SWITCHES.map((key) => AUTOMATION_TITLES[key])).toEqual([
-      "Ponytail", "PR Agent", "Keep", "Impeccable", "Segurança", "Engenharia",
+      "Ponytail", "PR Agent", "Impeccable", "Segurança", "Engenharia",
     ]);
     expect(automationNamed("seguranca")).toBe("a Segurança");
     expect(automationNamed("impeccable")).toBe("o Impeccable");
-    // "Não deu para desligar a skill do Keep", not "o Keep": the app is the Keep.
-    expect(automationNamed("keep")).toBe("a skill do Keep");
     expect(readAutomation({ ok: false, motivo: "automacao", detalhe: "x" })).toBeNull();
     expect(readAutomation(null)).toBeNull();
   });
