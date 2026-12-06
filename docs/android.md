@@ -249,6 +249,20 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Enquanto ela cobre o terminal, a sessão fica anexada, mas o celular não vota no tamanho da aba. Ao alargar a
    tela, a barra fica ao lado do terminal. Pareamento, atalhos da barra, composição e avisos continuam na casca
    Android.
+5. **Aba geral e leitura no celular** (0.3.180). O cabeçalho abre a aba principal indicada por `keep geral`,
+   sem repeti-la na lista. A seta recolhe só as outras abas, sem mudar a sessão selecionada. O cabeçalho mostra
+   o estado da geral. Se ela concluiu o turno, mas outra aba ainda trabalha ou espera alguém, o cabeçalho não
+   sinaliza que o workspace terminou. Se o anfitrião não indicar uma aba geral válida, o título continua
+   recolhendo a lista e todas as abas permanecem acessíveis.
+
+   No macOS o cabeçalho usa a fonte do Ghostty e os títulos comuns usam a fonte de interface do sistema.
+   O Windows usa Segoe UI nos títulos comuns e Cascadia Mono como primeira opção do cabeçalho e do terminal.
+   No Android, a **Cascadia Mono** do cabeçalho, dos títulos, da lista, das folhas e do xterm é a mesma fonte
+   embarcada, sem consulta à rede. A [distribuição oficial 2407.24](https://github.com/microsoft/cascadia-code/releases/tag/v2407.24)
+   é acompanhada no APK pela [licença SIL OFL 1.1](../apps/android/public/fontes/OFL-Cascadia.txt).
+   O fator de altura das linhas é **1,38** no xterm e **1,45** no restante da interface. O xterm mede a fonte
+   carregada antes de abrir a sessão. A pinça altera o tamanho da fonte, e o ajuste da grade envia ao PTY as
+   novas linhas e colunas, descontado o espaço da barra de rolagem.
 
 ## Compilar e instalar
 
