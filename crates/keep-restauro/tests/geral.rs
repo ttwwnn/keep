@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use keep_ia::daemon;
-use keep_restauro::{geral, nova};
+use keep_restauro::{continuar, geral, nova};
 
 fn falsa() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -239,7 +239,16 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
 
     // ---- a pergunta de uma aba à pessoa vai à aba geral, que a responde na aba
     assert!(geral::responder("A", antiga, Some(1), None).unwrap_err().contains("não espera resposta"));
-    std::fs::write(&sessao, idle.replace("\"status\":\"idle\"", "\"status\":\"waiting\"")).unwrap();
+    let espera_resposta = idle.replace("\"status\":\"idle\"", "\"status\":\"waiting\"");
+    std::fs::write(&sessao, &espera_resposta).unwrap();
+    unsafe { std::env::set_var("KEEP_CONTINUAR_OCIOSO_S", "0") };
+    let rascunho = "rascunho da pessoa";
+    assert!(keep_ia::trocar::digita("A", g, rascunho, false).unwrap());
+    assert!(tela_tem("A", g, rascunho, 3));
+    assert_eq!(geral::rodada(false).unwrap()["avisadas"], serde_json::json!([]));
+    assert_eq!(continuar::ler_tela(&daemon::tela_vt("A", g).unwrap()).digitado, rascunho);
+    keep_ia::trocar::tecla("A", g, &vec![0x7f; rascunho.len()]).unwrap();
+    unsafe { std::env::set_var("KEEP_CONTINUAR_OCIOSO_S", "999") };
     let r = geral::rodada(false).unwrap();
     assert_eq!(r["avisadas"], serde_json::json!([{ "workspace": "A", "abas": [antiga] }]), "{r:#}");
     assert!(tela_tem("A", g, "pergunta (responda se souber", 10));
@@ -249,6 +258,9 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     if !tela_tem("A", antiga, "Feito: 1", 10) {
         panic!("o número e o Enter chegaram à aba:\n{}", daemon::tela("A", antiga).unwrap_or_default());
     }
+    std::fs::write(&sessao, &espera_resposta).unwrap();
+    geral::responder("A", antiga, None, Some("resposta em texto")).unwrap();
+    assert!(tela_tem("A", antiga, "Feito: resposta em texto", 10));
     std::fs::write(&sessao, idle).unwrap();
 
     // ---- workspace novo: a única aba vira a geral, já no Claude; não a de um workspace com mais abas
@@ -267,4 +279,44 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     let nova_g = r["gerais"].as_array().unwrap().iter().find(|g| g["workspace"] == "A").unwrap()["aba"].as_u64().unwrap() as u32;
     assert!(nova_g != g && nova_g != antiga, "{r:#}");
     assert!(tela_tem("A", nova_g, "Pronto.", 15));
+
+    // A mesma caixa e o mesmo teclado servem ao Claude, ao Codex e aos comandos de envio.
+    std::fs::copy(&falsa, bin.join("codex")).unwrap();
+    for (modo, agente) in [
+        ("multilinha", "claude"),
+        ("marcador", "claude"),
+        ("marcador", "codex"),
+        ("atraso", "claude"),
+        ("atraso", "codex"),
+        ("repete", "claude"),
+        ("recusa", "claude"),
+    ] {
+        let w = "Envio";
+        let a = daemon::nova_aba(w, Some(&raiz.to_string_lossy()), 220, 30).unwrap();
+        assert!(tela_tem(w, a, "$", 15));
+        assert!(keep_ia::trocar::digita(w, a, &format!("FALSA_ENVIO={modo} {agente}"), true).unwrap());
+        assert!(tela_tem(w, a, "Pronto.", 10));
+        let mensagem = match modo {
+            "multilinha" => "aviso ".repeat(30) + "❯ mais uma linha do mesmo aviso",
+            "marcador" => "aviso comprido ".repeat(140),
+            _ => format!("mensagem de {modo}"),
+        };
+        if modo == "atraso" {
+            assert!(keep_ia::trocar::digita(w, a, "/trabalhar", true).unwrap());
+            assert!(tela_tem(w, a, "esc to interrupt", 3));
+        }
+        let r = continuar::digitar(w, a, &mensagem, false, 0.0);
+        if modo == "recusa" {
+            assert!(r.unwrap_err().contains("dois Enter"));
+            let vt = daemon::tela_vt(w, a).unwrap();
+            let tela = continuar::ler_tela(&vt);
+            assert!(tela.caixa.is_some() && tela.digitado.is_empty(), "{vt:?}");
+            assert!(std::fs::read_to_string(restauro.join("continuar.log")).unwrap().contains("dois Enter"));
+        } else {
+            assert!(r.is_ok(), "{agente} / {modo}: {r:?}\n{}", daemon::tela(w, a).unwrap());
+            assert!(tela_tem(w, a, if agente == "codex" { "● Feito." } else { "● Feito:" }, 3), "{agente} / {modo}");
+            assert!(continuar::ler_tela(&daemon::tela_vt(w, a).unwrap()).digitado.is_empty());
+        }
+        daemon::fecha_aba(w, a).unwrap();
+    }
 }

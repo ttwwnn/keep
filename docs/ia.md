@@ -1371,3 +1371,15 @@ Teste de ponta a ponta: `trocar::ponta_a_ponta`, com um daemon do próprio teste
 `examples/ia_falsa.rs` (`cargo build -p keep-ia --examples`); o Claude falso relê o armazém a cada
 pedido e responde `Feito: <pedido>, conta=<token>`, que é como a troca a quente aparece na tela. Os
 armazéns das abas: `quente::testes`, no Chaveiro de mentira e no arquivo.
+
+## Envio confirmado na caixa de uma IA
+
+`keep enviar W A --texto T --tecla enter`, no Claude Code ou no Codex, usa a mesma confirmação de `keep geral mandar`,
+do aviso da aba geral e de `keep continuar` (`keep geral responder --texto` digita no campo de um diálogo e fica
+fora). O Keep preserva rascunhos da pessoa, lê o texto em todas as linhas da caixa e reconhece o marcador de uma
+colagem feita por ele. Dá até 3 s para a IA mostrar a mensagem (8 s ocupada) e até 1 s após cada Enter (3 s ocupada).
+Só repete o Enter uma vez se a mesma mensagem ainda estiver na caixa. Se desistir, limpa apenas o texto reconhecido
+como seu e registra o motivo em `continuar.log`.
+
+`keep enviar --texto` sem Enter continua só digitando. Em um shell ou com outras sequências de teclas, `keep enviar`
+continua executando a sequência pedida.

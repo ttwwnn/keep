@@ -251,33 +251,44 @@ pub fn chegou(caminho: &Path, desde_ms: u64, mensagem: &str) -> bool {
 
 // ------------------------------------------------------------------ tela
 
-/// A tela da aba: as linhas sem cor, a linha da caixa (❯), o que está digitado nela (sem a sugestão
-/// esmaecida, que não é texto de ninguém) e onde começa o rodapé.
+/// A tela da aba: as linhas sem cor, os limites da caixa e seu texto, sem a sugestão esmaecida.
 #[derive(Clone, Debug, Default)]
 pub struct Tela {
     pub linhas: Vec<String>,
     pub caixa: Option<usize>,
     pub digitado: String,
     pub rodape: usize,
+    colagem: bool,
 }
 
 pub fn ler_tela(vt: &str) -> Tela {
     static BORDA: OnceLock<Regex> = OnceLock::new();
-    static ESPACOS: OnceLock<Regex> = OnceLock::new();
     let (linhas, limpas) = keep_ia::tela::as_duas(vt);
-    let Some(i) = linhas.iter().rposition(|l| l.contains('❯')) else {
-        let n = linhas.len();
-        return Tela { linhas, caixa: None, digitado: String::new(), rodape: n };
+    let borda = re(r"^(?: *[╰╭└┌])?[─━]{3,}", &BORDA);
+    let entrada = |i: usize| linhas[i].trim_start_matches(['│', ' ']).chars().next();
+    // No Claude, o ❯ logo abaixo da régua é da caixa. Os do histórico ou do próprio rascunho não são.
+    let claude = (1..linhas.len()).rev().find(|&i| entrada(i) == Some('❯') && borda.is_match(&linhas[i - 1]));
+    let codex = || (0..linhas.len()).rev().find(|&i| linhas[i].starts_with(['›', '»']));
+    let mut t = Tela {
+        rodape: linhas.len(),
+        colagem: vt.rfind("\x1b[?2004h") > vt.rfind("\x1b[?2004l"),
+        ..Tela::default()
     };
-    let borda = re(r"^\s*[─━╰╭└┌]", &BORDA);
-    let mut partes = vec![limpas.get(i).map(|l| l.split_once('❯').map(|(_, d)| d.to_string()).unwrap_or_default()).unwrap_or_default()];
-    let mut fim = i;
-    while fim + 1 < linhas.len() && !borda.is_match(&linhas[fim + 1]) {
-        fim += 1;
-        partes.push(limpas.get(fim).cloned().unwrap_or_default());
+    if let Some(i) = claude.or_else(codex) {
+        let fim = (i + 1..linhas.len()).find(|&j| {
+            borda.is_match(&linhas[j]) || (claude.is_none() && linhas[j].trim().is_empty())
+        });
+        if let Some(fim) = fim {
+            let marca = entrada(i).unwrap();
+            let partes = std::iter::once(limpas[i].split_once(marca).map(|(_, d)| d).unwrap_or(""))
+                .chain(limpas[i + 1..fim].iter().map(String::as_str));
+            t.digitado = partes.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
+            t.caixa = Some(i);
+            t.rodape = fim + 1;
+        }
     }
-    let digitado = re(r"[\s│]+", &ESPACOS).replace_all(&partes.join(" "), " ").trim().to_string();
-    Tela { linhas, caixa: Some(i), digitado, rodape: fim + 1 }
+    t.linhas = linhas;
+    t
 }
 
 /// A vista não mostra a conversa ao vivo: (o que é, as teclas que voltam a ela).
@@ -321,8 +332,11 @@ pub fn turno_parado_na_tela(t: &Tela) -> bool {
     if t.linhas[t.rodape.min(t.linhas.len())..].join("\n").contains("esc to interrupt") {
         return false;
     }
-    let spinner = re(r"…\s*\(\d", &SPINNER);
-    !t.linhas[caixa.saturating_sub(8)..caixa].iter().any(|l| spinner.is_match(l))
+    // "(36m 2s" no Claude que já conta o tempo; "(esc to interrupt)" no primeiro instante do turno.
+    let spinner = re(r"…\s*\((?:\d|esc to interrupt)", &SPINNER);
+    !t.linhas[caixa.saturating_sub(8)..caixa].iter().any(|l| {
+        spinner.is_match(l) || (l.trim_start_matches([' ', '•']).starts_with("Working (") && l.contains("esc to interrupt"))
+    })
 }
 
 /// Pode digitar? (sim, por quê, só falta o Enter).
@@ -645,32 +659,117 @@ pub(crate) fn manda(ws: &str, tab: u32, dados: &[u8]) -> bool {
     ok
 }
 
-/// Digita a mensagem e só aperta Enter se a caixa mostrar exatamente ela.
-pub(crate) fn digitar(c: &Conversa, mensagem: &str, so_enter: bool) -> Result<(), String> {
-    let l = daemon::listar().map_err(|e| e.to_string())?;
-    let a = l.aba(&c.ws, c.tab).ok_or("a aba sumiu")?;
-    let mut t = daemon::Teclado::liga(a)?;
-    if !so_enter {
-        t.manda(mensagem.as_bytes())?;
-    }
-    let mut visto = String::new();
-    for _ in 0..15 {
-        std::thread::sleep(Duration::from_millis(200));
-        visto = tela_da_aba(&c.ws, c.tab).map(|x| x.digitado).unwrap_or_default();
-        if compacto(&visto) == compacto(mensagem) {
-            t.manda(b"\r")?;
-            std::thread::sleep(Duration::from_millis(100));
-            return Ok(());
+/// Digita numa caixa vazia, confirma o conteúdo antes do Enter e só repete a tecla se ele ainda estiver lá.
+pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64) -> Result<(), String> {
+    let enviar = || {
+        let esperado = compacto(mensagem);
+        if esperado.is_empty() || mensagem.chars().any(char::is_control) {
+            return Err("a mensagem precisa ser texto de uma linha".into());
         }
-        if !visto.is_empty() && !compacto(mensagem).starts_with(&compacto(&visto)) {
-            break;
+        let l = daemon::listar()?;
+        let a = l.aba(ws, tab).ok_or("a aba sumiu")?;
+        // O número da aba se repete entre workspaces; o nome do workspace vai ao arquivo só com letras e números.
+        let nome: String = ws.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+        let _trava = crate::Trava::esperar(&format!(".envio-{}-{nome}-{tab}.lock", l.daemon.pid), Duration::from_secs(20))
+            .ok_or("outro envio para a aba em andamento")?;
+        let mut teclado = daemon::Teclado::liga(a)?;
+        let ociosa = || ociosa_s == 0.0 || ocioso_ha() >= ociosa_s;
+        let ler = || {
+            let t = tela_da_aba(ws, tab)?;
+            let i = t.caixa?;
+            let prog = if t.linhas[i].trim_start_matches([' ', '│']).starts_with('❯') {
+                keep_ia::tela::Programa::Claude
+            } else {
+                keep_ia::tela::Programa::Codex
+            };
+            // Só a caixa da conversa, nunca o seletor de uma pergunta ou a do histórico.
+            (vista_desviada(&t).is_none()
+                && keep_ia::tela::situacao(&prog, &t.linhas, &t.linhas).0 != keep_ia::tela::Estado::Dialogo)
+                .then_some(t)
+        };
+        if !ociosa() {
+            return Err("a pessoa voltou ao teclado".into());
         }
+        let antes = ler().ok_or("sem caixa de entrada à vista")?;
+        let trabalhando = !turno_parado_na_tela(&antes);
+        let prazo_caixa = Duration::from_secs(if trabalhando { 8 } else { 3 });
+        let prazo_enter = Duration::from_secs(if trabalhando { 3 } else { 1 });
+        let passo = Duration::from_millis(200);
+        let pronto = |texto: &str| {
+            static COLADO: OnceLock<Regex> = OnceLock::new();
+            compacto(texto) == esperado
+                || (!so_enter && antes.colagem && (
+                    re(r"^\[Pasted text #\d+(?: \+\d+ lines?)?\]$", &COLADO).is_match(texto)
+                    || texto == format!("[Pasted Content {} chars]", mensagem.chars().count())
+                ))
+        };
+
+        if so_enter {
+            if compacto(&antes.digitado) != esperado {
+                return Err("a mensagem já não está na caixa".into());
+            }
+        } else {
+            if !antes.digitado.is_empty() {
+                return Err("a caixa já tem texto".into());
+            }
+            if antes.colagem {
+                // Uma colagem fechada evita que a IA interprete o aviso como várias rajadas de teclado.
+                teclado.manda(format!("\x1b[200~{mensagem}\x1b[201~").as_bytes())?;
+            } else {
+                teclado.manda(mensagem.as_bytes())?;
+            }
+        }
+        std::thread::sleep(passo);
+        let mut ultima = None;
+        let destaque = daemon::espera(prazo_caixa, passo, || {
+            ultima = ler();
+            ultima.as_ref().filter(|t| pronto(&t.digitado)).map(|t| t.digitado.clone())
+        });
+        let motivo = if let Some(destaque) = destaque {
+            for _ in 0..2 {
+                if !ociosa() {
+                    return Err("a pessoa voltou ao teclado antes do Enter".into());
+                }
+                teclado.manda(b"\r")?;
+                std::thread::sleep(passo);
+                if daemon::espera(prazo_enter, passo, || {
+                    ultima = ler();
+                    ultima.as_ref().filter(|t| t.digitado.is_empty()).map(|_| ())
+                })
+                .is_some()
+                {
+                    return Ok(());
+                }
+                // A caixa pode sumir quando o turno começa. Só repita a tecla se o mesmo rascunho ainda estiver lá.
+                match ultima.as_ref() {
+                    Some(t) if t.digitado == destaque => {}
+                    Some(_) => return Err("a caixa mudou depois do Enter; preservei o texto".into()),
+                    None => return Ok(()),
+                }
+            }
+            "a mensagem ficou na caixa depois de dois Enter"
+        } else {
+            "a caixa não confirmou a mensagem inteira"
+        };
+
+        if !so_enter && ociosa() && ultima.zip(ler()).is_some_and(|(ultima, atual)| {
+            let lido = compacto(&atual.digitado);
+            !lido.is_empty() && ultima.digitado == atual.digitado
+                && (pronto(&atual.digitado) || esperado.starts_with(&lido))
+        }) {
+            // Começamos com a caixa vazia e só apagamos texto reconhecido como nosso.
+            teclado.manda(&vec![0x7f; mensagem.chars().count()])?;
+            if daemon::espera(prazo_enter, passo, || ler().filter(|t| t.digitado.is_empty())).is_none() {
+                return Err(format!("{motivo}; não confirmei a limpeza da caixa"));
+            }
+        }
+        Err(motivo.into())
+    };
+    let resultado = enviar();
+    if let Err(ref e) = resultado {
+        registrar(&format!("{ws}:{tab}: envio cancelado: {e}"));
     }
-    Err(if visto.is_empty() {
-        "a aba não mostrou a mensagem na caixa -- não apertei Enter".into()
-    } else {
-        format!("a caixa ficou {:?} -- não apertei Enter", corta(&visto, 60))
-    })
+    resultado
 }
 
 /// Uma rodada. `seco`: diz o que faria. `status`: o que vê, só leitura.
@@ -799,7 +898,7 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
         // o estado vai ao disco ANTES de digitar: sem ele, a espera e o teto não valeriam
         *r = Registro { erro: erro.uuid.clone(), at: agora, seguidas: seguidas + 1, aviso: String::new() };
         crate::gravar(&arquivo_estado(), &estado).map_err(|e| format!("não gravei o estado ({e}): não digito"))?;
-        match digitar(c, erro.tipo.mensagem(), so_enter) {
+        match digitar(&c.ws, c.tab, erro.tipo.mensagem(), so_enter, 0.0) {
             Ok(()) => enviadas.push((c.clone(), caminho, erro.tipo, agora, seguidas + 1)),
             Err(e) => {
                 registrar(&format!("{}: parou em {:?}, {} de volta, mas {e}", c.rotulo, corta(&erro.texto, 40), erro.tipo.nome()));
@@ -1082,6 +1181,8 @@ mod testes {
         // o turno roda: a linha do spinner acima da caixa, com ou sem "esc to interrupt"
         let roda = tela("● Rodando.\n✶ Imagining… (36m 2s · ↓ 82.5k tokens)\n  ⎿  Tip: Use /btw", "  ⏵⏵ bypass permissions on");
         assert!(!turno_parado_na_tela(&roda));
+        assert!(!turno_parado_na_tela(&tela("● Rodando.\n✻ Pensando… (esc to interrupt)", "  ? for shortcuts")));
+        assert!(!turno_parado_na_tela(&tela("• Working (0s • esc to interrupt)", "  ? for shortcuts")));
         assert!(!turno_parado_na_tela(&tela("● Rodando.", "  ⏵⏵ bypass permissions on · esc to interrupt")));
         // um "…" de texto cortado não é spinner; sem caixa à vista, nada se decide
         assert!(turno_parado_na_tela(&tela("     git status re…", "  ⏵⏵ bypass permissions on")));

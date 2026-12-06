@@ -584,7 +584,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
             relato.push(json!({ "workspace": ws, "situacao": format!("digitaria: {texto}") }));
             continue;
         }
-        match continuar::digitar(c, &texto, false) {
+        match continuar::digitar(&c.ws, c.tab, &texto, false, OCIOSA_S) {
             Ok(()) => {
                 registrar(&format!("{ws}: levei à aba geral: {}", lista.join(", ")));
                 avisadas.push(json!({ "workspace": ws, "abas": abas.iter().map(|(t, _)| *t).collect::<Vec<_>>() }));
@@ -720,7 +720,7 @@ pub fn mandar(ws: &str, aba: u32, texto: &str) -> Result<Value, String> {
     }
     let c = conversa_na(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não tem conversa do Claude aberta"))?;
     livre(&c).map_err(|e| format!("não digito na aba {aba}: {e}"))?;
-    continuar::digitar(&c, &texto, false)?;
+    continuar::digitar(ws, aba, &texto, false, 0.0)?;
     Ok(json!({ "versao": crate::VERSAO, "ok": true, "workspace": ws, "aba": aba }))
 }
 
@@ -746,6 +746,7 @@ pub fn responder(ws: &str, aba: u32, opcao: Option<u32>, texto: Option<&str>) ->
             }
         }
         (None, Some(t)) => {
+            // O campo de texto de um diálogo não é a caixa da conversa: a confirmação de `digitar` não o lê.
             let t = uma_linha(t);
             continuar::manda(ws, aba, t.as_bytes()).then_some(()).ok_or("não consegui teclar na aba")?;
             std::thread::sleep(Duration::from_millis(300));

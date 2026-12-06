@@ -465,6 +465,20 @@ pub(crate) fn enviar(e: &Value) -> Resposta {
         return Err(falha(USO, "uso", format!("mais de {} KiB de uma vez", ENVIO_MAX / 1024)));
     }
     let (ws, t) = alvo(e)?;
+    let texto_com_enter = e["sequencia"].as_array().and_then(|s| match s.as_slice() {
+        [texto, _] if dados.last() == Some(&b'\r') => texto["texto"].as_str(),
+        _ => None,
+    });
+    if let Some(texto) = texto_com_enter.filter(|texto| !texto.trim().is_empty()) {
+        let ia = keep_ia::tela::programa(&t.command).agente().is_some()
+            || (t.busy && keep_ia::daemon::listar().ok().is_some_and(|lista| {
+                keep_ia::abas::agentes(&lista).iter().any(|(w, id, _, _)| w == &ws && *id == t.id)
+            }));
+        if ia {
+            keep_restauro::continuar::digitar(&ws, t.id, texto, false, 0.0).map_err(|e| falha(FALHA, "envio", e))?;
+            return Ok((json!({ "ok": true, "workspace": ws, "aba": t.id, "bytes": dados.len() }), 0));
+        }
+    }
     digita(&ws, &t, &dados)?;
     Ok((json!({ "ok": true, "workspace": ws, "aba": t.id, "bytes": dados.len() }), 0))
 }
