@@ -999,6 +999,10 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.usage-jev-spending > .usage-arrows {
+  justify-self: end;
+}
+
 .usage-jev-period {
   display: flex;
   justify-self: stretch;

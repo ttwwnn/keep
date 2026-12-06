@@ -443,7 +443,7 @@ check "Saldo and Pôr Crédito surround the balance, in that order" yes "$(
         [ "$(right_x usage-jev-balance-label)" -lt "$(mid_x usage-jev-balance)" ] &&
         [ "$(right_x usage-jev-balance)" -lt "$(left_x usage-jev-credit)" ] &&
         [ "$(near "$(mid_y usage-jev-balance)" "$(mid_y usage-jev-credit)")" = yes ] &&
-        [ "$(near "$(left_x usage-jev-credit)" "$(left_x usage-switch-jev)")" = yes ] && echo yes || echo no
+        [ "$(near "$(left_x usage-jev-credit)" "$(( $(right_x usage-jev-balance) + 5 ))")" = yes ] && echo yes || echo no
 )"
 check "the different amounts share the same right edge" yes "$(jev_amounts_aligned)"
 before_zoom=$(width usage-jev-balance)

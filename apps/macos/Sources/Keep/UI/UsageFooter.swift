@@ -1341,6 +1341,7 @@ struct UsageFooter: View {
                     GridRow {
                         jevSpending(jev, stale: stale)
                         HStack(spacing: 5) { jevSwitch() }
+                            .gridCellAnchor(.trailing)
                     }
                     GridRow {
                         jevBalance(jev, stale: stale)

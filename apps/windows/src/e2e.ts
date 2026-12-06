@@ -474,7 +474,7 @@ async function barSteps(step: StepRunner): Promise<void> {
           const balanceBox = balance.getBoundingClientRect();
           if ((size !== font && spendingBox.width <= originalWidth) || balanceBox.width <= spendingBox.width ||
               Math.abs(spendingBox.right - balanceBox.right) > 1 ||
-              Math.abs(credit.getBoundingClientRect().left - (toggle.parentElement?.getBoundingClientRect().left ?? 0)) > 1) {
+              Math.abs(credit.getBoundingClientRect().left - balanceBox.right - 5) > 1) {
             throw new Error("as bordas direitas dos valores devem coincidir, inclusive com fonte maior");
           }
         }
