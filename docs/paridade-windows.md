@@ -1329,3 +1329,15 @@ aprova: a notificação abre a aba e não aprova nada sozinha.
   o teste dela cai.
 - [ ] Android num aparelho real, e com o Claude e o Codex de verdade numa aba; ver `docs/android.md`.
 - [x] Mac e Windows: nada muda.
+
+## PR-Agent só quando o Jev julga importante, nunca no Brokerfy (0.3.161)
+
+Pedido de 06/12/2026 (docs/ia.md, "Botões do Jev, do Ponytail, do PR-Agent e das skills"): a revisão do PR-Agent só
+quando o Jev julga o pedido importante ou o usuário pede, e nunca no Brokerfy.
+
+- [x] Mac e Windows: a skill é a mesma do núcleo nos dois (`SKILL.md` e `pr-agent.sh`, que no Windows roda no Git
+  Bash); o `pr-agent.sh` dispensa a revisão no Brokerfy pelo workspace, pela pasta e pelo PR. Testado em
+  `cargo test -p keep-ia --lib script::` (`no_brokerfy_a_revisao_nem_roda`), com sabotagem: o teste cai.
+- [~] A decisão do Jev por mensagem é do gancho da skill `jev` (kit-mac, `ganchos.py`), como a do Ponytail, testada
+  no `test_ganchos.py` com sabotagem da exceção do Brokerfy. Onde esse gancho não roda, a descrição da skill a deixa
+  só para o pedido do usuário.

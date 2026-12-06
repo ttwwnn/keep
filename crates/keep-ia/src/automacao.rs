@@ -1144,6 +1144,26 @@ fi
         assert!(!l.log.exists());
     }
 
+    /// 06/12/2026: o Brokerfy tem o PR-Agent próprio no servidor; aqui a
+    /// revisão é dispensada, pelo workspace, pela pasta ou pelo PR.
+    #[test]
+    fn no_brokerfy_a_revisao_nem_roda() {
+        let l = lugar("brokerfy");
+        let dispensa = |s: Output| {
+            assert!(s.status.success(), "{}", texto(&s.stderr));
+            assert!(texto(&s.stdout).starts_with("Revisão dispensada"), "{}", texto(&s.stdout));
+            assert!(!l.log.exists(), "o PR-Agent não roda");
+        };
+        dispensa(comando(&l, "sh").arg(&l.script).arg("revisar").env("KEEP_WORKSPACE", "Brokerfy").output().unwrap());
+        dispensa(roda(&l, &["revisar", "--pr", "https://github.com/dono/777leads/pull/7"]));
+        let pasta = l.raiz.join("Brokerfy");
+        std::fs::rename(&l.repo, &pasta).unwrap();
+        dispensa(comando(&l, "sh").arg(&l.script).arg("revisar").current_dir(&pasta).output().unwrap());
+        std::fs::rename(&pasta, &l.repo).unwrap();
+        let s = comando(&l, "sh").arg(&l.script).arg("revisar").env("KEEP_WORKSPACE", "Brokerfy 2").output().unwrap();
+        assert!(s.status.success() && l.log.exists(), "fora dele, revisa: {}", texto(&s.stdout));
+    }
+
     #[test]
     fn uso_errado_falha_e_falta_do_pr_agent() {
         let l = lugar("erros");
