@@ -355,8 +355,9 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert!(tela_tem("A", nova, "$", 15));
     assert!(!tela_tem("A", nova, "FALSO claude", 2), "não subiu sozinha");
     assert_eq!(nome_no_app(nova).as_deref(), Some("Meu nome"), "o nome volta com a aba");
+    contas::claude("principal", 90.0, 24.0);
     let r = adormecer::acordar("A", nova).unwrap();
-    assert_eq!(r["acordadas"], 1, "{r:#}");
+    assert_eq!(r["acordadas"], 1, "a conta fixada antes de hibernar segue nela mesmo na reserva: {r:#}");
     assert!(tela_tem("A", nova, &format!(r#""--effort", "max", "--resume", "{id}""#), 15));
     assert_eq!(nome_no_app(nova).as_deref(), Some("Meu nome"), "o nome dado pela pessoa fica ao acordar");
 
@@ -370,7 +371,9 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
             std::env::set_var("KEEP_IA_CODEX_BIN", codex);
         }
         assert_eq!(adormecer::adormecer_agora("A", Some(nova), &HashSet::new()).unwrap()["adormecidas"], 1);
-        contas::claude("principal", 90.0, 24.0);
+        keep_ia::trocar::trocar(&keep_ia::trocar::Pedido {
+            ws: "A".into(), aba: nova, para: keep_ia::abas::SEGUIR_ORDEM.into(), ..Default::default()
+        }).unwrap();
         contas::gpt();
         keep_ia::contas::desligar("gpt:principal", true, false).unwrap();
         let espera = adormecer::acordar("A", nova).unwrap();

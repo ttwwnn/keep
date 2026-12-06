@@ -402,22 +402,26 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
     let mut abertas = Vec::new();
     let mut saiu = Vec::new();
     let mut espera = None;
+    let mut aguardam_conta = Vec::new();
     let keepd = keepd_de_agora();
     loop {
         // Ordenada a cada passo: as abas que hibernaram nele entram no lugar delas.
         barra.ordenar(&mut a.itens);
-        let Some(primeiro) = a.itens.first().cloned() else { break };
+        let Some(i) = a.itens.iter().position(|f| !aguardam_conta.contains(f)) else { break };
+        let primeiro = a.itens[i].clone();
         // A aba que já acordou por outro caminho (ou de um keepd que se foi) sai sem pedir memória.
         if let Item::Acordar { workspace, aba, keepd: dela } = &primeiro.item {
             if !ainda_dorme(workspace, *aba, dela, primeiro.desde_ms, keepd.as_ref()) {
-                a.itens.remove(0);
+                a.itens.remove(i);
                 registrar(&format!("{workspace}: a aba {aba} saiu da fila sem precisar dela (já acordou, ou o Keep reiniciou)"));
                 continue;
             }
         }
         if let Item::Nova { pedido } = &primeiro.item {
             if nova::destino(pedido).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA) {
-                break;
+                espera = Some(keep_ia::uso::AGUARDA_CONTA.into());
+                aguardam_conta.push(primeiro);
+                continue;
             }
         }
         // Medir, a cada vez; hibernar paradas para a fila andar, no máximo uma vez por minuto.
@@ -435,9 +439,11 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
         let (ws, nome) = de_quem(&primeiro.item);
         let abertura = abrir(&primeiro.item);
         if abertura.as_ref().is_err_and(|e| e.contains(keep_ia::uso::AGUARDA_CONTA)) {
-            break;
+            espera = Some(keep_ia::uso::AGUARDA_CONTA.into());
+            aguardam_conta.push(primeiro);
+            continue;
         }
-        a.itens.remove(0);
+        a.itens.remove(i);
         match abertura {
             Ok((ws, aba)) => {
                 registrar(&format!("{ws}: «{nome}» abriu da fila (aba {aba})"));

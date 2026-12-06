@@ -201,7 +201,8 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
         }
         fila::Desfecho::Aberta(..) => panic!("abriu sem memória"),
     }
-    match fila::nova(&pedido("Tarefa W")).unwrap() {
+    let manual = nova::Pedido { para: Some("claude:principal".into()), ..pedido("Tarefa W") };
+    match fila::nova(&manual).unwrap() {
         fila::Desfecho::NaFila { posicao, .. } => assert_eq!(posicao, 2, "atrás do que já espera"),
         fila::Desfecho::Aberta(..) => panic!("abriu sem memória"),
     }
@@ -215,15 +216,20 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     f["itens"][0]["desde_ms"] = (f["itens"][0]["desde_ms"].as_u64().unwrap() - 13 * 3600 * 1000).into();
     std::fs::write(&arq, f.to_string()).unwrap();
     memoria(&leituras, &[FOLGADA]);
+    contas::claude("principal", 95.0, 24.0);
     let r = fila::andar();
     assert_eq!(r["abertas"].as_array().map(Vec::len), Some(1), "{r:#}");
+    assert_eq!(r["abertas"][0]["nome"], "Tarefa W", "o pedido manual passa pelo que espera conta: {r:#}");
+    assert_eq!(r["espera"], keep_ia::uso::AGUARDA_CONTA);
     let nova_aba = r["abertas"][0]["aba"].as_u64().unwrap() as u32;
     assert!(tela_tem("A", nova_aba, "FALSO claude", 15), "a conversa subiu");
     assert!(tela_tem("A", nova_aba, "Leia o arquivo", 5), "com o pedido");
     // Uma por rodada: a conversa que acabou de subir ainda não pesa na medição; a seguinte abre na próxima rodada.
     assert_eq!(fila::listar().unwrap()["fila"].as_array().map(Vec::len), Some(1));
+    contas::claude("principal", 20.0, 24.0);
     let r = fila::andar();
     assert_eq!(r["abertas"].as_array().map(Vec::len), Some(1), "{r:#}");
+    assert_eq!(r["abertas"][0]["nome"], "Tarefa Y");
     assert_eq!(fila::listar().unwrap()["fila"].as_array().map(Vec::len), Some(0));
     let eventos = std::fs::read_to_string(restauro.join(keep_ia::geral::EVENTOS)).unwrap_or_default();
     assert!(eventos.contains("abriu da fila de memória o pedido das") && eventos.contains("Tarefa Y") && eventos.contains("Tarefa W"), "{eventos}");

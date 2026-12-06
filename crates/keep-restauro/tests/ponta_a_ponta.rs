@@ -110,7 +110,8 @@ fn as_abas_o_painel_o_nome_e_a_conversa_voltam_depois_do_reinicio() {
     }
 
     // ---- antes do reinício
-    contas::claude("principal", 20.0, 24.0);
+    let global = keep_ia::contas::listar(false).into_iter().find(|c| c.global()).unwrap();
+    contas::uso(&format!("claude:{}", global.key), 20.0, 24.0);
     let sock1 = raiz.join("k1.sock");
     sobe_daemon(&sock1);
     unsafe { std::env::set_var("KEEP_SOCKET", &sock1) };

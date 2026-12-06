@@ -401,7 +401,7 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   para a fila (`fila.json`), antes das abas que hibernaram para ele, e `keep nova` responde "na fila: memória cheia
   (X livres, N conversas vivas)", com o motivo e a posição. O texto do pedido vai já para o arquivo que a aba vai
   ler e a pasta é conferida na hora. Se não houver uma conta apta quando for abrir, o pedido já na fila
-  continua guardado.
+  continua guardado sem impedir a abertura de outros pedidos aptos.
 - **O workspace novo não espera** (`keep geral iniciar`, pedido de 04/12/2026): a pessoa acabou de criá-lo, e ele
   entra no Claude já, na conta da vez da fila de prioridade. Sem lugar, as paradas hibernam antes, como para uma aba
   nova, e o Claude sobe de qualquer jeito (`fila.log`: "sobe sem esperar a memória").

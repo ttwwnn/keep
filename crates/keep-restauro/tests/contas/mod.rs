@@ -2,6 +2,7 @@ use keep_ia::{caminhos, contas::donos};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+#[allow(dead_code)]
 pub fn claude(nome: &str, pct: f64, horas: f64) {
     // SAFETY: as suítes que usam esta casa de teste têm um só teste por processo.
     unsafe { std::env::set_var("KEEP_IA_TESTE_ARMAZEM", "arquivo") };
@@ -24,7 +25,7 @@ pub fn gpt() {
     uso("codex:dono-gpt", 5.0, 1.0);
 }
 
-fn uso(id: &str, percent: f64, horas: f64) {
+pub fn uso(id: &str, percent: f64, horas: f64) {
     let t = donos::agora_ms() as f64 / 1000.0;
     let arquivo = caminhos::estado().join("uso.json");
     let mut cache = le(&arquivo);

@@ -274,12 +274,10 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
         }
         match retoma(&c.workspace, c.aba, ia, &contas, "restauração das abas (keep restauro)") {
             Ok(()) => feitas += 1,
-            Err(e) => {
+            Err(e) if e == keep_ia::uso::AGUARDA_CONTA => {
                 crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone());
-                if e != keep_ia::uso::AGUARDA_CONTA {
-                    falhas.push(format!("{}#{} ({} {}): {e}", c.workspace, c.aba, ia.agente, ia.conversa));
-                }
             }
+            Err(e) => falhas.push(format!("{}#{} ({} {}): {e}", c.workspace, c.aba, ia.agente, ia.conversa)),
         }
     }
     feitas
@@ -351,6 +349,16 @@ pub(crate) fn subida_na_conta(
 /// A conversa `ia` volta na aba `ws`#`tab`. `por`: a rotina que a traz, para o registro da escolha da aba.
 pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], por: &str) -> Result<(), String> {
     let manual = ia.para.as_deref().filter(|p| *p != SEGUIR_ORDEM);
+    let fable = ia.parametros.iter().enumerate().filter_map(|(i, arg)| {
+        arg.strip_prefix("--model=").or_else(|| (arg == "--model").then(|| ia.parametros.get(i + 1).map(String::as_str)).flatten())
+    }).any(|m| keep_ia::modelos::familia(m) == Some("fable"));
+    // Uma conta já fixada pela pessoa ignora o ritmo, mas não o limite da conta. Pedir a ordem ao dormir desfaz o vínculo.
+    let presa = (ia.para.is_none() && ia.agente == "claude" && ia.conta != SEGUIR_ORDEM)
+        .then(|| contas::achar(contas, &ia.conta))
+        .flatten()
+        .filter(|c| c.engine == Motor::Claude && c.roda)
+        .filter(|c| keep_ia::uso::em_cache_de(std::slice::from_ref(*c)).first()
+            .is_some_and(|l| l.disponivel_para(crate::agora_ms() as f64 / 1000.0, fable)));
     let conta = if let Some(chave) = manual {
         keep_ia::trocar::conferir_ligada(contas, chave).map_err(|e| e.detalhe)?;
         Some(contas::achar(contas, chave).ok_or("a conta escolhida não está no Keep")?.clone())
@@ -358,10 +366,9 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], por: &str) -
         let c = contas::achar(contas, &ia.conta).or_else(|| contas::achar(contas, "gpt:principal"));
         keep_ia::trocar::conferir_ligada(contas, c.map_or("gpt:principal", |c| c.order_key.as_str())).map_err(|e| e.detalhe)?;
         c.cloned()
+    } else if let Some(c) = presa {
+        Some(c.clone())
     } else {
-        let fable = ia.parametros.iter().enumerate().filter_map(|(i, arg)| {
-            arg.strip_prefix("--model=").or_else(|| (arg == "--model").then(|| ia.parametros.get(i + 1).map(String::as_str)).flatten())
-        }).any(|m| keep_ia::modelos::familia(m) == Some("fable"));
         Some(keep_ia::uso::conta_ao_subir(contas, fable).ok_or(keep_ia::uso::AGUARDA_CONTA)?)
     };
     let motor = conta.as_ref().map_or(Motor::Codex, |c| c.engine);
@@ -385,7 +392,7 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], por: &str) -
     let mut destino = ia.clone();
     destino.agente = motor.programa().into();
     if let Some(c) = &conta {
-        destino.conta = if motor == Motor::Claude && manual.is_none() { SEGUIR_ORDEM.into() } else { c.order_key.clone() };
+        destino.conta = if motor == Motor::Claude && manual.is_none() && presa.is_none() { SEGUIR_ORDEM.into() } else { c.order_key.clone() };
     }
     if mudando_motor {
         destino.parametros.clear();

@@ -185,7 +185,8 @@ reserva é 10 pontos. A conta que gastou 88% ainda pode ser usada, mas, a 90%, n
   sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
 - Ao voltar da hibernação ou do restauro, o Claude segue a mesma seleção. Se for para o GPT, o Codex recebe o
   contexto local da conversa, sem perder o transcrito do Claude. Sem destino, a conversa fica guardada. A retomada
-  de uma conversa do próprio Codex continua na conta dele.
+  de uma conversa do próprio Codex continua na conta dele. Uma conta fixada pela pessoa ignora a reserva, mas
+  respeita os limites e chavinhas em vigor.
 - O ritmo não interrompe nem promove uma aba em curso por ela ter atingido a reserva. Também não há aviso no rodapé
   quando todas estão sem folga. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou
   `keep ia trocar --para=CONTA` não passa pelo filtro de ritmo.
