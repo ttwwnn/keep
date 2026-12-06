@@ -14,9 +14,11 @@ fn main() -> Result<()> {
     }
     let path = keep_proto::socket_path();
     // The socket is born closed to everyone but its owner, and the umask goes back before any shell is started: the
-    // shells of the tabs inherit it, and a user's files are not to come out 0600 because of the daemon.
+    // shells of the tabs inherit it, and a user's files are not to come out 0600 because of the daemon. 0077 and not
+    // 0177: the bind also makes the folders the socket lacks, and a folder made 0600 lets no one in, not even its
+    // owner, so the bind failed and the daemon did not start (`tests/socket.rs`).
     #[cfg(unix)]
-    let umask = unsafe { libc::umask(0o177) };
+    let umask = unsafe { libc::umask(0o077) };
     let bound = keepd::Server::bind(&path);
     #[cfg(unix)]
     unsafe {

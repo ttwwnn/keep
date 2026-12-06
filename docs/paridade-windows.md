@@ -1221,3 +1221,15 @@ conta. O núcleo não muda (docs/ia.md, "Jev").
   KeepDev. O `tools/usage-footer-test.sh` foi atualizado e ainda não rodou com esta mudança (tela trancada).
 - [~] Windows: `keepPercent`, `nearStop`, `shareText`, `creditRows` e `jevHelp` (`ia.ts`), `CreditBar` sem barra no
   saldo (`UsageFooter.tsx`, `.usage-track-none`); testado no vitest, com sabotagem; não visto num Windows de verdade.
+
+## Pasta do socket do keepd (0.3.152)
+
+O keepd cria, só do dono (0700), as pastas que faltam ao socket que o `KEEP_SOCKET` dá, e atende. Antes ele as criava
+sob a umask fechada do bind (0177): saíam 0600, pastas em que nem o dono entra, o bind falhava e o keepd não subia. O
+caminho padrão do socket fica em pastas que já existem, e só um `KEEP_SOCKET` noutra pasta caía nisso; caía o
+`tools/android-e2e.sh`, quando o app ainda numa aba religava o keepd depois de a pasta do teste sumir (agora o roteiro
+para o app e o sshd antes do keepd).
+
+- [x] Mac e Linux: `crates/keepd/tests/socket.rs` sobe o binário com o socket duas pastas abaixo de uma que não
+  existe (com sabotagem: a umask 0177 de volta faz o teste cair).
+- [x] Windows: nada muda; o keepd de lá atende num pipe nomeado, sem pasta.
