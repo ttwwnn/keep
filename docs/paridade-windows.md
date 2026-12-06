@@ -1254,7 +1254,7 @@ no `aviso` do rodapé nem a novidade na aba geral (`keep_ia::sincronizar`, `docs
   `a_aba_que_segue_a_ordem_so_sai_da_conta_acima_do_teto_para_uma_com_folga` (com sabotagem: o aviso de volta faz o
   teste cair).
 
-## App do Android, fatia 2b: caixa de composição com anexo (0.3.155)
+## App do Android, fatia 2b: caixa de composição com anexo (0.3.156)
 
 Pedido de 05/12/2026: o resto da fatia 2 de `docs/android.md`, "caixa de composição com anexo via keep cp". Compor, na
 barra, abre uma caixa de texto com o teclado do Android inteiro; Enviar cola o texto na aba e aperta Enter. Anexar

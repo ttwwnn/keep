@@ -130,7 +130,7 @@ Rodado no computador que o celular vai alcançar:
    a do host; lista workspaces e abas; abre uma aba com a tela viva, o teclado e a reconexão.
 2. **Uso no celular**: barra de teclas configurável (Esc, Tab, Ctrl, Alt, setas, |, ~, /), joystick de setas, copiar
    e colar, zoom por pinça, tema claro e escuro (0.3.150); e, na 2b, a caixa de composição para prompts longos, com
-   anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho posto no texto) (0.3.155).
+   anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho posto no texto) (0.3.156).
 3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
    estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
    em primeiro plano, sem consulta agressiva); tocar abre a aba; aprovar uma pergunta do Claude por um botão.
