@@ -23,15 +23,57 @@ Kotlin (b):
 - **O terminal é o mesmo do Windows.** O xterm.js já desenha as abas no app do Windows, e o desenho do anexo é o
   dele (`sessions.rs`: um canal por aba, um byte dizendo o que vem). O caminho (b) pediria o emulador do Termux, que
   roda um processo local e precisaria ser desmontado para falar com um computador.
-- **Projeto próprio, `apps/android`.** O lado Rust do app do Windows é uma casca de desktop sobre o keepd local
-  (janelas, terminal rápido, vidro, contas de IA) e a página dele é uma janela de desktop; levá-lo ao celular
-  pediria desligar quase tudo e arriscaria o app do Windows, que não há como testar num Windows de verdade aqui. O
-  app do Android tem a própria página (lista de computadores, workspaces e abas, terminal) e um núcleo sem Tauri
-  (`apps/android/src-tauri/nucleo`: parear, conectar, listar, anexar, reconectar), testado no Mac contra um sshd de
-  verdade.
+- **Cascas nativas separadas.** O Windows tem janelas, terminal rápido e integrações locais. O Android tem ciclo de
+  vida, Keystore, câmera e notificações próprios. A primeira versão também tinha uma página separada. O plano
+  abaixo substitui a parte duplicada por uma interface compartilhada sem trocar o transporte nem o pareamento.
 - **O risco que fica:** o teclado do Android numa WebView (a composição do Gboard) sobre o xterm.js. Desde a 0.3.150 o
   campo do terminal pede ao teclado que não sugira nem componha palavras; a barra de teclas e a caixa de composição da
   fatia 2 cobrem o que o teclado virtual não manda bem.
+
+## Plano para o Keep inteiro no celular
+
+Extrair por fatia o front-end Preact e xterm.js de `apps/windows/src` para `packages/ui`. Windows e Android empacotam
+essa mesma interface no Tauri. Cada componente migra com estilos, casos e testes, sem manter uma segunda versão no
+Android. O macOS segue com Swift e libghostty. É a referência para as superfícies que o Windows ainda não tem e
+continua usando o mesmo núcleo. A matriz [Paridade Android](paridade-android.md) indica o estado de cada superfície.
+
+| Camada | Responsabilidade |
+| --- | --- |
+| Interface compartilhada | Workspaces, abas, painéis, terminal, paleta, folhas, rodapé e preferências. A seleção, o tamanho à vista e o estado das folhas pertencem à interface. |
+| Ponte Windows | Usa os comandos Tauri de hoje, com o keepd local ou um host nomeado. Janelas, atalhos globais e integração com o sistema continuam na casca nativa. |
+| Ponte Android | Usa a conexão russh autenticada e o `keep ponte` existentes. Começa com lista e anexo e estende os pedidos tipados do `keep-proto` conforme cada fatia precisa. A casca acrescenta Voltar, teclado, câmera, arquivos, clipboard sensível e avisos. |
+| Computador pareado | É dono das sessões, dos processos, das credenciais, das contas de IA e da automação Lua. Faz as operações que precisam do sistema dele e devolve o resultado, não as credenciais. |
+
+A ponte adapta tipos e eventos de cada casca na fronteira, incluindo a repintura após reconexão. Identidade de
+workspace, painel e preferências remotas é por computador e sessão do daemon. O mesmo id num outro computador ou
+depois de um reinício não herda comandos pendentes nem nomes. *List5* tem a árvore e os quadros de painel.
+`keep ls --json` acrescenta os rótulos e os estados enriquecidos que a lista e os avisos do Android já usam.
+As operações que já existem no protocolo seguem pelo mesmo canal. Para e-mail, senhas, IA e Lua, reutilizar as
+operações do núcleo no computador, com argumentos tipados e segredos pela entrada privada. Não criar um comando
+genérico de shell nem abrir uma porta HTTP para a página. Se faltar uma operação num host antigo, o controle
+afetado explica como atualizar. Listar e anexar continuam funcionando.
+
+Em largura de celular, o terminal ocupa a coluna toda, a barra lateral vira gaveta e as folhas ficam embaixo.
+Controles de toque têm alvos de pelo menos 44 px e não dependem de hover. A área visível do WebView, os recuos do
+sistema e o teclado determinam o tamanho do terminal. Esconder o painel vota 0×0. No tablet ou desktop, voltar à
+barra persistente e aos painéis lado a lado quando houver largura. Largura decide o arranjo e tipo de ponteiro
+decide o tamanho dos alvos, inclusive com teclado e mouse conectados ao celular. As folhas mantêm o rascunho e
+permitem voltar ao terminal para copiar, quando o fluxo não usa uma tela protegida do sistema. O APK inclui a
+página e funciona sem hospedagem web.
+
+| Fatia | Entrega verificável |
+| --- | --- |
+| A · Base | Moldura, barra lateral e área de terminal compartilhadas. No celular, gaveta e terminal com teclado, barra de teclas e composição já existentes. No tablet e no desktop, disposição do Windows. |
+| B · Trabalho nas abas | Criar, mover, renomear, fechar e reabrir workspaces, abas e painéis. Divisões, flutuantes, busca, paleta, histórico de foco, modo de cópia por toque e arquivos da conversa. |
+| C · Folhas e servidores | E-mail, Senha, servidores, QR e ajustes em folhas reutilizadas. Arquivos por seletor, câmera ou compartilhamento. Operações do cofre no host e proteção de tela nos formulários sensíveis. |
+| D · Rodapé | RAM e consumo do host, contas e modelos, Jev e Skills, avisos, notificação e abertura da aba. Hibernação e lixeira continuam sob as regras do host. |
+| E · Personalização | Configuração Lua e seus erros, atalhos físicos, temas, fontes, pinça e equivalentes móveis da janela rápida e de múltiplas vistas. |
+
+Cada PR atualiza a matriz com o que foi visto. Exercitar a mudança com um teste que falha quando a regra é
+removida, as suítes dos dois consumidores da interface, o roteiro do emulador e o APK assinado num aparelho real
+com dados de teste. A prova física é a tela do Keep sem conteúdo sensível e o log da versão e do comportamento.
+Conferir que a correção de pareamento em andamento está incorporada antes de substituir o APK. Usar a versão livre
+de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo mudar.
 
 ## Segurança
 
