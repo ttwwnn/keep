@@ -807,12 +807,17 @@ fn trava_das_chavinhas() -> Option<std::fs::File> {
 /// é o único lugar que a grava numa conta nova: todo caminho que traz uma conta passa por `listar`. Nova é a conta cuja
 /// identidade não está entre as conhecidas; a conhecida nunca é tocada (a escolha dela fica, e a ausência da marca segue
 /// sendo o Fable ligado). Sem o arquivo, as contas daqui entram nele como antigas, sem marca; uma sem dono sabido adia
-/// esse começo até uma leitura que pergunte à rede (`perguntar`), e depois dela a viva ou a de login ilegível, para não
-/// ficar de fora e parecer nova quando o dono aparecer.
+/// esse começo enquanto ainda puder ser identificada (numa leitura que não perguntou à rede, viva, com o login ilegível
+/// ou com um token que ainda vale), para não ficar de fora e parecer nova quando o dono aparecer. Só a parada de token
+/// vencido, que ninguém identifica mais, fica de fora.
 fn estreias(contas: &mut [Conta], perguntar: bool) {
     let claude: Vec<usize> = (0..contas.len()).filter(|&i| contas[i].engine == Motor::Claude).collect();
     let falta = |c: &Conta, k: &BTreeSet<String>| identidade(c).iter().any(|x| !k.contains(x));
-    let adia = |c: &Conta| identidade(c).is_empty() && (!perguntar || c.roda || !c.has_token);
+    let agora = donos::agora_ms();
+    let adia = |c: &Conta| {
+        identidade(c).is_empty()
+            && (!perguntar || c.roda || c.token.as_ref().is_none_or(|t| t.expira_em.is_none_or(|e| e > agora)))
+    };
     match conhecidas() {
         Some(k) if !claude.iter().any(|&i| falta(&contas[i], &k)) => return,
         None if claude.iter().any(|&i| adia(&contas[i])) => return,

@@ -640,3 +640,19 @@ fn a_conta_parada_sem_dono_sabido_adia_a_lista_ate_uma_leitura_que_pergunte() {
     assert!(contas.iter().all(|c| !c.fable_off), "as duas já estavam aqui: {:?}", desligadas(true));
     assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "u-4", "dani@w.com"])));
 }
+
+#[test]
+fn a_conta_parada_que_a_rede_ainda_pode_identificar_adia_a_lista() {
+    let c = casa("estreia-parada-rede");
+    // O servidor de perfil não sabe de quem é D: para o Keep, é o mesmo que a rede falhar só nessa pergunta.
+    perfis(&[("F", "u-2", "bia@y.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    c.global("D", "");
+    let _ = listar(true);
+    assert_eq!(conhecidas(), None, "parada, mas com o token valendo: o dono ainda pode aparecer");
+    // Vencido o token, ninguém a identifica mais: a lista começa sem ela.
+    c.global_ate("D", "", donos::agora_ms() - 60_000);
+    let _ = listar(true);
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com"])));
+    assert!(desligadas(true).is_empty());
+}
