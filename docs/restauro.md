@@ -485,6 +485,11 @@ arquivos e o que o gancho entrega).
 - **Contexto limpo** (pedido de 05/12/2026): a aba que terminou não recebe a tarefa seguinte quando o contexto dela não
   tem relação direta com essa tarefa; a aba geral a fecha (resolvida e sem pendência) e abre uma nova com o pedido
   completo. A regra mora no papel e no lembrete da aba geral (`keep_ia::geral`).
+- **Confirmar o envio**: a rodada mantém os 20 s sem atividade do teclado ou mouse e preserva a caixa com
+  rascunho. O núcleo lê as linhas da caixa e o marcador de colagem. Espera até 3 s pela mensagem (8 s se a IA já
+  trabalha), e confere o Enter por até 1 s (3 s se trabalha). Só repete o Enter uma vez se a mesma mensagem
+  continua na caixa. Se ela não entrar, apaga só o que reconhece como seu, registra o motivo em `continuar.log`
+  e conserva o aviso para a rodada seguinte.
 - **Perguntas pela aba geral**: a aba que espera a pessoa (uma pergunta, uma permissão: a sessão do Claude diz
   `waiting`) tem a pergunta da tela levada às novidades e avisada à aba geral na hora, uma vez por pedido (a contagem
   regressiva do Claude Code não conta como pergunta nova); ela a repete à pessoa, que

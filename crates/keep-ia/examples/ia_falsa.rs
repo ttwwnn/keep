@@ -41,6 +41,8 @@
 //!   Esc fica).
 //! - Com `FALSA_MENU_ENGOLE=1`, o primeiro Enter de uma linha com barra só fecha o menu de comandos, e o texto fica
 //!   na caixa, como no Claude que ainda subia ou com o Enter colado ao texto; o Backspace apaga.
+//! - Com `FALSA_ENVIO`, a caixa aceita colagem delimitada e reproduz os casos da regressão de envio:
+//!   `multilinha`, `marcador`, `atraso`, `repete` (engole um Enter) ou `recusa` (engole todos).
 //! - Com `FALSA_EXIT_MUDO=1`, o `/exit` enviado não faz nada e a caixa volta vazia, como na aba em que a pergunta da
 //!   saída era fechada a cada minuto.
 
@@ -342,6 +344,10 @@ mod falsa {
             let _ = write!(out, "{acima}\r\n{linha}\r\n{marca} \x1b7\r\n{linha}\r\n  ? for shortcuts\x1b8");
             let _ = out.flush();
         };
+        let envio = var("FALSA_ENVIO");
+        if !envio.is_empty() {
+            let _ = write!(out, "\x1b[?2004h");
+        }
         caixa(&mut out, "● Pronto.");
         let mut buf = String::new();
         let mut byte = [0u8; 1];
@@ -351,6 +357,33 @@ mod falsa {
         let mut agendadas: Vec<String> = Vec::new();
         while std::io::stdin().read(&mut byte).unwrap_or(0) == 1 {
             match byte[0] {
+                0x1b if !envio.is_empty() => {
+                    let mut seq = [0; 5];
+                    let mut entrada = std::io::stdin().lock();
+                    if entrada.read_exact(&mut seq).is_err() || &seq != b"[200~" {
+                        continue;
+                    }
+                    let mut colado = Vec::new();
+                    while entrada.read_exact(&mut byte).is_ok() {
+                        colado.push(byte[0]);
+                        if colado.ends_with(b"\x1b[201~") {
+                            colado.truncate(colado.len() - 6);
+                            break;
+                        }
+                    }
+                    buf.push_str(&String::from_utf8_lossy(&colado));
+                    if envio == "atraso" {
+                        std::thread::sleep(std::time::Duration::from_millis(3400));
+                    }
+                    let visivel = match envio.as_str() {
+                        "marcador" if codex => format!("[Pasted Content {} chars]", buf.chars().count()),
+                        "marcador" => "[Pasted text #1]".to_string(),
+                        "multilinha" => buf.replace("❯", "\r\n  ❯"),
+                        _ => buf.clone(),
+                    };
+                    let _ = write!(out, "\x1b[J{visivel}\x1b7\r\n{}\x1b8", "─".repeat(30));
+                    let _ = out.flush();
+                }
                 0x1b => {
                     if trabalhando {
                         trabalhando = false;
@@ -365,7 +398,8 @@ mod falsa {
                     }
                     menu_fechado = false;
                 }
-                b'\r' | b'\n' if engole && buf.starts_with('/') && !menu_fechado => {
+                b'\r' | b'\n' if envio == "recusa" => {}
+                b'\r' | b'\n' if (envio == "repete" || engole && buf.starts_with('/')) && !menu_fechado => {
                     // O Enter só fecha o menu de comandos; o texto fica na caixa.
                     menu_fechado = true;
                 }
@@ -451,7 +485,7 @@ mod falsa {
                         "/trabalhar" => {
                             trabalhando = true;
                             anota("busy");
-                            caixa(&mut out, "\r\n✻ Pensando… (esc to interrupt)");
+                            caixa(&mut out, if codex { "\r\nWorking (0s • esc to interrupt)" } else { "\r\n✻ Pensando… (esc to interrupt)" });
                         }
                         outro if codex => caixa(&mut out, &format!("\r\n> {outro}\r\n● Feito.")),
                         // A espera do limite no rodapé, como o 2.1.31x a mostra, sem nada no transcrito.
