@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PersistableBundle
+import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -23,6 +25,9 @@ import app.tauri.plugin.Plugin
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -30,6 +35,7 @@ import java.security.PrivateKey
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
+import java.util.UUID
 
 @InvokeArg
 class DadosArgs {
@@ -48,9 +54,12 @@ class TextoArgs {
 
 /**
  * The device's side of the app (src-tauri/src/aparelho.rs): its SSH key in the Android Keystore, the camera reading
- * a pairing QR, the screen kept out of captures, and the clipboard. Nothing here writes a log: no key, no signature,
- * no code, nothing copied.
+ * a pairing QR, the screen kept out of captures, the clipboard, and the file picker. Nothing here writes a log: no
+ * key, no signature, no code, nothing copied, no file's name.
  */
+/** The largest file sent to a computer, as the core says (nucleo/src/envio.rs, `LIMITE`). */
+private const val LIMITE = 100L shl 20
+
 @TauriPlugin
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     private val apelido = "keep-aparelho"
@@ -180,8 +189,68 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Where the picker's copies wait to be sent (the Rust side reads them from there, and deletes each one sent). */
+    private fun anexos() = File(activity.cacheDir, "anexos")
+
+    /** A file of any kind, chosen with Android's picker (no permission to read the phone's storage is asked for),
+     *  copied into the app's cache: the picker's grant lasts only while the app holds the document. */
+    @Command
+    fun escolheArquivo(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        activity.runOnUiThread { startActivityForResult(invoke, intent, "arquivoEscolhido") }
+    }
+
+    @ActivityCallback
+    fun arquivoEscolhido(invoke: Invoke, resultado: ActivityResult) {
+        val uri = resultado.data?.data
+        if (resultado.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.reject("cancelado")
+            return
+        }
+        // Off the UI thread: a video takes seconds to copy.
+        Thread {
+            try {
+                var nome = "arquivo"
+                activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) nome = c.getString(0)
+                }
+                val copia = File(anexos().apply { mkdirs() }, UUID.randomUUID().toString())
+                val copiados = activity.contentResolver.openInputStream(uri)?.use { entrada ->
+                    copia.outputStream().use { saida -> copiaAte(entrada, saida, LIMITE + 1) }
+                } ?: throw IllegalStateException("sem conteúdo")
+                if (copiados > LIMITE) {
+                    copia.delete()
+                    invoke.reject("o arquivo passa de ${LIMITE shr 20} MB, o limite")
+                    return@Thread
+                }
+                invoke.resolve(JSObject().apply {
+                    put("caminho", copia.absolutePath)
+                    put("nome", nome)
+                    put("tamanho", copiados)
+                })
+            } catch (e: Exception) {
+                invoke.reject("o arquivo não abriu (${e.javaClass.simpleName})")
+            }
+        }.start()
+    }
+
+    /** Copies at most `ate` bytes: how many it copied. */
+    private fun copiaAte(entrada: InputStream, saida: OutputStream, ate: Long): Long {
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        while (total < ate) {
+            val n = entrada.read(buf)
+            if (n < 0) break
+            saida.write(buf, 0, n)
+            total += n
+        }
+        return total
+    }
+
     override fun load(webView: WebView) {
         super.load(webView)
+        // Copies left by an app that ended mid-send: nothing is being sent yet.
+        Thread { anexos().deleteRecursively() }.start()
         // What a tab showed is not left in the recents' thumbnail.
         if (Build.VERSION.SDK_INT >= 33) activity.runOnUiThread { activity.setRecentsScreenshotEnabled(false) }
     }

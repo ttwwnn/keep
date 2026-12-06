@@ -21,7 +21,7 @@ use crate::{Assinador, Computador, Erro};
 /// How long an address may take to answer before the next one is tried.
 const ESPERA_ENDERECO: Duration = Duration::from_secs(5);
 /// How long the SSH handshake, a login, or a bridge's start may take.
-const ESPERA_PONTE: Duration = Duration::from_secs(20);
+pub(crate) const ESPERA_PONTE: Duration = Duration::from_secs(20);
 /// The first wait before a dropped tab is asked for again, and the longest: each one doubles.
 const ESPERA_MIN: Duration = Duration::from_secs(1);
 const ESPERA_MAX: Duration = Duration::from_secs(10);
@@ -31,7 +31,7 @@ const RUIDO_MAX: usize = 64 * 1024;
 // ------------------------------------------------------------------------------------------------ the session
 
 /// russh's side of the connection: the host key is the one paired, or the connection stops before anything is sent.
-struct Cliente {
+pub(crate) struct Cliente {
     chave: Vec<u8>,
     /// The key a server showed that was not the paired one, to say which.
     outra: Arc<Mutex<Option<Vec<u8>>>>,
@@ -314,7 +314,7 @@ impl Conexao {
         self.0.rede.send_modify(|n| *n = n.wrapping_add(1));
     }
 
-    async fn sessao(&self) -> Result<Arc<Handle<Cliente>>, Erro> {
+    pub(crate) async fn sessao(&self) -> Result<Arc<Handle<Cliente>>, Erro> {
         let mut sessao = self.0.sessao.lock().await;
         if let Some(viva) = sessao.as_ref().filter(|s| !s.is_closed()) {
             return Ok(Arc::clone(viva));

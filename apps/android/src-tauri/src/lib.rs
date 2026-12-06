@@ -1,7 +1,7 @@
 //! Keep para Android (docs/android.md): the paired computers, their workspaces and tabs, and a tab on the screen.
 //! The core (nucleo) does the SSH and the protocol; this keeps the computers the person paired, the open tabs, and
-//! the device's side — the Keystore, the camera, the screen's protection — through the plugin in gen/android
-//! (AparelhoPlugin.kt).
+//! the device's side — the Keystore, the camera, the screen's protection, the clipboard, the file picker — through
+//! the plugin in gen/android (AparelhoPlugin.kt).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -295,6 +295,35 @@ async fn cola(app: AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::cola(&app)).await.map_err(|e| e.to_string())?
 }
 
+/// A file chosen with Android's picker, copied into the app's cache; an error when the person went back.
+#[tauri::command]
+async fn escolhe_arquivo(app: AppHandle) -> Result<aparelho::Escolhido, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::escolhe_arquivo(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// The file the picker copied to `caminho` sent to the computer `id` as `nome` (docs/android.md, "Caixa de
+/// composição"): its path there. The copy goes either way.
+#[tauri::command]
+async fn envia_arquivo(
+    id: String,
+    caminho: String,
+    nome: String,
+    app: AppHandle,
+    estado: State<'_, Estado>,
+) -> Result<String, String> {
+    let conexao = estado.conexao(&id)?;
+    let arquivo = PathBuf::from(caminho);
+    // Only a copy the picker made: the page names a file, and none other of the app's is ever sent.
+    let pasta = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("anexos");
+    let do_seletor = arquivo.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| Some(p) == pasta.canonicalize().ok());
+    if !do_seletor {
+        return Err("esse arquivo não veio do seletor".into());
+    }
+    let enviado = conexao.envia_arquivo(&nome, &arquivo).await.map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&arquivo);
+    enviado
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -328,7 +357,9 @@ pub fn run() {
             escaneia,
             protege,
             copia,
-            cola
+            cola,
+            escolhe_arquivo,
+            envia_arquivo
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

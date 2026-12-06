@@ -1,5 +1,6 @@
 // A tab on the screen: xterm.js fed by the tab's events, what is typed sent to it, and its size the screen's. Over
-// the keyboard, the keys bar (barra.tsx); two fingers on the terminal change its font; the theme is the phone's.
+// the keyboard, the keys bar (barra.tsx), whose Compor opens the compose box (compor.tsx); two fingers on the
+// terminal change its font; the theme is the phone's.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -7,11 +8,15 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
+import { CaixaDeComposicao } from "./compor";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { abreSobreposta, esqueceSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
+
+/** What was being written in the compose box over each tab, while the app is open. */
+const rascunhos = new Map<string, string>();
 
 /** The terminal's colours: the dark one is xterm's own on the app's ground; the light one, Keep Claro's (GitHub
  *  Light's palette on white, its "yellow" a dark brown to read there), as in apps/windows/src/theme.ts. */
@@ -72,9 +77,13 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const [aviso, setAviso] = useState<Aviso>({ texto: `Abrindo a aba em ${nomeDoComputador}…`, fim: false });
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
+  const [compondo, setCompondo] = useState(false);
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
-  // What the bar does, given by the terminal once it is up.
-  const acoes = useRef<{ aperta: (t: Tecla) => void; seta: (s: Seta) => void } | null>(null);
+  // What the bar and the compose box do, given by the terminal once it is up.
+  const acoes = useRef<{ aperta: (t: Tecla) => void; seta: (s: Seta) => void; envia: (texto: string) => void } | null>(
+    null,
+  );
+  const rascunho = `${computador}\n${workspace}\n${aba}`;
 
   useEffect(() => {
     const claro = matchMedia("(prefers-color-scheme: light)");
@@ -141,6 +150,13 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
     acoes.current = {
       seta: umaSeta,
+      // The box's text as a paste (the shell runs none of it before the Enter, a program in bracketed paste takes it
+      // as one), then the Enter.
+      envia: (texto) => {
+        solta();
+        term.paste(texto);
+        manda("\r");
+      },
       aperta: (t) => {
         switch (t.tipo) {
           case "mod":
@@ -154,7 +170,14 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
             umaSeta(t.seta);
             break;
           case "acao":
-            if (t.acao === "colar") {
+            if (t.acao === "compor") {
+              solta();
+              abreSobreposta(() => {
+                setCompondo(false);
+                term.focus();
+              });
+              setCompondo(true);
+            } else if (t.acao === "colar") {
               // What is pasted goes as it is: a Ctrl or Alt lit before it is let go.
               solta();
               void cola().then((texto) => texto && term.paste(texto), avisaPorUmTempo);
@@ -283,6 +306,18 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
         aperta={(t) => acoes.current?.aperta(t)}
         seta={(s) => acoes.current?.seta(s)}
       />
+      {compondo && (
+        <CaixaDeComposicao
+          computador={computador}
+          nomeDoComputador={nomeDoComputador}
+          rascunho={rascunhos.get(rascunho) ?? ""}
+          guarda={(texto) => (texto ? rascunhos.set(rascunho, texto) : rascunhos.delete(rascunho))}
+          envia={(texto) => {
+            acoes.current?.envia(texto);
+            history.back();
+          }}
+        />
+      )}
       {copiando !== null && (
         <div class="copia">
           <p class="detalhe">Toque e segure para escolher o que copiar, ou copie tudo.</p>

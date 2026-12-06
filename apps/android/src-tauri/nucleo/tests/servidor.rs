@@ -89,7 +89,8 @@ impl Servidor {
             "Port {porta}\nListenAddress 127.0.0.1\nHostKey {d}/host\nAuthorizedKeysFile {d}/authorized_keys\n\
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
-             SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico\nLogLevel ERROR\n",
+             SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
+             KEEP_ANEXOS={d}/anexos\nLogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
         );
@@ -446,4 +447,40 @@ async fn sem_keep_la_a_falha_diz_o_que_falta() {
         Err(Erro::Ponte(e)) => assert!(e.contains("não achei o Keep"), "{e}"),
         outro => panic!("{outro:?}"),
     }
+}
+
+/// A file of the phone arrives whole in the computer's `KEEP_ANEXOS`, its owner's alone, under a plain name; sent
+/// again under that name, it replaces the first, and nothing half-copied stays beside it. Its path is what comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn um_arquivo_do_celular_chega_inteiro() {
+    use std::os::unix::fs::PermissionsExt;
+    let servidor = Servidor::novo("envio");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let no_celular = servidor.dir.join("no-celular.bin");
+    // More than the channel's window, so that the stream has to wait for the computer to take it.
+    let dados: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 253) as u8).collect();
+    std::fs::write(&no_celular, &dados).unwrap();
+    let alvo = conexao.envia_arquivo("20261205-221530-Foto da tela.png", &no_celular).await.expect("o envio");
+    let pasta = servidor.dir.join("anexos");
+    assert_eq!(alvo, pasta.join("20261205-221530-Foto-da-tela.png").display().to_string());
+    assert!(std::fs::read(&alvo).unwrap() == dados, "o arquivo chegou diferente");
+    assert_eq!(std::fs::metadata(&alvo).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(&pasta).unwrap().permissions().mode() & 0o777, 0o700);
+
+    std::fs::write(&no_celular, b"de novo").unwrap();
+    let de_novo = conexao.envia_arquivo("20261205-221530-Foto da tela.png", &no_celular).await.expect("o envio de novo");
+    assert_eq!(de_novo, alvo);
+    assert_eq!(std::fs::read(&alvo).unwrap(), b"de novo");
+    let nomes: Vec<String> =
+        std::fs::read_dir(&pasta).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(nomes, vec!["20261205-221530-Foto-da-tela.png".to_string()]);
+
+    // Past the limit, nothing is sent.
+    let grande = std::fs::File::create(&no_celular).unwrap();
+    grande.set_len(keep_android_nucleo::LIMITE + 1).unwrap();
+    let recusado = conexao.envia_arquivo("grande.bin", &no_celular).await.unwrap_err();
+    assert!(recusado.to_string().contains("limite"), "{recusado}");
+    assert!(!pasta.join("grande.bin").exists());
 }

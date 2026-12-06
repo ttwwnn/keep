@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { aEnviar, comCaminho, nomeNoComputador } from "./composicao";
+
+describe("caixa de composição", () => {
+  it("dá ao arquivo no computador a hora do envio antes do nome", () => {
+    expect(nomeNoComputador("foto.jpg", new Date(2026, 11, 5, 22, 15, 3))).toBe("20261205-221503-foto.jpg");
+    expect(nomeNoComputador("a b.pdf", new Date(2027, 0, 9, 7, 4, 59))).toBe("20270109-070459-a b.pdf");
+  });
+
+  it("põe o caminho onde está o cursor, separado das palavras por um espaço", () => {
+    expect(comCaminho("", 0, 0, "/h/a.png")).toEqual({ texto: "/h/a.png ", cursor: 9 });
+    expect(comCaminho("veja", 4, 4, "/h/a.png")).toEqual({ texto: "veja /h/a.png ", cursor: 14 });
+    expect(comCaminho("veja  e diga", 5, 5, "/p")).toEqual({ texto: "veja /p e diga", cursor: 7 });
+    expect(comCaminho("veja\n", 5, 5, "/p")).toEqual({ texto: "veja\n/p ", cursor: 8 });
+    expect(comCaminho("compare comX", 8, 8, "/p")).toEqual({ texto: "compare /p comX", cursor: 11 });
+  });
+
+  it("troca pelo caminho o que estava escolhido", () => {
+    expect(comCaminho("veja ISTO agora", 5, 9, "/p")).toEqual({ texto: "veja /p agora", cursor: 7 });
+  });
+
+  it("manda o texto sem o branco do fim", () => {
+    expect(aEnviar("linha 1\nlinha 2\n\n  ")).toBe("linha 1\nlinha 2");
+    expect(aEnviar("  recuo fica")).toBe("  recuo fica");
+    expect(aEnviar(" \n ")).toBe("");
+  });
+});

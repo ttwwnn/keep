@@ -25,7 +25,8 @@ use std::time::Duration;
 #[cfg(unix)]
 use keep_proto::{ClientMsg, ServerMsg};
 // Shared with the Android app, which runs the same line over its own ssh.
-use keep_proto::{aspas, comando_remoto};
+use keep_proto::comando_remoto;
+use keep_proto::copia::{CONFIRMA, DESCARTA, RECEBE, script};
 use serde_json::{Value, json};
 
 /// What the bridge writes first, once it holds a connection to the daemon: whatever comes before it is the noise of
@@ -1297,26 +1298,6 @@ fn sistema_de(uname: &str) -> Option<(&'static str, &'static str)> {
 
 // ------------------------------------------------------------------------------------------------ keep cp
 
-/// Run by the shell on the receiving side of `keep cp`, with the destination as given and the name of what arrives:
-/// a folder beside the destination (the same disk, so the rename into place is one step), the tar stream unpacked
-/// into it, and its path and the destination's written back. A folder already at the destination stops it (3)
-/// before anything moves.
-const RECEBE: &str = r#"d=$1; n=$2
-case $d in "" | "~") d=$HOME ;; "~/"*) d=$HOME/${d#??} ;; esac
-if [ -d "$d" ]; then a=$d/$n; else a=$d; fi
-if [ -d "$a" ] && [ ! -L "$a" ]; then echo "keep cp: $a já existe e é uma pasta; nada foi trocado" >&2; exit 3; fi
-t=$(mktemp -d "$(dirname "$a")/.keep-cp.XXXXXX") || exit 1
-if tar -xf - -C "$t"; then printf "%s\n%s\n" "$t" "$a"; else rm -rf "$t"; exit 1; fi"#;
-
-/// Put what `RECEBE` unpacked into place, once the sending side said it sent all of it; the folder goes either way.
-const CONFIRMA: &str = r#"t=$1; n=$2; a=$3
-case $t in */.keep-cp.??????) ;; *) exit 1 ;; esac
-if [ -d "$a" ] && [ ! -L "$a" ]; then echo "keep cp: $a já existe e é uma pasta; nada foi trocado" >&2; rm -rf "$t"; exit 3; fi
-mv -f "$t/$n" "$a"; s=$?; rm -rf "$t"; exit $s"#;
-
-/// Throw away what `RECEBE` unpacked, when the sending side could not send all of it.
-const DESCARTA: &str = r#"case $1 in */.keep-cp.??????) rm -rf "$1" ;; esac"#;
-
 /// Run by the shell on the sending side of a copy from there: the tar stream of a path, a folder only with `r`.
 const ENVIA: &str = r#"p=$1
 case $p in "~") p=$HOME ;; "~/"*) p=$HOME/${p#??} ;; esac
@@ -1324,18 +1305,6 @@ if [ ! -e "$p" ] && [ ! -L "$p" ]; then echo "keep cp: não há $p" >&2; exit 3;
 if [ -d "$p" ] && [ ! -L "$p" ] && [ "$2" != r ]; then echo "keep cp: $p é uma pasta: use -r" >&2; exit 2; fi
 x=; tar --no-xattrs --version >/dev/null 2>&1 && x=--no-xattrs
 cd "$(dirname "$p")" && COPYFILE_DISABLE=1 exec tar $x -cf - "$(basename "$p")""#;
-
-/// `sh -c '<texto>' keep-cp <args>`: a script for the shell there, on one line (a csh will not take a quote across
-/// lines), its arguments quoted for it.
-fn script(texto: &str, args: &[&str]) -> String {
-    debug_assert!(!texto.contains('\''));
-    let mut linha = format!("sh -c '{}' keep-cp", texto.lines().collect::<Vec<_>>().join("; "));
-    for a in args {
-        linha.push(' ');
-        linha.push_str(&aspas(a));
-    }
-    linha
-}
 
 /// A side of a copy that is another computer's: `host:caminho`, with the `:` before any `/` (a name of this computer
 /// with a `:` in it goes as `./nome`).
