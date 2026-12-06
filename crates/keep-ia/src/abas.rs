@@ -373,7 +373,7 @@ pub(crate) mod testes {
                 token: None,
                 roda: true,
                 weekly_cap: None,
-                weekly_pace: None,
+                minutes_per_percent: None,
                 off: false,
                 fable_off: false,
             },

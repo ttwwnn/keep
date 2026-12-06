@@ -99,28 +99,28 @@ pub fn ia(args: &[String]) -> i32 {
         "ordem" => match a.posicoes.get(1).map(String::as_str) {
             None => {
                 let lista = contas::listar(false);
-                let ritmos: serde_json::Map<String, Value> = lista
+                let tempos: serde_json::Map<String, Value> = lista
                     .iter()
-                    .filter_map(|c| c.weekly_pace.map(|r| (c.order_key.clone(), json!(r))))
+                    .filter_map(|c| c.minutes_per_percent.map(|r| (c.order_key.clone(), json!(r))))
                     .collect();
-                responde(json!({ "ok": true, "ordem": contas::ordem_efetiva(&lista), "ritmo": contas::ritmo(), "ritmos": ritmos }))
+                responde(json!({ "ok": true, "ordem": contas::ordem_efetiva(&lista), "tempo1pct": contas::tempo_1pct(), "tempos1pct": tempos }))
             }
-            Some("ritmo") => {
+            Some("tempo-1pct") => {
                 let (valor, chave) = match &a.posicoes[2..] {
                     [valor] => (valor.as_str(), None),
                     [valor, chave] => (valor.as_str(), Some(chave.as_str())),
-                    _ => return uso_errado("keep ia ordem ritmo <0 a 100|padrao> [claude:<conta>]"),
+                    _ => return uso_errado("keep ia ordem tempo-1pct <minutos|padrao> [claude:<conta>]"),
                 };
                 let valor = match valor {
                     "padrao" => None,
-                    v => match contas::ler_ritmo(v) {
+                    v => match contas::ler_duracao_1pct(v) {
                         Some(r) => Some(r),
-                        None => return uso_errado("o ritmo é de 0 a 100 pontos percentuais por hora, ou padrao"),
+                        None => return uso_errado(&format!("informe de 0 a {} minutos (ex.: 120 ou 2h), ou padrao", contas::TEMPO_1PCT_MAXIMO)),
                     },
                 };
-                match contas::ajustar_ritmo(chave, valor) {
-                    Ok(()) => responde(json!({ "ok": true, "ritmo": valor })),
-                    Err(detalhe) => responde(recusa("ritmo", &detalhe)),
+                match contas::ajustar_tempo_1pct(chave, valor) {
+                    Ok(()) => responde(json!({ "ok": true, "tempo1pct": valor })),
+                    Err(detalhe) => responde(recusa("tempo-1pct", &detalhe)),
                 }
             }
             Some("mover") => {
@@ -160,7 +160,7 @@ pub fn ia(args: &[String]) -> i32 {
                     Err(detalhe) => responde(recusa("sem-conta", &detalhe)),
                 }
             }
-            Some(_) => uso_errado("keep ia ordem [mover <chave> cima|baixo | ligar|desligar <chave> [--fable] | ritmo <valor|padrao> [chave]]"),
+            Some(_) => uso_errado("keep ia ordem [mover <chave> cima|baixo | ligar|desligar <chave> [--fable] | tempo-1pct <minutos|padrao> [chave]]"),
         },
         "uso" => crate::uso::cli(&a),
         "jev" => crate::jev::cli(&a),

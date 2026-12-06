@@ -341,7 +341,7 @@ fn achar_prefere_a_conta_que_roda_entre_duas_com_a_mesma_chave() {
         token: None,
         roda,
         weekly_cap: None,
-        weekly_pace: None,
+        minutes_per_percent: None,
         off: false,
         fable_off: false,
     };
@@ -394,8 +394,8 @@ fn o_teto_da_semanal_vem_da_ordem_e_fica_quando_ela_e_regravada() {
     // Reordenar pela barra não perde o teto.
     assert_eq!(mover("claude:ana", true, "keep ia ordem").unwrap(), ["claude:ana", "claude:bia"]);
     assert_eq!(ler_fila().fila, [
-        LinhaDaOrdem { chave: "claude:ana".into(), teto: None, ritmo: None },
-        LinhaDaOrdem { chave: "claude:bia".into(), teto: Some(80.0), ritmo: None },
+        LinhaDaOrdem { chave: "claude:ana".into(), teto: None, tempo_1pct: None },
+        LinhaDaOrdem { chave: "claude:bia".into(), teto: Some(80.0), tempo_1pct: None },
     ]);
     assert_eq!(ler_ordem(), ["claude:ana", "claude:bia"]);
     // Nem um login novo que entra no fim da fila.
@@ -419,32 +419,62 @@ fn o_teto_aceita_por_cento_e_recusa_o_que_nao_e_teto() {
 }
 
 #[test]
-fn o_ritmo_global_e_o_da_conta_sobrevivem_as_mudancas_da_fila() {
-    let c = casa("ritmo");
+fn o_tempo_de_1pct_converte_o_ritmo_e_preserva_os_ajustes() {
+    let c = casa("tempo-1pct");
     c.fixa("k-1", Some(("A", "r")), Some(("ana", "", "u-1")));
     c.fixa("k-2", Some(("B", "r")), Some(("bia", "", "u-2")));
-    assert_eq!(ritmo(), RITMO_PADRAO);
-    c.ordem(&["ritmo=0,75", "claude:bia teto7d=80 ritmo=0", "claude:ana"]);
+    assert_eq!(tempo_1pct(), 120);
+    c.ordem(&["ritmo=0.5", "claude:bia teto7d=80 ritmo=0,75", "claude:ana ritmo=0"]);
+    assert_eq!(tempo_1pct(), 120);
     assert_eq!(ler_ordem(), ["claude:bia", "claude:ana"]);
-    assert_eq!(ritmo(), 0.75);
-    assert_eq!(listar(false)[0].weekly_pace, Some(0.0));
-    mover("claude:ana", true, "keep ia ordem").unwrap();
-    assert_eq!(ritmo(), 0.75);
-    assert_eq!(listar(false)[1].weekly_pace, Some(0.0));
-    ajustar_ritmo(Some("claude:bia"), None).unwrap();
-    assert_eq!(listar(false)[1].weekly_pace, None);
+    assert_eq!(listar(false)[0].minutes_per_percent, Some(80));
+    assert_eq!(listar(false)[1].minutes_per_percent, Some(0));
+
+    ajustar_tempo_1pct(None, ler_duracao_1pct("1h30")).unwrap();
+    let ordem = std::fs::read_to_string(caminhos::ordem()).unwrap();
+    assert!(ordem.ends_with("tempo1pct=90\nclaude:bia teto7d=80 tempo1pct=80\nclaude:ana tempo1pct=0\n"), "{ordem}");
+
+    mover("claude:ana", true, "setas").unwrap();
+    assert_eq!(tempo_1pct(), 90);
+    assert_eq!(listar(false)[1].minutes_per_percent, Some(80));
+    ajustar_tempo_1pct(Some("claude:bia"), None).unwrap();
+    assert_eq!(listar(false)[1].minutes_per_percent, None);
     assert_eq!(listar(false)[1].weekly_cap, Some(80.0));
-    ajustar_ritmo(None, Some(0.0)).unwrap();
-    ajustar_ritmo(Some("claude:ana"), ler_ritmo("1,25")).unwrap();
+    ajustar_tempo_1pct(None, Some(0)).unwrap();
+    ajustar_tempo_1pct(Some("claude:ana"), Some(48)).unwrap();
     acrescentar_na_ordem("gpt:principal").unwrap();
-    assert_eq!(ritmo(), 0.0);
-    assert_eq!(listar(false)[0].weekly_pace, Some(1.25));
+    assert_eq!(tempo_1pct(), 0);
+    assert_eq!(listar(false)[0].minutes_per_percent, Some(48));
     tirar_da_ordem(&["claude:ana".into()]).unwrap();
-    assert_eq!(ritmo(), 0.0);
+    assert_eq!(tempo_1pct(), 0);
     assert_eq!(ler_ordem(), ["claude:bia", "gpt:principal"]);
-    ajustar_ritmo(None, None).unwrap();
-    assert_eq!(ritmo(), RITMO_PADRAO);
-    for s in ["NaN", "inf", "-0.1", "101", "texto"] { assert_eq!(ler_ritmo(s), None); }
+    ajustar_tempo_1pct(None, None).unwrap();
+    assert_eq!(tempo_1pct(), 120);
+}
+
+#[test]
+fn o_tempo_de_1pct_valida_a_duracao_e_distingue_padrao_de_zero() {
+    for (s, minutos) in [("0", 0), ("1", 1), ("120", 120), ("2h", 120), ("1h 30min", 90), ("43200", 43200)] {
+        assert_eq!(ler_duracao_1pct(s), Some(minutos), "{s}");
+    }
+    for s in ["", "NaN", "-1", "1.5", "1h 60", "1h min", "43201", "721h", "4294967295h", "texto"] {
+        assert_eq!(ler_duracao_1pct(s), None, "{s}");
+    }
+    for (s, minutos) in [("1.7", 35), ("100", 1), ("0.00001", 43200), ("0", 0)] {
+        assert_eq!(converter_ritmo(s), Some(minutos), "{s}");
+    }
+    for s in ["NaN", "inf", "-0.1", "101", "texto"] {
+        assert_eq!(converter_ritmo(s), None, "{s}");
+    }
+
+    let c = casa("tempo-invalido");
+    c.fixa("k-1", Some(("A", "r")), Some(("ana", "", "u-1")));
+    c.ordem(&["ritmo=1", "tempo1pct=1.5", "claude:ana ritmo=0 tempo1pct=43201"]);
+    assert_eq!(tempo_1pct(), 120, "um valor novo inválido volta ao padrão");
+    assert_eq!(listar(false)[0].minutes_per_percent, None, "o padrão da conta é herdar");
+    c.ordem(&["ritmo=1", "tempo1pct=90", "claude:ana tempo1pct=0 ritmo=1"]);
+    assert_eq!(tempo_1pct(), 90);
+    assert_eq!(listar(false)[0].minutes_per_percent, Some(0));
 }
 
 #[test]

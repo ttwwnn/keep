@@ -265,17 +265,17 @@ function tell(title: string, message: string): Promise<unknown> {
 let inFlight = false;
 let clickPending = false;
 let lastClick = 0;
-export const weeklyPace = signal<number | null>(null);
-let paceAsOf = 0;
+export const minutesPerPercent = signal<number | null>(null);
+let minutesPerPercentAsOf = 0;
 /** Accounts found while a round was running, owed a reading of their own. */
 const owed = new Set<string>();
 
 /** A round's lines, onto what the footer shows: the accounts worth measuring now are handed back. */
 function applyLines(answer: CoreAnswer, askedAt: number): UsageLine[] {
   if (answer.ok !== true || !Array.isArray(answer.linhas)) return [];
-  if (askedAt >= paceAsOf) {
-    paceAsOf = askedAt;
-    weeklyPace.value = typeof answer.ritmo === "number" ? answer.ritmo : null;
+  if (askedAt >= minutesPerPercentAsOf) {
+    minutesPerPercentAsOf = askedAt;
+    minutesPerPercent.value = typeof answer.tempo1pct === "number" ? answer.tempo1pct : null;
   }
   externalManager.value = answer.gerenteExterno === true;
   const previous = usageLines.value;
@@ -441,12 +441,12 @@ export function moveOrder(line: UsageLine, step: number): void {
   });
 }
 
-export async function editWeeklyPace(current: number, key?: string, title = "Ritmo do Claude"): Promise<void> {
+export async function editMinutesPerPercent(current: number, key: string | undefined, title: string): Promise<void> {
   if (key && (!key.startsWith("claude:") || !isValidKey(key) || key === FOLLOW_ORDER)) return;
   const result = await ask({
     title,
-    message: "Pontos percentuais da semana por hora até o próximo reset do Claude. Zero desliga a reserva.",
-    fields: [{ name: "pace", label: "Ritmo (%/h)", value: String(current).replace(".", ",") }],
+    message: "Tempo para gastar 1% da semana. Digite minutos (120) ou horas e minutos (1h30). Zero desliga a reserva.",
+    fields: [{ name: "minutes", label: "Tempo de 1% (minutos)", value: String(current) }],
     buttons: [
       { label: "Cancelar", value: "cancel" },
       { label: key ? "Herdar global" : "Usar padrão", value: "default" },
@@ -454,13 +454,13 @@ export async function editWeeklyPace(current: number, key?: string, title = "Rit
     ],
   });
   if (!result || result.button === "cancel") return;
-  const value = result.button === "default" ? "padrao" : result.values.pace;
+  const value = result.button === "default" ? "padrao" : result.values.minutes;
   moves = moves.then(async () => {
     try {
-      const answer = await api.iaAsk(["ia", "ordem", "ritmo", value, ...(key ? [key] : []), "--json"]);
-      if (answer.ok !== true) throw new Error(refusal(answer, "ajustar o ritmo"));
+      const answer = await api.iaAsk(["ia", "ordem", "tempo-1pct", value, ...(key ? [key] : []), "--json"]);
+      if (answer.ok !== true) throw new Error(refusal(answer, "ajustar o tempo de 1%"));
     } catch (error) {
-      sayInFooter(`Não deu para ajustar o ritmo: ${error instanceof Error ? error.message : String(error)}`);
+      sayInFooter(`Não deu para ajustar o tempo de 1%: ${error instanceof Error ? error.message : String(error)}`);
     }
     void look(true, false);
   });

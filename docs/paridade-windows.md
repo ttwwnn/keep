@@ -1430,3 +1430,14 @@ esquerda para a direita com as instaladas, sem truncar os nomes.
 - Mac: `tools/usage-footer-test.sh` confere origem do gasto e posição do botão, `tools/status-bar-test.sh`
   confere que os controles não estão sob a conversa e `tools/automation-switch-test.sh` confere as colunas.
 - Windows: testes de formatação no vitest e de localização e geometria no e2e. Sem execução em um Windows real.
+
+## Tempo de 1% na reserva semanal do Claude (0.3.175)
+
+O núcleo, o CLI e os rodapés do Mac e do Windows usam minutos por 1% da semana (120 min por padrão).
+O mesmo campo aceita horas e minutos. O núcleo converte os valores antigos de `ritmo` e guarda os valores novos
+em `tempo1pct`, global e por conta. A ordem de escolha e as abas em curso seguem as mesmas regras.
+Veja `docs/ia.md`.
+
+- Mac e Windows, núcleo e CLI: `cargo test -p keep-ia` e o teste com o núcleo de verdade em `tools/usage-test.sh`.
+- Rodapé do Mac: `tools/usage-footer-test.sh`. Rodapé do Windows: `iaStore.test.ts` e compilação do front-end.
+  O rodapé do Windows não foi exercitado no WebView2.

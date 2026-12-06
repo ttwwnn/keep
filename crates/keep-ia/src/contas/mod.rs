@@ -102,8 +102,8 @@ pub struct Conta {
     /// para cima o Keep não põe aba nela, e o resto da semana fica para quem
     /// divide a conta.
     pub weekly_cap: Option<f64>,
-    /// Ritmo próprio do Claude (`ritmo=0.5` na linha da conta); sem ele vale o global.
-    pub weekly_pace: Option<f64>,
+    /// Minutos por 1% da semana do Claude. Sem valor próprio, vale o global.
+    pub minutes_per_percent: Option<u32>,
     /// Desligada pela chavinha geral do rodapé (`keep ia ordem desligar`): fica com o login, a configuração e a
     /// medição, mas nenhuma conversa fora do Fable a usa (para elas o Keep a tem por cheia), até ser ligada de novo.
     pub off: bool,
@@ -589,7 +589,7 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
             token,
             roda,
             weekly_cap: None,
-            weekly_pace: None,
+            minutes_per_percent: None,
             off: false,
             fable_off: false,
         });
@@ -599,12 +599,12 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
 
 // -------------------------------------------------------------------- ordem
 
-/// Reserva padrão, em pontos percentuais da semana por hora.
-pub const RITMO_PADRAO: f64 = 0.5;
+pub const TEMPO_1PCT_PADRAO: u32 = 120;
+pub(crate) const TEMPO_1PCT_MAXIMO: u32 = 43_200;
 
 #[derive(Default)]
 struct Ordem {
-    ritmo: Option<f64>,
+    tempo_1pct: Option<u32>,
     fila: Vec<LinhaDaOrdem>,
 }
 
@@ -612,7 +612,7 @@ struct Ordem {
 struct LinhaDaOrdem {
     chave: String,
     teto: Option<f64>,
-    ritmo: Option<f64>,
+    tempo_1pct: Option<u32>,
 }
 
 /// O teto escrito depois da chave: `teto7d=80` (ou `80%`), de 0 a 100.
@@ -623,13 +623,46 @@ fn teto_de(resto: &str) -> Option<f64> {
     })
 }
 
-pub(crate) fn ler_ritmo(texto: &str) -> Option<f64> {
-    let v = texto.trim().replace(',', ".").parse::<f64>().ok()?;
-    (0.0..=100.0).contains(&v).then_some(v)
+fn validar_tempo_1pct(minutos: u32) -> Option<u32> {
+    (minutos <= TEMPO_1PCT_MAXIMO).then_some(minutos)
 }
 
-/// A ordem como está no arquivo: uma chave por linha, e depois dela, se a
-/// conta tem, o teto da semanal e o ritmo próprio. O ritmo global fica numa linha só dele.
+pub(crate) fn ler_duracao_1pct(texto: &str) -> Option<u32> {
+    let texto = texto.trim();
+    let Some((horas, resto)) = texto.split_once('h') else {
+        return validar_tempo_1pct(texto.parse().ok()?);
+    };
+    let horas = horas.trim_end().parse::<u32>().ok()?;
+    let resto = resto.trim();
+    let minutos = if resto.is_empty() {
+        0
+    } else {
+        let n = resto.strip_suffix("min").or_else(|| resto.strip_suffix('m')).unwrap_or(resto);
+        n.trim_end().parse::<u32>().ok()?
+    };
+    if minutos >= 60 {
+        return None;
+    }
+    validar_tempo_1pct(horas.checked_mul(60)?.checked_add(minutos)?)
+}
+
+fn converter_ritmo(texto: &str) -> Option<u32> {
+    let ritmo = texto.trim().replace(',', ".").parse::<f64>().ok()?;
+    if !(0.0..=100.0).contains(&ritmo) {
+        return None;
+    }
+    Some(if ritmo == 0.0 { 0 } else { (60.0 / ritmo).round().clamp(1.0, f64::from(TEMPO_1PCT_MAXIMO)) as u32 })
+}
+
+fn tempo_da_ordem<'a>(campos: impl Iterator<Item = &'a str> + Clone) -> Option<u32> {
+    match campos.clone().find_map(|p| p.strip_prefix("tempo1pct=")) {
+        Some(valor) => validar_tempo_1pct(valor.trim().parse().ok()?),
+        None => campos.filter_map(|p| p.strip_prefix("ritmo=")).find_map(converter_ritmo),
+    }
+}
+
+/// A ordem guarda uma conta por linha, com teto e tempo de 1% próprios opcionais.
+/// O tempo global fica numa linha só dele.
 fn ler_ordem_do_disco() -> std::io::Result<Ordem> {
     // Sem o arquivo, a fila é a padrão; e apagá-lo por fora também é uma mudança a registrar.
     let texto = match caminhos::ler_texto_ate(&caminhos::ordem(), caminhos::LEITURA_MAXIMA) {
@@ -639,10 +672,10 @@ fn ler_ordem_do_disco() -> std::io::Result<Ordem> {
     };
     mudancas::vigiar(&texto);
     let mut vistos = BTreeSet::new();
-    let mut ordem = Ordem::default();
-    for linha in texto.lines().map(|l| l.split('#').next().unwrap_or_default().trim()).filter(|l| !l.is_empty()) {
-        if let Some(valor) = linha.strip_prefix("ritmo=") {
-            ordem.ritmo = ordem.ritmo.or_else(|| ler_ritmo(valor));
+    let linhas = texto.lines().map(|l| l.split('#').next().unwrap_or_default().trim()).filter(|l| !l.is_empty());
+    let mut ordem = Ordem { tempo_1pct: tempo_da_ordem(linhas.clone()), fila: Vec::new() };
+    for linha in linhas {
+        if linha.starts_with("tempo1pct=") || linha.starts_with("ritmo=") {
             continue;
         }
         let (chave, resto) = linha.split_once(char::is_whitespace).unwrap_or((linha, ""));
@@ -650,7 +683,7 @@ fn ler_ordem_do_disco() -> std::io::Result<Ordem> {
             ordem.fila.push(LinhaDaOrdem {
                 chave: chave.into(),
                 teto: teto_de(resto),
-                ritmo: resto.split_whitespace().find_map(|p| ler_ritmo(p.strip_prefix("ritmo=")?)),
+                tempo_1pct: tempo_da_ordem(resto.split_whitespace()),
             });
         }
     }
@@ -661,8 +694,8 @@ fn ler_fila() -> Ordem {
     ler_ordem_do_disco().unwrap_or_default()
 }
 
-pub fn ritmo() -> f64 {
-    ler_fila().ritmo.unwrap_or(RITMO_PADRAO)
+pub fn tempo_1pct() -> u32 {
+    ler_fila().tempo_1pct.unwrap_or(TEMPO_1PCT_PADRAO)
 }
 
 /// As chaves da ordem, da primeira à última.
@@ -675,7 +708,7 @@ fn aplicar_limites(contas: &mut [Conta], fila: &[LinhaDaOrdem]) {
     for c in contas {
         c.weekly_cap = fila.iter().filter(|l| c.e(&l.chave)).find_map(|l| l.teto);
         if c.engine == Motor::Claude {
-            c.weekly_pace = fila.iter().filter(|l| c.e(&l.chave)).find_map(|l| l.ritmo);
+            c.minutes_per_percent = fila.iter().filter(|l| c.e(&l.chave)).find_map(|l| l.tempo_1pct);
         }
     }
 }
@@ -790,7 +823,7 @@ pub fn ordem_efetiva(contas: &[Conta]) -> Vec<String> {
 fn fila_efetiva(contas: &[Conta]) -> Vec<LinhaDaOrdem> {
     contas
         .iter()
-        .map(|c| LinhaDaOrdem { chave: c.order_key.clone(), teto: c.weekly_cap, ritmo: c.weekly_pace })
+        .map(|c| LinhaDaOrdem { chave: c.order_key.clone(), teto: c.weekly_cap, tempo_1pct: c.minutes_per_percent })
         .collect()
 }
 
@@ -802,41 +835,41 @@ fn gravar_ordem(ordem: &Ordem, por: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let mut texto = String::from("# fila de prioridade das contas de IA (Keep); a 1a disponivel atende\n");
-    if let Some(ritmo) = ordem.ritmo {
-        texto.push_str(&format!("ritmo={ritmo}\n"));
+    if let Some(minutos) = ordem.tempo_1pct {
+        texto.push_str(&format!("tempo1pct={minutos}\n"));
     }
-    for LinhaDaOrdem { chave, teto, ritmo } in &ordem.fila {
+    for LinhaDaOrdem { chave, teto, tempo_1pct } in &ordem.fila {
         texto.push_str(chave);
         if let Some(t) = teto {
             texto.push_str(&format!(" teto7d={t}"));
         }
-        if let Some(r) = ritmo {
-            texto.push_str(&format!(" ritmo={r}"));
+        if let Some(minutos) = tempo_1pct {
+            texto.push_str(&format!(" tempo1pct={minutos}"));
         }
         texto.push('\n');
     }
     mudancas::gravar(por, &texto, || caminhos::grava_privado(&caminho, texto.as_bytes()))
 }
 
-pub(crate) fn ajustar_ritmo(chave: Option<&str>, valor: Option<f64>) -> Result<(), String> {
+pub(crate) fn ajustar_tempo_1pct(chave: Option<&str>, valor: Option<u32>) -> Result<(), String> {
     let mut ordem = ler_ordem_do_disco().map_err(|e| e.to_string())?;
     if let Some(chave) = chave {
         let contas = listar(false);
         let c = achar(&contas, chave).filter(|c| c.engine == Motor::Claude).ok_or("escolha uma conta do Claude")?;
         for l in ordem.fila.iter_mut().filter(|l| c.e(&l.chave)) {
-            l.ritmo = None;
+            l.tempo_1pct = None;
         }
         if valor.is_some() && !ordem.fila.iter().any(|l| l.chave == c.order_key) {
-            // Incluir as omitidas na ordem que já tinham, sem adiantar só a conta cujo ritmo mudou.
+            // Incluir as omitidas na ordem que já tinham, sem adiantar só a conta cujo tempo mudou.
             let novas: Vec<_> =
                 fila_efetiva(&contas).into_iter().filter(|l| !ordem.fila.iter().any(|o| o.chave == l.chave)).collect();
             ordem.fila.extend(novas);
         }
         if let Some(l) = ordem.fila.iter_mut().find(|l| l.chave == c.order_key) {
-            l.ritmo = valor;
+            l.tempo_1pct = valor;
         }
     } else {
-        ordem.ritmo = valor;
+        ordem.tempo_1pct = valor;
     }
     gravar_ordem(&ordem, "ritmo").map_err(|e| e.to_string())
 }
@@ -854,7 +887,7 @@ pub fn mover(chave: &str, para_cima: bool, por: &str) -> Result<Vec<String>, Str
     if let Some(j) = j {
         fila.swap(i, j);
     }
-    let ordem = Ordem { ritmo: ler_fila().ritmo, fila };
+    let ordem = Ordem { tempo_1pct: ler_fila().tempo_1pct, fila };
     gravar_ordem(&ordem, por).map_err(|e| e.to_string())?;
     Ok(ordem.fila.into_iter().map(|l| l.chave).collect())
 }
@@ -884,9 +917,9 @@ pub fn acrescentar_na_ordem(chave: &str) -> std::io::Result<()> {
     let contas = listar(false);
     let mut fila = fila_efetiva(&contas);
     if !fila.iter().any(|l| l.chave == chave) {
-        fila.push(LinhaDaOrdem { chave: chave.into(), teto: None, ritmo: None });
+        fila.push(LinhaDaOrdem { chave: chave.into(), teto: None, tempo_1pct: None });
     }
-    gravar_ordem(&Ordem { ritmo: ler_fila().ritmo, fila }, "login de conta nova")
+    gravar_ordem(&Ordem { tempo_1pct: ler_fila().tempo_1pct, fila }, "login de conta nova")
 }
 
 // ----------------------------------------------------------------- rodar
