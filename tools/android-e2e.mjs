@@ -425,6 +425,8 @@ async function pelaPagina() {
     await espera("o mesmo terminal em tela cheia de novo", `!(${listaVisivel}) && ${terminal} === window.terminalAntesDaGaveta`);
     passo("a gaveta abre e fecha sem desconectar nem recriar o terminal");
 
+    await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "abrir a gaveta antes de alargar");
+    await espera("a gaveta aberta antes de alargar", listaVisivel);
     const tamanhoDaTela = await manda("Emulation.setDeviceMetricsOverride", { width: 900, height: 720, deviceScaleFactor: 1, mobile: true });
     if (tamanhoDaTela.error) throw new Error(tamanhoDaTela.error.message);
     try {

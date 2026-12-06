@@ -38,6 +38,7 @@ if (avisosLigados()) void api.vigia(true).catch(() => {});
 
 /** How often a computer's list asks again, while it is on the screen. */
 const ATUALIZA_MS = 5000;
+const volta = () => history.back();
 
 function App() {
   // The screens one is in, the last on top: Android's back takes one off (history.back, popstate).
@@ -49,7 +50,6 @@ function App() {
     setPilha((p) => [...p, t]);
   };
   const troca = (t: Tela) => setPilha((p) => [...p.slice(0, -1), t]);
-  const volta = () => history.back();
   useEffect(() => {
     const aoVoltar = () => {
       const escolhida = trocarAoVoltar.current;
@@ -410,6 +410,9 @@ function DoComputador({
     muda();
     return () => media.removeEventListener("change", muda);
   }, []);
+  useEffect(() => {
+    if (!compacto && ativa?.gaveta) volta();
+  }, [compacto, ativa?.gaveta, volta]);
   // Keep the keyboard out of the xterm while looking for a tab, without taking the session off the screen tree.
   useLayoutEffect(() => {
     if (sobreposta) fechar.current?.focus();
