@@ -455,10 +455,31 @@ async function barSteps(step: StepRunner): Promise<void> {
           Math.abs(middle(toggle) - middle(spend)) > 1 || spend.getBoundingClientRect().right > toggle.getBoundingClientRect().left) {
         throw new Error("gasto completo, barra e chavinha devem ficar na linha após OpenRouter");
       }
-      if (balance?.textContent !== "R$ 47,51" || middle(spend) >= middle(balance) ||
-          credit?.textContent !== "Pôr crédito" || credit.previousElementSibling?.textContent !== "saldo" ||
-          credit.nextElementSibling !== balance || credit.getBoundingClientRect().left >= balance.getBoundingClientRect().left) {
-        throw new Error("Pôr crédito deve ficar entre saldo e o valor na última linha");
+      const amount = spend.querySelector(".usage-dollars");
+      const saldo = balance?.previousElementSibling;
+      if (balance?.textContent !== "R$ 47,51" || middle(spend) >= middle(balance) || !amount ||
+          saldo?.textContent !== "Saldo" || credit?.textContent !== "Pôr Crédito" ||
+          credit.previousElementSibling !== balance.parentElement ||
+          saldo.getBoundingClientRect().right >= balance.getBoundingClientRect().left ||
+          balance.getBoundingClientRect().right >= credit.getBoundingClientRect().left) {
+        throw new Error("a última linha deve dizer Saldo, depois o valor e Pôr Crédito");
+      }
+      const section = open as HTMLElement;
+      const font = section.style.fontSize;
+      const originalWidth = amount.getBoundingClientRect().width;
+      try {
+        for (const size of [font, "1.35em"]) {
+          section.style.fontSize = size;
+          const spendingBox = amount.getBoundingClientRect();
+          const balanceBox = balance.getBoundingClientRect();
+          if ((size !== font && spendingBox.width <= originalWidth) || balanceBox.width <= spendingBox.width ||
+              Math.abs(spendingBox.right - balanceBox.right) > 1 ||
+              Math.abs(credit.getBoundingClientRect().left - balanceBox.right - 5) > 1) {
+            throw new Error("as bordas direitas dos valores devem coincidir, inclusive com fonte maior");
+          }
+        }
+      } finally {
+        section.style.fontSize = font;
       }
       await show(false);
       const compact = document.querySelector(account);

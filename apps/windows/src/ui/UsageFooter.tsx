@@ -446,8 +446,8 @@ function JevBlock(props: { line: JevLine | null; nowMs: number; on: boolean | nu
         </div>
       )}
       {line && (
-        <div class={`usage-bars ${stale ? "stale" : ""}`}>
-          <div class="usage-title-row usage-jev-spending">
+        <div class={`usage-bars usage-jev-values ${stale ? "stale" : ""}`}>
+          <div class="usage-jev-spending">
             <div class="usage-jev-period" id="usage-jev-spending"
               role="group" aria-label={spend ?? "Gasto em 30 dias: indisponível"}
               title="Gasto em 30 dias do Keep desta máquina. A barra compara o valor ao teto da chave ou ao crédito comprado.">
@@ -461,16 +461,18 @@ function JevBlock(props: { line: JevLine | null; nowMs: number; on: boolean | nu
             </div>
             <JevSwitch on={on} />
           </div>
-          <div class="usage-title-row usage-jev-balance">
-            <span aria-hidden="true">saldo</span>
+          <div class="usage-jev-balance">
+            <div class="usage-jev-period">
+              <span aria-hidden="true">Saldo</span>
+              <span class={`usage-dollars ${level(credit ? nearStop(credit) : 0)}`} id="usage-jev-balance"
+                aria-label={balance ? `Jev saldo: restam ${balance}` : "Jev saldo: indisponível"}>
+                {balance ?? "—"}
+              </span>
+            </div>
             <button type="button" id="usage-jev-credit" class="usage-credit" title="Abre a página de créditos do OpenRouter"
               onClick={() => void openUrl(OPENROUTER_CREDITS_URL)}>
-              Pôr crédito
+              Pôr Crédito
             </button>
-            <span class={`usage-dollars ${level(credit ? nearStop(credit) : 0)}`} id="usage-jev-balance"
-              aria-label={balance ? `Jev saldo: restam ${balance}` : "Jev saldo: indisponível"}>
-              {balance ?? "—"}
-            </span>
           </div>
         </div>
       )}

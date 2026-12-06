@@ -430,17 +430,33 @@ check "the credit was asked with the key from the Keychain, on both routes" "/or
 check "and the key went to no other service" no \
     "$(python3 -c 'import json,sys; print("yes" if any(r["token"] == "sk-or-do-teste" and not r["path"].startswith("/or/") for r in map(json.loads, open(sys.argv[1]))) else "no")' "$WORK/requests.jsonl")"
 
-credit_between() {
-    local label button value
-    label=$(mid_x usage-jev-balance-label)
-    button=$(mid_x usage-jev-credit)
-    value=$(mid_x usage-jev-balance)
-    [ -n "$label" ] && [ -n "$button" ] && [ -n "$value" ] &&
-        [ "$label" -lt "$button" ] && [ "$button" -lt "$value" ] &&
-        [ "$(near "$(mid_y usage-jev-balance-label)" "$(mid_y usage-jev-credit)")" = yes ] &&
-        [ "$(near "$(mid_y usage-jev-credit)" "$(mid_y usage-jev-balance)")" = yes ] && echo yes || echo no
+right_x() { frame "$1" | awk '{ print int($1 + $3 + 0.5) }'; }
+left_x() { frame "$1" | awk '{ print int($1 + 0.5) }'; }
+jev_amounts_aligned() {
+    [ -n "$(width usage-jev-balance)" ] && [ -n "$(width usage-jev-spending)" ] &&
+        [ "$(width usage-jev-balance)" != "$(width usage-jev-spending)" ] &&
+        [ "$(near "$(right_x usage-jev-balance)" "$(right_x usage-jev-spending)")" = yes ] && echo yes || echo no
 }
-check "the credit button is between saldo and the amount" yes "$(credit_between)"
+check "Saldo and Pôr Crédito surround the balance, in that order" yes "$(
+    [ "$("$AXPRESS" "$APP_NAME" value usage-jev-balance-label 2>/dev/null)" = Saldo ] &&
+        [ "$(shown "Pôr Crédito")" = yes ] &&
+        [ "$(right_x usage-jev-balance-label)" -lt "$(mid_x usage-jev-balance)" ] &&
+        [ "$(right_x usage-jev-balance)" -lt "$(left_x usage-jev-credit)" ] &&
+        [ "$(near "$(mid_y usage-jev-balance)" "$(mid_y usage-jev-credit)")" = yes ] &&
+        [ "$(near "$(left_x usage-jev-credit)" "$(( $(right_x usage-jev-balance) + 5 ))")" = yes ] && echo yes || echo no
+)"
+check "the different amounts share the same right edge" yes "$(jev_amounts_aligned)"
+before_zoom=$(width usage-jev-balance)
+"$AXPRESS" "$APP_NAME" press keep.zoom.in >/dev/null 2>&1
+enlarged=no
+for _ in $(seq 1 25); do
+    after_zoom=$(width usage-jev-balance)
+    if [ -n "$after_zoom" ] && [ -n "$before_zoom" ] && [ "$after_zoom" -gt "$before_zoom" ]; then enlarged=yes; break; fi
+    sleep 0.2
+done
+check "the values still align with a larger font" "yes yes" "$enlarged $(jev_amounts_aligned)"
+"$AXPRESS" "$APP_NAME" press keep.zoom.reset >/dev/null 2>&1
+sleep 1
 
 say ""
 say "the service of each account, with the Jev's switch in the accounts' column"

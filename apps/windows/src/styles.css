@@ -982,22 +982,35 @@ button {
   color: var(--critical);
 }
 
+.usage-jev-values {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) max-content;
+  column-gap: 5px;
+}
+
 .usage-jev-spending,
 .usage-jev-balance {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  justify-items: start;
   color: var(--ink-resting);
   font-variant-numeric: tabular-nums;
 }
 
-.usage-jev-period {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  gap: 6px;
-  min-width: 0;
+.usage-jev-spending > .usage-arrows {
+  justify-self: end;
 }
 
-.usage-jev-period-label {
-  flex: none;
+.usage-jev-period {
+  display: flex;
+  justify-self: stretch;
+  align-items: center;
+  gap: 6px;
+}
+
+.measure-whole .usage-jev-period-label {
   white-space: nowrap;
 }
 
@@ -2454,7 +2467,7 @@ button.danger.primary {
 }
 
 .usage-credit {
-  flex: none;
+  white-space: nowrap;
   padding: 0;
   border: 0;
   background: transparent;

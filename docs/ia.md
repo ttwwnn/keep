@@ -634,10 +634,12 @@ sem chavinha. A conta não entra na ordem de prioridade e não pode ser escolhid
   de e-mail das contas. A terceira linha traz **Gasto em 30 dias** por extenso, a barra, o valor e a chavinha,
   nessa ordem. O gasto usa `spent30d`, não o total da chave nem o consumo da conta. A barra compara esse
   gasto ao teto da chave, ou ao crédito comprado quando não há teto. Sem histórico, mostra um traço sem barra.
-  Na linha seguinte, o botão **Pôr crédito** separa **saldo** do crédito restante na conta (`total - used`).
+  Na linha seguinte, **Saldo** precede o crédito restante na conta (`total - used`). Os valores de saldo e gasto
+  ficam alinhados pela borda direita, inclusive com fonte ampliada. **Pôr Crédito** fica à direita do saldo,
+  na coluna da chavinha da linha de gasto.
   Ele abre os créditos do OpenRouter e permanece disponível com chave mesmo sem leitura do saldo.
 - Dobrado, **Jev · OpenRouter**, o valor de 30 dias e a chavinha cabem em uma linha, sem lixeira, barra,
-  saldo nem **Pôr crédito**. Sem chave, em ambos os modos, só ficam o nome, **sem chave** e a chavinha do Jev
+  saldo nem **Pôr Crédito**. Sem chave, em ambos os modos, só ficam o nome, **sem chave** e a chavinha do Jev
   instalado.
 - A dica separa o gasto da chave do Keep desde a criação, hoje e no mês, do gasto de 30 dias do livro e do
   saldo da conta. Quando a chave tem teto, a dica também mostra quanto o Jev ainda pode gastar. A mesma chave
@@ -669,7 +671,7 @@ sem chavinha. A conta não entra na ordem de prioridade e não pode ser escolhid
   outros programas da mesma conta (pedido de 23/11/2026): a soma do `custo_usd` das decisões do livro
   (`chamadas.jsonl`, todas as chaves desta máquina) nos últimos 30 dias. Com o livro mais curto que 30 dias, na
   proporção; com menos de um dia, não há valor. O gasto aparece apenas no rodapé da barra lateral.
-  O botão "Pôr crédito" fica no bloco aberto e abre `https://openrouter.ai/settings/credits`.
+  O botão "Pôr Crédito" fica no bloco aberto e abre `https://openrouter.ai/settings/credits`.
 - Os valores do Jev têm duas casas decimais: o número na tela muda quando o gasto acumulado das decisões
   completa um centavo (uma decisão custa de US$ 0,00002 a US$ 0,0002).
 - Resposta: `{"jev": {"credit": {"total", "used", "keyLimit", "keyUsed", "usedToday", "usedThisMonth"},

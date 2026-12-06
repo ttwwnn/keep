@@ -486,7 +486,7 @@ const floor = signal(SIDEBAR_MIN);
  * account's line in the footer — the macOS sidebar's `SidebarWidths`. A tab's name may still be cut.
  */
 const rowsFloor = signal(0);
-const WHOLE_ROWS = ".workspace-row, .usage-compact, .usage-title-row, .usage-bar";
+const WHOLE_ROWS = ".workspace-row, .usage-compact, .usage-title-row, .usage-bar, .usage-jev-values";
 
 /** The narrowest the sidebar may be now: the top row's, and the rows', up to the widest it may be. */
 const least = () => Math.max(floor.value, Math.min(rowsFloor.value, sidebarMax()));
