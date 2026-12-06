@@ -1360,7 +1360,9 @@ todas.
   mesmo processo e o serviço de pé; tirado dos recentes, termina o processo sem cair (nenhuma linha fatal dele no
   `logcat`), e aberto de novo tem a lista e os avisos de volta (sabotado, a atividade sem terminar o processo, o
   teste cai nesse passo).
-- [ ] Android num aparelho real; ver `docs/android.md`.
+- [x] Android no Samsung SM-S931B: ao mudar a fonte durante o pareamento na 0.3.159, o Android recriou a
+  atividade no mesmo processo e perdeu a tela do código. Na 0.3.163, a mesma prova preservou a tela e o processo.
+  O roteiro do APK assinado verifica isso na tela de pareamento e segue até listar as abas.
 - [x] Mac e Windows: nada muda.
 
 ## Reserva de ritmo das contas do Claude (0.3.164)
