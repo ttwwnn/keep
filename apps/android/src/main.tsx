@@ -10,7 +10,7 @@ import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, detalhe, ponto } from "./estado";
 import { TelaDaAba } from "./terminal";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
-import { fechaSobreposta } from "./voltar";
+import { fechaSobreposta, voltaPilha } from "./voltar";
 import "./estilo.css";
 
 type Tela =
@@ -42,6 +42,7 @@ const ATUALIZA_MS = 5000;
 function App() {
   // The screens one is in, the last on top: Android's back takes one off (history.back, popstate).
   const [pilha, setPilha] = useState<Tela[]>([{ qual: "inicio" }]);
+  const trocarAoVoltar = useRef<Tela | null>(null);
   const tela = pilha[pilha.length - 1];
   const vai = (t: Tela) => {
     history.pushState(null, "");
@@ -51,7 +52,10 @@ function App() {
   const volta = () => history.back();
   useEffect(() => {
     const aoVoltar = () => {
-      if (!fechaSobreposta()) setPilha((p) => (p.length > 1 ? p.slice(0, -1) : p));
+      if (fechaSobreposta()) return;
+      const escolhida = trocarAoVoltar.current;
+      trocarAoVoltar.current = null;
+      setPilha((p) => voltaPilha(p, escolhida));
     };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
@@ -125,7 +129,13 @@ function App() {
           abre={(workspace, aba) => {
             const escolhida = { qual: "aba", computador: tela.computador, workspace, aba } as const;
             if (tela.qual === "computador") vai(escolhida);
-            else if (tela.workspace !== workspace || tela.aba.id !== aba.id) troca(escolhida);
+            else if (tela.workspace !== workspace || tela.aba.id !== aba.id) {
+              if (!tela.gaveta) troca(escolhida);
+              else if (trocarAoVoltar.current === null) {
+                trocarAoVoltar.current = escolhida;
+                volta();
+              }
+            }
             else if (tela.gaveta) volta();
           }}
         />

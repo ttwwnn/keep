@@ -39,7 +39,7 @@ export function SidebarFrame(props: {
   desktop?: boolean;
   id?: string;
 }) {
-  const drag = props.desktop ? "" : undefined;
+  const drag = props.desktop || undefined;
   return (
     <aside class="sidebar" id={props.id} aria-label="Workspaces" style={{ width: props.width }} data-tauri-drag-region={drag}>
       <div class="sidebar-card" ref={props.card}>

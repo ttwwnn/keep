@@ -159,6 +159,9 @@ export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T
     XDG_CONFIG_HOME="$T/config"
 WORKSPACE="e2e-$RANDOM$RANDOM"
 "$KEEP" new "$WORKSPACE" </dev/null
+if [ "$MODO" = debug ]; then
+    "$KEEP" aba nova "$WORKSPACE" --pasta "$T" >/dev/null
+fi
 
 "$KEEP" host parear --sem-qr --porta "$PORT" --endereco 10.0.2.2 --chaves "$T/authorized_keys" \
     --chave-do-host "$T/host.pub" --nome computador-de-teste </dev/null >"$T/parear.log" 2>&1 &

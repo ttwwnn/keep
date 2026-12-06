@@ -437,6 +437,15 @@ async function pelaPagina() {
     }
     await espera("o layout de celular de volta", `!(${listaVisivel})`);
     passo("ao alargar a tela, a barra lateral se firma ao lado do mesmo terminal");
+
+    await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "mostrar as outras abas");
+    const outra = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())?.querySelectorAll("button.linha")[1]`;
+    await tocaNoElemento(outra, "a segunda aba do workspace");
+    await espera("a segunda aba aberta", `${terminal} && ${terminal} !== window.terminalAntesDaGaveta && !document.querySelector(".aviso")`);
+    await voltar();
+    await espera("a lista sem voltar à primeira aba", `!(${terminal}) && ${listaVisivel}`);
+    passo("trocar de aba na gaveta e voltar leva direto à lista");
+    await abreAAba();
     await avalia(anotaAvisos);
     await digita("echo marca-$((40+2))");
     await espera("a saída do comando", `document.querySelector(".xterm-rows").innerText.includes("marca-42")`);
@@ -648,7 +657,7 @@ async function pelaPagina() {
     await ligaOsAvisos(() => toca("Avisos das abas"));
     await espera("a chave ligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "true"`);
     await oAvisoAbreAAba(async () => {
-      await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
+      await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".main .barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
     });
     await tiradoDosRecentes();
     inspecao.fecha();
