@@ -1052,9 +1052,12 @@ button {
 }
 
 .usage-jev-period-label {
+  flex: none;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.usage-jev-period .usage-track {
+  min-width: calc(8px * var(--s));
 }
 
 .usage-dollars {

@@ -404,7 +404,7 @@ async function barSteps(step: StepRunner): Promise<void> {
     return `${bar.model} · ${bar.effort} · ${bar.agents}`;
   });
 
-  await step("barra: o gasto e o botão de crédito ficam apenas no rodapé, inclusive dobrado", async () => {
+  await step("barra: o Jev tem uma linha dobrada e só o rodapé aberto tem os controles de crédito", async () => {
     const previous = jev.value;
     const switches = automation.value;
     const fold = document.querySelector<HTMLButtonElement>(".usage-footer > .usage-head .usage-fold");
@@ -416,34 +416,73 @@ async function barSteps(step: StepRunner): Promise<void> {
       measuredAt: Date.now() / 1000,
       cambio: { data: "2026-11-26", ptax: 5, spread: 0.02, iof: 0.035, fator: 5.2785 },
     });
+    const folded = fold.getAttribute("aria-expanded") === "false";
+    const show = async (open: boolean) => {
+      if (fold.getAttribute("aria-expanded") !== String(open)) fold.click();
+      await waitFor(() => fold.getAttribute("aria-expanded") === String(open), 3000);
+    };
+    const account = '[data-account="jev"]';
+    const expected = "Gasto em 30 dias: R$ 1,29";
+    const middle = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      return r.y + r.height / 2;
+    };
     try {
-      for (let i = 0; i < 2; i++) {
-        const spend = await waitFor(() => document.querySelector("#usage-jev-spending"), 3000);
-        const credit = document.querySelector("#usage-jev-credit");
-        const balance = document.querySelector("#usage-jev-balance");
-        if (spend.getAttribute("aria-label") !== "Gasto em 30 dias: R$ 1,29" || balance?.textContent?.trim() !== "R$ 47,51") {
-          throw new Error("gasto fora dos últimos 30 dias ou saldo fora da conta");
-        }
-        if (credit?.textContent?.trim() !== "Pôr crédito" || credit.previousElementSibling?.textContent !== "saldo" ||
-            credit.nextElementSibling !== balance || credit.getBoundingClientRect().left >= balance.getBoundingClientRect().left) {
-          throw new Error("Pôr crédito não está entre saldo e o valor");
-        }
-        if (!spend.parentElement?.querySelector("#usage-switch-jev") ||
-            !document.querySelector('.usage-title-row [data-remove="openrouter"]')) {
-          throw new Error("a chavinha não está na linha do gasto ou falta a lixeira ao lado do nome");
-        }
-        if (document.querySelector(".ai-status-bar [data-chip^=jev-]")) {
-          throw new Error("controles do Jev sobraram sob a conversa");
-        }
-        const old = fold.getAttribute("aria-expanded");
-        fold.click();
-        await waitFor(() => fold.getAttribute("aria-expanded") !== old, 3000);
+      await show(true);
+      const open = await waitFor(() => {
+        const row = document.querySelector(account);
+        return row?.querySelector("#usage-jev-spending") ? row : null;
+      }, 3000);
+      const heading = open.querySelector(".usage-title-row .usage-name");
+      const provider = open.querySelector(".usage-email-row .usage-email");
+      const trash = provider?.nextElementSibling;
+      const spend = open.querySelector("#usage-jev-spending");
+      const balance = open.querySelector("#usage-jev-balance");
+      const credit = open.querySelector("#usage-jev-credit");
+      const label = spend?.querySelector<HTMLElement>(".usage-jev-period-label");
+      const bar = spend?.querySelector<HTMLElement>(".usage-track");
+      const toggle = open.querySelector("#usage-switch-jev");
+      if (heading?.textContent !== "Jev" || provider?.textContent !== "OpenRouter" ||
+          trash?.getAttribute("aria-label") !== "Apagar a chave do OpenRouter" ||
+          trash.getAttribute("data-remove") !== "openrouter" ||
+          provider.parentElement !== heading.closest(".usage-title-row")?.nextElementSibling ||
+          Math.abs(middle(trash) - middle(provider)) > 1) {
+        throw new Error("OpenRouter e sua lixeira devem ficar na linha imediatamente abaixo de Jev");
+      }
+      if (!spend || spend.getAttribute("aria-label") !== expected || label?.textContent !== "Gasto em 30 dias" ||
+          label.scrollWidth > label.clientWidth || !bar || bar.offsetWidth <= 0 || !toggle ||
+          !(middle(heading) < middle(provider) && middle(provider) < middle(spend)) ||
+          Math.abs(middle(toggle) - middle(spend)) > 1 || spend.getBoundingClientRect().right > toggle.getBoundingClientRect().left) {
+        throw new Error("gasto completo, barra e chavinha devem ficar na linha após OpenRouter");
+      }
+      if (balance?.textContent !== "R$ 47,51" || middle(spend) >= middle(balance) ||
+          credit?.textContent !== "Pôr crédito" || credit.previousElementSibling?.textContent !== "saldo" ||
+          credit.nextElementSibling !== balance || credit.getBoundingClientRect().left >= balance.getBoundingClientRect().left) {
+        throw new Error("Pôr crédito deve ficar entre saldo e o valor na última linha");
+      }
+      await show(false);
+      const compact = document.querySelector(account);
+      const name = compact?.querySelector(".usage-name");
+      const figure = compact?.querySelector("#usage-jev-compact-spending");
+      const compactSwitch = compact?.querySelector("#usage-switch-jev");
+      if (!compact?.classList.contains("usage-compact") || name?.textContent !== "Jev · OpenRouter" ||
+          !figure || figure.textContent !== "R$ 1,29" || figure.getAttribute("aria-label") !== expected ||
+          !compactSwitch || Math.abs(middle(name) - middle(figure)) > 1 ||
+          Math.abs(middle(figure) - middle(compactSwitch)) > 1 ||
+          name.getBoundingClientRect().right > figure.getBoundingClientRect().left ||
+          figure.getBoundingClientRect().right > compactSwitch.getBoundingClientRect().left ||
+          compact.querySelector('.usage-email-row, [data-remove], .usage-track, #usage-jev-spending, .usage-jev-balance, #usage-jev-credit')) {
+        throw new Error("dobrado, o Jev só deve mostrar o nome, a figura de 30 dias e a chavinha na mesma linha");
+      }
+      if (document.querySelector(".ai-status-bar [data-chip^=jev-]")) {
+        throw new Error("controles do Jev sobraram sob a conversa");
       }
     } finally {
+      await show(!folded);
       jev.value = previous;
       automation.value = switches;
     }
-    return "Gasto em 30 dias e Pôr crédito nos dois modos do rodapé";
+    return "título e provedor separados, só a figura de 30 dias no modo dobrado";
   });
 
   await step("barra: o esforço do Claude pelo /effort dele, só nesta conversa", async () => {

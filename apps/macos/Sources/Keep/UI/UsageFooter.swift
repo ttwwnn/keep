@@ -733,7 +733,11 @@ struct UsageFooter: View {
                     }
                 }
                 if monitor.jev != nil || monitor.automation?[.jev] != nil {
-                    jevBlock(monitor.jev, now: now)
+                    if folded {
+                        jevCompact(monitor.jev)
+                    } else {
+                        jevBlock(monitor.jev, now: now)
+                    }
                 }
             }
             .padding(.horizontal, 17)
@@ -1297,10 +1301,11 @@ struct UsageFooter: View {
 
     private let jevNoKey = "Sem chave. No menu + do Consumo de IA, escolha Conectar o Jev ao OpenRouter…"
 
-    private func jevHeading(connected: Bool) -> some View {
+    private func jevHeading(_ title: String, connected: Bool) -> some View {
         HStack(spacing: 5) {
             Text("⇄").accessibilityHidden(true)
-            Text("Jev · OpenRouter")
+            Text(title)
+                .accessibilityIdentifier("usage-heading-jev")
                 .foregroundStyle(monitor.automation?[.jev] == false ? UsageInk.inkFaint : UsageInk.inkResting)
             if !connected {
                 Text("sem chave").foregroundStyle(UsageInk.inkFaint)
@@ -1308,27 +1313,33 @@ struct UsageFooter: View {
         }
         .font(numbers)
         .lineLimit(1)
-        .accessibilityIdentifier("usage-heading-jev")
     }
 
     private func jevBlock(_ jev: JevLine?, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
-                jevHeading(connected: jev != nil)
+                jevHeading("Jev", connected: jev != nil)
                     .help(jev.map { jevHelp($0, now: now) } ?? jevNoKey)
-                if jev != nil, monitor.helperAvailable {
-                    removeButton("openrouter", label: "Apagar a chave do OpenRouter", help: "Desconectar o Jev deste computador")
-                }
                 Spacer(minLength: 0)
                 if jev == nil { jevSwitch() }
             }
             .keptWhole("jev")
             if let jev {
+                HStack(spacing: 5) {
+                    Text("OpenRouter")
+                        .font(numbers)
+                        .foregroundStyle(UsageInk.inkResting)
+                        .help(jevHelp(jev, now: now))
+                        .accessibilityIdentifier("usage-provider-jev")
+                    if monitor.helperAvailable {
+                        removeButton("openrouter", label: "Apagar a chave do OpenRouter", help: "Desconectar o Jev deste computador")
+                    }
+                }
                 let stale = jev.problem != nil
                     || jev.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
                 jevSpending(jev, stale: stale)
                 jevBalance(jev, stale: stale)
-                if !folded, let note = jevNote(jev, now: now) {
+                if let note = jevNote(jev, now: now) {
                     Text(note)
                         .font(numbers)
                         .foregroundStyle(UsageInk.inkFaint)
@@ -1339,14 +1350,33 @@ struct UsageFooter: View {
         }
     }
 
+    private func jevCompact(_ jev: JevLine?) -> some View {
+        HStack(spacing: 5) {
+            jevHeading("Jev · OpenRouter", connected: jev != nil)
+                .help(jev == nil ? jevNoKey : "Jev · OpenRouter")
+            Spacer(minLength: 4)
+            if let jev {
+                let spending = jev.spendingText ?? "Gasto em 30 dias: indisponível"
+                Text(jev.spent30d.map { UsageText.money($0, jev.cambio) } ?? "—")
+                    .font(numbers)
+                    .monospacedDigit()
+                    .foregroundStyle(UsageInk.inkResting)
+                    .fixedSize()
+                    .help(spending)
+                    .accessibilityLabel(spending)
+                    .accessibilityIdentifier("usage-jev-compact-spending")
+            }
+            jevSwitch()
+        }
+        .frame(height: 16 * scale)
+        .keptWhole("jev folded")
+    }
+
     private func jevSpending(_ jev: JevLine, stale: Bool) -> some View {
         let level = UsageText.level((jev.spendingFraction ?? 0) * 100)
         return HStack(spacing: 5) {
             HStack(spacing: 6) {
-                ViewThatFits(in: .horizontal) {
-                    Text("Gasto em 30 dias").fixedSize()
-                    Text("Gasto 30 d").lineLimit(1)
-                }
+                Text("Gasto em 30 dias").fixedSize()
                 GeometryReader { space in
                     if let fraction = jev.spendingFraction {
                         ZStack(alignment: .leading) {
@@ -1357,6 +1387,7 @@ struct UsageFooter: View {
                         }
                     }
                 }
+                .frame(minWidth: 8 * scale)
                 .frame(height: 4)
                 Text(jev.spent30d.map { UsageText.money($0, jev.cambio) } ?? "—")
                     .monospacedDigit()

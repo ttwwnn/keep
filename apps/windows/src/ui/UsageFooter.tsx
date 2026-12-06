@@ -421,26 +421,30 @@ function JevSwitch({ on }: { on: boolean | null }) {
   );
 }
 
-function JevBlock(props: { line: JevLine | null; nowMs: number; on: boolean | null; folded: boolean }) {
-  const { line, nowMs, on, folded } = props;
+function JevBlock(props: { line: JevLine | null; nowMs: number; on: boolean | null }) {
+  const { line, nowMs, on } = props;
   const credit = line?.credit;
   const spend = line && jevSpendingText(line);
   const fraction = line && jevSpendingFraction(line);
   const balance = line?.credit ? money(accountLeft(line.credit), line.cambio) : null;
   const stale = line && (line.problem !== null || line.measuredAt === null || nowMs / 1000 - line.measuredAt > STALE_AFTER_S);
-  const note = line && !folded && jevNote(line, nowMs);
+  const note = line && jevNote(line, nowMs);
   return (
     <div class="usage-block" data-account="jev">
       <div class="usage-title-row">
         <span class="usage-title" title={line ? jevHelp(line, nowMs) : JEV_NO_KEY}>
           <span class="usage-engine" aria-hidden="true">⇄</span>
-          <span class={`usage-name${on === false ? " faint" : ""}`}>Jev · OpenRouter</span>
-          {line
-            ? <RemoveButton account="openrouter" label="Apagar a chave do OpenRouter" help="Desconectar o Jev deste computador" />
-            : <span class="usage-no-key">sem chave</span>}
+          <span class={`usage-name${on === false ? " faint" : ""}`}>Jev</span>
+          {!line && <span class="usage-no-key">sem chave</span>}
         </span>
         {!line && <JevSwitch on={on} />}
       </div>
+      {line && (
+        <div class="usage-email-row">
+          <span class="usage-email" title={jevHelp(line, nowMs)}>OpenRouter</span>
+          <RemoveButton account="openrouter" label="Apagar a chave do OpenRouter" help="Desconectar o Jev deste computador" />
+        </div>
+      )}
       {line && (
         <div class={`usage-bars ${stale ? "stale" : ""}`}>
           <div class="usage-title-row usage-jev-spending">
@@ -471,6 +475,26 @@ function JevBlock(props: { line: JevLine | null; nowMs: number; on: boolean | nu
         </div>
       )}
       {note && <div class="usage-note">{note}</div>}
+    </div>
+  );
+}
+
+function JevCompact({ line, on }: { line: JevLine | null; on: boolean | null }) {
+  const spending = line && (jevSpendingText(line) ?? "Gasto em 30 dias: indisponível");
+  return (
+    <div class="usage-compact" data-account="jev">
+      <span class="usage-compact-name" title={line ? undefined : JEV_NO_KEY}>
+        <span class="usage-engine" aria-hidden="true">⇄</span>
+        <span class={`usage-name${on === false ? " faint" : ""}`}>Jev · OpenRouter</span>
+        {!line && <span class="usage-no-key">sem chave</span>}
+      </span>
+      {line && (
+        <span class="usage-compact-figures" id="usage-jev-compact-spending" role="group"
+          aria-label={spending ?? undefined} title={spending ?? undefined}>
+          {line.spent30d === null ? "—" : money(line.spent30d, line.cambio)}
+        </span>
+      )}
+      <JevSwitch on={on} />
     </div>
   );
 }
@@ -620,7 +644,8 @@ export function UsageFooter() {
             <Block key={lineId(line)} line={line} index={i} count={lines.length} nowMs={nowMs} />
           ),
         )}
-        {(jevProps.line || jevProps.on !== null) && <JevBlock {...jevProps} folded={folded} />}
+        {(jevProps.line || jevProps.on !== null) &&
+          (folded ? <JevCompact line={jevProps.line} on={jevProps.on} /> : <JevBlock {...jevProps} />)}
       </div>
       <Skills />
     </section>

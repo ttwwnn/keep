@@ -689,8 +689,9 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
 - [~] A barra lateral nunca esconde os ícones da fileira do topo (`SidebarHost.holdMinimum`): a largura mínima é a da
   fileira medida (zoom, bateria quando aparece, botão de recolher) mais o recuo e o cartão, refeita quando o zoom ou a
   bateria a mudam (`sidebarFloor` em `state.ts`, testado). O Windows não tem a hora na fileira.
-- [~] Rodapé "Jev · OpenRouter": desde a 0.3.170, "Gasto em 30 dias" e o botão "Pôr crédito" aparecem apenas no
-  rodapé da barra lateral, aberto ou dobrado. O botão separa o rótulo "saldo" do valor.
+- [x] Rodapé do Jev: o bloco aberto traz **Jev** e, na linha seguinte, **OpenRouter** com a lixeira.
+  O gasto de 30 dias por extenso aparece com barra, valor e chavinha. **Pôr crédito** separa **saldo** do
+  valor. Dobrado, fica só uma linha com **Jev · OpenRouter**, a figura de 30 dias e a chavinha.
 - [~] Shift+← / Shift+→ no prompt do Claude Code marcam texto: no xterm.js a tecla ia ao Claude Code, que só move o
   cursor. Agora, dentro da caixa do prompt, a seta vai sem o Shift e a seleção do terminal é desenhada do começo da
   marca até o cursor, depois que o cursor do programa chega lá (`markByArrow` em `input.ts`; `arrowStep` e `markSpan`
@@ -1406,8 +1407,8 @@ OpenRouter e os avisos continuam no Consumo de IA. As chavinhas usam os mesmos c
 
 ## Jev é conta de IA (0.3.168)
 
-No Mac e no Windows, a chavinha da conta **⇄ Jev · OpenRouter** sai de **Skills** e fica no **Consumo de IA**,
-ao lado do nome, no rodapé aberto ou dobrado. O Jev instalado aparece mesmo sem chave. Uma chave sem Jev
+No Mac e no Windows, a chavinha do Jev sai de **Skills** e fica no **Consumo de IA**, na coluna das contas
+em ambos os modos. O Jev instalado aparece mesmo sem chave. Uma chave sem Jev
 instalado mantém a leitura sem chavinha. Desligar esmaece o nome e não para a medição. A fila de contas e
 `keep ia automacao` não mudam.
 
@@ -1419,17 +1420,18 @@ instalado mantém a leitura sem chavinha. Desligar esmaece o nome e não para a 
 
 ## Gasto de 30 dias, crédito e Skills em duas colunas (0.3.170)
 
-No Mac e no Windows, **Jev · OpenRouter** mostra o `spent30d` no rodapé, aberto ou dobrado, com a mesma
-formatação que era usada sob a conversa. Não há estimativa inventada quando o núcleo não manda o valor.
-**Pôr crédito** fica entre **saldo** e o saldo da conta. O teto restante da chave continua na dica.
-A barra da conversa não mostra mais esses controles. Com chave, a chavinha fica à direita do gasto na coluna
-das contas. A lixeira ao lado do nome pede confirmação, apaga só a credencial local e volta a oferecer **Conectar**
-no **+**. O núcleo recusa o pedido de uma aba ou IA. **Skills** tem duas colunas iguais, preenchidas da
-esquerda para a direita com as instaladas, sem truncar os nomes.
+No Mac e no Windows, o `spent30d` aparece só no rodapé, sem inventar um valor se o núcleo não o manda.
+**Skills** tem duas colunas iguais, preenchidas da esquerda para a direita com as instaladas.
+A lixeira do Jev pede confirmação, apaga só a credencial local e volta a oferecer **Conectar** no **+**.
+O núcleo recusa pedidos vindos de uma aba ou IA.
 
-- Mac: `tools/usage-footer-test.sh` confere origem do gasto e posição do botão, `tools/status-bar-test.sh`
-  confere que os controles não estão sob a conversa e `tools/automation-switch-test.sh` confere as colunas.
-- Windows: testes de formatação no vitest e de localização e geometria no e2e. Sem execução em um Windows real.
+Desde a 0.3.177, no rodapé aberto, **Jev** ocupa a primeira linha. **OpenRouter** e a lixeira ficam na
+segunda, no padrão do e-mail das outras contas. Seguem **Gasto em 30 dias**, por extenso, com barra, valor
+e chavinha, e a linha do **saldo** com **Pôr crédito** antes do valor. No rodapé dobrado, **Jev · OpenRouter**
+ocupa só uma linha, com o valor do gasto e a chavinha. Não há lixeira, barra, saldo nem botão de crédito ali.
+
+- Mac: `tools/usage-footer-test.sh` confere o valor, a ordem e a geometria dos dois modos pela acessibilidade.
+- Windows: os mesmos modos são verificados pelo cenário ponta a ponta em `apps/windows/src/e2e.ts`.
 
 ## Tempo de 1% na reserva semanal do Claude (0.3.175)
 
