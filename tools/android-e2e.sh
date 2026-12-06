@@ -145,6 +145,7 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos
+SetEnv KEEP_RESTAURO_ESTADO=$T/restauro
 LogLevel ERROR
 EOF
 /usr/sbin/sshd -f "$T/sshd_config" -E "$T/sshd.log"
@@ -157,7 +158,7 @@ VISTO=$(ssh -F /dev/null -i "$T/portao" -o IdentitiesOnly=yes -o BatchMode=yes -
 : >"$T/authorized_keys"
 
 export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T/historico" \
-    XDG_CONFIG_HOME="$T/config"
+    XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro"
 WORKSPACE="e2e-$RANDOM$RANDOM"
 "$KEEP" new "$WORKSPACE" </dev/null
 if [ "$MODO" = debug ]; then
