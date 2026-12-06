@@ -139,6 +139,14 @@ motivo. O que se grava fica no `atalhos.json` (`~/.config/keep/` no Mac, `%APPDA
 se edita à mão e é lido de novo quando muda; o formato e a lista dos comandos estão em
 [`docs/atalhos.md`](docs/atalhos.md).
 
+**Perguntas que não prendem a janela.** As perguntas do Keep (fechar uma aba, a folha das senhas, a do e-mail, o
+workspace novo, a colagem de várias linhas; no Windows, também as Configurações) ficam por cima do terminal sem
+travá-lo. Pegas pelo topo (a alça ou o título), vão para o lado; soltas fora da tela (no Windows, fora da janela),
+voltam inteiras para dentro, e a próxima abre onde a última ficou, enquanto a janela existir. Com uma aberta, o
+terminal atrás aceita clique, seleção e cópia; o clique de volta no campo acha o que estava digitado, e ⌘V (Ctrl+V)
+cola ali. F6 leva o teclado à pergunta aberta e de volta ao terminal. Esc e Return seguem como antes, e clicar fora
+não fecha a pergunta.
+
 **Efeitos de cursor (só no Mac).** "Cursor effect…" na paleta: Warp, Sweep, Comet, Blaze, Tapered, Rainbow, Gradient
 ou Frozen, um rastro curto quando o cursor salta, só no painel com o teclado. Desligados por padrão; "None" volta ao
 cursor de sempre. São shaders do libghostty; o terminal do Windows (xterm.js) não tem onde pô-los.

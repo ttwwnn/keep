@@ -22,7 +22,6 @@ import {
   activeWorkspace,
   ask,
   copySelection,
-  dialog,
   findOpen,
   goToTab,
   isMac,
@@ -394,8 +393,8 @@ export function installInput(): void {
   // What the layout types on each key, for a program that asks for the keys themselves (kittyKeys.ts).
   watchLayout();
   window.addEventListener("keydown", (event) => {
-    // A question on screen has the keyboard to itself.
-    if (dialog.value) return;
+    // A question on screen keeps its own keys (its card stops them); the terminal clicked behind it keeps the window's
+    // chords, copying among them (ui/movable.ts).
     const inTerminal = isTerminalTarget(event.target);
     const inField = isFieldTarget(event.target);
     const action = chordOf(event);

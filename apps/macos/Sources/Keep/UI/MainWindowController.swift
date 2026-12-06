@@ -969,7 +969,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             alert.runModal()
             return
         }
-        alert.beginSheetModal(for: window, completionHandler: nil)
+        LooseSheet.begin(alert, on: window)
     }
 
     // MARK: - the switch pipeline

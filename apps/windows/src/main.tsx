@@ -27,12 +27,14 @@ import { bindQuick } from "./quick/main";
 import { watchSleep } from "./sleepWatch";
 import { connect, info, start } from "./store";
 import { App } from "./ui/App";
+import { installCardKey } from "./ui/movable";
 import { MAIN_LABEL } from "./windowModel";
 import { isLeader, windowLabel } from "./windowPeers";
 import { openSavedWindows, startWindows } from "./windowSync";
 
 async function boot() {
   installInput();
+  installCardKey();
   bindCommands();
   // The keys the person gave the commands, before the first chord (docs/atalhos.md).
   startAtalhos();

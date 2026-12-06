@@ -10,6 +10,7 @@ import * as api from "../api";
 import { HostAsks, hostAskNote, keptPasswords, saveRequest, type HostPasswordAsk, type KeptPassword } from "../passwords";
 import { activeView } from "../store";
 import * as icon from "./icons";
+import { useMovable } from "./movable";
 
 const open = signal(false);
 /** The named host the card asks a password for (`askHostPasswords`): what it says, and the name its field holds. */
@@ -64,6 +65,7 @@ function PasswordsCard() {
   const [busy, setBusy] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
+  const { card, grip } = useMovable<HTMLDivElement>("pergunta");
   const load = async () => {
     try {
       setKept(keptPasswords(await api.iaAsk(["ia", "senha", "listar", "--json"])));
@@ -130,18 +132,20 @@ function PasswordsCard() {
     if (e.key === "Enter") void save();
   };
   return (
-    <div class="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div class="modal-backdrop">
       <div
+        ref={card}
+        data-movable
         class="card dialog passwords"
         role="dialog"
-        aria-modal="true"
         aria-label="Senhas para a IA"
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") close();
         }}
       >
-        <h2>Senhas para a IA</h2>
+        <div class="card-grip" aria-hidden="true" {...grip} />
+        <h2 {...grip}>Senhas para a IA</h2>
         {note && <p class="passwords-note">{note}</p>}
         <p>
           A IA usa estas senhas pelo Keep, sem que passem pelo chat nem apareçam na tela. Cada uma fica no Gerenciador de

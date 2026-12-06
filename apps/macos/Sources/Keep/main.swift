@@ -53,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                let key = event.charactersIgnoringModifiers?.lowercased(),
                key == "w" || key == "z"
             { return nil }
+            // F6, alone: to the question up over the window and back (LooseSheet).
+            if event.keyCode == 97, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+               LooseSheet.switchKeyboard(from: event.window)
+            { return nil }
             // In a window of the app's, with no sheet over it: a sheet's keys are the sheet's.
             guard let self,
                   let controller = self.controllers.first(where: { $0.window === event.window }),
@@ -444,15 +448,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.informativeText = "Workspaces keep running after their windows close."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.placeholderString = "name"
+        // Said aloud, and found by the tests, by what it is: the placeholder goes as soon as something is typed.
+        field.setAccessibilityLabel("Workspace name")
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: "Create")
         alert.addButton(withTitle: "Cancel")
-        // A sheet on the window that asked, rather than `runModal`. An
-        // app-modal alert stops every window — including the one the person
-        // is watching a build in — and stops the poller with them.
+        // Over the window that asked, rather than `runModal`. An app-modal
+        // alert stops every window — including the one the person is
+        // watching a build in — and stops the poller with them.
         guard let window = focused?.window else { return }
-        alert.beginSheetModal(for: window) { [weak self] response in
+        LooseSheet.begin(alert, on: window, first: field) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             self?.send(.newWorkspace(named: field.stringValue))
         }

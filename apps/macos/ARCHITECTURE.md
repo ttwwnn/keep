@@ -80,6 +80,8 @@ apps/macos/Sources/Keep/
 │   │                              Intent, *Snapshot
 │   ├── PaneLayout.swift          PaneFloat, PaneLayout: the split without the
 │   │                              floating panes, by the daemon's rule
+│   ├── SheetPlacement.swift      where a question floats: back inside the
+│   │                              screen, the place kept for its window (pure)
 │   ├── CopyMode.swift            the keyboard's copy mode, vim's keys (pure)
 │   ├── Command.swift             the palette's commands: names, marks, catalogs
 │   ├── Shortcuts.swift           a command's key: atalhos.json's grammar, the
@@ -102,6 +104,7 @@ apps/macos/Sources/Keep/
     ├── TabStripView.swift          app-drawn tab bar, native look
     ├── TabContentContainer.swift   mounted tab hosts; exactly one visible
     ├── FloatingPane.swift          a pane over its tab: bar, edges, capsules
+    ├── LooseSheet.swift            a question over its window, not its sheet
     ├── CopyModeOverlay.swift       copy mode's cursor, selection, indicator
     ├── ShortcutsFile.swift         atalhos.json, read at the start and on change
     ├── SidebarHost.swift           flat sidebar host + backdrop + state applier
@@ -243,6 +246,26 @@ first pane split off it takes its place. What floats is drawn over the split
 it; one put away stays mounted and hidden — a hidden viewer does not vote on
 the size — with a capsule at the tab's foot. The daemon refuses to float the
 last pane in a split, and grounds a tab left with only floating panes.
+
+**A question** — ending a tab, the passwords, the e-mail accounts, a new
+workspace, a paste that would run itself, an error — is an `NSAlert`, as it
+always was, and it is shown by `LooseSheet` as a child panel of its window
+instead of as the window's sheet (pedido de 05/12/2026). A sheet holds the
+window: no click, no selection, no ⌘C behind it, which is what the person
+needed to copy from the terminal into the question's field. Loose, the window
+takes clicks and the keyboard as ever, the panel stays above it and moves
+with it, and its fields keep what was typed. The alert's own buttons end a
+modal session or a sheet, so `LooseSheet` takes them over and answers the
+completion with the same codes; Return and Escape are the buttons' keys and
+work as before. It moves by its background, as an alert of its own does, and
+by a grip at its top; let go with any of it off the screen, it comes back in
+once the button is up (`SheetPlacement.clamp`, the rule the Windows cards
+keep too, through shared cases). Where it was left is kept for the window
+while the window lasts. One at a time per window, as sheets were: a second
+waits its turn, and the asks that dropped a second while a sheet was up drop
+it still, with a beep. F6 takes the keyboard to the question and back to the
+terminal. The file picker of ⌃⌘I stays a sheet: it is the system's, drawn by
+another process.
 
 **Copy mode** (⇧⌘C) is the surface's alone, like a selection: the rows are
 read off libghostty (the screen's text cut into rows by cell width, or row by

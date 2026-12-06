@@ -907,7 +907,7 @@ final class GhosttyApp {
             DispatchQueue.main.async {
                 let alert = TerminalSurfaceView.pasteQuestion(text, on: window, kind: .write)
                 if let window {
-                    alert.beginSheetModal(for: window) { response in
+                    LooseSheet.begin(alert, on: window) { response in
                         if TerminalSurfaceView.ClipboardQuestion.write.allows(response) { put() }
                     }
                 } else if TerminalSurfaceView.ClipboardQuestion.write.allows(alert.runModal()) {

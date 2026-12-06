@@ -2559,7 +2559,7 @@ final class TerminalSurfaceView: NSView {
     /// for the shell, a space after. A tab on another machine has nothing here to pick: the sheet asks for the path
     /// there instead, starting from the folder its shell last said it was in.
     @objc func insertPath(_ sender: Any?) {
-        guard let window, window.attachedSheet == nil else { return }
+        guard let window, window.attachedSheet == nil, !LooseSheet.busy(on: window) else { return }
         if let host = Daemon.remote(workspace)?.host {
             askRemotePath(on: host, in: window)
             return
@@ -2592,14 +2592,13 @@ final class TerminalSurfaceView: NSView {
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.layout()
         alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
+        LooseSheet.begin(alert, on: window, first: field) { [weak self] response in
             guard let self else { return }
             window.makeFirstResponder(self)
             let path = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard response == .alertFirstButtonReturn, !path.isEmpty else { return }
             self.typePaths([path])
         }
-        alert.window.makeFirstResponder(field)
     }
 
     /// Paste the paths, with a space after them.
@@ -2691,7 +2690,7 @@ final class TerminalSurfaceView: NSView {
     /// Ask before pasting something that would run itself, or before a program reads or replaces the clipboard.
     func confirmPaste(_ text: String, state: UnsafeMutableRawPointer?, kind: ClipboardQuestion = .paste) {
         let alert = Self.pasteQuestion(text, on: window, kind: kind)
-        // A sheet on this surface's own window: the question is about this
+        // Over this surface's own window: the question is about this
         // terminal, and the other window has no business being frozen by it.
         // The answer is allowed to arrive later — this is already a turn of
         // the run loop after the runtime asked, and the request stays open
@@ -2700,7 +2699,7 @@ final class TerminalSurfaceView: NSView {
             let go = kind.allows(alert.runModal())
             return completeClipboardRequest(go ? text : "", state: state, confirmed: true)
         }
-        alert.beginSheetModal(for: window) { [weak self] response in
+        LooseSheet.begin(alert, on: window) { [weak self] response in
             let go = kind.allows(response)
             self?.completeClipboardRequest(go ? text : "", state: state, confirmed: true)
         }
