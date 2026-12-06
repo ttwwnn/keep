@@ -1139,6 +1139,10 @@ ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
   `crates/keep-ia/skills/`. O `tdd` foi adaptado: a IA escolhe as costuras e as escreve antes dos testes, sem pedir
   confirmação, e as referências às skills que não vieram saíram. O resto do repositório ficou de fora: depende de
   fluxo de issues e de entrevistas (`grill-me`, `to-spec`, `triage`) ou repete o que já há (`/code-review`, PR-Agent).
+  A Engenharia também inclui `verification-before-completion`, adaptada do Superpowers (MIT). Ela pede evidência
+  no estado final antes de declarar sucesso e indica o que não foi verificado. Em instalações novas, a Engenharia
+  continua desligada. Onde já está ligada, o núcleo acrescenta a skill ao ler o estado, sem instalar o Superpowers
+  nem acionar o Jev. [Avaliação das candidatas](avaliacao-skills-06-12.md)
 - Keep: a skill nativa `keep` (`crates/keep-ia/skills/keep`) ensina a IA a dirigir as abas do Keep.
   Não tem chavinha. Quando os apps leem `keep ia automacao`, o núcleo instala ou atualiza a skill no Claude
   e no Codex já configurados. A marca antiga `skill-keep-desligada` é ignorada, portanto a skill volta

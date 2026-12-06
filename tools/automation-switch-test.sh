@@ -11,7 +11,7 @@
 # into ~/.claude/skills and ~/.codex/skills, where the `pr-agent` command is
 # installed. The Impeccable is a plugin like the Ponytail; the Segurança and
 # the Engenharia are skills the core writes like the PR-Agent's (security-audit;
-# diagnosing-bugs and tdd), with nothing to install; the Keep is the skill
+# diagnosing-bugs, tdd and verification-before-completion), without external tools; the Keep is the skill
 # `keep`, which the core always writes into both. What this checks:
 #   - Skills starts collapsed, shows two aligned columns when expanded, and
 #     remembers the choice after reopening the app;
@@ -329,9 +329,11 @@ check "the switch says off" desligado "$(until_value seguranca desligado)"
 "$AXPRESS" "$APP_NAME" press automation-engenharia >/dev/null 2>&1
 check "pressed, diagnosing-bugs and tdd are in Claude" yes "$(until_true "[ -f '$FAKE/.claude/skills/diagnosing-bugs/SKILL.md' ] && [ -f '$FAKE/.claude/skills/tdd/SKILL.md' ]")"
 check "and in Codex" yes "$(until_true "[ -f '$FAKE/.codex/skills/diagnosing-bugs/SKILL.md' ] && [ -f '$FAKE/.codex/skills/tdd/SKILL.md' ]")"
+check "the verification skill is in both" yes "$(until_true "[ -f '$FAKE/.claude/skills/verification-before-completion/SKILL.md' ] && [ -f '$FAKE/.codex/skills/verification-before-completion/SKILL.md' ]")"
 check "the switch says on" ligado "$(until_value engenharia ligado)"
 "$AXPRESS" "$APP_NAME" press automation-engenharia >/dev/null 2>&1
 check "pressed again, both are gone" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/tdd' ] && [ ! -e '$FAKE/.codex/skills/diagnosing-bugs' ]")"
+check "the verification skill is gone from both" yes "$(until_true "[ ! -e '$FAKE/.claude/skills/verification-before-completion' ] && [ ! -e '$FAKE/.codex/skills/verification-before-completion' ]")"
 check "the switch says off" desligado "$(until_value engenharia desligado)"
 
 say ""

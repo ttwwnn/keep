@@ -29,7 +29,8 @@
 //! - Engenharia (`diagnosing-bugs` e `tdd`, de github.com/mattpocock/skills):
 //!   o diagnóstico que exige um teste vermelho antes da hipótese, e o TDD sem
 //!   teste tautológico; o `tdd` adaptado para a IA escolher as costuras sem
-//!   pedir confirmação.
+//!   pedir confirmação. A verificação antes de concluir, adaptada do Superpowers,
+//!   comprova o que foi feito antes de declarar sucesso.
 //! - Keep (`keep`): skill nativa para dirigir as abas. Ler o estado a grava
 //!   onde falta, mesmo com a marca antiga `skill-keep-desligada`. Não tem botão;
 //!   os comandos antigos só devolvem o estado, por compatibilidade.
@@ -113,6 +114,7 @@ const PACOTE_ENGENHARIA: Pacote = Pacote {
     skills: &[
         skill!("diagnosing-bugs": "LICENSE", "agents/openai.yaml", "scripts/hitl-loop.template.sh", "SKILL.md"),
         skill!("tdd": "LICENSE", "agents/openai.yaml", "tests.md", "mocking.md", "SKILL.md"),
+        skill!("verification-before-completion": "LICENSE", "SKILL.md"),
     ],
 };
 
@@ -797,16 +799,22 @@ mod testes {
     }
 
     #[test]
-    fn a_engenharia_grava_as_duas_skills_com_subpastas_e_apaga_tudo() {
+    fn a_engenharia_grava_as_tres_skills_e_apaga_tudo() {
         let c = casa("automacao-engenharia");
         std::fs::create_dir_all(c.raiz.join(".codex")).unwrap();
+        let ias = [c.raiz.join(".claude"), c.raiz.join(".codex")];
+        assert_eq!(estado()["engenharia"]["ligado"], false);
+        for ia in &ias {
+            assert!(!ia.join("skills/verification-before-completion").exists());
+        }
         assert_eq!(cli(&args(&["automacao", ENGENHARIA, "ligar"])), 0);
         assert_eq!(estado()["engenharia"], json!({ "instalado": true, "ligado": true, "claude": true, "codex": true }));
-        for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
+        for ia in &ias {
+            assert_eq!(arquivos_de(&ia.join("skills/verification-before-completion")), ["LICENSE", "SKILL.md"]);
             for skill in PACOTE_ENGENHARIA.skills {
                 let mut esperado: Vec<String> = skill.arquivos.iter().map(|(n, _)| n.to_string()).collect();
                 esperado.sort();
-                assert_eq!(arquivos_de(&pasta_da_skill(&ia, skill)), esperado, "sem temporário: {}", skill.nome);
+                assert_eq!(arquivos_de(&pasta_da_skill(ia, skill)), esperado, "sem temporário: {}", skill.nome);
             }
             #[cfg(unix)]
             {
@@ -819,9 +827,10 @@ mod testes {
         assert!(!md.contains("confirm them with the user"), "o tdd do Keep escolhe as costuras sozinho");
         ligar_pacote(&PACOTE_ENGENHARIA, false).unwrap();
         assert_eq!(estado()["engenharia"]["ligado"], false);
-        for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
+        for ia in &ias {
+            assert!(!ia.join("skills/verification-before-completion").exists());
             for skill in PACOTE_ENGENHARIA.skills {
-                assert!(!pasta_da_skill(&ia, skill).exists(), "nem as subpastas ficam: {}", skill.nome);
+                assert!(!pasta_da_skill(ia, skill).exists(), "nem as subpastas ficam: {}", skill.nome);
             }
             assert!(ia.join("skills").is_dir(), "a pasta das skills fica");
         }

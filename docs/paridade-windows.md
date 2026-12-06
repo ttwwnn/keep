@@ -1441,3 +1441,17 @@ Veja `docs/ia.md`.
 - Mac e Windows, núcleo e CLI: `cargo test -p keep-ia` e o teste com o núcleo de verdade em `tools/usage-test.sh`.
 - Rodapé do Mac: `tools/usage-footer-test.sh`. Rodapé do Windows: `iaStore.test.ts` e compilação do front-end.
   O rodapé do Windows não foi exercitado no WebView2.
+
+## Verificação final na Engenharia (0.3.176)
+
+No Mac e no Windows, **Skills → Engenharia** instala também `verification-before-completion` no Claude Code
+e no Codex. O núcleo instala, atualiza e remove os arquivos junto com os das outras skills do pacote. O padrão
+continua desligado em instalações novas. Os dois apps acompanham os novos `SKILL.md` na mesma leitura de estado.
+O plugin de compactação e o Superpowers completo ficaram de fora nos dois sistemas. [Avaliação](avaliacao-skills-06-12.md)
+
+- Núcleo comum. O teste confirma o padrão desligado e a instalação e remoção nos dois agentes. Sem o registro
+  da skill no pacote, o teste falha porque faltam o `SKILL.md` e a licença.
+- Mac. O teste de modelo `tools/usage-test.sh` confere que o rodapé acompanha a skill nos dois agentes.
+  O teste de interface do KeepDev não pôde ser concluído sem acesso à Acessibilidade nesta sessão.
+- Windows. A mudança na assinatura dos arquivos foi testada no backend Tauri no Mac. A interface passou no
+  vitest e na compilação local. Sem execução em um Windows real.

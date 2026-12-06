@@ -142,7 +142,8 @@ enum AIAccounts {
         // the native Keep skill, which the core restores if it is missing),
         // and the PR-Agent itself, which `uv tool install` puts in ~/.local/bin
         // (`keep ia automacao`).
-        let skills = ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "keep"].flatMap { skill in
+        let skills = ["pr-agent", "security-audit", "diagnosing-bugs", "tdd",
+                      "verification-before-completion", "keep"].flatMap { skill in
             [".claude", ".codex"].map { "\($0)/skills/\(skill)/SKILL.md" }
         }
         for file in [".claude/jev", ".claude/skills/jev/ganchos.py", ".claude/jev/desligado",
