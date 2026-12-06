@@ -10,7 +10,7 @@ import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, detalhe, ponto } from "./estado";
 import { TelaDaAba } from "./terminal";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
-import { fechaSobreposta, voltaPilha } from "./voltar";
+import { fechaSobreposta, temSobreposta, voltaPilha } from "./voltar";
 import "./estilo.css";
 
 type Tela =
@@ -52,10 +52,10 @@ function App() {
   const volta = () => history.back();
   useEffect(() => {
     const aoVoltar = () => {
-      if (fechaSobreposta()) return;
       const escolhida = trocarAoVoltar.current;
       trocarAoVoltar.current = null;
-      setPilha((p) => voltaPilha(p, escolhida));
+      const fechouSobreposta = fechaSobreposta();
+      setPilha((p) => voltaPilha(p, escolhida, fechouSobreposta));
     };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
@@ -130,7 +130,7 @@ function App() {
             const escolhida = { qual: "aba", computador: tela.computador, workspace, aba } as const;
             if (tela.qual === "computador") vai(escolhida);
             else if (tela.workspace !== workspace || tela.aba.id !== aba.id) {
-              if (!tela.gaveta) troca(escolhida);
+              if (!tela.gaveta && !temSobreposta()) troca(escolhida);
               else if (trocarAoVoltar.current === null) {
                 trocarAoVoltar.current = escolhida;
                 volta();

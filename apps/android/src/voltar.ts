@@ -3,8 +3,11 @@
 
 let fecha: (() => void) | null = null;
 
-export function voltaPilha<T>(pilha: T[], abaEscolhida: T | null): T[] {
-  if (abaEscolhida !== null) return [...pilha.slice(0, -2), abaEscolhida];
+export const temSobreposta = () => fecha !== null;
+
+export function voltaPilha<T>(pilha: T[], abaEscolhida: T | null, fechouSobreposta = false): T[] {
+  if (abaEscolhida !== null) return [...pilha.slice(0, fechouSobreposta ? -1 : -2), abaEscolhida];
+  if (fechouSobreposta) return pilha;
   return pilha.length > 1 ? pilha.slice(0, -1) : pilha;
 }
 

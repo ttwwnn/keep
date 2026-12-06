@@ -20,3 +20,7 @@ test("Voltar da nova aba retorna à lista, sem reabrir a aba anterior", () => {
   expect(depoisDaTroca).toEqual(["lista", "aba B"]);
   expect(voltaPilha(depoisDaTroca, null)).toEqual(["lista"]);
 });
+
+test("trocar de aba com a composição aberta em tela larga preserva a lista no histórico", () => {
+  expect(voltaPilha(["lista", "aba A"], "aba B", true)).toEqual(["lista", "aba B"]);
+});
