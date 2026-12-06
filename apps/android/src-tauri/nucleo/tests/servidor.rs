@@ -90,7 +90,7 @@ impl Servidor {
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
-             KEEP_ANEXOS={d}/anexos\nLogLevel ERROR\n",
+             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro\nLogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
         );
@@ -121,6 +121,7 @@ impl Servidor {
             .env("SHELL", "/bin/sh")
             .env("HISTFILE", self.dir.join("historico"))
             .env("XDG_CONFIG_HOME", self.dir.join("config"))
+            .env("KEEP_RESTAURO_ESTADO", self.dir.join("restauro"))
             .stdin(Stdio::null());
         cmd
     }
@@ -545,4 +546,22 @@ async fn o_vigia_le_as_abas_de_la() {
         aba,
         Novidade::EsperaVoce
     )]);
+
+    let lista = servidor.keep(&["ls", "--json"]).output().unwrap();
+    let lista: serde_json::Value = serde_json::from_slice(&lista.stdout).unwrap();
+    let restauro = servidor.dir.join("restauro");
+    std::fs::create_dir_all(&restauro).unwrap();
+    std::fs::write(restauro.join("geral.json"), serde_json::json!({
+        "keepd": { "pid": lista["daemon"]["pid"], "inicio_ms": lista["daemon"]["inicioMs"] },
+        "abas": [{ "workspace": &workspace, "aba": aba }],
+    }).to_string()).unwrap();
+    let gerais = conexao.gerais().await;
+    assert_eq!(gerais.get(&workspace), Some(&aba));
+    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(40), None).is_empty());
+    assert!(servidor
+        .keep(&["estado", "workspace pronto", "--nivel", "concluido", "--workspace", &workspace, "--aba", &aba_texto])
+        .output().unwrap().status.success());
+    let abas = conexao.abas().await.expect("a lista após a conclusão da aba geral");
+    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(55), None);
+    assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::WorkspaceConcluido)]);
 }
