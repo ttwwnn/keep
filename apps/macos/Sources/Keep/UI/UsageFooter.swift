@@ -25,7 +25,7 @@ final class UsageMonitor: ObservableObject {
     static let shared = UsageMonitor()
 
     @Published private(set) var lines: [AccountUsage] = []
-    @Published private(set) var pace: Double?
+    @Published private(set) var minutesPerPercent: Int?
     private var paceAsOf = Date.distantPast
     /// A round somebody asked for is running.
     @Published private(set) var measuring = false
@@ -216,7 +216,7 @@ final class UsageMonitor: ObservableObject {
     private func adopt(_ usage: UsageAnswer, askedAt: Date) -> Set<String> {
         if askedAt >= paceAsOf {
             paceAsOf = askedAt
-            if pace != usage.ritmo { pace = usage.ritmo }
+            if minutesPerPercent != usage.tempo1pct { minutesPerPercent = usage.tempo1pct }
         }
         let answer = usage.linhas
         let previous = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -461,11 +461,11 @@ final class UsageMonitor: ObservableObject {
         if fable { fableOffPending[id] = change(fableOffPending[id]) } else { offPending[id] = change(offPending[id]) }
     }
 
-    func setPace(_ value: String, account: String?) {
+    func setMinutesPerPercent(_ value: String, account: String?) {
         orderQueue.async { [weak self] in
-            let answer = AIHelper.setPace(value, account: account)
+            let answer = AIHelper.setMinutesPerPercent(value, account: account)
             DispatchQueue.main.async {
-                if case .failure(let problem) = answer { self?.say("Não deu para ajustar o ritmo: \(problem.detail)") }
+                if case .failure(let problem) = answer { self?.say("Não deu para ajustar o tempo de 1%: \(problem.detail)") }
                 self?.look(force: true)
             }
         }
@@ -944,20 +944,20 @@ struct UsageFooter: View {
 
     @ViewBuilder
     private func paceButton(_ line: AccountUsage? = nil) -> some View {
-        if let global = monitor.pace, monitor.helperAvailable {
-            let own = line?.account.weeklyPace
+        if let global = monitor.minutesPerPercent, monitor.helperAvailable {
+            let own = line?.account.minutesPerPercent
             let value = own ?? global
-            let title = line.map { "Ritmo da \(numbered($0))" } ?? "Ritmo do Claude"
+            let title = line.map { "Tempo de 1% da \(numbered($0))" } ?? "Tempo de 1% do Claude"
             let formatted = value.formatted(.number.locale(Locale(identifier: "pt_BR")))
             let suffix = line != nil && own == nil ? " (global)" : ""
             Button {
                 guard let window = NSApp.keyWindow else { return }
                 let alert = NSAlert()
                 alert.messageText = title
-                alert.informativeText = "Pontos percentuais da semana por hora até o próximo reset do Claude. Zero desliga a reserva."
-                let field = NSTextField(string: String(value).replacingOccurrences(of: ".", with: ","))
+                alert.informativeText = "Tempo para gastar 1% da semana. Digite minutos (120) ou horas e minutos (1h30). Zero desliga a reserva."
+                let field = NSTextField(string: String(value))
                 field.frame = NSRect(x: 0, y: 0, width: 140, height: 22)
-                field.setAccessibilityLabel("Ritmo (%/h)")
+                field.setAccessibilityLabel("Tempo de 1% (minutos)")
                 field.setAccessibilityIdentifier("usage-pace-value")
                 alert.accessoryView = field
                 alert.addButton(withTitle: "Guardar")
@@ -965,13 +965,13 @@ struct UsageFooter: View {
                 alert.addButton(withTitle: line == nil ? "Usar padrão" : "Herdar global")
                 LooseSheet.begin(alert, on: window, first: field) { response in
                     if response == .alertFirstButtonReturn {
-                        monitor.setPace(field.stringValue, account: line?.account.order)
+                        monitor.setMinutesPerPercent(field.stringValue, account: line?.account.order)
                     } else if response == .alertThirdButtonReturn {
-                        monitor.setPace("padrao", account: line?.account.order)
+                        monitor.setMinutesPerPercent("padrao", account: line?.account.order)
                     }
                 }
             } label: {
-                Text("\(line == nil ? title : "Ritmo") · \(formatted)%/h\(suffix)")
+                Text("\(line == nil ? title : "Tempo de 1%") · \(formatted) min\(suffix)")
                     .font(numbers)
             }
             .buttonStyle(.plain)

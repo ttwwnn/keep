@@ -289,9 +289,9 @@ enum AIHelper {
             .map { ($0[fable ? "semFable" : "desligadas"] as? [String]) ?? [] }
     }
 
-    static func setPace(_ value: String, account key: String?) -> Result<Void, Problem> {
+    static func setMinutesPerPercent(_ value: String, account key: String?) -> Result<Void, Problem> {
         if let key, (!isValidKey(key) || !key.hasPrefix("claude:") || key == followOrder) { return .failure(invalid(key)) }
-        return ask(["ordem", "ritmo", value] + (key.map { [$0] } ?? []) + ["--json"], within: 10 * timeScale).map { _ in () }
+        return ask(["ordem", "tempo-1pct", value] + (key.map { [$0] } ?? []) + ["--json"], within: 10 * timeScale).map { _ in () }
     }
 
     /// What deleting an account would do, as the core words the question to ask before it (`keep ia contas excluir

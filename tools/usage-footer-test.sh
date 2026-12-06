@@ -1103,24 +1103,28 @@ sleep 0.5
 
 say ""
 say "the Claude's global reserve pace and an account's override"
+# The editor opens on the key window; AXPress alone doesn't activate KeepDev.
+/usr/bin/open -a "$PWD/$APP" || exit 1
+sleep 1
 ax
-check "the global default is visible" yes "$(has 'Ritmo do Claude · 0,5%/h')"
+check "the global default is visible" yes "$(has 'Tempo de 1% do Claude · 120 min')"
 check "there is a control for Claude, not for GPT" "yes no" "$(shown usage-pace-claude:principal) $(shown usage-pace-gpt:principal)"
 "$AXPRESS" "$APP_NAME" press usage-pace-global
 check "the global editor opens" yes "$(until_shown usage-pace-value $((SECONDS + 8)))"
-"$AXPRESS" "$APP_NAME" set usage-pace-value "0,75"
+check "the field announces its unit" "120" "$("$AXPRESS" "$APP_NAME" value 'Tempo de 1% (minutos)' 2>/dev/null)"
+"$AXPRESS" "$APP_NAME" set usage-pace-value "1h20"
 "$AXPRESS" "$APP_NAME" button "Guardar"
-check "the new global value comes back from the core" yes "$(until_text 'Ritmo do Claude · 0,75%/h' 24)"
+check "the new global value comes back from the core" yes "$(until_text 'Tempo de 1% do Claude · 80 min' 24)"
 "$AXPRESS" "$APP_NAME" press usage-pace-claude:principal
-check "the account inherits the global value" "0,75" "$("$AXPRESS" "$APP_NAME" value usage-pace-value 2>/dev/null)"
+check "the account inherits the global value in minutes" "80" "$("$AXPRESS" "$APP_NAME" value usage-pace-value 2>/dev/null)"
 "$AXPRESS" "$APP_NAME" set usage-pace-value "0"
 "$AXPRESS" "$APP_NAME" button "Guardar"
-check "the account can disable its own reserve" yes "$(until_text 'Ritmo · 0%/h' 24)"
+check "the account can disable its own reserve" yes "$(until_text 'Tempo de 1% · 0 min' 24)"
 check "both settings are written to the same order" "yes yes" \
-    "$(grep -qx 'ritmo=0.75' "$FAKE/.claude/contas/.ordem" && echo yes || echo no) $(grep -q '^claude:principal .*ritmo=0$' "$FAKE/.claude/contas/.ordem" && echo yes || echo no)"
+    "$(grep -qx 'tempo1pct=80' "$FAKE/.claude/contas/.ordem" && echo yes || echo no) $(grep -q '^claude:principal .*tempo1pct=0$' "$FAKE/.claude/contas/.ordem" && echo yes || echo no)"
 "$AXPRESS" "$APP_NAME" press usage-pace-claude:principal
 "$AXPRESS" "$APP_NAME" button "Herdar global"
-check "the account's override disappears" yes "$(until_text 'Ritmo · 0,75%/h (global)' 24)"
+check "the account's override disappears" yes "$(until_text 'Tempo de 1% · 80 min (global)' 24)"
 
 say ""
 say "without a keep to ask, no footer"

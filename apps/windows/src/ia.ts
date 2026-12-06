@@ -37,8 +37,8 @@ export interface Account {
    * else uses the account. Absent or null: only 100% takes it out.
    */
   weeklyCap?: number | null;
-  /** The account's own weekly reserve pace. Absent or null inherits the global setting. */
-  weeklyPace?: number | null;
+  /** The account's own minutes per 1% of the week. Absent or null inherits the global setting. */
+  minutesPerPercent?: number | null;
   /** Turned off by its switch in the footer (`keep ia ordem desligar`): kept, measured, used by no conversation outside Fable. */
   off?: boolean;
   /** Fable turned off in it by the switch beside its Fable bar (`keep ia ordem desligar <chave> --fable`): no conversation in Fable uses it. */

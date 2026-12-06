@@ -101,7 +101,7 @@ pub fn deadline(args: &[String]) -> Option<Duration> {
         ("ia", "jev") => 30.0,
         // The footer's switches, the Jev, the Ponytail and the PR-Agent: turning the plugin runs Claude Code once.
         ("ia", "automacao") => 20.0,
-        ("ia", "ordem") if matches!(word(2), "mover" | "ritmo") => 10.0,
+        ("ia", "ordem") if matches!(word(2), "mover" | "tempo-1pct") => 10.0,
         ("ia", "ordem") => 5.0,
         ("ia", "abas") => 5.0,
         // Claude Code asking whether to trust a folder: the core's word on whether the page may answer it (trust.ts).

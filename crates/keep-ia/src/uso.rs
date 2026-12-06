@@ -163,29 +163,29 @@ impl Linha {
     }
 
     /// A reserva é só para novas escolhas: nunca confundi-la com o limite de uma aba em curso.
-    pub(crate) fn folga_de_ritmo(&self, agora: f64, horas: Option<f64>, ritmo_global: f64) -> Folga {
-        let ritmo = self.account.weekly_pace.unwrap_or(ritmo_global);
-        if self.account.engine != Motor::Claude || ritmo == 0.0 {
+    pub(crate) fn folga_de_ritmo(&self, agora: f64, minutos: Option<f64>, tempo_global: u32) -> Folga {
+        let tempo = self.account.minutes_per_percent.unwrap_or(tempo_global);
+        if self.account.engine != Motor::Claude || tempo == 0 {
             return Folga::Tem;
         }
         let Some(j) = self.semanal_recente(agora) else { return Folga::Desconhecida };
-        let Some(horas) = horas else { return Folga::Desconhecida };
+        let Some(minutos) = minutos else { return Folga::Desconhecida };
         if j.resets_at.is_some_and(|r| r <= agora) || !(0.0..=100.0).contains(&j.percent) {
             return Folga::Desconhecida;
         }
-        if 100.0 - j.percent.round() > (ritmo * horas).round() { Folga::Tem } else { Folga::Cheia }
+        if 100.0 - j.percent.round() > (minutos / f64::from(tempo)).round() { Folga::Tem } else { Folga::Cheia }
     }
 }
 
 /// O mesmo horizonte para todas as contas, inclusive a que a fila está considerando e as que já chegaram ao limite.
-pub(crate) fn horas_ate_reset<'a>(linhas: impl IntoIterator<Item = &'a Linha>, agora: f64) -> Option<f64> {
+pub(crate) fn minutos_ate_reset<'a>(linhas: impl IntoIterator<Item = &'a Linha>, agora: f64) -> Option<f64> {
     linhas
         .into_iter()
         .filter(|l| l.account.engine == Motor::Claude && l.usavel(None))
         .filter_map(|l| l.semanal_recente(agora)?.resets_at)
         .filter(|r| r.is_finite() && *r > agora)
         .min_by(f64::total_cmp)
-        .map(|r| (r - agora) / 3600.0)
+        .map(|r| (r - agora) / 60.0)
 }
 
 /// A folga de uma conta pela última medição (`Linha::folga_para`).
@@ -542,13 +542,13 @@ pub fn com_folga_de(lista: &[Conta]) -> Vec<String> {
 }
 
 pub(crate) fn destino_ao_subir(
-    linhas: &[Linha], agora: f64, ritmo: f64, fable: bool, pode_gpt: bool, mut login: impl FnMut(&Conta) -> bool,
+    linhas: &[Linha], agora: f64, tempo: u32, fable: bool, pode_gpt: bool, mut login: impl FnMut(&Conta) -> bool,
 ) -> Option<&Conta> {
-    let horas = horas_ate_reset(linhas, agora);
+    let minutos = minutos_ate_reset(linhas, agora);
     let mut pode = |l: &Linha, fable| {
         l.account.roda
             && l.folga_para(agora, fable) == Folga::Tem
-            && l.folga_de_ritmo(agora, horas, ritmo) == Folga::Tem
+            && l.folga_de_ritmo(agora, minutos, tempo) == Folga::Tem
             && login(&l.account)
     };
     linhas.iter().find(|l| l.account.engine == Motor::Claude && pode(l, fable))
@@ -559,7 +559,7 @@ pub(crate) fn destino_ao_subir(
 /// Conta para um pedido novo ou um Claude retomado, pela medição em cache. Nenhuma com folga: não se sobe uma IA.
 pub fn conta_ao_subir(lista: &[Conta], fable: bool) -> Option<Conta> {
     let (claude, codex) = (programas::claude().is_some(), programas::codex().is_some());
-    destino_ao_subir(&em_cache_de(lista), agora(), contas::ritmo(), fable, codex, |c| {
+    destino_ao_subir(&em_cache_de(lista), agora(), contas::tempo_1pct(), fable, codex, |c| {
         (c.engine != Motor::Claude || claude) && contas::ambiente(c).is_ok()
     }).cloned()
 }
@@ -691,7 +691,7 @@ pub fn cli(a: &Args) -> i32 {
         "ok": true,
         "linhas": linhas_json(&lista, agora()),
         "ordem": ordem,
-        "ritmo": contas::ritmo(),
+        "tempo1pct": contas::tempo_1pct(),
         "gerenteExterno": contas::gerente_externo(),
         "medidoEm": agora(),
     }))
@@ -1068,25 +1068,28 @@ pub(crate) mod testes {
             l.reading.as_mut().unwrap().windows[0].percent = pct;
             l
         };
-        let destino = |fila: &[Linha]| destino_ao_subir(fila, t, 0.5, false, true, |_| true).map(|c| c.order_key.clone());
-        let principal = linha(Motor::Claude, "principal", 100.0, 20.5);
+        let destino = |fila: &[Linha]| destino_ao_subir(fila, t, 120, false, true, |_| true).map(|c| c.order_key.clone());
+        let principal = linha(Motor::Claude, "principal", 100.0, 20.4);
         let reserva = linha(Motor::Claude, "reserva", 88.0, 82.0);
         let gpt = linha(Motor::Codex, "principal", 5.0, 1.0);
         let mut fila = vec![gpt, principal, reserva];
-        assert_eq!(horas_ate_reset(&fila, t), Some(20.5), "nem a janela de 5 h nem o GPT contam");
-        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "round(0,5 × 20,5) = 10; sobram dois pontos");
+        assert_eq!(minutos_ate_reset(&fila, t), Some(1224.0), "nem a janela de 5 h nem o GPT contam");
+        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "round(1224 ÷ 120) = 10; sobram dois pontos");
         // A mesma janela vale para a primeira conta, mesmo que ela seja a candidata.
         fila[1].reading.as_mut().unwrap().windows[0].percent = 89.0;
         assert_eq!(destino(&fila).as_deref(), Some("claude:principal"), "restam 11 pontos; não arredondar para cima");
         fila[1].reading.as_mut().unwrap().windows[0].percent = 90.0;
         fila[2].reading.as_mut().unwrap().windows[0].percent = 90.0;
         assert_eq!(destino(&fila).as_deref(), Some("gpt:principal"), "igual à reserva já não pode gastar");
+        fila[2].account.minutes_per_percent = Some(180);
+        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "com 180 min por 1%, a reserva cai para 7");
+        fila[2].account.minutes_per_percent = None;
         fila[0].account.off = true;
         assert_eq!(destino(&fila), None, "GPT desligado nunca entra");
         fila[2].reading.as_mut().unwrap().windows[0].percent = 5.0;
         fila[2].measured_at = Some(t - MEDIDA_VALE - 1.0);
         assert_eq!(destino(&fila), None, "a leitura velha não dá folga");
-        fila[2].account.weekly_pace = Some(0.0);
+        fila[2].account.minutes_per_percent = Some(0);
         assert_eq!(destino(&fila), None, "zero tira a reserva, não a exigência de folga medida");
         fila[2].measured_at = Some(t - MEDIDA_VALE);
         fila[2].reading = None;
@@ -1096,9 +1099,9 @@ pub(crate) mod testes {
         fila[1].account.off = true;
         fila[1].account.fable_off = true;
         fila[2] = linha(Motor::Claude, "reserva", 88.0, 82.0);
-        assert_eq!(horas_ate_reset(&fila, t), Some(82.0), "a desligada não encurta a reserva");
+        assert_eq!(minutos_ate_reset(&fila, t), Some(4920.0), "a desligada não encurta a reserva");
         assert_eq!(destino(&fila).as_deref(), Some("gpt:principal"));
-        fila[2].account.weekly_pace = Some(0.0);
+        fila[2].account.minutes_per_percent = Some(0);
         assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"));
         fila[2].account.weekly_cap = Some(88.0);
         assert_eq!(destino(&fila).as_deref(), Some("gpt:principal"), "o teto semanal ainda vale");

@@ -38,7 +38,7 @@ import {
 } from "../ia";
 import {
   automation,
-  editWeeklyPace,
+  editMinutesPerPercent,
   footerFolded,
   iaAvailable,
   jev,
@@ -56,7 +56,7 @@ import {
   toggleFooter,
   toggleSkills,
   usageClock,
-  weeklyPace,
+  minutesPerPercent,
   usageLines,
   usageNotice,
   accountWarning,
@@ -300,21 +300,21 @@ function Heading(props: { text: string; index: number; used: boolean }) {
   );
 }
 
-function PaceButton(props: { line?: UsageLine; index?: number }) {
-  const global = weeklyPace.value;
+export function PaceButton(props: { line?: UsageLine; index?: number }) {
+  const global = minutesPerPercent.value;
   if (global === null) return null;
   const { line, index = 0 } = props;
-  const own = line?.account.weeklyPace;
+  const own = line?.account.minutesPerPercent;
   const value = own ?? global;
-  const title = line ? `Ritmo da ${numberedName(index + 1, line.account)}` : "Ritmo do Claude";
+  const title = line ? `Tempo de 1% da ${numberedName(index + 1, line.account)}` : "Tempo de 1% do Claude";
   const key = line && orderKeyOf(line.account);
   return (
     <button
       class="usage-pace"
       title={`Ajustar ${title.toLowerCase()}`}
-      onClick={() => void editWeeklyPace(value, key, title)}
+      onClick={() => void editMinutesPerPercent(value, key, title)}
     >
-      {line ? "Ritmo" : title} · {value.toLocaleString("pt-BR")}%/h{line && own == null ? " (global)" : ""}
+      {line ? "Tempo de 1%" : title} · {value.toLocaleString("pt-BR")} min{line && own == null ? " (global)" : ""}
     </button>
   );
 }

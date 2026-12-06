@@ -484,10 +484,10 @@ pub fn rodada() -> Value {
         let medida = linhas.iter().find(|l| l.account.key == c.key);
         folga_da_conta(c, medida, bloqueios.get(&c.key), || contas::ambiente(c).is_ok(), fable, t)
     };
-    let ritmo = contas::ritmo();
-    let horas = uso::horas_ate_reset(&linhas, t);
+    let tempo = contas::tempo_1pct();
+    let minutos = uso::minutos_ate_reset(&linhas, t);
     let em_reserva = |c: &Conta| linhas.iter().find(|l| l.account.key == c.key && l.account.engine == c.engine)
-        .is_some_and(|l| l.folga_de_ritmo(t, horas, ritmo) == uso::Folga::Cheia);
+        .is_some_and(|l| l.folga_de_ritmo(t, minutos, tempo) == uso::Folga::Cheia);
     let livre = |c: &Conta, fable: bool| folga(c, fable) == uso::Folga::Tem && !em_reserva(c);
     let posicao = |chave: &str| contas.iter().position(|c| c.e(chave));
     // Na ordem da fila, a primeira do Claude com folga; o GPT, depois de todas (`destino`).

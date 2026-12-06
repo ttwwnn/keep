@@ -69,8 +69,8 @@ struct AIAccountSummary: Equatable, Codable {
     /// there up Keep puts no tab on it, and the rest of the week is left to
     /// whoever else uses the account. Nil: only 100% takes it out.
     var weeklyCap: Double? = nil
-    /// The account's own weekly reserve pace. Nil inherits the global setting.
-    var weeklyPace: Double? = nil
+    /// The account's own minutes per 1% of the week. Nil inherits the global setting.
+    var minutesPerPercent: Int? = nil
     /// Turned off by its switch in the footer (`keep ia ordem desligar`): kept, measured, used by no conversation
     /// outside Fable.
     var off: Bool? = nil
@@ -180,7 +180,7 @@ struct UsageAnswer: Decodable {
     /// the one that switches the login Claude's tabs share.
     let gerenteExterno: Bool?
     let medidoEm: Date?
-    let ritmo: Double?
+    let tempo1pct: Int?
 
     /// The answer, or nil when what was printed is not one. Its dates are
     /// seconds since 1970, as the core writes them; the footer's own saved

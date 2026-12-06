@@ -171,14 +171,15 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
 
 ### Reserva de ritmo do Claude
 
-Por padrão, o Keep guarda **0,5 ponto percentual da semana por hora** até o próximo reset semanal conhecido de
-qualquer conta ligada do Claude. Vale o mesmo horizonte para todas, incluindo a própria candidata se o reset
-dela vier primeiro. Contas desligadas por inteiro, outras janelas, resets passados e o GPT não entram no cálculo.
-Uma leitura ausente ou com mais de 15 min não dá folga nem fornece um reset para esse cálculo.
+O **Tempo de 1%** é a duração, em minutos, para gastar um ponto percentual da janela semanal do Claude.
+O padrão é **120 min**, equivalente a 0,5 ponto por hora. O Keep divide os minutos restantes até o primeiro reset
+semanal conhecido de uma conta ligada do Claude por esse tempo. O mesmo horizonte vale para todas, inclusive a
+própria candidata se o reset dela vier primeiro. Contas desligadas por inteiro, outras janelas, resets passados e
+o GPT não entram no cálculo. Uma leitura ausente ou com mais de 15 min não dá folga nem fornece um reset.
 
-A reserva é arredondada ao inteiro mais próximo. A conta recebe trabalho novo só quando a sobra da semana é
-estritamente maior que a reserva, e o teto `teto7d` continua valendo. Se faltam 20,5 h para o primeiro reset, a
-reserva é 10 pontos. A conta que gastou 88% ainda pode ser usada, mas, a 90%, não recebe novos pedidos.
+A reserva é arredondada ao inteiro mais próximo. Se faltam 20,4 h, são 1.224 min ÷ 120 = 10,2, que reserva
+10 pontos. A conta recebe trabalho novo só se sobram mais de 10 pontos e o teto `teto7d` permite.
+A 88% de uso ainda há folga, a 90% não.
 
 - `keep nova --pedido` e `--passagem` escolhem a primeira conta do Claude apta da fila. Sem nenhuma, tentam
   `gpt:principal` somente se estiver ligada e com folga medida. Senão, não abrem uma aba. `--argumentos` continua
@@ -190,12 +191,18 @@ reserva é 10 pontos. A conta que gastou 88% ainda pode ser usada, mas, a 90%, n
 - O ritmo não interrompe nem promove uma aba em curso por ela ter atingido a reserva. Também não há aviso no rodapé
   quando todas estão sem folga. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou
   `keep ia trocar --para=CONTA` não passa pelo filtro de ritmo.
-- O rodapé permite editar o ritmo global e, expandido, o de cada conta do Claude. Em `~/.claude/contas/.ordem`, o
-  global fica numa linha `ritmo=0.5` e o individual na linha da conta, por exemplo
-  `claude:reserva teto7d=80 ritmo=0.25`. No CLI, `keep ia ordem` mostra `ritmo` e `ritmos`.
-  `keep ia ordem ritmo 0,5` grava o global e `keep ia ordem ritmo 0,25 claude:reserva` grava o individual.
-  Use `0` para desligar só a reserva no escopo escolhido ou `padrao` para restaurar o padrão global ou a herança.
+- No rodapé, edite o **Tempo de 1%** global ou, com o rodapé expandido, o de cada conta do Claude. Aceita
+  minutos inteiros de 1 a 43.200 (30 dias) ou uma duração como `2h` ou `1h30`. Use `0` para desligar a
+  reserva no escopo escolhido. **Usar padrão** restaura 120 min e **Herdar global** retira o ajuste individual.
   A leitura recente continua necessária para a escolha automática.
+- No CLI, `keep ia ordem` mostra `tempo1pct` e `tempos1pct` em minutos.
+  `keep ia ordem tempo-1pct 120` ajusta o global e `keep ia ordem tempo-1pct 1h30 claude:reserva` ajusta a
+  conta. `padrao` restaura o padrão global ou a herança. Um valor inválido é recusado pelo CLI e não é gravado.
+- Em `~/.claude/contas/.ordem`, escreva `tempo1pct=120` numa linha global ou
+  `claude:reserva teto7d=80 tempo1pct=90` na linha da conta. Um valor inválido no arquivo usa o padrão
+  (120 min no global ou herança na conta) sem impedir a sincronização. O formato antigo `ritmo=0.5` é lido como
+  `60 ÷ ritmo`, arredondado ao minuto inteiro mais próximo entre 1 e 43.200. O `ritmo=0` continua desligado.
+  Se ambos estão presentes, vale `tempo1pct`. O Keep grava só o formato novo na primeira regravação da ordem.
 
 ### Gerente externo
 
@@ -1214,7 +1221,7 @@ Nunca sobe daemon: sem o Keep no ar, `sem-keepd`. Aba que não existe ou acabou:
 keep ia contas --json
 keep ia contas excluir <chave> [--seco] [--ultima] --json
 keep ia uso [--agora] [--conta=<chave>] --json
-keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable] | ritmo <valor|padrao> [claude:<conta>]] --json
+keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable] | tempo-1pct <minutos|padrao> [claude:<conta>]] --json
 keep ia abas --json
 keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho] --json
 keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>] --json
