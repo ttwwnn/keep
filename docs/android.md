@@ -143,6 +143,12 @@ Rodado no computador que o celular vai alcançar:
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
   desligar a chave para os dois.
+- **O processo acaba com a atividade.** Tirado dos recentes, ou encerrado pelo Android, o app termina o próprio
+  processo antes da desmontagem nativa do Tauri: o Tauri não refaz a atividade no mesmo processo (a página aberta
+  depois não falaria com o Rust, e o app abriria sem a lista e sem os avisos), e essa desmontagem cai sozinha (um
+  mutex usado depois de destruído). A abertura seguinte começa do zero. Nenhuma mudança de configuração refaz a
+  atividade (o tema, a rotação, o tamanho da fonte ou da tela, as cores do papel de parede): todas estão no
+  manifesto, e a página só se ajusta.
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
   escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm" na
   última linha da tela, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em
@@ -186,7 +192,9 @@ Rodado no computador que o celular vai alcançar:
 3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
    estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
    em primeiro plano); tocar abre a aba (3a, 0.3.157). Na 3b, as opções de uma pergunta do Claude ou do Codex como
-   botões sobre a barra (0.3.159).
+   botões sobre a barra (0.3.159). Na 3c, o processo acaba com a atividade, e o app aberto de novo depois de tirado
+   dos recentes não fica sem a lista e sem os avisos; nenhuma mudança de configuração (a fonte, o tamanho da tela)
+   refaz a atividade (0.3.163).
 
 ## Compilar e instalar
 
@@ -253,11 +261,14 @@ Rodado no computador que o celular vai alcançar:
     aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
     que o script escreve); respondida, os botões somem;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
+  - a fonte do Android maior e de volta, com o app na frente numa lista: a atividade não é refeita (nada dela no
+    registro de eventos do Android), a lista fica na tela, e o processo é o mesmo;
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
-    plano de pé; com o app fora da tela, o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
+    plano de pé; com o app atrás pelo voltar da tela inicial (o mesmo processo e o serviço de pé, sem acabar a
+    atividade), o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
     notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; o app tirado dos
-    recentes (a mesma remoção da tarefa que a tela de recentes pede ao Android) para o serviço, e o `keep estado` dado
-    depois não vira notificação; aberto de novo, os avisos voltam sozinhos, com a chave ligada; desligados, o serviço
+    recentes (a mesma remoção da tarefa que a tela de recentes pede ao Android) termina o processo, sem cair (nenhuma
+    linha fatal dele no `logcat`), para o serviço, e o `keep estado` dado depois não vira notificação; aberto de novo, os avisos voltam sozinhos, com a chave ligada; desligados, o serviço
     para.
 
   Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se
@@ -277,6 +288,8 @@ Lista viva; cada fatia tira daqui o que fez.
 
 - Na caixa de composição: tirar a foto pela câmera ali mesmo (o seletor mostra as fotos já tiradas), vários arquivos
   de uma vez (um por toque em Anexar) e receber um arquivo pelo "Compartilhar" de outro app.
+- Guardar no disco o que se mudou no último segundo antes de tirar o app dos recentes (a chave dos avisos, as teclas
+  da barra, a fonte da pinça): o processo acaba com a atividade, e o Chromium grava o `localStorage` em lotes.
 - Escolher o texto com o dedo no próprio terminal (o xterm.js não tem seleção por toque): Copiar abre o texto da aba,
   onde as alças do Android escolhem.
 - Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta

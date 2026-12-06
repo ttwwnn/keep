@@ -18,7 +18,6 @@ import android.util.Base64
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -406,18 +405,6 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             if (activity.intent?.action == Avisos.ABRE) activity.intent = Intent(activity, MainActivity::class.java)
             invoke.resolve(JSObject().put("aba", aba))
         }
-    }
-
-    /**
-     * The activity gone (the app taken out of the recents, or ended by Android) takes the notices with it, until the
-     * app opens again: without one, the app can neither ask Android anything nor post (wry runs every call on an
-     * activity), and the service would hold the CPU for nothing. Not when it is only made again for a change of
-     * configuration; back on the first screen leaves it (MainActivity).
-     */
-    override fun onDestroy(activity: AppCompatActivity) {
-        if (activity.isChangingConfigurations) return
-        VigiaServico.ligado = false
-        activity.stopService(Intent(activity, VigiaServico::class.java))
     }
 
     override fun load(webView: WebView) {

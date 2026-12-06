@@ -44,6 +44,15 @@ async function esperaFrente(descricao, parte, segundos = 20) {
   throw new Error(`${segundos} s sem ${descricao}: na frente está ${daFrente() || "nada"}`);
 }
 
+/** The app's process, or "" with none. */
+function pidDoApp() {
+  try {
+    return adb("shell", "pidof", PACOTE).trim();
+  } catch {
+    return "";
+  }
+}
+
 /** Whether the service that keeps the app watching the tabs runs in the foreground (VigiaServico.kt). */
 function servicoDePe() {
   return /VigiaServico[\s\S]*?isForeground=true/.test(adb("shell", "dumpsys", "activity", "services", PACOTE));
@@ -72,8 +81,17 @@ async function ligaOsAvisos(tocaNaChave) {
 async function oAvisoAbreAAba(abriu) {
   // The first look of the watching is only a baseline: what is so when it starts is no news.
   await dorme(5000);
-  adb("shell", "input", "keyevent", "3");
-  await dorme(1000);
+  // Out of sight by the back on the first screen, as a person leaves an app: it goes behind (MainActivity), and its
+  // process and the notices stay; the activity ended would take them with it.
+  const processo = pidDoApp();
+  for (let i = 0; i < 3 && daFrente().includes(PACOTE); i++) {
+    await voltar();
+    await dorme(1500);
+  }
+  if (daFrente().includes(PACOTE)) throw new Error(`o voltar da tela inicial não tirou o app da frente: ${daFrente()}`);
+  if (!processo || pidDoApp() !== processo || !servicoDePe()) {
+    throw new Error(`o voltar da tela inicial acabou com o processo do app (${processo} → ${pidDoApp() || "nenhum"}) ou com os avisos`);
+  }
   const aba = abaDoTeste();
   const nome = [aba.nome, aba.titulo, aba.comando].map((t) => (t ?? "").trim()).find(Boolean) ?? `aba ${aba.aba}`;
   execFileSync(KEEP, ["estado", "aprovar o plano", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
@@ -82,7 +100,7 @@ async function oAvisoAbreAAba(abriu) {
   const textos = nos().map((n) => n.texto);
   if (textos.some((t) => t.includes("aprovar o plano"))) throw new Error("a notificação mostrou o que a aba disse");
   if (!textos.includes(nome)) throw new Error(`a notificação não tem o nome da aba (${nome}): ${JSON.stringify(textos)}`);
-  passo(`com o app fora da tela, a aba que espera você virou notificação: “${nome}”, “Espera você.”`);
+  passo(`com o app atrás pelo voltar da tela inicial (o processo e o serviço de pé), a aba que espera você virou notificação: “${nome}”, “Espera você.”`);
   tocaEm(aviso);
   await esperaFrente("o app de volta pela notificação", "MainActivity");
   await abriu();
@@ -161,7 +179,18 @@ async function tiradoDosRecentes() {
   await dorme(1000);
   const tarefa = adb("shell", "am", "stack", "list").match(new RegExp(`taskId=(\\d+): ${PACOTE.replace(/\./g, "\\.")}/`))?.[1];
   if (!tarefa) throw new Error("a tarefa do app não está na lista do Android");
+  const processo = pidDoApp();
+  if (!processo) throw new Error("antes de tirá-lo dos recentes, o app não tem processo de pé");
+  adb("logcat", "-c");
   adb("shell", "am", "stack", "remove", tarefa);
+  // The process ends with the activity, ended by the app itself, never fallen in its native teardown: one left alive
+  // would open the next page in an activity Tauri cannot make again (no computers, no notices).
+  for (let i = 0; i < 50 && pidDoApp() === processo; i++) await dorme(200);
+  if (pidDoApp() === processo) throw new Error(`tirado dos recentes, o processo ${processo} sobreviveu à atividade`);
+  const caiu = adb("logcat", "-d", "-v", "brief")
+    .split("\n")
+    .filter((l) => new RegExp(`^F/[^(]*\\(\\s*${processo}\\)`).test(l) || (l.includes("Fatal signal") && l.includes(`(${processo})`)));
+  if (caiu.length) throw new Error(`tirado dos recentes, o processo caiu em vez de terminar: ${caiu.slice(0, 3).join(" | ")}`);
   await esperaServico("o app tirado dos recentes", false);
   execFileSync(KEEP, ["estado", "pronto", "--nivel", "concluido", "--workspace", WORKSPACE, "--aba", String(abaDoTeste().aba)]);
   // Longer than the watching's interval (15 s): alive, it would have posted it.
@@ -170,10 +199,36 @@ async function tiradoDosRecentes() {
     .split("\n")
     .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
   if (postadas.length) throw new Error(`tirado dos recentes, o app ainda notifica: ${postadas.join(" | ")}`);
-  passo("tirado dos recentes, o serviço para, e o que a aba diz depois não vira notificação");
+  passo("tirado dos recentes, o processo termina com a atividade (sem cair), o serviço para, e o que a aba diz depois não vira notificação");
   adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
   await esperaFrente("o app aberto de novo", "MainActivity");
   await esperaServico("o app aberto de novo", true, 30);
+}
+
+/** The font size made larger in Android's settings and back, with the app in front on a computer's list: the activity
+ *  is not made again (every change of configuration is in the manifest's configChanges), and the list stays on the
+ *  screen, in the same process. Made again, the activity would take the process with it (MainActivity.onDestroy), and
+ *  the app would start over on its first screen; before 3c, the page would stay without Rust, or the process fall. */
+async function aFonteMuda(aListaNaTela) {
+  const processo = pidDoApp();
+  if (!processo) throw new Error("antes de mudar a fonte, o app não tem processo de pé");
+  adb("logcat", "-b", "events", "-c");
+  try {
+    for (const escala of ["1.3", "1.0"]) {
+      adb("shell", "settings", "put", "system", "font_scale", escala);
+      await dorme(3000);
+    }
+  } finally {
+    adb("shell", "settings", "put", "system", "font_scale", "1.0");
+  }
+  // Android's own record of the activity's life (wm_on_destroy_called, wm_relaunch_resume_activity...).
+  const refeita = adb("logcat", "-b", "events", "-d")
+    .split("\n")
+    .filter((l) => l.includes(PACOTE) && /relaunch|on_destroy_called|on_create_called/.test(l));
+  if (refeita.length) throw new Error(`mudada a fonte, a atividade foi refeita: ${refeita.slice(0, 3).join(" | ")}`);
+  if (pidDoApp() !== processo) throw new Error(`mudada a fonte, o processo do app mudou (${processo} → ${pidDoApp() || "nenhum"})`);
+  await aListaNaTela();
+  passo("a fonte do Android maior e de volta, com o app na frente: a atividade não é refeita, e a lista fica na tela, no mesmo processo");
 }
 
 /** The QR reader opens over the app, with the camera allowed, and closed with back hands the code screen back. */
@@ -285,21 +340,24 @@ async function pelaPagina() {
 
   const botao = (texto) =>
     `[...document.querySelectorAll("button")].find((b) => b.textContent.includes(${JSON.stringify(texto)}) && !b.disabled)`;
+  // The element's middle, and whether the page finds the element itself (or what is in it) under that point.
   const meio = (elemento) =>
-    `(() => { const e = ${elemento}; if (!e) return null; e.scrollIntoView({ block: "nearest", inline: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
+    `(() => { const e = ${elemento}; if (!e) return null; e.scrollIntoView({ block: "nearest", inline: "center" }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; const sob = document.elementFromPoint(x, y); return { x, y, acerta: !!sob && e.contains(sob) }; })()`;
   /** A finger's tap, through Android's own touch pipeline: it is the person's gesture, as a click() from here is
    *  not. A screen opened without one adds a history entry that Chromium lets Android's back skip, and the back
    *  then leaves the app. */
   async function tocaNoElemento(elemento, descricao) {
-    // The keyboard coming or going resizes the page. A tap aimed before lands on what moved there: only where the
-    // element stays put. One aimed below a page that just shrank, before it laid itself out again, is refused and
-    // reaches nothing ("Position out of bounds"): again, a moment later, for some seconds.
+    // The keyboard coming or going resizes the page, and on a busy machine it comes and goes again in steps, for
+    // seconds: a tap aimed before lands on what moved there, or on nothing. Aimed only where the element stayed put
+    // for 600 ms, under the point the page finds it at. One aimed below a page that just shrank, before it laid
+    // itself out again, is refused and reaches nothing ("Position out of bounds"): again, a moment later, for some
+    // seconds.
     for (let tentativa = 1; ; tentativa++) {
       let p = await espera(descricao, meio(elemento));
-      for (let i = 0; i < 20; i++) {
-        await dorme(250);
+      for (let parado = 0, i = 0; parado < 3 && i < 40; i++) {
+        await dorme(200);
         const q = await espera(descricao, meio(elemento));
-        if (q.x === p.x && q.y === p.y) break;
+        parado = q.x === p.x && q.y === p.y && q.acerta ? parado + 1 : 0;
         p = q;
       }
       const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
@@ -561,6 +619,9 @@ async function pelaPagina() {
     passo("o voltar do Android sai da aba para a lista, sem fechar o app");
     semBackup();
 
+    console.log("==> a fonte do Android");
+    await aFonteMuda(() => espera("a lista depois da fonte", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`));
+
     console.log("==> os avisos das abas");
     await voltar();
     await espera("a tela inicial", `!!${botao("Avisos das abas")}`);
@@ -658,8 +719,19 @@ async function esperaTela(descricao, teste, segundos = 20) {
 }
 const tocaEm = (n) => adb("shell", "input", "tap", String(n.x), String(n.y));
 const botaoNa = (texto) => (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes(texto));
+/** A node of the app tapped where two looks in a row find it: the keyboard coming or going moves the page, for
+ *  seconds on a busy machine (tocaNoElemento, in the debug flow). */
+async function tocaParado(descricao, teste, segundos = 20) {
+  let n = await esperaTela(descricao, teste, segundos);
+  for (let i = 0; i < 10; i++) {
+    const m = await esperaTela(descricao, teste, segundos);
+    if (m.x === n.x && m.y === n.y) break;
+    n = m;
+  }
+  tocaEm(n);
+}
 async function tocaNo(texto) {
-  tocaEm(await esperaTela(`o botão “${texto}”`, botaoNa(texto)));
+  await tocaParado(`o botão “${texto}”`, botaoNa(texto));
 }
 const ehOWorkspace = (n) => n.texto.toLowerCase() === WORKSPACE.toLowerCase();
 
@@ -772,10 +844,10 @@ async function pelaAcessibilidade() {
   console.log("==> a pergunta da IA");
   await rodaAPergunta();
   const no = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === "No");
-  const opcaoNo = await esperaTela("a opção No sobre a barra", (ns) => ns.some((n) => n.texto === "Yes") && no(ns), 30);
+  await esperaTela("a opção No sobre a barra", (ns) => ns.some((n) => n.texto === "Yes") && no(ns), 30);
   // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
   await dorme(1000);
-  tocaEm(opcaoNo);
+  await tocaParado("a opção No sobre a barra", no);
   await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
   await esperaTela("as opções fora, com a pergunta respondida", (ns) => !no(ns));
   passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
@@ -785,6 +857,9 @@ async function pelaAcessibilidade() {
   await esperaTela("a lista de novo", (ns) => ns.some(ehOWorkspace));
   passo("o voltar do Android sai da aba para a lista, sem fechar o app");
   semBackup();
+
+  console.log("==> a fonte do Android");
+  await aFonteMuda(() => esperaTela("a lista depois da fonte", (ns) => ns.some(ehOWorkspace)));
 
   console.log("==> os avisos das abas");
   const chave = (ns) => ns.find((n) => n.ativo && n.texto.includes("Avisos das abas") && !n.texto.includes("ligados"));

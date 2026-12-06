@@ -185,6 +185,8 @@ done
     -d "file:///sdcard/Download/$ANEXO_NOME" >/dev/null 2>&1 || true
 
 echo "==> o app: $APK"
+# The font size a test that died midway left larger (android-e2e.mjs, aFonteMuda), back to Android's own.
+"$ADB" -s "$SERIAL" shell settings put system font_scale 1.0
 "$ADB" -s "$SERIAL" uninstall br.ttwwnn.keep >/dev/null 2>&1 || true
 "$ADB" -s "$SERIAL" install -r "$APK" >/dev/null
 # The app opens in touch mode, as on a phone just touched (a tap on the status bar, not on the app): the first key
