@@ -737,6 +737,16 @@ check "the core is asked for the OpenRouter login in this window's workspace" \
     "entrar openrouter --ws=$HOME_WS --json" "$(calls | tail -1)"
 
 say ""
+say "the Jev's key taken away"
+rm -f "$FAKE/chaveiro/openrouter-api-key"
+sleep 15
+"$AXPRESS" "$APP_NAME" press "Medir agora"
+check "without a key, the installed Jev stays and says it has no key" yes "$(until_text "sem chave" 150)"
+check "the Jev's switch stays but its counters go" "yes no no" \
+    "$(shown usage-switch-jev) $(has "Jev gasto:") $(has "Jev saldo:")"
+check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
+
+say ""
 say "the sidebar at its narrowest: no workspace name and no account line cut"
 LONG="Workspace de nome comprido"
 "$KEEP" new "$LONG" >/dev/null 2>&1
@@ -808,16 +818,6 @@ check "and every line is still whole (short by $(field falta))" yes "$([ "$(fiel
 "$AXPRESS" "$APP_NAME" press keep.zoom.reset >/dev/null 2>&1
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
 sleep 1
-
-say ""
-say "the Jev's key taken away"
-rm -f "$FAKE/chaveiro/openrouter-api-key"
-sleep 15
-"$AXPRESS" "$APP_NAME" press "Medir agora"
-check "without a key, the installed Jev stays and says it has no key" yes "$(until_text "sem chave" 150)"
-check "the Jev's switch stays but its counters go" "yes no no" \
-    "$(shown usage-switch-jev) $(has "Jev gasto:") $(has "Jev saldo:")"
-check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
 
 say ""
 say "deleting an account, from its bin"
