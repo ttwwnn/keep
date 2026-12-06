@@ -1282,7 +1282,8 @@ botão de aprovar fica para a 3b.
 
 - [x] Android: no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh` e, no APK assinado, por `--release`: a
   permissão pedida, o serviço de pé, o `keep estado --nivel bloqueado` do computador como notificação, o toque que abre
-  a aba e o serviço que para ao desligar; as regras em testes de unidade do núcleo e a lista de lá contra um sshd de
+  a aba, o app tirado dos recentes (nada mais notificado) e reaberto (os avisos de volta sozinhos) e o serviço que
+  para ao desligar; as regras em testes de unidade do núcleo e a lista de lá contra um sshd de
   verdade em `tools/android-test.sh` (com sabotagem de cada regra: o teste dela cai).
 - [ ] Android num aparelho real: o aviso com a tela apagada por horas e a economia de bateria de cada fabricante; ver
   `docs/android.md`.
