@@ -1377,7 +1377,7 @@ curso e escolhas manuais não são interrompidas pelo ritmo. Sem destino, não h
 - [~] Windows: os mesmos controles de ritmo global e por conta no rodapé. A página passou no `tsc` e no vitest,
   e o núcleo compilou para Windows. Não exercitado na WebView2 de um Windows.
 
-## Botão Parear o celular (0.3.164)
+## Botão Parear o celular (0.3.166)
 
 No topo da janela, ao lado do envelope, inclusive com a barra lateral recolhida. A folha usa o mesmo componente
 movível e não bloqueante das outras perguntas (ver `docs/remoto.md`).
