@@ -18,7 +18,6 @@ import android.util.Base64
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -412,13 +411,6 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** The app taken out of the recents: the notifications end with it, until it is opened again. */
-    override fun onDestroy(activity: AppCompatActivity) {
-        if (activity.isFinishing) {
-            VigiaServico.ligado = false
-            activity.stopService(Intent(activity, VigiaServico::class.java))
-        }
-    }
-
     override fun load(webView: WebView) {
         super.load(webView)
         pagina = webView

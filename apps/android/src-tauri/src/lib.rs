@@ -87,7 +87,7 @@ struct Estado {
     proxima: AtomicU64,
     assinador: Arc<dyn Assinador>,
     /// The watching for the notifications, while it runs.
-    vigia: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    vigia: tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// The tab on the screen: the computer, the workspace, the tab.
     vendo: Mutex<Option<(String, String, u32)>>,
 }
@@ -226,9 +226,11 @@ const PASSO: Duration = Duration::from_secs(15);
 /// then is no news.
 #[tauri::command]
 async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
+    // One call at a time, the service and the watching together: one turning them on and one turning them off,
+    // interleaved, would leave the service on and nothing watching.
+    let mut vigia = estado.vigia.lock().await;
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || aparelho::servico(&a, liga)).await.map_err(|e| e.to_string())??;
-    let mut vigia = estado.vigia.lock().unwrap();
     if let Some(velha) = vigia.take() {
         velha.abort();
     }
@@ -241,8 +243,8 @@ async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<
 async fn vigia_roda(app: AppHandle) {
     let mut vigias: HashMap<String, Vigia> = HashMap::new();
     loop {
-        // The service stands for the person's word: gone (turned off, or the app taken out of the recents), the
-        // watching ends with it.
+        // The person's word, as the page last gave it, until the app's task goes (VigiaServico.ligado): off, the
+        // watching ends.
         let a = app.clone();
         let Ok(Ok(situacao)) = tauri::async_runtime::spawn_blocking(move || aparelho::vigiando(&a)).await else { return };
         if !situacao.ligado {
@@ -439,7 +441,7 @@ pub fn run() {
                 abas: Mutex::default(),
                 proxima: AtomicU64::new(1),
                 assinador,
-                vigia: Mutex::default(),
+                vigia: tokio::sync::Mutex::default(),
                 vendo: Mutex::default(),
             });
             Ok(())

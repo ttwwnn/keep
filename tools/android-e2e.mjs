@@ -61,7 +61,7 @@ async function esperaServico(descricao, quer, segundos = 15) {
  *  and the foreground service comes up. */
 async function ligaOsAvisos(tocaNaChave) {
   await tocaNaChave();
-  const permitir = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^(Allow|Permitir)$/.test(n.texto));
+  const permitir = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^(allow|permitir)$/i.test(n.texto));
   tocaEm(await esperaTela("o pedido de permissão para notificar", permitir, 30));
   await esperaServico("ligados os avisos", true);
   passo("ligados os avisos, o Android pediu a permissão de notificar, e o serviço em primeiro plano está de pé");
@@ -74,7 +74,7 @@ async function oAvisoAbreAAba(abriu) {
   await dorme(5000);
   adb("shell", "input", "keyevent", "3");
   await dorme(1000);
-  const aba = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
+  const aba = abaDoTeste();
   const nome = [aba.nome, aba.titulo, aba.comando].map((t) => (t ?? "").trim()).find(Boolean) ?? `aba ${aba.aba}`;
   execFileSync(KEEP, ["estado", "aprovar o plano", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
   adb("shell", "cmd", "statusbar", "expand-notifications");
@@ -87,6 +87,34 @@ async function oAvisoAbreAAba(abriu) {
   await esperaFrente("o app de volta pela notificação", "MainActivity");
   await abriu();
   passo("tocada, a notificação abriu a aba");
+}
+
+/** The test's tab, as the keep here lists it. */
+function abaDoTeste() {
+  return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
+}
+
+/** Taken out of the recents, as a person swipes it away (the removal of the task that the recents screen asks of
+ *  Android): the notices end with the app's task, the service stops and news in a tab no longer reaches the phone.
+ *  Then the app opened again, from the launcher: they come back by themselves. */
+async function tiradoDosRecentes() {
+  adb("shell", "input", "keyevent", "3");
+  await dorme(1000);
+  const tarefa = adb("shell", "am", "stack", "list").match(new RegExp(`taskId=(\\d+): ${PACOTE.replace(/\./g, "\\.")}/`))?.[1];
+  if (!tarefa) throw new Error("a tarefa do app não está na lista do Android");
+  adb("shell", "am", "stack", "remove", tarefa);
+  await esperaServico("o app tirado dos recentes", false);
+  execFileSync(KEEP, ["estado", "pronto", "--nivel", "concluido", "--workspace", WORKSPACE, "--aba", String(abaDoTeste().aba)]);
+  // Longer than the watching's interval (15 s): alive, it would have posted it.
+  await dorme(20000);
+  const postadas = adb("shell", "dumpsys", "notification", "--noredact")
+    .split("\n")
+    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
+  if (postadas.length) throw new Error(`tirado dos recentes, o app ainda notifica: ${postadas.join(" | ")}`);
+  passo("tirado dos recentes, o serviço para, e o que a aba diz depois não vira notificação");
+  adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+  await esperaFrente("o app aberto de novo", "MainActivity");
+  await esperaServico("o app aberto de novo", true, 30);
 }
 
 /** The QR reader opens over the app, with the camera allowed, and closed with back hands the code screen back. */
@@ -144,8 +172,9 @@ async function inspetor() {
   let pagina;
   for (let i = 0; i < 60 && !pagina; i++) {
     try {
-      const paginas = await (await fetch("http://127.0.0.1:9333/json")).json();
-      pagina = paginas.find((p) => p.type === "page" && p.webSocketDebuggerUrl);
+      const paginas = (await (await fetch("http://127.0.0.1:9333/json")).json()).filter((p) => p.type === "page" && p.webSocketDebuggerUrl);
+      // Opened again in the same process, the old WebView may linger a while: the one on the screen.
+      pagina = paginas.length === 1 ? paginas[0] : paginas.find((p) => /"visible":\s*true/.test(p.description ?? ""));
     } catch {}
     if (!pagina) await dorme(500);
   }
@@ -175,7 +204,8 @@ async function inspetor() {
 
 async function pelaPagina() {
   dispensaOSistema();
-  const { manda, fecha } = await inspetor();
+  let inspecao = await inspetor();
+  const manda = (method, params) => inspecao.manda(method, params);
 
   async function avalia(expressao) {
     const r = await manda("Runtime.evaluate", { expression: expressao, awaitPromise: true, returnByValue: true });
@@ -464,8 +494,12 @@ async function pelaPagina() {
     await oAvisoAbreAAba(async () => {
       await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
     });
-    await voltar();
-    await espera("a tela inicial de novo", `!!${botao("Avisos das abas")}`);
+    await tiradoDosRecentes();
+    inspecao.fecha();
+    inspecao = await inspetor();
+    await espera("a tela inicial do app aberto de novo", `!!${botao("Avisos das abas")}`, 30);
+    await espera("a chave ainda ligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "true"`);
+    passo("aberto de novo, os avisos voltam sozinhos: a chave ligada e o serviço de pé");
     await toca("Avisos das abas");
     await espera("a chave desligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "false"`);
     await esperaServico("desligados os avisos", false);
@@ -488,7 +522,7 @@ async function pelaPagina() {
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
   } finally {
-    fecha();
+    inspecao.fecha();
   }
 }
 
@@ -511,7 +545,7 @@ function nos() {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, desfaz(v)]));
     const [x1, y1, x2, y2] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
-    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true" };
+    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true", marcado: a.checked === "true" };
   });
 }
 
@@ -673,8 +707,11 @@ async function pelaAcessibilidade() {
   await oAvisoAbreAAba(async () => {
     await esperaTela("a aba aberta pela notificação", (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)), 30);
   });
-  await voltar();
-  tocaEm(await esperaTela("a chave dos avisos", chave));
+  await tiradoDosRecentes();
+  const ligada = await esperaTela("a chave dos avisos no app aberto de novo", chave, 30);
+  if (!ligada.marcado) throw new Error("aberto de novo, a chave dos avisos está desligada");
+  passo("aberto de novo, os avisos voltam sozinhos: a chave ligada e o serviço de pé");
+  tocaEm(ligada);
   await esperaServico("desligados os avisos", false);
   passo("desligados, o serviço para");
 

@@ -140,7 +140,8 @@ Rodado no computador que o celular vai alcançar:
   se repete em 20 s (a tela lida no meio de um redesenho); a aba na tela, com o app na frente, não avisa. Uma
   notificação por aba, trocada pela seguinte; tocada, abre a aba (com o app aberto, por cima do que estiver na tela, e
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
-  e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); desligar a chave para os dois.
+  e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
+  desligar a chave para os dois.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -208,8 +209,10 @@ Rodado no computador que o celular vai alcançar:
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
     plano de pé; com o app fora da tela, o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
-    notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; desligados, o
-    serviço para.
+    notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; o app tirado dos
+    recentes (a mesma remoção da tarefa que a tela de recentes pede ao Android) para o serviço, e o `keep estado` dado
+    depois não vira notificação; aberto de novo, os avisos voltam sozinhos, com a chave ligada; desligados, o serviço
+    para.
 
   Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se
   recusa a criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Num Mac sem

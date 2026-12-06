@@ -66,9 +66,10 @@ class VigiaServico : Service() {
 
         /**
          * Whether the notices are on: as the page last asked (AparelhoPlugin.servico), until the app's task goes
-         * (onTaskRemoved, or MainActivity finishing). The watching asks before every look, and ends when they are
-         * off. Not set by the service's own start and end, which come later: a start right after a stop would see
-         * the old one's end after the new start, and the watching would end with the notices on.
+         * (onTaskRemoved; leaving by back, which on Android 11 and older finishes the activity, keeps them). The
+         * watching asks before every look, and ends when they are off. Not set by the service's own start and end,
+         * which come later: a start right after a stop would see the old one's end after the new start, and the
+         * watching would end with the notices on.
          */
         @Volatile
         var ligado = false
