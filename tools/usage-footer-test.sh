@@ -26,8 +26,8 @@
 #     seconds — and stays, though a round of readings that set out before it
 #     lands after;
 #   - each account wears its service's mark (Claude's ✳, Codex's ◆), said
-#     aloud as "Claude" or "GPT"; the Jev's credit remains visible while the
-#     Skills section is collapsed, with no switch beside the credit;
+#     aloud as "Claude" or "GPT"; the open Jev has its provider on the second
+#     line, and folded it keeps just the 30-day figure and its switch;
 #   - the Jev's 30-day spending is from this Keep's book, never the account's, with or
 #     without a ceiling on the key, and the account's credit only a balance,
 #     "saldo", under it (pedido de 05/12/2026);
@@ -406,19 +406,23 @@ say ""
 say "the Jev's credit"
 # The Jev's reading can land a moment after the accounts': its block is waited for.
 for _ in $(seq 1 50); do
-    grep -qF "Jev · OpenRouter" "$WORK/ax.txt" && break
+    [ "$(shown usage-jev-spending)" = yes ] && break
     sleep 0.2
     "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
 done
-check "the Jev has a block of its own" yes "$(has "Jev · OpenRouter")"
+check "the Jev title says only Jev" Jev "$(heading jev)"
+check "OpenRouter is written on the next line, before spending and balance" yes "$(
+    j=$(mid_y usage-heading-jev); o=$(mid_y usage-provider-jev); g=$(mid_y usage-jev-spending); b=$(mid_y usage-jev-balance)
+    [ "$("$AXPRESS" "$APP_NAME" value usage-provider-jev 2>/dev/null)" = OpenRouter ] &&
+        [ -n "$j" ] && [ -n "$o" ] && [ -n "$g" ] && [ -n "$b" ] &&
+        [ "$j" -lt "$o" ] && [ "$o" -lt "$g" ] && [ "$g" -lt "$b" ] && echo yes || echo no
+)"
 # In reais (pedido de 27/11/2026): the dollars × the PTAX of 5 × 1,02 (spread) × 1,035 (IOF) = × 5,2785.
 check "the footer uses only the last 30 days of this Keep's book" yes "$(has "Gasto em 30 dias: R\$ 1,29")"
 check "the lifetime key spend is no longer a counter" no "$(has "Jev gasto:")"
 check "the account's balance: ten bought, a little spent, in reais" yes "$(has "Jev saldo: restam R\$ 52,66")"
 check "the account's spending nowhere: not 0,13" no "$(grep -F "Jev" "$WORK/ax.txt" | grep -qF "R\$ 0,13" && echo yes || echo no)"
 check "no counter of the account's or the key's of before" "no no" "$(has "Jev conta:") $(has "Jev chave:")"
-check "the spending above the balance" yes \
-    "$(g=$(mid_y usage-jev-spending); b=$(mid_y usage-jev-balance); [ -n "$g" ] && [ -n "$b" ] && [ "$g" -lt "$b" ] && echo yes || echo no)"
 check "the PTAX asked of the stand-in, not of the Banco Central" yes \
     "$(grep -qF '"path": "/ptax/CotacaoDolarPeriodo(' "$WORK/requests.jsonl" && echo yes || echo no)"
 check "the credit was asked with the key from the Keychain, on both routes" "/or/credits /or/key" \
@@ -458,10 +462,10 @@ jev_switch_on_spend() {
         [ "$(mid_x usage-jev-spending)" -lt "$(mid_x usage-switch-jev)" ] && echo yes || echo no
 }
 check "the Jev switch is to the right of the expense, in the accounts' column" yes "$(jev_switch_on_spend)"
-check "the OpenRouter trash is beside the account name" yes "$(
-    [ -n "$(frame usage-remove-openrouter)" ] &&
-        [ "$(near "$(mid_y usage-heading-jev)" "$(mid_y usage-remove-openrouter)")" = yes ] &&
-        [ "$(mid_x usage-heading-jev)" -lt "$(mid_x usage-remove-openrouter)" ] && echo yes || echo no
+check "the labelled trash is beside OpenRouter, not on the title row" yes "$(
+    [ "$(shown "Apagar a chave do OpenRouter")" = yes ] &&
+        [ "$(near "$(mid_y usage-provider-jev)" "$(mid_y usage-remove-openrouter)")" = yes ] &&
+        [ "$(mid_x usage-provider-jev)" -lt "$(mid_x usage-remove-openrouter)" ] && echo yes || echo no
 )"
 # Disabling the routing does not disable the connected account's counters.
 touch "$FAKE/.claude/jev/desligado"
@@ -651,11 +655,16 @@ check "one line an account, and the arrows still beside each" "yes yes yes" \
 check "folded for real: no bars" "no no" "$(has "· Claude 5h") $(has "· Claude 7d")"
 check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
-check "folded, the Jev keeps the 30-day expense and the account balance" "yes yes" \
-    "$(has "Gasto em 30 dias: R\$ 1,29") $(has "Jev saldo: restam R\$ 52,66")"
-check "folded, the credit button is still between saldo and the amount" yes "$(credit_between)"
-check "folded, the Jev switch is still to the right of the 30-day expense" yes "$(jev_switch_on_spend)"
-check "folded, the OpenRouter trash is still accessible" yes "$(shown usage-remove-openrouter)"
+check "folded, the Jev title and 30-day figure share one line with the switch" yes "$(
+    title_y=$(mid_y usage-heading-jev); spend_y=$(mid_y usage-jev-compact-spending); switch_y=$(mid_y usage-switch-jev)
+    [ "$(heading jev)" = "Jev · OpenRouter" ] && [ "$(has "Gasto em 30 dias: R\$ 1,29")" = yes ] &&
+        [ "$(near "$title_y" "$spend_y")" = yes ] && [ "$(near "$spend_y" "$switch_y")" = yes ] &&
+        [ "$(jev_switch_column)" = yes ] &&
+        [ "$(mid_x usage-heading-jev)" -lt "$(mid_x usage-jev-compact-spending)" ] &&
+        [ "$(mid_x usage-jev-compact-spending)" -lt "$(mid_x usage-switch-jev)" ] && echo yes || echo no
+)"
+check "folded, no provider row, trash, spending bar, balance or credit button" "no no no no no" \
+    "$(shown usage-provider-jev) $(shown usage-remove-openrouter) $(shown usage-jev-spending) $(shown usage-jev-balance) $(shown usage-jev-credit)"
 check "the connected Jev still says off when folded" yes "$(
     case "$("$AXPRESS" "$APP_NAME" value usage-switch-jev 2>/dev/null)" in 0|desligado) echo yes ;; *) echo no ;; esac
 )"
