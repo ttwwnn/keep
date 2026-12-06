@@ -45,13 +45,17 @@ class VigiaServico : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keep:vigia")
                 .apply { setReferenceCounted(false); acquire() }
         }
-        ligado = true
         // Ended by the system, it is not started again by itself: the watching it stands for ended with the process.
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() {
+    /** The person took the app out of the recents: the notices end with it, until the app opens again. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
         ligado = false
+        stopSelf()
+    }
+
+    override fun onDestroy() {
         acordado?.release()
         acordado = null
         super.onDestroy()
@@ -60,7 +64,12 @@ class VigiaServico : Service() {
     companion object {
         private const val ID = 1
 
-        /** Whether it runs: the watching asks before every look, and ends when it does not. */
+        /**
+         * Whether the notices are on: as the page last asked (AparelhoPlugin.servico), until the app's task goes
+         * (onTaskRemoved, or MainActivity finishing). The watching asks before every look, and ends when they are
+         * off. Not set by the service's own start and end, which come later: a start right after a stop would see
+         * the old one's end after the new start, and the watching would end with the notices on.
+         */
         @Volatile
         var ligado = false
     }

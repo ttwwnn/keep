@@ -308,6 +308,8 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         val intent = Intent(activity, VigiaServico::class.java)
         try {
             if (args.liga) ContextCompat.startForegroundService(activity, intent) else activity.stopService(intent)
+            // Said now, not when the service gets to it: the watching asks at once whether it may go on.
+            VigiaServico.ligado = args.liga
             invoke.resolve()
         } catch (e: Exception) {
             // Android 12 and later refuse it to an app out of sight.
@@ -315,7 +317,7 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Whether the service runs, and whether the app is in front: the tab on its screen then has no news. */
+    /** Whether the notices are on, and whether the app is in front: the tab on its screen then has no news. */
     @Command
     fun vigiando(invoke: Invoke) {
         val frente = (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
@@ -411,7 +413,10 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** The app taken out of the recents: the notifications end with it, until it is opened again. */
     override fun onDestroy(activity: AppCompatActivity) {
-        if (activity.isFinishing) activity.stopService(Intent(activity, VigiaServico::class.java))
+        if (activity.isFinishing) {
+            VigiaServico.ligado = false
+            activity.stopService(Intent(activity, VigiaServico::class.java))
+        }
     }
 
     override fun load(webView: WebView) {

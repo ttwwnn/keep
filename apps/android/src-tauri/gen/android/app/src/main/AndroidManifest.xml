@@ -35,11 +35,9 @@
             </intent-filter>
         </activity>
 
-        <!-- Stopped with the app's task, when the person takes the app out of the recents. -->
         <service
             android:name=".VigiaServico"
             android:exported="false"
-            android:stopWithTask="true"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
