@@ -4,69 +4,76 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { enviaArquivo, escolheArquivo } from "./api";
-import { aEnviar, comCaminho, nomeNoComputador } from "./composicao";
+import { type Arquivo, aEnviar, comCaminho, muda, nomeNoComputador, ouve, rascunho } from "./composicao";
 
-interface Arquivo {
-  id: number;
-  nome: string;
-  estado: "enviando" | "enviado" | "falhou";
-  motivo?: string;
+/** The box's text field over each tab, while the box is open there: where the path of a file that arrives goes. */
+const campos = new Map<string, HTMLTextAreaElement>();
+let proximo = 1;
+
+/** A file chosen with Android's picker, sent to the computer of the tab `chave`. Its path goes in the text that tab
+ *  keeps when it arrives (the box may have been written in, closed or opened again meanwhile): where the cursor is,
+ *  with the box open; at the end, with it closed. */
+export async function anexa(chave: string, computador: string): Promise<void> {
+  const id = proximo++;
+  const marca = (mudanca: Partial<Arquivo>) =>
+    muda(chave, (r) => ({ ...r, arquivos: r.arquivos.map((a) => (a.id === id ? { ...a, ...mudanca } : a)) }));
+  const escolhido = await escolheArquivo().catch((e) => {
+    // Going back from the picker is no failure.
+    if (!String(e).includes("cancelado")) {
+      muda(chave, (r) => ({ ...r, arquivos: [...r.arquivos, { id, nome: "", estado: "falhou", motivo: String(e) }] }));
+    }
+    return null;
+  });
+  if (!escolhido) return;
+  muda(chave, (r) => ({ ...r, arquivos: [...r.arquivos, { id, nome: escolhido.nome, estado: "enviando" }] }));
+  let caminho: string;
+  try {
+    caminho = await enviaArquivo(computador, escolhido.caminho, nomeNoComputador(escolhido.nome, new Date()));
+  } catch (e) {
+    marca({ estado: "falhou", motivo: String(e) });
+    return;
+  }
+  const campo = campos.get(chave);
+  const texto = rascunho(chave).texto;
+  const r = campo
+    ? comCaminho(texto, campo.selectionStart, campo.selectionEnd, caminho)
+    : comCaminho(texto, texto.length, texto.length, caminho);
+  muda(chave, (x) => ({
+    texto: r.texto,
+    arquivos: x.arquivos.map((a) => (a.id === id ? { ...a, estado: "enviado" } : a)),
+  }));
+  if (campo) {
+    requestAnimationFrame(() => {
+      campo.focus();
+      campo.setSelectionRange(r.cursor, r.cursor);
+    });
+  }
 }
 
 interface Props {
+  /** The tab the box is over: what is written in it is kept under this. */
+  chave: string;
   computador: string;
   nomeDoComputador: string;
-  /** What was being written when the box last closed over this tab. */
-  rascunho: string;
-  guarda: (texto: string) => void;
   envia: (texto: string) => void;
 }
 
-export function CaixaDeComposicao({ computador, nomeDoComputador, rascunho, guarda, envia }: Props) {
-  const [texto, setTexto] = useState(rascunho);
-  const [arquivos, setArquivos] = useState<Arquivo[]>([]);
+export function CaixaDeComposicao({ chave, computador, nomeDoComputador, envia }: Props) {
+  const [, redesenha] = useState(0);
+  useEffect(() => ouve(chave, () => redesenha((n) => n + 1)), [chave]);
+  const { texto, arquivos } = rascunho(chave);
   const campo = useRef<HTMLTextAreaElement>(null);
-  const proximo = useRef(1);
 
   useEffect(() => {
     const t = campo.current;
     if (!t) return;
+    campos.set(chave, t);
     t.focus();
     t.setSelectionRange(t.value.length, t.value.length);
-  }, []);
-
-  const muda = (novo: string) => {
-    setTexto(novo);
-    guarda(novo);
-  };
-  const marca = (id: number, mudanca: Partial<Arquivo>) =>
-    setArquivos((a) => a.map((x) => (x.id === id ? { ...x, ...mudanca } : x)));
-
-  async function anexa() {
-    const id = proximo.current++;
-    const escolhido = await escolheArquivo().catch((e) => {
-      // Going back from the picker is no failure.
-      if (!String(e).includes("cancelado")) setArquivos((a) => [...a, { id, nome: "", estado: "falhou", motivo: String(e) }]);
-      return null;
-    });
-    if (!escolhido) return;
-    setArquivos((a) => [...a, { id, nome: escolhido.nome, estado: "enviando" }]);
-    try {
-      const caminho = await enviaArquivo(computador, escolhido.caminho, nomeNoComputador(escolhido.nome, new Date()));
-      marca(id, { estado: "enviado" });
-      // Where the cursor is now: the person may have gone on writing while it went.
-      const t = campo.current;
-      const atual = t?.value ?? texto;
-      const r = comCaminho(atual, t?.selectionStart ?? atual.length, t?.selectionEnd ?? atual.length, caminho);
-      muda(r.texto);
-      requestAnimationFrame(() => {
-        t?.focus();
-        t?.setSelectionRange(r.cursor, r.cursor);
-      });
-    } catch (e) {
-      marca(id, { estado: "falhou", motivo: String(e) });
-    }
-  }
+    return () => {
+      if (campos.get(chave) === t) campos.delete(chave);
+    };
+  }, [chave]);
 
   const enviando = arquivos.some((a) => a.estado === "enviando");
   const pronto = aEnviar(texto);
@@ -76,7 +83,10 @@ export function CaixaDeComposicao({ computador, nomeDoComputador, rascunho, guar
       <textarea
         ref={campo}
         value={texto}
-        onInput={(e) => muda(e.currentTarget.value)}
+        onInput={(e) => {
+          const novo = e.currentTarget.value;
+          muda(chave, (r) => ({ ...r, texto: novo }));
+        }}
         placeholder={`O que mandar para a aba em ${nomeDoComputador}`}
         aria-label="Texto para a aba"
       />
@@ -96,7 +106,7 @@ export function CaixaDeComposicao({ computador, nomeDoComputador, rascunho, guar
                 <button
                   class="tira"
                   aria-label={`Tirar ${a.nome || "o aviso"}`}
-                  onClick={() => setArquivos((x) => x.filter((y) => y.id !== a.id))}
+                  onClick={() => muda(chave, (r) => ({ ...r, arquivos: r.arquivos.filter((y) => y.id !== a.id) }))}
                 >
                   ×
                 </button>
@@ -106,13 +116,13 @@ export function CaixaDeComposicao({ computador, nomeDoComputador, rascunho, guar
         </ul>
       )}
       <div class="acoes">
-        <button onClick={() => void anexa()}>Anexar arquivo</button>
+        <button onClick={() => void anexa(chave, computador)}>Anexar arquivo</button>
         <button
           class="principal"
           disabled={pronto === "" || enviando}
           onClick={() => {
             envia(pronto);
-            guarda("");
+            muda(chave, () => ({ texto: "", arquivos: [] }));
           }}
         >
           Enviar

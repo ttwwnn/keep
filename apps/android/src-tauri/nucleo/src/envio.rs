@@ -2,19 +2,27 @@
 //! (keep_proto::copia): a tar stream unpacked beside where it goes and put in place only once all of it came, into
 //! `~/.cache/keep/anexos` there, or `$KEEP_ANEXOS`. Its path there comes back, to go in a prompt.
 
+use std::future::Future;
 use std::io::Cursor;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use keep_proto::copia::{CONFIRMA, DESCARTA, RECEBE, script};
 use russh::ChannelMsg;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
 use crate::Erro;
 use crate::conexao::{Conexao, ESPERA_PONTE};
 
 /// The largest file sent: a photo, a document, a log; not a backup.
 pub const LIMITE: u64 = 100 << 20;
+
+/// How long a send may go without a byte taken from the file or a word from the computer: then the network froze.
+/// russh waits for a write without a limit, and its keepalive does not run meanwhile, so nothing else would notice.
+const PARADO: Duration = Duration::from_secs(60);
 
 /// Where the files go there, the user's alone, its path written back.
 const PASTA: &str = r#"a=${KEEP_ANEXOS:-$HOME/.cache/keep/anexos}
@@ -97,10 +105,21 @@ impl Conexao {
         }
         let data = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         // A file that shrank while it was read leaves the stream short, and tar there refuses it.
-        let fluxo = Cursor::new(cabecalho(&nome, tamanho, data))
-            .chain(local.take(tamanho))
-            .chain(Cursor::new(fim_do_tar(tamanho)));
-        let recebido = self.roda(&script(RECEBE, &[pasta, &nome]), Some(fluxo)).await?;
+        let andamento = Andamento::novo();
+        let fluxo = Lido {
+            dentro: Cursor::new(cabecalho(&nome, tamanho, data))
+                .chain(local.take(tamanho))
+                .chain(Cursor::new(fim_do_tar(tamanho))),
+            andamento: andamento.clone(),
+        };
+        let linha = script(RECEBE, &[pasta, &nome]);
+        let envio = self.roda(&linha, Some(fluxo), Some(&andamento));
+        let Some(recebido) = vigiado(envio, &andamento, PARADO).await else {
+            // The connection under it is stuck in a write: dropped, and the open tabs come back over a new one.
+            self.rede_mudou();
+            return Err(Erro::SemRede(format!("{} parou de receber o arquivo", self.computador().nome)));
+        };
+        let recebido = recebido?;
         let mut linhas = recebido.lines();
         let (Some(temporaria), Some(alvo)) = (linhas.next(), linhas.next()) else {
             return Err(Erro::Outro(format!("{} não disse onde o arquivo ficou", self.computador().nome)));
@@ -114,17 +133,18 @@ impl Conexao {
 
     /// `roda` with no input, for what takes as long as a bridge's start at most.
     async fn roda_curto(&self, linha: &str) -> Result<String, Erro> {
-        tokio::time::timeout(ESPERA_PONTE, self.roda(linha, None::<Cursor<Vec<u8>>>))
+        tokio::time::timeout(ESPERA_PONTE, self.roda(linha, None::<Cursor<Vec<u8>>>, None))
             .await
             .map_err(|_| Erro::SemRede(format!("{} parou de responder", self.computador().nome)))?
     }
 
     /// `linha` run there on a channel of its own, `entrada` on its input: what it wrote, when it ended with 0; what
-    /// it said on stderr, when not.
+    /// it said on stderr, when not. Every word from there moves `andamento`.
     async fn roda(
         &self,
         linha: &str,
-        entrada: Option<impl tokio::io::AsyncRead + Unpin>,
+        entrada: Option<impl AsyncRead + Unpin>,
+        andamento: Option<&Andamento>,
     ) -> Result<String, Erro> {
         let nome = &self.computador().nome;
         let sessao = self.sessao().await?;
@@ -136,6 +156,9 @@ impl Conexao {
         canal.eof().await.map_err(|e| Erro::SemRede(e.to_string()))?;
         let (mut saida, mut erro, mut codigo) = (Vec::new(), Vec::new(), None);
         while let Some(msg) = canal.wait().await {
+            if let Some(a) = andamento {
+                a.anda();
+            }
             match msg {
                 ChannelMsg::Data { data } if saida.len() < 4096 => saida.extend_from_slice(&data),
                 ChannelMsg::ExtendedData { data, .. } if erro.len() < 4096 => erro.extend_from_slice(&data),
@@ -156,9 +179,83 @@ impl Conexao {
     }
 }
 
+/// When a send last moved.
+#[derive(Clone)]
+struct Andamento(Arc<Mutex<Instant>>);
+
+impl Andamento {
+    fn novo() -> Self {
+        Self(Arc::new(Mutex::new(Instant::now())))
+    }
+
+    fn anda(&self) {
+        *self.0.lock().unwrap() = Instant::now();
+    }
+
+    fn parado_ha(&self) -> Duration {
+        self.0.lock().unwrap().elapsed()
+    }
+}
+
+/// A reader that moves `andamento` with every byte taken from it: russh takes them as the computer makes room.
+struct Lido<R> {
+    dentro: R,
+    andamento: Andamento,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for Lido<R> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let antes = buf.filled().len();
+        let lido = Pin::new(&mut self.dentro).poll_read(cx, buf);
+        if buf.filled().len() > antes {
+            self.andamento.anda();
+        }
+        lido
+    }
+}
+
+/// `envio`'s result, or nothing once it went `parado` without moving.
+async fn vigiado<T>(envio: impl Future<Output = T>, andamento: &Andamento, parado: Duration) -> Option<T> {
+    tokio::pin!(envio);
+    loop {
+        let falta = parado.saturating_sub(andamento.parado_ha());
+        if falta.is_zero() {
+            return None;
+        }
+        tokio::select! {
+            r = &mut envio => return Some(r),
+            () = tokio::time::sleep(falta) => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A send that stops moving is given up; one that keeps moving, however long it takes, is not.
+    #[tokio::test]
+    async fn o_envio_parado_e_largado() {
+        let andamento = Andamento::novo();
+        let parado = tokio::time::timeout(
+            Duration::from_secs(5),
+            vigiado(std::future::pending::<()>(), &andamento, Duration::from_millis(200)),
+        )
+        .await
+        .expect("o envio parado não foi largado");
+        assert!(parado.is_none());
+
+        let andamento = Andamento::novo();
+        let a = andamento.clone();
+        let anda = async move {
+            for _ in 0..6 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                a.anda();
+            }
+            7
+        };
+        assert_eq!(vigiado(anda, &andamento, Duration::from_millis(250)).await, Some(7));
+    }
 
     #[test]
     fn o_nome_fica_simples_e_curto() {

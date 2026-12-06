@@ -15,9 +15,6 @@ import { abreSobreposta, esqueceSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
 
-/** What was being written in the compose box over each tab, while the app is open. */
-const rascunhos = new Map<string, string>();
-
 /** The terminal's colours: the dark one is xterm's own on the app's ground; the light one, Keep Claro's (GitHub
  *  Light's palette on white, its "yellow" a dark brown to read there), as in apps/windows/src/theme.ts. */
 const ESCURO: ITheme = { background: FUNDO };
@@ -83,7 +80,6 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const acoes = useRef<{ aperta: (t: Tecla) => void; seta: (s: Seta) => void; envia: (texto: string) => void } | null>(
     null,
   );
-  const rascunho = `${computador}\n${workspace}\n${aba}`;
 
   useEffect(() => {
     const claro = matchMedia("(prefers-color-scheme: light)");
@@ -308,10 +304,9 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       />
       {compondo && (
         <CaixaDeComposicao
+          chave={`${computador}\n${workspace}\n${aba}`}
           computador={computador}
           nomeDoComputador={nomeDoComputador}
-          rascunho={rascunhos.get(rascunho) ?? ""}
-          guarda={(texto) => (texto ? rascunhos.set(rascunho, texto) : rascunhos.delete(rascunho))}
           envia={(texto) => {
             acoes.current?.envia(texto);
             history.back();

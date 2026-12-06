@@ -97,16 +97,18 @@ Rodado no computador que o celular vai alcançar:
   histórico inteiro) para escolher com as alças do Android, ou copiar tudo; o voltar fecha esse texto e fica na aba. O
   que o app copia vai marcado como sensível, e a prévia do Android não o mostra.
 - **Caixa de composição.** Compor abre sobre a aba uma caixa de texto com o teclado do Android inteiro (sugestões,
-  ditado e emoji, que o campo do terminal desliga), para prompts longos. Enviar cola o texto na aba, como uma colagem,
-  e aperta Enter; o branco do fim não vai. O voltar fecha a caixa e devolve o terminal; o que estava escrito fica
-  guardado por aba enquanto o app está aberto. **Anexar arquivo** abre o seletor do Android (o app não pede para ler o
+  ditado e emoji, que o campo do terminal desliga), para prompts longos. Enviar cola o texto na aba, como uma colagem, e
+  aperta Enter; o branco do fim não vai. O voltar fecha a caixa e devolve o terminal; o que estava escrito fica guardado
+  por aba enquanto o app está aberto. **Anexar arquivo** abre o seletor do Android (o app não pede para ler o
   armazenamento) e manda o arquivo ao computador da aba como o `keep cp` manda: pela mesma conexão SSH, num canal só
-  dele, um fluxo tar que o `tar` de lá desempacota ao lado de onde o arquivo vai e que só é posto no lugar quando
-  chegou inteiro. Vai para `~/.cache/keep/anexos` (ou `$KEEP_ANEXOS`), pasta só do dono (0700), arquivo 0600, com a
-  hora do envio antes do nome e só letras, dígitos, `.`, `_` e `-` nele; um arquivo de mesmo nome é trocado. O
-  caminho de lá entra no texto, onde estava o cursor. Até 100 MB por arquivo. A cópia que o app faz do arquivo
-  escolhido (o seletor só empresta o documento) é apagada depois do envio, dê certo ou não, e a que sobrar de um app
-  fechado no meio de um envio, quando ele abre de novo.
+  dele, um fluxo tar que o `tar` de lá desempacota ao lado de onde o arquivo vai e que só é posto no lugar quando chegou
+  inteiro. Vai para `~/.cache/keep/anexos` (ou `$KEEP_ANEXOS`), pasta só do dono (0700), arquivo 0600, com a hora do
+  envio antes do nome e só letras, dígitos, `.`, `_` e `-` nele; um arquivo de mesmo nome é trocado. O caminho de lá
+  entra no texto, onde estava o cursor; com a caixa fechada no meio do envio, no fim do que ficou escrito. Até 100 MB
+  por arquivo. Um envio que passa 60 s sem andar (a rede congelou) é largado, e a conexão com ele: as abas daquele
+  computador voltam por uma nova. A cópia que o app faz do arquivo escolhido (o seletor só empresta o documento) é
+  apagada depois do envio, dê certo ou não, e a que sobrar de um app fechado no meio de um envio, quando ele abre de
+  novo.
 - **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
   `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
   entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
@@ -148,13 +150,13 @@ Rodado no computador que o celular vai alcançar:
 
 - `tools/android-test.sh`: o núcleo contra um sshd de verdade, só dele, em 127.0.0.1, com o `keep` e o `keepd` deste
   repositório num daemon de teste (nada do usuário é tocado): o pareamento pelo `keep host parear` de verdade e o
-  `authorized_keys` que sobra; o código usado uma segunda vez é recusado; a lista e uma aba, com o que se digita
-  rodando lá; a rede cortada e a rede congelada (com a troca de rede avisada), e a aba de volta com a tela; a chave do
+  `authorized_keys` que sobra; o código usado uma segunda vez é recusado; a lista e uma aba, com o que se digita rodando
+  lá; a rede cortada e a rede congelada (com a troca de rede avisada), e a aba de volta com a tela; a chave do
   computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
   computador sem o Keep; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
-  um acima do limite recusado sem deixar nada lá. Depois, a página: o TypeScript e os testes dela (os quadros do canal
-  da aba, a detecção de pedido de senha, as teclas da barra e o que cada uma manda, a fonte da pinça, o nome do
-  arquivo lá e onde o caminho entra no texto).
+  um acima do limite recusado sem deixar nada lá; e o envio parado, largado pelo vigia. Depois, a página: o TypeScript e
+  os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas da barra e o que cada uma manda,
+  a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a caixa fechada no meio do envio).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o

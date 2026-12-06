@@ -1,5 +1,5 @@
 // The compose box over a tab (compor.tsx): what a file of the phone is called on the computer, where its path goes in
-// the text being written, and what of the text is sent.
+// the text being written, what of the text is sent, and what is kept for each tab.
 
 /** The name a file goes by on the computer: when it was sent, to the second, before what it was called (the core
  *  keeps only plain characters of it, nucleo/src/envio.rs). */
@@ -21,4 +21,46 @@ export function comCaminho(texto: string, inicio: number, fim: number, caminho: 
 /** What the box sends: the text without the blank at its end (the Enter after it is the box's own). */
 export function aEnviar(texto: string): string {
   return texto.replace(/\s+$/, "");
+}
+
+/** A file of the phone sent, or being sent, to the tab's computer. */
+export interface Arquivo {
+  id: number;
+  nome: string;
+  estado: "enviando" | "enviado" | "falhou";
+  motivo?: string;
+}
+
+/** What the box over a tab holds: the text being written and the files sent with it. */
+export interface Rascunho {
+  texto: string;
+  arquivos: Arquivo[];
+}
+
+const VAZIO: Rascunho = { texto: "", arquivos: [] };
+const guardados = new Map<string, Rascunho>();
+const ouvintes = new Map<string, Set<() => void>>();
+
+/** What is kept for the tab `chave` while the app is open: the box closes and opens again over it, and a file being
+ *  sent finishes going with the box open or not. */
+export function rascunho(chave: string): Rascunho {
+  return guardados.get(chave) ?? VAZIO;
+}
+
+export function muda(chave: string, f: (r: Rascunho) => Rascunho): void {
+  const novo = f(rascunho(chave));
+  if (novo.texto === "" && novo.arquivos.length === 0) guardados.delete(chave);
+  else guardados.set(chave, novo);
+  for (const o of ouvintes.get(chave) ?? []) o();
+}
+
+/** `o` called on every change to the tab's; what it returns stops that. */
+export function ouve(chave: string, o: () => void): () => void {
+  const deles = ouvintes.get(chave) ?? new Set<() => void>();
+  ouvintes.set(chave, deles);
+  deles.add(o);
+  return () => {
+    deles.delete(o);
+    if (deles.size === 0) ouvintes.delete(chave);
+  };
 }
