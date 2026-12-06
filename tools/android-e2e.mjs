@@ -752,7 +752,8 @@ async function esperaTela(descricao, teste, segundos = 20) {
     } catch {}
     await dorme(500);
   }
-  throw new Error(`${segundos} s sem ${descricao}; a tela: ${JSON.stringify(vistos.map((n) => n.texto).filter(Boolean)).slice(0, 800)}`);
+  const textos = vistos.map((n) => n.classe === "android.widget.EditText" ? "[campo de texto]" : n.texto).filter(Boolean);
+  throw new Error(`${segundos} s sem ${descricao}; a tela: ${JSON.stringify(textos).slice(0, 800)}`);
 }
 const tocaEm = (n) => adb("shell", "input", "tap", String(n.x), String(n.y));
 const botaoNa = (texto) => (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes(texto));
@@ -769,6 +770,32 @@ async function tocaParado(descricao, teste, segundos = 20) {
 }
 async function tocaNo(texto) {
   await tocaParado(`o botão “${texto}”`, botaoNa(texto));
+}
+
+async function digitaCodigo() {
+  const campo = (ns) => ns.find((n) => n.classe === "android.widget.EditText");
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    await tocaParado("o campo do código", campo);
+    if (tentativa) {
+      adb("shell", "input", "keycombination", "113", "29"); // Ctrl+A
+      adb("shell", "input", "keyevent", "67"); // Delete
+    }
+    // A WebView under load may drop keys from consecutive long `input text` calls.
+    try {
+      for (const parte of CODIGO.match(/.{1,24}/g)) {
+        adb("shell", "input", "text", `'${parte}'`);
+        await dorme(160);
+      }
+    } catch {
+      throw new Error("Android não recebeu as teclas do código de teste");
+    }
+    try {
+      await esperaTela("o código inteiro no campo", (ns) => campo(ns)?.texto === CODIGO, 12);
+      return;
+    } catch (erro) {
+      if (tentativa) throw erro;
+    }
+  }
 }
 const ehOWorkspace = (n) => n.texto.toLowerCase() === WORKSPACE.toLowerCase();
 
@@ -818,12 +845,7 @@ async function pelaAcessibilidade() {
   passo("a tela do código não sai em captura");
   await abreEFechaOLeitor(tocaNo);
   await aFonteMuda(() => esperaTela("a tela de pareamento depois da fonte", botaoNa("Escanear o QR")));
-  tocaEm(await esperaTela("o campo do código", (ns) => ns.find((n) => n.classe === "android.widget.EditText")));
-  // The code has only letters, digits, `-._~/:@?&=,` and `%` with two hex digits: no `%s`, which `input text`
-  // types as a space. Typed in pieces, and Continuar only once the field holds all of it: a slow emulator's WebView
-  // took the keys of one long `input text` later than it gave them, and the code was read cut.
-  for (const pedaco of CODIGO.match(/.{1,40}/g)) adb("shell", "input", "text", `'${pedaco}'`);
-  await esperaTela("o código inteiro no campo", (ns) => ns.some((n) => n.classe === "android.widget.EditText" && n.texto === CODIGO), 60);
+  await digitaCodigo();
   await tocaNo("Continuar");
   await esperaTela("a impressão digital do computador", (ns) =>
     ns.map((n) => n.texto).join("").replace(/\s+/g, "").includes(IMPRESSAO),
