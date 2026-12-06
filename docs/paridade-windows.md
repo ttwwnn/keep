@@ -1217,8 +1217,9 @@ chave ou, sem teto, sobre o crédito comprado; o "saldo" é o da conta, sem barr
 conta. O núcleo não muda (docs/ia.md, "Jev").
 
 - [x] Mac: `JevCredit.keepPercent` e `counters` (`AIUsage.swift`), `creditBar` sem barra no saldo e `jevHelp`
-  (`UsageFooter.swift`); testado pelo `tools/usage-test.sh` (com o núcleo de verdade e sabotagens) e compilado no
-  KeepDev. O `tools/usage-footer-test.sh` foi atualizado e ainda não rodou com esta mudança (tela trancada).
+  (`UsageFooter.swift`); testado pelo `tools/usage-test.sh` (com o núcleo de verdade e sabotagens) e pelo
+  `tools/usage-footer-test.sh` (193/193 sobre o main da 0.3.154: o gasto da chave, nunca o da conta, com e sem teto,
+  e o saldo abaixo dele).
 - [~] Windows: `keepPercent`, `nearStop`, `shareText`, `creditRows` e `jevHelp` (`ia.ts`), `CreditBar` sem barra no
   saldo (`UsageFooter.tsx`, `.usage-track-none`); testado no vitest, com sabotagem; não visto num Windows de verdade.
 
