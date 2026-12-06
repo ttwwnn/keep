@@ -50,6 +50,7 @@ interface Props {
   workspace: string;
   aba: number;
   teclas: Tecla[];
+  visivel: boolean;
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
@@ -70,8 +71,11 @@ function textoDaTela(term: Terminal): string {
   return linhas.join("\n");
 }
 
-export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas }: Props) {
+export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas, visivel }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
+  const mostrando = useRef(visivel);
+  mostrando.current = visivel;
+  const mudouVisibilidade = useRef<(() => void) | null>(null);
   const [aviso, setAviso] = useState<Aviso>({ texto: `Abrindo a aba em ${nomeDoComputador}…`, fim: false });
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
@@ -150,7 +154,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     // A screen of another width wraps the lines again, and nothing is written to it: read again.
     term.onResize(conferePergunta);
 
-    const tamanho = () => (document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
+    const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
     // False with no tab to write to yet.
     const manda = (dados: string) => {
       if (!aberta) return false;
@@ -278,15 +282,17 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       (a) => {
         aberta = a;
         if (fechada) a.fecha();
+        else reajusta();
       },
       (e) => setAviso({ texto: String(e), fim: true }),
     );
 
     const reajusta = () => {
-      ajuste.fit();
+      if (mostrando.current) ajuste.fit();
       const [c, r] = tamanho();
       aberta?.tamanho(c, r);
     };
+    mudouVisibilidade.current = reajusta;
     const observador = new ResizeObserver(reajusta);
     observador.observe(caixa.current!);
     document.addEventListener("visibilitychange", reajusta);
@@ -321,11 +327,12 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     el.addEventListener("touchmove", move, { capture: true, passive: false });
     el.addEventListener("touchend", termina, { capture: true });
     el.addEventListener("touchcancel", termina, { capture: true });
-    term.focus();
+    if (mostrando.current) term.focus();
 
     return () => {
       fechada = true;
       acoes.current = null;
+      mudouVisibilidade.current = null;
       esqueceSobreposta();
       observador.disconnect();
       claro.removeEventListener("change", mudouOTema);
@@ -335,6 +342,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       if (protegida) void protege(false).catch(() => {});
     };
   }, [computador, workspace, aba]);
+  useEffect(() => mudouVisibilidade.current?.(), [visivel]);
 
   // The text to copy opens at its end, where the screen was.
   useEffect(() => {

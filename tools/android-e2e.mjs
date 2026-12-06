@@ -19,7 +19,11 @@ const passo = (texto) => console.log(`    ${texto}`);
 function protegida() {
   const janelas = adb("shell", "dumpsys", "window", "windows");
   const blocos = janelas.split(/\n(?=  Window #)/).filter((b) => b.includes(`${PACOTE}/`));
-  return blocos.some((b) => /fl=[^\n]*\bSECURE\b/.test(b));
+  return blocos.some((b) => {
+    // Samsung's window dump uses a hexadecimal mask instead of names.
+    const hex = b.match(/\bfl=(?:0x)?([0-9a-f]+)\b/i)?.[1];
+    return /fl=[^\n]*\bSECURE\b/.test(b) || (parseInt(hex ?? "0", 16) & 0x2000) !== 0;
+  });
 }
 async function esperaProtecao(descricao, quer, segundos = 10) {
   const fim = Date.now() + segundos * 1000;
@@ -234,8 +238,10 @@ async function abreEFechaOLeitor(toca) {
   adb("shell", "pm", "grant", PACOTE, "android.permission.CAMERA");
   await toca("Escanear o QR");
   await esperaFrente("o leitor de QR", "CaptureActivity");
-  await dorme(1000);
-  adb("shell", "input", "keyevent", "4");
+  for (let i = 0; i < 3 && daFrente().includes("CaptureActivity"); i++) {
+    await dorme(1000);
+    if (daFrente().includes("CaptureActivity")) adb("shell", "input", "keyevent", "4");
+  }
   await esperaFrente("a volta do leitor", "MainActivity");
   passo("o leitor de QR abre por cima do app e, fechado, devolve a tela do código");
 }
@@ -414,6 +420,48 @@ async function pelaPagina() {
       await tocaNoElemento(`[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())?.querySelector("button.linha")`, "a aba do workspace");
       await espera("o terminal", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`, 60);
     };
+    await abreAAba();
+    const terminal = `document.querySelector(".xterm-rows")`;
+    const listaVisivel = `document.querySelector('[aria-label="Workspaces"]').getBoundingClientRect().width > 0`;
+    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())`;
+    const dobra = `${workspace}?.querySelector("h2 button")`;
+    await avalia(`window.terminalAntesDaGaveta = ${terminal}; true`);
+    await espera("terminal em largura inteira, sem barra lateral", `!(${listaVisivel})`);
+    await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "mostrar o painel de abas");
+    await espera("a gaveta com o mesmo terminal atrás", `${listaVisivel} && ${terminal} === window.terminalAntesDaGaveta`);
+    await tocaNoElemento(dobra, "recolher o workspace");
+    await espera("as abas recolhidas com a sessão mantida", `${dobra}?.getAttribute("aria-expanded") === "false" &&
+      !${workspace}?.querySelector(".lista").getBoundingClientRect().height && ${terminal} === window.terminalAntesDaGaveta`);
+    await tocaNoElemento(`document.querySelector('button[aria-label="Fechar o painel de abas"]')`, "fechar o painel de abas");
+    await espera("o mesmo terminal em tela cheia de novo", `!(${listaVisivel}) && ${terminal} === window.terminalAntesDaGaveta`);
+    passo("a gaveta abre e fecha sem desconectar nem recriar o terminal");
+
+    await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "abrir a gaveta antes de alargar");
+    await espera("a gaveta aberta antes de alargar", listaVisivel);
+    await espera("o workspace ainda recolhido", `${dobra}?.getAttribute("aria-expanded") === "false"`);
+    await tocaNoElemento(dobra, "expandir o workspace outra vez");
+    await espera("as abas visíveis outra vez", `${workspace}?.querySelector(".lista").getBoundingClientRect().height > 0`);
+    passo("o workspace recolhe sem fechar a aba, fica recolhido ao reabrir a gaveta e volta a listar as abas");
+    const tamanhoDaTela = await manda("Emulation.setDeviceMetricsOverride", { width: 900, height: 720, deviceScaleFactor: 1, mobile: true });
+    if (tamanhoDaTela.error) throw new Error(tamanhoDaTela.error.message);
+    try {
+      await espera("a barra lateral ao lado do mesmo terminal em largura de computador",
+        `${listaVisivel} && ${terminal} === window.terminalAntesDaGaveta &&
+          document.querySelector('[aria-label="Workspaces"]').getBoundingClientRect().right <=
+            document.querySelector("main.terminal-area").getBoundingClientRect().left`);
+    } finally {
+      await manda("Emulation.clearDeviceMetricsOverride");
+    }
+    await espera("o layout de celular de volta", `!(${listaVisivel})`);
+    passo("ao alargar a tela, a barra lateral se firma ao lado do mesmo terminal");
+
+    await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "mostrar as outras abas");
+    const outra = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())?.querySelectorAll("button.linha")[1]`;
+    await tocaNoElemento(outra, "a segunda aba do workspace");
+    await espera("a segunda aba aberta", `${terminal} && ${terminal} !== window.terminalAntesDaGaveta && !document.querySelector(".aviso")`);
+    await voltar();
+    await espera("a lista sem voltar à primeira aba", `!(${terminal}) && ${listaVisivel}`);
+    passo("trocar de aba na gaveta e voltar leva direto à lista");
     await abreAAba();
     await avalia(anotaAvisos);
     await digita("echo marca-$((40+2))");
@@ -626,7 +674,7 @@ async function pelaPagina() {
     await ligaOsAvisos(() => toca("Avisos das abas"));
     await espera("a chave ligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "true"`);
     await oAvisoAbreAAba(async () => {
-      await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
+      await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".main .barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
     });
     await tiradoDosRecentes();
     inspecao.fecha();
@@ -713,7 +761,8 @@ async function esperaTela(descricao, teste, segundos = 20) {
     } catch {}
     await dorme(500);
   }
-  throw new Error(`${segundos} s sem ${descricao}; a tela: ${JSON.stringify(vistos.map((n) => n.texto).filter(Boolean)).slice(0, 800)}`);
+  const textos = vistos.map((n) => n.classe === "android.widget.EditText" ? "[campo de texto]" : n.texto).filter(Boolean);
+  throw new Error(`${segundos} s sem ${descricao}; a tela: ${JSON.stringify(textos).slice(0, 800)}`);
 }
 const tocaEm = (n) => adb("shell", "input", "tap", String(n.x), String(n.y));
 const botaoNa = (texto) => (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes(texto));
@@ -730,6 +779,32 @@ async function tocaParado(descricao, teste, segundos = 20) {
 }
 async function tocaNo(texto) {
   await tocaParado(`o botão “${texto}”`, botaoNa(texto));
+}
+
+async function digitaCodigo() {
+  const campo = (ns) => ns.find((n) => n.classe === "android.widget.EditText");
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    await tocaParado("o campo do código", campo);
+    if (tentativa) {
+      adb("shell", "input", "keycombination", "113", "29"); // Ctrl+A
+      adb("shell", "input", "keyevent", "67"); // Delete
+    }
+    // A WebView under load may drop keys from consecutive long `input text` calls.
+    try {
+      for (const parte of CODIGO.match(/.{1,24}/g)) {
+        adb("shell", "input", "text", `'${parte}'`);
+        await dorme(160);
+      }
+    } catch {
+      throw new Error("Android não recebeu as teclas do código de teste");
+    }
+    try {
+      await esperaTela("o código inteiro no campo", (ns) => campo(ns)?.texto === CODIGO, 12);
+      return;
+    } catch (erro) {
+      if (tentativa) throw erro;
+    }
+  }
 }
 const ehOWorkspace = (n) => n.texto.toLowerCase() === WORKSPACE.toLowerCase();
 
@@ -779,12 +854,7 @@ async function pelaAcessibilidade() {
   passo("a tela do código não sai em captura");
   await abreEFechaOLeitor(tocaNo);
   await aFonteMuda(() => esperaTela("a tela de pareamento depois da fonte", botaoNa("Escanear o QR")));
-  tocaEm(await esperaTela("o campo do código", (ns) => ns.find((n) => n.classe === "android.widget.EditText")));
-  // The code has only letters, digits, `-._~/:@?&=,` and `%` with two hex digits: no `%s`, which `input text`
-  // types as a space. Typed in pieces, and Continuar only once the field holds all of it: a slow emulator's WebView
-  // took the keys of one long `input text` later than it gave them, and the code was read cut.
-  for (const pedaco of CODIGO.match(/.{1,40}/g)) adb("shell", "input", "text", `'${pedaco}'`);
-  await esperaTela("o código inteiro no campo", (ns) => ns.some((n) => n.classe === "android.widget.EditText" && n.texto === CODIGO), 60);
+  await digitaCodigo();
   await tocaNo("Continuar");
   await esperaTela("a impressão digital do computador", (ns) =>
     ns.map((n) => n.texto).join("").replace(/\s+/g, "").includes(IMPRESSAO),
@@ -850,6 +920,22 @@ async function pelaAcessibilidade() {
   await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
   await esperaTela("as opções fora, com a pergunta respondida", (ns) => !no(ns));
   passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
+
+  console.log("==> a gaveta");
+  await tocaNo("Mostrar o painel de abas");
+  await esperaTela("a gaveta com o workspace", (ns) => ns.some(ehOWorkspace) && botaoNa("Fechar o painel de abas")(ns));
+  const dobravel = (ns) => ns.find((n) => ehOWorkspace(n) && n.classe.endsWith("Button") && n.ativo);
+  const abaVisivel = (ns) => ns.some((n) => n.classe.endsWith("Button") && n.texto === aba.texto);
+  await tocaParado("recolher o workspace", dobravel);
+  await esperaTela("a gaveta sem a aba recolhida", (ns) => dobravel(ns) && !abaVisivel(ns));
+  await tocaNo("Fechar o painel de abas");
+  await tocaNo("Mostrar o painel de abas");
+  await esperaTela("o workspace ainda recolhido", (ns) => dobravel(ns) && !abaVisivel(ns));
+  await tocaParado("expandir o workspace", dobravel);
+  await esperaTela("a aba reaparecer no workspace", abaVisivel);
+  await tocaNo("Fechar o painel de abas");
+  await esperaTela("a aba em tela cheia outra vez", botaoNa("Mostrar o painel de abas"));
+  passo("no APK assinado, a gaveta manteve o workspace recolhido entre aberturas e a aba voltou à tela cheia");
 
   console.log("==> voltar e backup");
   await voltar();

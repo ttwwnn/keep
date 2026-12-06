@@ -6,6 +6,7 @@
 // still says how many of its tabs wait on you.
 
 import { effect, signal } from "@preact/signals";
+import { SidebarFrame } from "@keep/ui/app";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SPLIT_DOWN, SPLIT_RIGHT } from "../api";
 import { endedADrag } from "../drag";
@@ -584,35 +585,37 @@ export function Sidebar() {
   }, []);
   return (
     // The margin around the card drags the window, as the row at the top does.
-    <aside class="sidebar" style={{ width: `${width}px` }} data-tauri-drag-region>
-      <div class="sidebar-card" ref={card}>
-        <div class={`sidebar-head ${isMac.value ? "inset" : ""}`} data-tauri-drag-region>
-          <div class="sidebar-head-items" ref={items}>
-            <Battery />
-            <PasswordKey />
-            <EmailKey />
-            <PairingKey />
-            <ZoomControl />
-            <button class="round-button" title="Esconder a barra lateral" aria-label="Esconder a barra lateral" onClick={toggleSidebar}>
-              <icon.Sidebar />
-            </button>
-          </div>
+    <SidebarFrame
+      desktop width={width} card={card} inset={isMac.value} moving={Boolean(sidebarMove.value)}
+      header={
+        <div class="sidebar-head-items" ref={items}>
+          <Battery />
+          <PasswordKey />
+          <EmailKey />
+          <PairingKey />
+          <ZoomControl />
+          <button class="round-button" title="Esconder a barra lateral" aria-label="Esconder a barra lateral" onClick={toggleSidebar}>
+            <icon.Sidebar />
+          </button>
         </div>
-        <div class={`sidebar-list ${sidebarMove.value ? "moving" : ""}`}>
-          {shownWorkspaces.value.map((w) => (
-            <WorkspaceGroup key={w.name} name={w.name} />
-          ))}
-          <NewWorkspaceField />
-        </div>
-        <MemoryMeter />
-        <UsageFooter />
-        {notice.value && (
-          <div class="sidebar-foot">
-            <div class="notice">{notice.value}</div>
-          </div>
-        )}
-      </div>
-      <Resizer />
-    </aside>
+      }
+      footer={
+        <>
+          <MemoryMeter />
+          <UsageFooter />
+          {notice.value && (
+            <div class="sidebar-foot">
+              <div class="notice">{notice.value}</div>
+            </div>
+          )}
+        </>
+      }
+      resize={<Resizer />}
+    >
+      {shownWorkspaces.value.map((w) => (
+        <WorkspaceGroup key={w.name} name={w.name} />
+      ))}
+      <NewWorkspaceField />
+    </SidebarFrame>
   );
 }

@@ -7,6 +7,7 @@ import preact from "@preact/preset-vite";
 export default defineConfig({
   plugins: [preact()],
   clearScreen: false,
+  resolve: { preserveSymlinks: true },
   server: {
     port: 1420,
     strictPort: true,
