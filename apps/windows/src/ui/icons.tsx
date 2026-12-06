@@ -54,12 +54,7 @@ export const Chevron = ({ open }: { open: boolean }) => (
   </svg>
 );
 
-export const Sidebar = () => (
-  <svg width="15" height="15" viewBox="0 0 14 14" aria-hidden="true" class="icon-glyph">
-    <rect x="1.5" y="2.5" width="11" height="9" rx="2" {...stroke} />
-    <path d="M5.5 2.5v9" {...stroke} />
-  </svg>
-);
+export { SidebarIcon as Sidebar } from "@keep/ui/app";
 
 export const Hand = () => (
   <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">

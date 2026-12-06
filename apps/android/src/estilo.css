@@ -58,10 +58,6 @@ body,
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-.tela.cheia {
-  overflow: hidden;
-}
-
 main {
   flex: 1;
   overflow-y: auto;
@@ -100,6 +96,69 @@ main {
 .titulos {
   min-width: 0;
   padding-left: 8px;
+}
+
+.app.android {
+  --ground: var(--fundo);
+  --panel-rim: var(--vidro);
+  --recessed: var(--fundo);
+  --titlebar: 70px;
+  position: relative;
+  overflow: hidden;
+}
+
+.app.android .sidebar {
+  width: min(38%, 360px);
+}
+
+.app.android .sidebar-head {
+  justify-content: stretch;
+}
+
+.app.android .barra {
+  width: 100%;
+}
+
+.app.android .terminal-area {
+  padding: 0;
+}
+
+.app.android .linha[aria-current] {
+  background: var(--vidro);
+}
+
+.app.android[data-sidebar="navigation"] .sidebar {
+  width: 100%;
+}
+
+.app.android[data-sidebar="navigation"] .main,
+.app.android[data-sidebar="closed"] .sidebar,
+.app.android:has(.compor, .copia) .abre-gaveta {
+  display: none;
+}
+
+.app.android[data-sidebar="drawer"] .sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(360px, calc(100% - 44px));
+  z-index: 31;
+  background: var(--fundo);
+}
+
+.sombra-gaveta {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgb(0 0 0 / 0.32);
+}
+
+.painel-abas {
+  min-width: 44px;
+  min-height: 44px;
+  margin-inline-start: auto;
+  padding: 0;
+  display: grid;
+  place-items: center;
 }
 
 .voltar {

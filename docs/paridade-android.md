@@ -5,6 +5,10 @@ Base em `0.3.167`. **Já** significa implementado na base indicada, com os teste
 [plano](android.md#plano-para-o-keep-inteiro-no-celular). **Nativo** indica mecanismo que não roda no Android e
 como preservar a função. Lacunas de Windows e Mac seguem em [Paridade Windows](paridade-windows.md).
 
+A base responsiva (0.3.172) extrai a moldura, a estrutura da barra lateral e o espaço do terminal. A lista muda
+de posição sem reiniciar a aba. A faixa de abas completa, a árvore de painéis e os controles do Windows entram
+nas fatias de cada superfície.
+
 ## Inventário do front-end Windows
 
 Caminhos relativos a `apps/windows/src`. A coluna de entrega separa o que já existe do que falta ligar à interface
@@ -13,7 +17,7 @@ compartilhada.
 | Superfície | Arquivos | Android |
 | --- | --- | --- |
 | Inicialização e ponte | `main.tsx`, `api.ts`, `ui/App.tsx`, `store.ts`, `state.ts`, `serialize.ts` | **Já** inicialização, lista e anexo remotos. **A** moldura, estado de seleção e ponte. **B–E** mutações e integrações por capacidade. |
-| Barra lateral, título e terminal | `ui/Sidebar.tsx`, `ui/TitleBar.tsx`, `ui/TerminalArea.tsx`, `ui/Glyph.tsx`, `ui/icons.tsx`, `ui/common.tsx`, `ui/tabLook.ts`, `styles.css`, `styles-tabs.css`, `styles-terminal.css`, `tooltips.ts` | **Já** lista viva, ponto e texto de estado, terminal com reconexão. **A** gaveta, faixa de abas, terminal em tela cheia e barra persistente com espaço. **B** ações de aba e painel. |
+| Barra lateral, título e terminal | `ui/Sidebar.tsx`, `ui/TitleBar.tsx`, `ui/TerminalArea.tsx`, `ui/Glyph.tsx`, `ui/icons.tsx`, `ui/common.tsx`, `ui/tabLook.ts`, `styles.css`, `styles-tabs.css`, `styles-terminal.css`, `tooltips.ts` | **Já** lista viva, ponto e texto de estado, terminal com reconexão. **A** gaveta, terminal em tela cheia e barra persistente com espaço. **B** faixa de abas completa e ações de aba e painel. |
 | Sessão, nomes e arranjos | `layout.ts`, `names.ts`, `naming.ts`, `tabOrder.ts`, `drag.ts`, `reorder.ts`, `putAway.ts`, `focusHistory.ts`, `splits.ts`, `paneActions.ts`, `paneMoves.ts`, `ui/PaneCarry.tsx`, `ui/divider.ts`, `ui/tabDrag.ts`, `ui/paneIcons.tsx` | **Já** rótulos do host e abertura individual de painéis. **B** ordem, recolhimento, renomear, mover, criar, fechar/reabrir, divisões, flutuantes e cápsulas, histórico de foco. |
 | Terminal e entrada | `terminals.ts`, `input.ts`, `keys.ts`, `kitty.ts`, `kittyKeys.ts`, `graphemes.ts`, `osc52.ts`, `paste.ts`, `clipboardFiles.ts`, `drop.ts`, `cut.ts`, `trust.ts`, `text.ts` | **Já** teclas, joystick, clipboard sensível, composição com rascunho e respostas assistidas. **A** tamanho visível, foco e anexo seguros. **B** seleção, teclado de programas, Unicode, opção de confiança, OSC 52 e confirmação de colagem. **C** caminho de arquivo, foto, anexo e compartilhamento pelos seletores Android. |
 | Seletor, comandos e busca | `commands.ts`, `pickers.ts`, `recent.ts`, `palette/actions.ts`, `palette/bindings.ts`, `palette/caps.ts`, `palette/glyphs.ts`, `palette/hits.ts`, `palette/items.ts`, `palette/letters.ts`, `palette/overlay.ts`, `palette/preview.ts`, `palette/reveal.ts`, `palette/run.ts`, `palette/source.ts`, `ui/Picker.tsx`, `ui/PickerActions.tsx`, `ui/PickerPreview.tsx`, `ui/KeyCaps.tsx`, `styles-palette.css` | **B** recentes e pastas do host, paleta com ações, busca no painel e em todos os workspaces, prévia VT e ida à linha. **E** editar atalhos físicos na paleta. |
