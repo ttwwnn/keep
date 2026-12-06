@@ -760,6 +760,10 @@ while ! grep -aqE "usage +uso devidas: " "$NARROW_LOG" && [ "$waited" -lt 120 ];
 done
 place_on_screen
 sleep 3
+# The restored narrow window can start with the sidebar hidden.
+if [ "$(shown "Consumo de IA")" = no ]; then
+    "$AXPRESS" "$APP_NAME" press "Toggle Sidebar" >/dev/null 2>&1
+fi
 # The app's word on its sidebar: "mínimo N (topo T, linhas L), largura W, falta F" — F the most any row is
 # still short of being whole.
 said() { grep -a "sidebar  *mínimo" "$NARROW_LOG" | tail -1; }
@@ -810,13 +814,9 @@ say "the Jev's key taken away"
 rm -f "$FAKE/chaveiro/openrouter-api-key"
 sleep 15
 "$AXPRESS" "$APP_NAME" press "Medir agora"
-gone=no
-for _ in $(seq 1 150); do
-    ax
-    [ "$(has "Jev · OpenRouter")" = no ] && { gone=yes; break; }
-    sleep 0.1
-done
-check "without a key there is no Jev, and the line goes" yes "$gone"
+check "without a key, the installed Jev stays and says it has no key" yes "$(until_text "sem chave" 150)"
+check "the Jev's switch stays but its counters go" "yes no no" \
+    "$(shown usage-switch-jev) $(has "Jev gasto:") $(has "Jev saldo:")"
 check "the accounts stay" yes "$(shown usage-switch-claude:principal)"
 
 say ""
