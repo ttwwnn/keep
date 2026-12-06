@@ -554,7 +554,8 @@ mesmas nos dois sistemas (`crates/keep-ia/src/ajustar_claude.rs` no Mac):
 
 O Jev (o modelo que decide no lugar da IA, pela skill `jev`: modelo e esforço de cada conversa e as
 perguntas de decisão, no Claude Code e no Codex) gasta crédito do OpenRouter a cada decisão. O rodapé
-"Consumo de IA" mostra quanto resta, ao lado das contas: `keep ia jev [--agora] [--cache]`.
+"Consumo de IA" mostra, ao lado das contas, quanto o Keep gastou e quanto resta na conta: `keep ia jev [--agora]
+[--cache]`.
 
 - Chave: no macOS, o item `openrouter-api-key` do Chaveiro (`security find-generic-password -w`, o mesmo
   que a skill usa); no Windows, a credencial genérica `openrouter-api-key` do Gerenciador de Credenciais;
@@ -565,10 +566,24 @@ perguntas de decisão, no Claude Code e no Codex) gasta crédito do OpenRouter a
   sozinha quando ele destrancar.
 - Mede: `GET https://openrouter.ai/api/v1/credits` (o que a conta comprou e gastou) e `/api/v1/key` (teto e
   gasto da chave do Jev). O que o Jev ainda pode gastar é o menor dos dois saldos.
-- Dois contadores no rodapé: "conta" (o que resta do crédito; a barra é o gasto) e, para a chave, "chave"
-  (o que resta do teto dela) ou, sem teto, "gasto" (o que a conta toda já gastou, de todas as chaves, e
-  não só a do Jev; a dica diz quanto foi da chave do Jev). Dobrado, uma linha com o que o Jev ainda pode
-  gastar.
+- Gasto só do Keep (pedido de 05/12/2026: "a barra de gasto do openrouter deve ser somente o gasto com o keep"). A
+  conta do OpenRouter paga mais que o Keep (outras chaves, outros programas, outras máquinas), então nenhuma barra e
+  nenhum número de gasto do rodapé, da dica ou do rótulo de acessibilidade usa o gasto da conta (`used`):
+  - "gasto": o que a chave do Keep gastou (`keyUsed`, o `usage` de `/api/v1/key`, com o `pending` do livro já
+    somado pelo núcleo, sem contar duas vezes). A barra é esse gasto sobre o teto da chave; sem teto, sobre o crédito
+    que a conta comprou (`total`): a fração do crédito comprado que o Keep consumiu, e a dica diz a porcentagem. O
+    número ao lado é o gasto, em reais. Sem a leitura da chave (o `/api/v1/key` falhou), não há "gasto".
+  - "saldo": o que resta da conta (`total - used`), sem barra, porque a pessoa precisa saber se o Jev vai parar. A
+    cor do número segue o quanto a conta já gastou, como o aviso de que o crédito acaba.
+  - A fonte é a chave, não o livro: o contador do OpenRouter pega também a decisão que a skill não anotou, e o livro
+    só é lido no último 1 MiB. A chave é do Keep desta máquina: em 05/12/2026 o `usage` dela (US$ 0,2598) batia com a
+    soma do livro desta máquina para ela (US$ 0,2593), e nenhuma das chaves dos outros programas é ela. Uma chave por
+    máquina: o "+" do rodapé cria a "Jev (Keep)" de cada uma; a mesma chave em dois computadores somaria os dois.
+  - Dica: o gasto do Keep (desde que a chave foi criada, ou sobre o teto), hoje e no mês (`usage_daily` e
+    `usage_monthly` da chave), em 30 dias (`spent30d`, do livro), o saldo da conta e, com teto, o que o Jev ainda
+    pode gastar.
+  - Dobrado, uma linha com o que o Jev ainda pode gastar (o saldo da conta, ou o resto do teto da chave se for
+    menor), na cor de quão perto ele está de parar.
 - Conectar: o "+" do rodapé oferece "Conectar o Jev ao OpenRouter…" ("Reconectar…" quando já há chave):
   `keep ia entrar openrouter --ws=<W>` abre uma aba com `keep ia login openrouter`, o login do OpenRouter
   no navegador (OAuth PKCE: `https://openrouter.ai/auth` com volta em `http://localhost:<porta>/callback`,

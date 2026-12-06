@@ -28,6 +28,9 @@
 #   - each account wears its service's mark (Claude's ✳, Codex's ◆), said
 #     aloud as "Claude" or "GPT"; and the Jev's switch is beside its figure, in
 #     the accounts' switches' column, the same size, open and folded;
+#   - the Jev's spending is the Keep's key's alone, never the account's, with or
+#     without a ceiling on the key, and the account's credit only a balance,
+#     "saldo", under it (pedido de 05/12/2026);
 #   - asked to be 200 points wide, the sidebar keeps the width its rows need
 #     whole — a long workspace name, every account's line — open, folded and
 #     zoomed in (pedido de 27/11/2026); CAPTURA=<file.png> saves the window
@@ -272,8 +275,11 @@ class H(BaseHTTPRequestHandler):
             status, body = 200, {"data": {"total_credits": 10, "total_usage": 0.0246}}
         elif self.path == "/or/key" and token == "sk-or-do-teste":
             # Without a ceiling once this file is there: the key spends from the whole credit.
-            limit = None if os.path.exists(os.path.join(os.path.dirname(sys.argv[2]), "jev-sem-teto")) else 5
-            status, body = 200, {"data": {"limit": limit, "usage": 0.52, "usage_daily": 0.0018, "usage_monthly": 0.52}}
+            # The key spends more than the account here on purpose: the footer must show the key's, never the account's.
+            no_ceiling = os.path.exists(os.path.join(os.path.dirname(sys.argv[2]), "jev-sem-teto"))
+            used = 0.61 if no_ceiling else 0.52
+            status, body = 200, {"data": {"limit": None if no_ceiling else 5, "usage": used, "usage_daily": 0.0018,
+                                          "usage_monthly": used}}
         else:
             status, body = 401, {"error": "unknown token"}
         data = json.dumps(body).encode()
@@ -401,8 +407,12 @@ for _ in $(seq 1 50); do
 done
 check "the Jev has a block of its own" yes "$(has "Jev · OpenRouter")"
 # In reais (pedido de 27/11/2026): the dollars × the PTAX of 5 × 1,02 (spread) × 1,035 (IOF) = × 5,2785.
-check "the account's credit left: ten bought, a little spent, in reais" yes "$(has "Jev conta: restam R\$ 52,66")"
-check "the key's ceiling left: five, half a dollar spent, in reais" yes "$(has "Jev chave: restam R\$ 23,65")"
+check "the Keep's spending: what its key spent, half a dollar, in reais" yes "$(has "Jev gasto: gastou R\$ 2,74")"
+check "the account's balance: ten bought, a little spent, in reais" yes "$(has "Jev saldo: restam R\$ 52,66")"
+check "the account's spending nowhere: not 0,13" no "$(grep -F "Jev" "$WORK/ax.txt" | grep -qF "R\$ 0,13" && echo yes || echo no)"
+check "no counter of the account's or the key's of before" "no no" "$(has "Jev conta:") $(has "Jev chave:")"
+check "the spending above the balance" yes \
+    "$(g=$(mid_y "Jev gasto: gastou R\$ 2,74"); b=$(mid_y "Jev saldo: restam R\$ 52,66"); [ -n "$g" ] && [ -n "$b" ] && [ "$g" -lt "$b" ] && echo yes || echo no)"
 check "the PTAX asked of the stand-in, not of the Banco Central" yes \
     "$(grep -qF '"path": "/ptax/CotacaoDolarPeriodo(' "$WORK/requests.jsonl" && echo yes || echo no)"
 check "the credit was asked with the key from the Keychain, on both routes" "/or/credits /or/key" \
@@ -421,7 +431,7 @@ check "the Jev's switch, on" yes "$(case "$("$AXPRESS" "$APP_NAME" value automat
 check "in the accounts' switches' column" yes "$(near "$(mid_x automation-jev)" "$(mid_x usage-switch-claude:principal)")"
 check "the same size as theirs" yes "$(near "$(width automation-jev)" "$(width usage-switch-claude:principal)")"
 check "on the Jev's line, above its counters" yes \
-    "$(j=$(mid_y automation-jev); c=$(mid_y "Jev conta: restam R\$ 52,66"); [ -n "$j" ] && [ -n "$c" ] && [ "$j" -lt "$c" ] && echo yes || echo no)"
+    "$(j=$(mid_y automation-jev); c=$(mid_y "Jev gasto: gastou R\$ 2,74"); [ -n "$j" ] && [ -n "$c" ] && [ "$j" -lt "$c" ] && echo yes || echo no)"
 check "and not in a row of its own under the Jev" no "$(has "Ponytail")"
 
 say ""
@@ -609,7 +619,7 @@ check "folded for real: no bars" "no no" "$(has "· Claude 5h") $(has "· Claude
 check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
 check "the Jev on one line, with what it can still spend: the key's, the smaller" yes "$(has "Jev OpenRouter restam R\$ 23,65")"
-check "folded for real: no bar of the Jev's" no "$(has "Jev conta: restam")"
+check "folded for real: no bar of the Jev's" "no no" "$(has "Jev gasto:") $(has "Jev saldo:")"
 check "folded, the Jev's switch still in the accounts' column" yes "$(near "$(mid_x automation-jev)" "$(mid_x usage-switch-claude:principal)")"
 check "on the Jev's line, beside its figure" yes "$(near "$(mid_y automation-jev)" "$(mid_y "Jev OpenRouter restam R\$ 23,65")")"
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
@@ -703,10 +713,10 @@ say "the Jev's key without a ceiling"
 touch "$WORK/jev-sem-teto"
 sleep 15
 "$AXPRESS" "$APP_NAME" press "Medir agora"
-until_text "Jev gasto: gastou R\$ 0,13" 150 >/dev/null
-check "the second counter is what the whole account spent, not the key's 0,52" yes "$(has "Jev gasto: gastou R\$ 0,13")"
-check "and the account's credit is still the first" yes "$(has "Jev conta: restam R\$ 52,66")"
-check "no ceiling counter any more" no "$(has "Jev chave:")"
+until_text "Jev gasto: gastou R\$ 3,22" 150 >/dev/null
+check "the spending is still the Keep's key's alone, 0,61 now, not the account's" yes "$(has "Jev gasto: gastou R\$ 3,22")"
+check "and the account's balance still under it" yes "$(has "Jev saldo: restam R\$ 52,66")"
+check "the account's spending nowhere" no "$(grep -F "Jev" "$WORK/ax.txt" | grep -qF "R\$ 0,13" && echo yes || echo no)"
 rm -f "$WORK/jev-sem-teto"
 
 say ""

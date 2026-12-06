@@ -16,7 +16,9 @@
 //!
 //! Duas perguntas ao OpenRouter: `/api/v1/credits` (o que a conta comprou e
 //! gastou) e `/api/v1/key` (o teto e o gasto da chave do Jev). O que vale é o
-//! menor dos dois saldos. Uma leitura por minuto (são duas consultas de
+//! menor dos dois saldos. O gasto que o rodapé mostra é só o da chave, que é
+//! do Keep desta máquina; o da conta, que paga também outros programas, só
+//! entra no saldo (pedido de 05/12/2026). Uma leitura por minuto (são duas consultas de
 //! metadados, que o OpenRouter não cobra), "Medir agora" no máximo a cada
 //! 15 s, 429 espera o `Retry-After`, sem rede tenta de novo em um minuto.
 //!
@@ -64,7 +66,7 @@ pub struct Credito {
     /// O que a conta comprou e o que já gastou.
     pub total: f64,
     pub used: f64,
-    /// O teto da chave do Jev e o que ela já gastou, quando a chave tem teto.
+    /// O teto da chave do Jev, quando ela tem, e o que ela já gastou: o gasto do Keep desta máquina.
     pub key_limit: Option<f64>,
     pub key_used: Option<f64>,
     /// O que a chave gastou hoje e no mês.
@@ -503,7 +505,7 @@ pub struct Saldo {
     pub problem: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending: Option<f64>,
-    /// O que a conta do OpenRouter gastou nos últimos 30 dias (`gasto_30_dias`).
+    /// O que o Jev gastou pelo Keep desta máquina nos últimos 30 dias (`gasto_30_dias`, do livro).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spent_30d: Option<f64>,
     /// O câmbio para mostrar em reais os valores acima, que são em dólares (`ptax`); sem ele, ficam em dólares.

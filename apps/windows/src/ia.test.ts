@@ -44,6 +44,9 @@ import {
   untilText,
   available,
   creditRows,
+  keepPercent,
+  nearStop,
+  shareText,
   dollars,
   money,
   cambioHelp,
@@ -490,7 +493,7 @@ describe("the Jev's credit", () => {
     expect(money(16.61, null)).toBe("US$ 16,61");
     expect(cambioHelp(cambio)).toBe("PTAX de venda de 26/11/2026: R$ 5,0000 · spread 2% · IOF 3,5% · R$ 5,2785 por dólar");
     expect(creditRows({ total: 20, used: 3.39, keyLimit: null, keyUsed: null, usedToday: null, usedThisMonth: null }, cambio)[0].help).toBe(
-      "Crédito da conta no OpenRouter: R$ 17,89 gastos de R$ 105,57",
+      "Saldo da conta no OpenRouter, de onde gastam o Keep e as outras chaves da conta: restam R$ 87,68 de R$ 105,57 comprados",
     );
     const lida = readJev({ credit: { total: 20, used: 3.39 }, measuredAt: 1, problem: null, cambio });
     expect(lida?.cambio).toEqual(cambio);
@@ -501,22 +504,37 @@ describe("the Jev's credit", () => {
     expect(available(credit({ keyLimit: null }))).toBeCloseTo(9.9754, 9);
     expect(available(credit({ used: 12, keyLimit: null }))).toBe(0);
   });
-  it("two counters: the account, and the key's ceiling — or, without one, what the whole account spent", () => {
-    const comTeto = creditRows(credit());
-    expect(comTeto.map((r) => [r.label, r.says])).toEqual([["conta", "restam"], ["chave", "restam"]]);
-    expect(comTeto[1].figure).toBeCloseTo(4.9958, 9);
-    // US$ 10 bought, 3 cents spent by every key, 1 cent of it by the Jev's
-    const semTeto = creditRows(credit({ used: 0.0317, keyLimit: null, keyUsed: 0.0109 }));
-    expect(semTeto.map((r) => [r.label, r.says])).toEqual([["conta", "restam"], ["gasto", "gastou"]]);
-    expect(semTeto[1].figure).toBeCloseTo(0.0317, 9);
-    expect(dollars(semTeto[1].figure)).toBe("US$ 0,03");
-    expect(semTeto[1].spent).toBeCloseTo(0.317, 9);
-    expect(semTeto[0].figure + semTeto[1].figure).toBeCloseTo(10, 9);
-    expect(semTeto[1].help).toContain("a chave do Jev gastou US$ 0,01");
-    expect(creditRows(credit({ used: 0.0317, keyLimit: null, keyUsed: null })).map((r) => r.label)).toEqual([
-      "conta",
-      "gasto",
+  it("the spending is the Keep's key's alone, and the account only a balance with no bar (pedido de 05/12/2026)", () => {
+    // US$ 10 bought; the account spent US$ 3 (other keys, other programs), the Keep's key 1 cent.
+    const semTeto = creditRows(credit({ used: 3, keyLimit: null, keyUsed: 0.0109 }));
+    expect(semTeto.map((r) => [r.label, r.says, r.bar])).toEqual([
+      ["gasto", "gastou", true],
+      ["saldo", "restam", false],
     ]);
+    expect(semTeto[0].figure).toBeCloseTo(0.0109, 9);
+    expect(semTeto[0].spent).toBeCloseTo(0.109, 9);
+    expect(semTeto[0].help).toBe(
+      "Gasto do Jev no Keep desta máquina: US$ 0,01, 0,1% dos US$ 10,00 de crédito comprado; a chave do Keep não tem teto",
+    );
+    expect(semTeto[1].figure).toBeCloseTo(7, 9);
+    expect(semTeto[1].spent).toBeCloseTo(30, 9);
+    expect(semTeto.some((r) => r.help.includes("US$ 3,00"))).toBe(false);
+    // With a ceiling, the Keep's spending against it, and what is left of it in the help.
+    const comTeto = creditRows(credit());
+    expect(comTeto.map((r) => r.label)).toEqual(["gasto", "saldo"]);
+    expect(comTeto[0].figure).toBeCloseTo(0.0042, 9);
+    expect(comTeto[0].spent).toBeCloseTo(0.084, 9);
+    expect(comTeto[0].help).toBe(
+      "Gasto do Jev no Keep desta máquina: < US$ 0,01 do teto de US$ 5,00 da chave do Keep; restam US$ 5,00",
+    );
+    // Without the key's reading, no spending made up: the balance only.
+    expect(creditRows(credit({ used: 3, keyLimit: null, keyUsed: null })).map((r) => r.label)).toEqual(["saldo"]);
+    expect(keepPercent(credit({ total: 0, used: 0, keyLimit: null, keyUsed: 0 }))).toBe(0);
+    expect(keepPercent(credit({ total: 10, used: 12, keyLimit: null, keyUsed: 15 }))).toBe(100);
+    expect([shareText(0.4), shareText(0.01), shareText(0)]).toEqual(["0,4%", "menos de 0,1%", "0,0%"]);
+    // Folded, the colour is how near the Jev is to stopping: the account's credit or the key's ceiling.
+    expect(nearStop(credit({ used: 3, keyLimit: null }))).toBeCloseTo(30, 9);
+    expect(nearStop(credit({ used: 1, keyLimit: 1, keyUsed: 0.9 }))).toBeCloseTo(90, 9);
   });
   it("reads the core's answer: no key is no Jev; a reading kept through a problem", () => {
     expect(readJev(null)).toBeNull();
@@ -540,18 +558,21 @@ describe("the Jev's credit", () => {
     const line = { credit: credit({ keyLimit: null }), measuredAt: now / 1000 - 3600, problem: null, pending: null, spent30d: null, cambio: null };
     expect(jevNote(line, now)).toBe("medido há 1h");
     expect(jevNote({ credit: null, measuredAt: null, problem: null, pending: null, spent30d: null, cambio: null }, now)).toBe("medindo…");
-    expect(jevHelp(line, now)).toContain("Chave: sem teto, gastou < US$ 0,01");
+    expect(jevHelp(line, now)).toContain("Gasto do Keep: < US$ 0,01 desde que a chave do Keep foi criada");
+    expect(jevHelp(line, now)).toContain("Saldo da conta: US$ 9,98 de US$ 10,00 comprados");
+    expect(jevHelp(line, now)).not.toContain("Pode gastar ainda");
+    expect(jevHelp({ ...line, credit: credit() }, now)).toContain("Pode gastar ainda: US$ 5,00");
     expect(jevHelp(line, now)).not.toContain("ainda não contou");
     expect(jevHelp({ ...line, pending: 0.0002 }, now)).toContain(
       "Inclui < US$ 0,01 de decisões desta máquina que o OpenRouter ainda não contou",
     );
     // The spend is the Jev's through Keep on this machine in 30 days, and the tooltip says whose.
-    expect(jevHelp({ ...line, spent30d: 7.5 }, now)).toContain("Gasto do Jev no Keep em 30 dias: US$ 7,50");
+    expect(jevHelp({ ...line, spent30d: 7.5 }, now)).toContain("Gasto do Keep em 30 dias: US$ 7,50");
     expect(jevHelp(line, now)).toContain("Sem a PTAX ainda: valores em dólares");
     // In reais, the OpenRouter's dollars beside, and the exchange said.
     const cambio = { data: "2026-11-26", ptax: 5, spread: 0.02, iof: 0.035, fator: 5.2785 };
     const emReais = jevHelp({ ...line, spent30d: 7.5, cambio }, now);
-    expect(emReais).toContain("Gasto do Jev no Keep em 30 dias: R$ 39,59 (US$ 7,50)");
+    expect(emReais).toContain("Gasto do Keep em 30 dias: R$ 39,59 (US$ 7,50)");
     expect(emReais).toContain("PTAX de venda de 26/11/2026: R$ 5,0000 · spread 2% · IOF 3,5% · R$ 5,2785 por dólar");
   });
 });

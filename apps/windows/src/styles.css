@@ -989,6 +989,11 @@ button {
   overflow: hidden;
 }
 
+/* The Jev's balance has no bar: the space stays, so its figure lines up with the spending's (pedido de 05/12/2026). */
+.usage-track-none {
+  flex: 1;
+}
+
 .usage-fill {
   position: absolute;
   inset: 0 auto 0 0;

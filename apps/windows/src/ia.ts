@@ -574,8 +574,9 @@ export function readStoredLines(raw: string | null): UsageLine[] {
 /**
  * What OpenRouter says of the credit the Jev spends, in dollars (`keep ia
  * jev`): what the account bought and spent, and the ceiling and spending of
- * the Jev's own key — no ceiling means it spends from the whole credit. The
- * macOS app's `JevCredit`, with its rules.
+ * the Keep's own key (the Jev's, which only the Keep of this machine uses) —
+ * no ceiling means it spends from the whole credit. The macOS app's
+ * `JevCredit`, with its rules.
  */
 export interface JevCredit {
   total: number;
@@ -652,6 +653,25 @@ export const available = (c: JevCredit) => {
   return key === null ? accountLeft(c) : Math.min(key, accountLeft(c));
 };
 const share = (part: number, whole: number) => (whole > 0 ? Math.min(100, (part / whole) * 100) : 100);
+/** How near the Jev is to stopping, from 0 to 100: the more spent of the account's credit and the key's ceiling. */
+export const nearStop = (c: JevCredit) =>
+  Math.max(share(c.used, c.total), c.keyLimit === null ? 0 : c.keyLimit > 0 ? share(c.keyUsed ?? 0, c.keyLimit) : 100);
+/**
+ * The Keep's spending as a bar, from 0 to 100 (pedido de 05/12/2026: "a barra de gasto do openrouter deve ser somente
+ * o gasto com o keep"): what the Keep's key spent of its ceiling, or, without one, of the credit the account bought.
+ * Null without the key's reading. The macOS app's `JevCredit.keepPercent`.
+ */
+export function keepPercent(c: JevCredit): number | null {
+  if (c.keyUsed === null) return null;
+  const whole = c.keyLimit ?? c.total;
+  if (!(whole > 0)) return c.keyUsed > 0 ? 100 : 0;
+  return Math.min(100, (Math.max(0, c.keyUsed) / whole) * 100);
+}
+/** "0,4%": a share with one place, and "menos de 0,1%" for what rounds to nothing. */
+export function shareText(percent: number): string {
+  if (percent > 0 && percent < 0.05) return "menos de 0,1%";
+  return `${decimal(percent, 1)}%`;
+}
 
 /** "US$ 9,98": two places, a comma, and "< US$ 0,01" for what rounds to nothing. */
 export function dollars(value: number): string {
@@ -661,10 +681,11 @@ export function dollars(value: number): string {
 }
 const usdText = dollars;
 
-/** One of the Jev's two counters: the bar is what is spent, the figure the dollars beside it. */
+/** One of the Jev's counters: `spent` colours the figure and, with `bar`, is the bar; the figure the dollars beside it. */
 export interface CreditRow {
   label: string;
   spent: number;
+  bar: boolean;
   figure: number;
   /** How the figure reads aloud: "restam", "gastou". */
   says: string;
@@ -672,43 +693,41 @@ export interface CreditRow {
 }
 
 /**
- * The account — what is left of what it bought — and a second counter: with a
- * ceiling on the Jev's key, what is left of it ("chave"); without one, what the
- * whole account has spent ("gasto"), every key's decisions and not only the
- * Jev's, which is what one reads against the credit one bought. The macOS
- * app's `JevCredit.counters`.
+ * "gasto", the Keep's: what the Keep's key spent, its bar against the key's
+ * ceiling or, without one, against the credit the account bought; and "saldo",
+ * what is left of the account's credit, every key's, with no bar: one needs it
+ * to know whether the Jev will stop, and the account spends for more than the
+ * Keep. The macOS app's `JevCredit.counters`.
  */
 export function creditRows(c: JevCredit, cambio: Cambio | null = null): CreditRow[] {
   const dollars = (usd: number) => money(usd, cambio);
-  const rows: CreditRow[] = [
-    {
-      label: "conta",
-      spent: share(c.used, c.total),
-      figure: accountLeft(c),
-      says: "restam",
-      help: `Crédito da conta no OpenRouter: ${dollars(c.used)} gastos de ${dollars(c.total)}`,
-    },
-  ];
-  const left = keyLeft(c);
-  if (left !== null && c.keyLimit !== null) {
-    rows.push({
-      label: "chave",
-      spent: c.keyLimit > 0 ? Math.min(100, ((c.keyUsed ?? 0) / c.keyLimit) * 100) : 100,
-      figure: left,
-      says: "restam",
-      help: `Teto da chave do Jev: ${dollars(c.keyUsed ?? 0)} gastos de ${dollars(c.keyLimit)}`,
-    });
-  } else {
+  const rows: CreditRow[] = [];
+  const keep = keepPercent(c);
+  if (c.keyUsed !== null && keep !== null) {
     rows.push({
       label: "gasto",
-      spent: share(c.used, c.total),
-      figure: Math.max(0, c.used),
+      spent: keep,
+      bar: true,
+      figure: Math.max(0, c.keyUsed),
       says: "gastou",
       help:
-        `Gasto da conta no OpenRouter, de todas as chaves: ${dollars(c.used)} de ${dollars(c.total)}` +
-        (c.keyUsed !== null ? `; a chave do Jev gastou ${dollars(c.keyUsed)}` : ""),
+        c.keyLimit !== null
+          ? `Gasto do Jev no Keep desta máquina: ${dollars(c.keyUsed)} do teto de ${dollars(c.keyLimit)} da chave do Keep; ` +
+            `restam ${dollars(keyLeft(c) ?? 0)}`
+          : `Gasto do Jev no Keep desta máquina: ${dollars(c.keyUsed)}, ${shareText(keep)} dos ${dollars(c.total)} de ` +
+            "crédito comprado; a chave do Keep não tem teto",
     });
   }
+  rows.push({
+    label: "saldo",
+    spent: share(c.used, c.total),
+    bar: false,
+    figure: accountLeft(c),
+    says: "restam",
+    help:
+      "Saldo da conta no OpenRouter, de onde gastam o Keep e as outras chaves da conta: " +
+      `restam ${dollars(accountLeft(c))} de ${dollars(c.total)} comprados`,
+  });
   return rows;
 }
 
@@ -723,23 +742,28 @@ export function jevNote(line: JevLine, nowMs: number): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** The Jev's tooltip. */
+/** The Jev's tooltip: every spending in it is the Keep's alone (its key's and its book's); the account is a balance. */
 export function jevHelp(line: JevLine, nowMs: number): string {
-  const lines = ["Crédito que o Jev gasta no OpenRouter"];
+  const lines = ["Jev no OpenRouter: o gasto é só o do Keep desta máquina; o saldo é o da conta"];
   const c = line.credit;
   // In reais, the dollars beside (the OpenRouter's own figure); in dollars only, without a PTAX yet.
   const cambio = line.cambio;
   const dollars = (usd: number) => (cambio ? `${money(usd, cambio)} (${usdText(usd)})` : usdText(usd));
   if (c) {
-    lines.push(`Pode gastar ainda: ${dollars(available(c))}`);
-    lines.push(`Conta: ${dollars(accountLeft(c))} de ${dollars(c.total)}`);
-    const left = keyLeft(c);
-    if (left !== null && c.keyLimit !== null) lines.push(`Chave: ${dollars(left)} de ${dollars(c.keyLimit)}`);
-    else if (c.keyUsed !== null) lines.push(`Chave: sem teto, gastou ${dollars(c.keyUsed)}`);
-    if (c.usedToday !== null) lines.push(`Gasto hoje: ${dollars(c.usedToday)}`);
-    if (c.usedThisMonth !== null) lines.push(`Gasto no mês: ${dollars(c.usedThisMonth)}`);
+    if (c.keyUsed !== null) {
+      lines.push(
+        `Gasto do Keep: ${dollars(c.keyUsed)}` +
+          (c.keyLimit !== null ? ` de ${dollars(c.keyLimit)} do teto da chave` : " desde que a chave do Keep foi criada"),
+      );
+    }
+    if (c.usedToday !== null) lines.push(`Gasto do Keep hoje: ${dollars(c.usedToday)}`);
+    if (c.usedThisMonth !== null) lines.push(`Gasto do Keep no mês: ${dollars(c.usedThisMonth)}`);
   }
-  if (line.spent30d !== null) lines.push(`Gasto do Jev no Keep em 30 dias: ${dollars(line.spent30d)}`);
+  if (line.spent30d !== null) lines.push(`Gasto do Keep em 30 dias: ${dollars(line.spent30d)}`);
+  if (c) {
+    lines.push(`Saldo da conta: ${dollars(accountLeft(c))} de ${dollars(c.total)} comprados`);
+    if (c.keyLimit !== null) lines.push(`Pode gastar ainda: ${dollars(available(c))}`);
+  }
   if (line.pending !== null && line.pending > 0) {
     lines.push(`Inclui ${dollars(line.pending)} de decisões desta máquina que o OpenRouter ainda não contou`);
   }

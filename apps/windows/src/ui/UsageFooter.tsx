@@ -15,6 +15,7 @@ import {
   available,
   barHelp,
   creditRows,
+  nearStop,
   money,
   engineTitle,
   isUsedBy,
@@ -363,7 +364,10 @@ function Compact(props: { line: UsageLine; index: number; count: number }) {
   );
 }
 
-/** One of the Jev's counters: the bar is what is spent, the figure the dollars beside it. */
+/**
+ * One of the Jev's counters: `spent` colours the figure and, with `bar`, is the bar (the balance has none: the space
+ * stays, so the figures line up); the figure the dollars beside it.
+ */
 function CreditBar(props: { row: CreditRow; cambio: Cambio | null }) {
   const { row, cambio } = props;
   const lvl = level(row.spent);
@@ -371,15 +375,17 @@ function CreditBar(props: { row: CreditRow; cambio: Cambio | null }) {
     <div
       class="usage-bar"
       title={row.help}
-      role="meter"
-      aria-valuenow={Math.round(row.spent)}
-      aria-valuemin={0}
-      aria-valuemax={100}
+      role={row.bar ? "meter" : "group"}
+      aria-valuenow={row.bar ? Math.round(row.spent) : undefined}
+      aria-valuemin={row.bar ? 0 : undefined}
+      aria-valuemax={row.bar ? 100 : undefined}
       aria-label={`Jev ${row.label}: ${row.says} ${money(row.figure, cambio)}`}
     >
       <span class="usage-bar-label">{row.label}</span>
-      <span class="usage-track">
-        <span class={`usage-fill ${lvl}`} style={{ width: `max(2px, ${Math.min(100, Math.max(0, row.spent))}%)` }} />
+      <span class={row.bar ? "usage-track" : "usage-track-none"}>
+        {row.bar && (
+          <span class={`usage-fill ${lvl}`} style={{ width: `max(2px, ${Math.min(100, Math.max(0, row.spent))}%)` }} />
+        )}
       </span>
       <span class={`usage-dollars ${lvl}`}>{money(row.figure, cambio)}</span>
     </div>
@@ -387,9 +393,9 @@ function CreditBar(props: { row: CreditRow; cambio: Cambio | null }) {
 }
 
 /**
- * "Jev · OpenRouter": the credit the Jev spends, in two counters — the
- * account's credit, and the Jev's key (what is left of its ceiling, or, with
- * none, what it spent) — the macOS footer's `jevBlock`.
+ * "Jev · OpenRouter": "gasto", the Keep's alone (what the Keep's key spent, its
+ * bar against the key's ceiling or the credit bought), and "saldo", what is
+ * left of the account's credit, with no bar — the macOS footer's `jevBlock`.
  */
 function JevBlock(props: { line: JevLine; nowMs: number }) {
   const { line, nowMs } = props;
@@ -415,12 +421,12 @@ function JevBlock(props: { line: JevLine; nowMs: number }) {
   );
 }
 
-/** Folded: the Jev on one line, with what it can still spend, and its spending under it. */
+/** Folded: the Jev on one line, with what it can still spend, coloured by how near it is to stopping. */
 function JevCompact(props: { line: JevLine; nowMs: number }) {
   const { line, nowMs } = props;
   const c = line.credit;
   const figure = c ? money(available(c), line.cambio) : "—";
-  const spent = c ? Math.max(...creditRows(c).map((r) => (r.says === "restam" ? r.spent : 0))) : 0;
+  const spent = c ? nearStop(c) : 0;
   return (
     <>
       <div class="usage-compact" data-account="jev">

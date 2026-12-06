@@ -1208,3 +1208,16 @@ Android; nada muda no Mac, no Linux nem no Windows.
 - [ ] Android num aparelho real: os teclados de verdade (o Gboard compõe a palavra antes de entregá-la, e o Ctrl da
   barra vale para uma tecla só), a pinça com dedos e a prévia da área de transferência escondida; ver
   `docs/android.md`.
+
+## Gasto do OpenRouter só do Keep (0.3.151)
+
+Pedido de 05/12/2026: "a barra de gasto do openrouter deve ser somente o gasto com o keep". No bloco "Jev ·
+OpenRouter", o contador "gasto" é o da chave do Keep (`keyUsed`, com o `pending` do livro), com barra sobre o teto da
+chave ou, sem teto, sobre o crédito comprado; o "saldo" é o da conta, sem barra. A dica deixa de citar o gasto da
+conta. O núcleo não muda (docs/ia.md, "Jev").
+
+- [x] Mac: `JevCredit.keepPercent` e `counters` (`AIUsage.swift`), `creditBar` sem barra no saldo e `jevHelp`
+  (`UsageFooter.swift`); testado pelo `tools/usage-test.sh` (com o núcleo de verdade e sabotagens) e compilado no
+  KeepDev. O `tools/usage-footer-test.sh` foi atualizado e ainda não rodou com esta mudança (tela trancada).
+- [~] Windows: `keepPercent`, `nearStop`, `shareText`, `creditRows` e `jevHelp` (`ia.ts`), `CreditBar` sem barra no
+  saldo (`UsageFooter.tsx`, `.usage-track-none`); testado no vitest, com sabotagem; não visto num Windows de verdade.
