@@ -35,6 +35,7 @@ else
 fi
 [ -f "${APK:-}" ] || { echo "falta o APK: tools/android-build.sh [--debug]"; exit 1; }
 AVD=keep-e2e
+AVD_HOME=${ANDROID_AVD_HOME:-$HOME/.android/avd}
 IMAGEM=system-images/android-35/default/arm64-v8a
 # Lower case and digits only: the test types paths under it through Android's keyboard, and a capital takes a Shift
 # that a keyboard composing words once put into the next word.
@@ -75,11 +76,11 @@ KEEP="$BIN/keep"
 
 echo "==> o emulador"
 [ -d "$ANDROID_HOME/$IMAGEM" ] || { echo "falta a imagem $IMAGEM em $ANDROID_HOME"; exit 1; }
-if [ ! -f "$HOME/.android/avd/$AVD.ini" ]; then
-    mkdir -p "$HOME/.android/avd/$AVD.avd"
+if [ ! -f "$AVD_HOME/$AVD.ini" ]; then
+    mkdir -p "$AVD_HOME/$AVD.avd"
     printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/%s.avd\ntarget=android-35\n' \
-        "$HOME/.android/avd/$AVD.avd" "$AVD" > "$HOME/.android/avd/$AVD.ini"
-    cat > "$HOME/.android/avd/$AVD.avd/config.ini" <<EOF
+        "$AVD_HOME/$AVD.avd" "$AVD" > "$AVD_HOME/$AVD.ini"
+    cat > "$AVD_HOME/$AVD.avd/config.ini" <<EOF
 AvdId=$AVD
 avd.ini.displayname=$AVD
 abi.type=arm64-v8a
@@ -102,7 +103,7 @@ EOF
 fi
 # The emulator raises API 35's data partition to 6 GB and will not make it with less than 1.2 times that free on the
 # disk; made here, sparse, by Android's own mke2fs (the one fastboot formats with), it takes only what Android writes.
-DADOS="$HOME/.android/avd/$AVD.avd/userdata-qemu.img"
+DADOS="$AVD_HOME/$AVD.avd/userdata-qemu.img"
 if [ ! -f "$DADOS" ]; then
     MKE2FS_CONFIG="$ANDROID_HOME/platform-tools/mke2fs.conf" "$ANDROID_HOME/platform-tools/mke2fs" -q -t ext4 \
         -L data "$DADOS" 6G
@@ -159,6 +160,9 @@ export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T
     XDG_CONFIG_HOME="$T/config"
 WORKSPACE="e2e-$RANDOM$RANDOM"
 "$KEEP" new "$WORKSPACE" </dev/null
+if [ "$MODO" = debug ]; then
+    "$KEEP" aba nova "$WORKSPACE" --pasta "$T" >/dev/null
+fi
 
 "$KEEP" host parear --sem-qr --porta "$PORT" --endereco 10.0.2.2 --chaves "$T/authorized_keys" \
     --chave-do-host "$T/host.pub" --nome computador-de-teste </dev/null >"$T/parear.log" 2>&1 &

@@ -1457,3 +1457,11 @@ O plugin de compactação e o Superpowers completo ficaram de fora nos dois sist
   O teste de interface do KeepDev não pôde ser concluído sem acesso à Acessibilidade nesta sessão.
 - Windows. A mudança na assinatura dos arquivos foi testada no backend Tauri no Mac. A interface passou no
   vitest e na compilação local. Sem execução em um Windows real.
+
+## Base responsiva do Android (0.3.178)
+
+- Windows e Android usam a moldura, a estrutura da barra lateral e a área de terminal de `packages/ui`. No
+  Windows o estado, as ações e o comportamento da janela permanecem locais.
+- Android alterna a barra persistente e a gaveta sem encerrar a sessão e lembra quais workspaces estão recolhidos.
+  O teclado e a barra de teclas preservam a área segura da tela. Veja [Paridade Android](paridade-android.md).
+- Mac: sem mudança no app Swift ou no protocolo.

@@ -63,16 +63,20 @@ página e funciona sem hospedagem web.
 
 | Fatia | Entrega verificável |
 | --- | --- |
-| A · Base | Moldura, barra lateral e área de terminal compartilhadas. No celular, gaveta e terminal com teclado, barra de teclas e composição já existentes. No tablet e no desktop, disposição do Windows. |
+| A · Base | Moldura, barra lateral e área de terminal compartilhadas. No celular, gaveta com workspaces recolhíveis e terminal com teclado, barra de teclas e composição já existentes. No tablet e no desktop, disposição do Windows. |
+| N · Avisos Android | PR separado logo após A. Avisar só quando uma aba precisar do usuário ou a aba geral concluir o trabalho inteiro. |
 | B · Trabalho nas abas | Criar, mover, renomear, fechar e reabrir workspaces, abas e painéis. Divisões, flutuantes, busca, paleta, histórico de foco, modo de cópia por toque e arquivos da conversa. |
 | C · Folhas e servidores | E-mail, Senha, servidores, QR e ajustes em folhas reutilizadas. Arquivos por seletor, câmera ou compartilhamento. Operações do cofre no host e proteção de tela nos formulários sensíveis. |
 | D · Rodapé | RAM e consumo do host, contas e modelos, Jev e Skills, avisos, notificação e abertura da aba. Hibernação e lixeira continuam sob as regras do host. |
 | E · Personalização | Configuração Lua e seus erros, atalhos físicos, temas, fontes, pinça e equivalentes móveis da janela rápida e de múltiplas vistas. |
 
+Se uma fatia crescer, dividi-la em PRs menores até cobrir todas as superfícies da matriz. Não retirar uma
+capacidade do escopo por tamanho. Registrar o motivo técnico e o equivalente móvel de cada mecanismo nativo.
+
 Cada PR atualiza a matriz com o que foi visto. Exercitar a mudança com um teste que falha quando a regra é
 removida, as suítes dos dois consumidores da interface, o roteiro do emulador e o APK assinado num aparelho real
 com dados de teste. A prova física é a tela do Keep sem conteúdo sensível e o log da versão e do comportamento.
-Conferir que a correção de pareamento em andamento está incorporada antes de substituir o APK. Usar a versão livre
+Preservar a correção de pareamento do PR #175. Usar a versão livre
 de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo mudar.
 
 ## Segurança
@@ -238,6 +242,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    botões sobre a barra (0.3.159). Na 3c, o processo acaba com a atividade, e o app aberto de novo depois de tirado
    dos recentes não fica sem a lista e sem os avisos; nenhuma mudança de configuração (a fonte, o tamanho da tela)
    refaz a atividade (0.3.163).
+4. **Base responsiva** (0.3.178): Windows e Android usam a moldura, a barra lateral e a área do terminal de
+   `packages/ui`. No celular, a lista vira gaveta sobre a aba já aberta. Pode alternar de aba dentro da gaveta.
+   Toque no nome do workspace para recolher ou expandir suas abas. O aparelho lembra a escolha por computador e
+   workspace, inclusive ao reabrir o app. Recolher não fecha a aba que estiver rodando.
+   Enquanto ela cobre o terminal, a sessão fica anexada, mas o celular não vota no tamanho da aba. Ao alargar a
+   tela, a barra fica ao lado do terminal. Pareamento, atalhos da barra, composição e avisos continuam na casca
+   Android.
 
 ## Compilar e instalar
 
