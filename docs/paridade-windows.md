@@ -1320,8 +1320,9 @@ mostra a anterior, e só aperta Enter com o ponteiro na opção. Só na aba aber
 aprova: a notificação abre a aba e não aprova nada sozinha.
 
 - [x] Android: no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh` e, no APK assinado, por `--release`: uma
-  pergunta desenhada como a do Claude por um script na aba, que a desenha de novo a cada seta, os botões Yes e No sobre
-  a barra, e No, tocado, mandando a seta para baixo e, com o ponteiro em No, o Enter (`^[[B`), com os botões fora
+  pergunta desenhada como a do Claude por um script na aba, sob uma tela cheia cujo topo sobe para o histórico quando
+  os botões aparecem, que a desenha de novo a cada seta, os botões Yes e No sobre a barra, e No, tocado, mandando a
+  seta para baixo e, com o ponteiro em No, o Enter (`^[[B`), com os botões fora
   depois; a leitura da pergunta (as telas de verdade que o `keep` do computador lê, a opção quebrada na tela estreita
   e o que não é pergunta), as guardas do toque (o toque duplo, a pergunta já respondida e a aba anexada de novo) e a
   escolha pela tela (o Enter só com o ponteiro na opção) em testes de unidade da página, com sabotagem de cada regra:

@@ -163,6 +163,10 @@ Rodado no computador que o celular vai alcançar:
   - A pergunta é a mesma enquanto o título, as opções e as letras acima do título (o comando ou o arquivo pedido) não
     mudam: uma igual para outro comando, logo depois, é outra pergunta, e a escolha que estava no meio para sem Enter.
     A contagem regressiva do Claude sobre a pergunta não a muda, nem quebrada em outra palavra na tela estreita.
+  - A pergunta é lida na tela e no histórico logo acima dela: os botões, ao aparecer, encolhem o terminal (e o
+    teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
+    título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
+    que ficou no fim do histórico.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -211,7 +215,8 @@ Rodado no computador que o celular vai alcançar:
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
   caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
-  na lista, e a pergunta no pé da tela: a permissão do Claude, a moldura, a confiança na pasta sem números (também
+  na lista, e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
+  histórico) e nenhuma numa tela em branco, a moldura, a confiança na pasta sem números (também
   com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
   as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
   permissão que mostra um arquivo com outro ponteiro, com a contagem quebrada em outra palavra e duas permissões iguais
@@ -238,7 +243,8 @@ Rodado no computador que o celular vai alcançar:
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
     colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
   - a pergunta: um script na aba desenha uma como o Claude desenha (duas opções numeradas, o ponteiro na primeira e a
-    dica embaixo), lê as teclas cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
+    dica embaixo), sob uma tela cheia de linhas diferentes cujo topo sobe para o histórico quando os botões
+    aparecem, lê as teclas cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
     aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
     que o script escreve); respondida, os botões somem;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;

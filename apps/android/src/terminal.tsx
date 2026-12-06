@@ -9,7 +9,7 @@ import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
-import { type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
+import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { abreSobreposta, esqueceSobreposta } from "./voltar";
@@ -125,17 +125,23 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
     term.onWriteParsed(confereSenha);
 
-    // The screen's lines, the live ones at the bottom, also with the history scrolled into view.
-    const linhasDaTela = () => {
+    // The question read on the screen (its live lines, also with the history scrolled into view) and in the history
+    // just over it: the same however tall the screen is.
+    const lePergunta = () => {
       const b = term.buffer.active;
-      return Array.from({ length: term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? "");
+      const linha = (y: number) => b.getLine(y)?.translateToString(true) ?? "";
+      const de = Math.max(0, b.baseY - ALCANCE);
+      const historia = Array.from({ length: b.baseY - de }, (_, i) => linha(de + i));
+      return perguntaNaTela(Array.from({ length: term.rows }, (_, i) => linha(b.baseY + i)), historia);
     };
     const vista = new Vista();
     const conferePergunta = () => {
-      const p = perguntaNaTela(linhasDaTela());
+      const p = lePergunta();
       if (vista.muda(p, performance.now())) setPergunta(p);
     };
     term.onWriteParsed(conferePergunta);
+    // A screen of another width wraps the lines again, and nothing is written to it: read again.
+    term.onResize(conferePergunta);
 
     const tamanho = () => (document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
     // False with no tab to write to yet.
@@ -173,13 +179,12 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     // each after the screen shows the one before, and Enter with the pointer on it (escolhe).
     let escolhendo = false;
     const escolheOpcao = async (n: number) => {
-      const p = perguntaNaTela(linhasDaTela());
+      const p = lePergunta();
       if (escolhendo || !p || !vista.responde(p, n, performance.now())) return;
       escolhendo = true;
       solta();
       try {
-        const tela = () => perguntaNaTela(linhasDaTela());
-        if (await escolhe(p, n, tela, manda, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
+        if (await escolhe(p, n, lePergunta, manda, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
       } finally {
         escolhendo = false;
       }

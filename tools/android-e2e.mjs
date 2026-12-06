@@ -90,7 +90,9 @@ async function oAvisoAbreAAba(abriu) {
 }
 
 /** A question at the bottom of the tab, drawn as the Claude draws one (the pointer on the first of two numbered
- *  options, and the hint under them), by a script that reads the keys as they come, raw, up to Enter (the tty makes
+ *  options, and the hint under them), under a screen full of lines unlike each other, as a conversation: the buttons,
+ *  shown, make the terminal shorter, and its top scrolls into the history with nothing written. By a script that
+ *  reads the keys as they come, raw, up to Enter (the tty makes
  *  it a newline), and draws the question again at each arrow with the pointer moved, erased and drawn in one write,
  *  as the Claude does. Then it writes what came before the Enter to a file (`^[[B` when the pointer was taken one
  *  down), and takes the question off the screen, as the Claude does once it is answered: up over its five lines, and
@@ -107,6 +109,8 @@ function scriptDaPergunta() {
       "  if [ $p = 1 ]; then a='❯'; b=' '; else a=' '; b='❯'; fi",
       `  printf '%sDo you want to proceed?\\n%s 1. Yes\\n%s 2. No\\n\\nEsc to cancel\\n' "$1" "$a" "$b"`,
       "}",
+      "printf '%s\\n' alfa bravo charlie delta echo foxtrot golf hotel india juliett kilo lima mike november oscar papa \\",
+      "    quebec romeo sierra tango uniform victor whiskey xray yankee zulu",
       "desenha ''",
       "stty -icanon -echo min 1",
       "recebido=",

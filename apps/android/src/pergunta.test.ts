@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Pergunta, RECENTE, Vista, escolhe, perguntaNaTela } from "./pergunta";
+import { ALCANCE, type Pergunta, RECENTE, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { seta } from "./teclas";
 
 const linhas = (t: string) => t.split("\n");
@@ -127,6 +127,41 @@ describe("a pergunta no pé da tela", () => {
     });
     const moldura = linhas("╭──────────────╮\n│ Pick one:    │\n│ ❯ Red        │\n│   Blue       │\n╰──────────────╯\nEnter to confirm");
     expect(perguntaNaTela(moldura)).toMatchObject({ titulo: "Pick one:", opcoes: [{ texto: "Red" }, { texto: "Blue" }], ponteiro: 0 });
+  });
+
+  it("a mesma pergunta com a tela mais curta, também com o topo dela no histórico; nenhuma numa tela em branco", () => {
+    // What the terminal holds, oldest first: the shell's lines before the Claude, then its permission at the bottom.
+    const tudo = linhas(
+      [
+        "$ cd projeto",
+        "$ claude",
+        "● Vou apagar a pasta build.",
+        "",
+        " Bash command",
+        "",
+        "   rm -rf build",
+        "   Remove build dir",
+        "",
+        " Do you want to proceed?",
+        " ❯ 1. Yes",
+        "   2. No, and tell Claude what to do differently (esc)",
+        "",
+        " Esc to cancel",
+      ].join("\n"),
+    );
+    // A screen of `altura` lines with the cursor on the last one; what went over its top is the history.
+    const comAltura = (altura: number) => {
+      const naTela = Math.min(tudo.length, altura - 1);
+      return perguntaNaTela([...tudo.slice(tudo.length - naTela), ""], tudo.slice(0, tudo.length - naTela).slice(-ALCANCE));
+    };
+    const alta = comAltura(40);
+    expect(alta).toMatchObject({ titulo: "Do you want to proceed?", ponteiro: 0 });
+    expect(alta?.contexto).toContain("rm rf build");
+    // The buttons under the screen take lines of it, and the keyboard more: the lines over the question, then its
+    // title and first option, scroll into the history, and the question is the same.
+    for (const altura of [12, 8, 4, 3]) expect(comAltura(altura)).toEqual(alta);
+    // A blank screen shows no question, also with one at the end of the history.
+    expect(perguntaNaTela(["", "", ""], tudo)).toBeNull();
   });
 
   it("a dica de duas linhas", () => {

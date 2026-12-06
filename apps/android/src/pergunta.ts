@@ -22,8 +22,9 @@ export interface Pergunta {
 
 const PONTEIROS = ["❯", "›", "»"];
 const DICAS = ["esc to cancel", "enter to confirm", "enter continue", "esc back", "enter to submit", "enter submit"];
-/** How far up from the last line a question is looked for: a dialog sits at the bottom of the screen. */
-const ALCANCE = 24;
+/** How far up from the last line a question is looked for: a dialog sits at the bottom of the screen. Also how many
+ *  lines of the history over the screen the terminal hands with it (perguntaNaTela). */
+export const ALCANCE = 24;
 /** How many letters over the title tell a question from another alike. */
 const CONTEXTO = 160;
 
@@ -43,10 +44,14 @@ function opcao(l: string): { ponteiro: boolean; texto: string } | null {
 }
 
 /** The question at the bottom of the screen, or null when there is none: from the screen's lines, the last one at the
- *  bottom. */
-export function perguntaNaTela(linhas: string[]): Pergunta | null {
-  const fim = linhas.map(semMoldura);
-  while (fim.length > 0 && fim[fim.length - 1].trim() === "") fim.pop();
+ *  bottom, and the ALCANCE lines of the history over them (`historia`, the last one just over the screen). The
+ *  question is read in both, as one: a screen made shorter (by the buttons themselves, by the keyboard) scrolls the
+ *  top of the question and the lines over it into the history, and the question stays the same. Its hint has to be
+ *  on the screen: a blank screen has none, also with one in the history. */
+export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergunta | null {
+  const fim = [...historia, ...linhas].map(semMoldura);
+  while (fim.length > historia.length && fim[fim.length - 1].trim() === "") fim.pop();
+  if (fim.length === historia.length) return null;
   const baixo = fim.slice(-ALCANCE);
   // The hint closes the question, on the screen's last line (a hint of two lines, on the last two): a question with
   // anything under it was answered already, as one the Claude left on the screen under the shell's prompt.
