@@ -8,6 +8,8 @@
 //!   houver memória, e a aba geral fica sabendo; no teto de conversas vivas da RAM, o mesmo.
 #![cfg(unix)]
 
+mod contas;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -108,6 +110,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
         std::env::set_var("PS1", "$ ");
         std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     }
+    contas::claude("principal", 20.0, 24.0);
     let sock = raiz.join("k.sock");
     let server = std::sync::Arc::new(keepd::Server::bind(&sock).expect("bind"));
     let run = std::sync::Arc::clone(&server);
@@ -185,6 +188,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
         conteudo: nova::Conteudo::Pedido(format!("faça {nome}")),
         nome: Some(nome.into()),
         sem_enter: false,
+        para: None,
     };
     // Aqui, só os pedidos novos: as abas hibernadas pela memória acima, que esperam na fila para voltar, saem dela.
     std::fs::remove_file(restauro.join("fila.json")).unwrap();

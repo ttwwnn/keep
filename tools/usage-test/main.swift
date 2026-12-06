@@ -908,6 +908,16 @@ if let nucleo = ambiente["NUCLEO"], fm.isExecutableFile(atPath: nucleo) {
         confere(nova == ["claude:principal", "gpt:principal"] && texto.hasSuffix("\nclaude:principal teto7d=40\ngpt:principal\n"),
                 "núcleo de verdade: mover na ordem não perde o teto", texto)
     } else { confere(false, "núcleo de verdade: mover com teto respondeu") }
+    confere((try? AIHelper.setPace("0,75", account: nil).get()) != nil
+            && (try? AIHelper.setPace("0", account: "claude:principal").get()) != nil,
+            "núcleo de verdade: o app grava os ritmos global e da conta")
+    if case .success(let r) = AIHelper.usage(.cached) {
+        let claude = r.linhas.first { $0.account.engine == .claude }
+        confere(r.ritmo == 0.75 && claude?.account.weeklyPace == 0 && claude?.account.weeklyCap == 40,
+                "núcleo de verdade: o app relê ambos os ritmos sem perder o teto")
+    } else { confere(false, "núcleo de verdade: --cache com os ritmos") }
+    confere((try? AIHelper.setPace("padrao", account: "claude:principal").get()) != nil,
+            "núcleo de verdade: o app devolve a conta ao ritmo global")
     // A chavinha do Fable da conta: o núcleo a grava e leva a lista do Claude Code na casa falsa, e a tira.
     let ajustes = outra.appendingPathComponent(".claude/settings.json")
     if case .success(let semFable) = AIHelper.setAccountOff("claude:principal", true, fable: true) {

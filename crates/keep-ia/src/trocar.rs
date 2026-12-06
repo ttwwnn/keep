@@ -790,7 +790,7 @@ impl Drop for TravaDaAba {
 
 /// A troca inteira. `Ok` diz o que foi feito.
 /// A conversa hibernada da aba `ws`#`aba` (`<restauro>/adormecidas.json`, deste keepd) passa a voltar na conta
-/// `para`. `None` quando a aba não está hibernada; recusa a troca de motor, que só se faz com a conversa de pé.
+/// `para`. `None` quando a aba não está hibernada.
 fn escolha_da_hibernada(
     r: &daemon::Retrato, ws: &str, aba: u32, para: &str, contas: &[Conta],
 ) -> Result<Option<String>, Recusa> {
@@ -818,13 +818,16 @@ fn escolha_da_hibernada(
         return Ok(None);
     };
     let agente = entrada["ia"]["agente"].as_str().unwrap_or("claude").to_string();
-    if !para.starts_with(&format!("{agente}:")) && !(agente == "claude" && para == abas::SEGUIR_ORDEM) {
+    if agente != "claude" && !para.starts_with("gpt:") {
         return Err(Recusa::nova(
             "hibernada",
             "A conversa desta aba está hibernada: abra a aba para ela voltar e troque a IA depois.",
         ));
     }
-    entrada["ia"]["conta"] = serde_json::Value::String(para.to_string());
+    if para != SEGUIR_ORDEM && contas::achar(contas, para).is_none() {
+        return Err(Recusa::nova("sem-conta", "A conta escolhida não está no Keep."));
+    }
+    entrada["ia"]["para"] = serde_json::Value::String(para.to_string());
     caminhos::grava_privado(&arquivo, &serde_json::to_vec_pretty(&v).map_err(|e| Recusa::nova("erro", e.to_string()))?)
         .map_err(|e| Recusa::nova("erro", format!("não gravei a escolha da aba hibernada: {e}")))?;
     let onde = if para == abas::SEGUIR_ORDEM { "seguindo a ordem".to_string() } else { format!("na {}", rotulo_em(contas, para)) };
@@ -1748,10 +1751,11 @@ mod ponta_a_ponta {
         let semanal_da_ana = std::sync::Arc::new(AtomicU64::new(10));
         let semanal_da_bia = std::sync::Arc::new(AtomicU64::new(100));
         let (da_ana, da_bia) = (semanal_da_ana.clone(), semanal_da_bia.clone());
+        let reset = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
         let _uso = crate::uso::testes::servidor(move |p| {
             let pct = if p.token == "G" { da_ana.load(Ordering::SeqCst) } else { da_bia.load(Ordering::SeqCst) };
             let corpo = format!(
-                r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}}}}"#
+                r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"{reset}"}}}}"#
             );
             (200, vec![], corpo)
         });
@@ -1889,10 +1893,11 @@ mod ponta_a_ponta {
         // a Bia livre.
         let semanal_da_ana = std::sync::Arc::new(AtomicU64::new(10));
         let da_ana = semanal_da_ana.clone();
+        let reset = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
         let _uso = crate::uso::testes::servidor(move |p| {
             let pct = if p.token == "G" { da_ana.load(Ordering::SeqCst) } else { 20 };
             let corpo = format!(
-                r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}},"limits":[{{"kind":"weekly_scoped","percent":5,"resets_at":"2030-03-17T17:46:40+00:00","scope":{{"model":{{"display_name":"Fable"}}}}}}]}}"#
+                r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"{reset}"}},"limits":[{{"kind":"weekly_scoped","percent":5,"resets_at":"{reset}","scope":{{"model":{{"display_name":"Fable"}}}}}}]}}"#
             );
             (200, vec![], corpo)
         });
@@ -1974,9 +1979,10 @@ mod ponta_a_ponta {
         // A Ana livre; a semanal da Bia, que o teste muda, no limite.
         let semanal_da_bia = std::sync::Arc::new(AtomicU64::new(100));
         let da_bia = semanal_da_bia.clone();
+        let reset = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
         let _uso = crate::uso::testes::servidor(move |p| {
             let pct = if p.token == "F" { da_bia.load(Ordering::SeqCst) } else { 10 };
-            (200, vec![], format!(r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}}}}"#))
+            (200, vec![], format!(r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"{reset}"}}}}"#))
         });
         let _ = contas::listar(true); // os donos ficam em cache
         let _ = crate::uso::medir(false, None);

@@ -25,6 +25,8 @@ final class UsageMonitor: ObservableObject {
     static let shared = UsageMonitor()
 
     @Published private(set) var lines: [AccountUsage] = []
+    @Published private(set) var pace: Double?
+    private var paceAsOf = Date.distantPast
     /// A round somebody asked for is running.
     @Published private(set) var measuring = false
     /// Whether there is a `keep` to ask (the one inside the app). Without it
@@ -189,7 +191,7 @@ final class UsageMonitor: ObservableObject {
                 if let credit { self.adoptJev(credit.jev) }
                 if let automation, self.switching == 0, automation != self.automation { self.automation = automation }
                 if let answer {
-                    let fresh = self.adopt(answer.linhas, askedAt: askedAt)
+                    let fresh = self.adopt(answer, askedAt: askedAt)
                     if !thenMeasure, !fresh.isEmpty {
                         Trace.log("usage", "found \(fresh.sorted().joined(separator: " ")); measuring now")
                         self.measure(clicked: false, only: fresh)
@@ -210,7 +212,12 @@ final class UsageMonitor: ObservableObject {
     /// just been given a token, are handed back, by the key the core knows
     /// them by: they are worth asking about now.
     @discardableResult
-    private func adopt(_ answer: [AccountUsage], askedAt: Date) -> Set<String> {
+    private func adopt(_ usage: UsageAnswer, askedAt: Date) -> Set<String> {
+        if askedAt >= paceAsOf {
+            paceAsOf = askedAt
+            if pace != usage.ritmo { pace = usage.ritmo }
+        }
+        let answer = usage.linhas
         let previous = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let answered = Set(answer.map(\.id))
         var merged = answer.map { line -> AccountUsage in
@@ -405,7 +412,7 @@ final class UsageMonitor: ObservableObject {
                 guard let self else { return }
                 self.inFlight = false
                 self.measuring = false
-                if case .success(let answer)? = last { self.adopt(answer.linhas, askedAt: askedAt) }
+                if case .success(let answer)? = last { self.adopt(answer, askedAt: askedAt) }
                 if case .success(let answer)? = credit { self.adoptJev(answer.jev) }
                 if !self.owed.isEmpty {
                     let owed = self.owed
@@ -451,6 +458,16 @@ final class UsageMonitor: ObservableObject {
 
     private func hold(_ id: String, fable: Bool, _ change: (SwitchHold?) -> SwitchHold?) {
         if fable { fableOffPending[id] = change(fableOffPending[id]) } else { offPending[id] = change(offPending[id]) }
+    }
+
+    func setPace(_ value: String, account: String?) {
+        orderQueue.async { [weak self] in
+            let answer = AIHelper.setPace(value, account: account)
+            DispatchQueue.main.async {
+                if case .failure(let problem) = answer { self?.say("Não deu para ajustar o ritmo: \(problem.detail)") }
+                self?.look(force: true)
+            }
+        }
     }
 
     /// A reading asked at `askedAt` has come in: the switches whose turns were all answered before it show, from now
@@ -690,6 +707,9 @@ struct UsageFooter: View {
                 }
             }
             VStack(alignment: .leading, spacing: folded ? 3 : 8) {
+                if monitor.lines.contains(where: { $0.account.engine == .claude }) {
+                    paceButton()
+                }
                 ForEach(Array(monitor.lines.enumerated()), id: \.element.id) { index, line in
                     if folded {
                         compact(line, at: index)
@@ -904,6 +924,7 @@ struct UsageFooter: View {
                 }
             }
 
+            if line.account.engine == .claude { paceButton(line) }
             if let note = note(line, now: now) {
                 Text(note)
                     .font(numbers)
@@ -911,6 +932,45 @@ struct UsageFooter: View {
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func paceButton(_ line: AccountUsage? = nil) -> some View {
+        if let global = monitor.pace, monitor.helperAvailable {
+            let own = line?.account.weeklyPace
+            let value = own ?? global
+            let title = line.map { "Ritmo da \(numbered($0))" } ?? "Ritmo do Claude"
+            let formatted = value.formatted(.number.locale(Locale(identifier: "pt_BR")))
+            let suffix = line != nil && own == nil ? " (global)" : ""
+            Button {
+                guard let window = NSApp.keyWindow else { return }
+                let alert = NSAlert()
+                alert.messageText = title
+                alert.informativeText = "Pontos percentuais da semana por hora até o próximo reset do Claude. Zero desliga a reserva."
+                let field = NSTextField(string: String(value).replacingOccurrences(of: ".", with: ","))
+                field.frame = NSRect(x: 0, y: 0, width: 140, height: 22)
+                field.setAccessibilityLabel("Ritmo (%/h)")
+                field.setAccessibilityIdentifier("usage-pace-value")
+                alert.accessoryView = field
+                alert.addButton(withTitle: "Guardar")
+                alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
+                alert.addButton(withTitle: line == nil ? "Usar padrão" : "Herdar global")
+                LooseSheet.begin(alert, on: window, first: field) { response in
+                    if response == .alertFirstButtonReturn {
+                        monitor.setPace(field.stringValue, account: line?.account.order)
+                    } else if response == .alertThirdButtonReturn {
+                        monitor.setPace("padrao", account: line?.account.order)
+                    }
+                }
+            } label: {
+                Text("\(line == nil ? title : "Ritmo") · \(formatted)%/h\(suffix)")
+                    .font(numbers)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(UsageInk.inkResting)
+            .help("Ajustar \(title.lowercased())")
+            .accessibilityIdentifier("usage-pace-\(line?.account.order ?? "global")")
         }
     }
 

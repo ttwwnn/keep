@@ -107,7 +107,7 @@ pub fn desvio(args: &[String]) -> i32 {
         abre_o_keep();
         return 0;
     }
-    let pedido = Pedido { workspace: None, pasta, conteudo: Conteudo::Argumentos(resto), nome: None, sem_enter: false };
+    let pedido = Pedido { workspace: None, pasta, conteudo: Conteudo::Argumentos(resto), nome: None, sem_enter: false, para: None };
     let mut ultima = String::new();
     for tentativa in 0..12 {
         match nova::abrir(&pedido) {

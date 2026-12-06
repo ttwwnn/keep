@@ -322,6 +322,7 @@ pub enum Desfecho {
 /// `keep nova` com a memória medida: abre, ou põe na fila. Quem está acima na barra lateral vai antes: o que espera
 /// num lugar acima do pedido anda primeiro, e o pedido passa à frente do que espera abaixo dele.
 pub fn nova(p: &nova::Pedido) -> Result<Desfecho, String> {
+    nova::destino(p)?;
     let _trava = crate::Trava::esperar(".fila.lock", Duration::from_secs(60)).ok_or("a fila de memória está ocupada; tente de novo")?;
     let mut a = ler();
     let barra = Barra::agora();
@@ -414,6 +415,11 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
                 continue;
             }
         }
+        if let Item::Nova { pedido } = &primeiro.item {
+            if nova::destino(pedido).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA) {
+                break;
+            }
+        }
         // Medir, a cada vez; hibernar paradas para a fila andar, no máximo uma vez por minuto.
         let falta = match cabe(a, 1, false) {
             Err(_) if agora.saturating_sub(a.aliviou_ms) >= ENTRE_ALIVIOS_MS => {
@@ -426,9 +432,13 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
             espera = Some(format!("{porque}; {}", s.resumo()));
             break;
         }
-        a.itens.remove(0);
         let (ws, nome) = de_quem(&primeiro.item);
-        match abrir(&primeiro.item) {
+        let abertura = abrir(&primeiro.item);
+        if abertura.as_ref().is_err_and(|e| e.contains(keep_ia::uso::AGUARDA_CONTA)) {
+            break;
+        }
+        a.itens.remove(0);
+        match abertura {
             Ok((ws, aba)) => {
                 registrar(&format!("{ws}: «{nome}» abriu da fila (aba {aba})"));
                 let texto = match &primeiro.item {
@@ -500,6 +510,7 @@ mod testes {
             conteudo: nova::Conteudo::Passagem("/h/abas/1.md".into()),
             nome: None,
             sem_enter: false,
+            para: None,
         }
     }
 
@@ -579,6 +590,7 @@ mod testes {
             conteudo: nova::Conteudo::Passagem("/h/abas/1.md".into()),
             nome: Some("Compras".into()),
             sem_enter: false,
+            para: None,
         };
         let a = Arquivo {
             itens: vec![

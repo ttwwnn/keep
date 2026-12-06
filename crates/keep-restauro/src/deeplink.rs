@@ -251,7 +251,7 @@ pub fn pedido_do_link(link: &Link) -> Result<Pedido, String> {
     let pasta = resolve_pasta(link)?;
     let args = argumentos_do_claude(link, pasta.as_deref());
     let pasta = pasta.unwrap_or_else(keep_ia::caminhos::casa);
-    Ok(Pedido { workspace: None, pasta, conteudo: Conteudo::Argumentos(args), nome: None, sem_enter: false })
+    Ok(Pedido { workspace: None, pasta, conteudo: Conteudo::Argumentos(args), nome: None, sem_enter: false, para: None })
 }
 
 fn registra(texto: &str) {

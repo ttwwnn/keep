@@ -484,11 +484,15 @@ pub fn rodada() -> Value {
         let medida = linhas.iter().find(|l| l.account.key == c.key);
         folga_da_conta(c, medida, bloqueios.get(&c.key), || contas::ambiente(c).is_ok(), fable, t)
     };
-    let livre = |c: &Conta, fable: bool| folga(c, fable) == uso::Folga::Tem;
+    let ritmo = contas::ritmo();
+    let horas = uso::horas_ate_reset(&linhas, t);
+    let em_reserva = |c: &Conta| linhas.iter().find(|l| l.account.key == c.key && l.account.engine == c.engine)
+        .is_some_and(|l| l.folga_de_ritmo(t, horas, ritmo) == uso::Folga::Cheia);
+    let livre = |c: &Conta, fable: bool| folga(c, fable) == uso::Folga::Tem && !em_reserva(c);
     let posicao = |chave: &str| contas.iter().position(|c| c.e(chave));
     // Na ordem da fila, a primeira do Claude com folga; o GPT, depois de todas (`destino`).
     let alvo_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && livre(c, fable));
-    let gpt = || contas.iter().find(|c| c.engine == contas::Motor::Codex && livre(c, false));
+    let gpt = || contas.iter().find(|c| c.e("gpt:principal") && livre(c, false));
     let alvo: Option<&Conta> = alvo_de(false);
     let reservada = |c: &Conta, fable: bool| {
         !uso::usavel(c, Some(fable)) || linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_para(t, fable))
@@ -500,7 +504,7 @@ pub fn rodada() -> Value {
     let mut sem_pedir: Vec<(String, String, String, String)> = Vec::new();
     let mut novidades = Vec::new();
     let mudanca = contas::mudancas::vista()
-        .filter(|v| v.mudou_ms > 0 && crate::contas::donos::agora_ms().saturating_sub(v.mudou_ms) < REORDENADA_HA_MS);
+        .filter(|v| v.por != "ritmo" && v.mudou_ms > 0 && crate::contas::donos::agora_ms().saturating_sub(v.mudou_ms) < REORDENADA_HA_MS);
     for s in &seguidoras {
         let i = &s.ia;
         let refe = |motivo: &str, detalhe: &str| json!({ "ws": i.workspace, "aba": i.aba, "motivo": motivo, "detalhe": detalhe });
@@ -508,6 +512,10 @@ pub fn rodada() -> Value {
         // A conta de agora segura a aba enquanto não se sabe que ela está cheia: a medição ausente ou velha não tira
         // ninguém de onde está.
         let atual_livre = atual.is_some_and(|c| folga(c, s.fable) != uso::Folga::Cheia) && !s.limite_da_atual;
+        // Ao entrar na reserva, a aba que ainda pode trabalhar termina onde está.
+        if atual_livre && atual.is_some_and(em_reserva) {
+            continue;
+        }
         let reservada_atual = atual.is_some_and(|c| reservada(c, s.fable));
         let para = destino(s.fable, reservada_atual, !atual_livre, &alvo_de, &gpt);
         // O GPT é o último da fila, mas a troca de motor abre outra conversa, só com um resumo desta (`trocar`): a

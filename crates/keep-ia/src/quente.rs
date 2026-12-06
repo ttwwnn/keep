@@ -409,10 +409,24 @@ fn conta_por_dono<'a>(lista: &'a [Conta], dono: &str) -> Option<&'a Conta> {
 /// nela (quem a move é a sincronização, com as regras dela).
 fn conta_da_escolha<'a>(lista: &'a [Conta], escolha: &str, manter: Option<&'a Conta>) -> Option<&'a Conta> {
     if escolha == SEGUIR_ORDEM {
-        if !contas::gerente_externo() {
-            if let Some(c) = manter.filter(|c| c.roda) {
+        if let Some(c) = manter.filter(|c| c.roda) {
+            if !contas::gerente_externo() {
                 return Some(c);
             }
+            // Com o kit, a renovação também escolhe destinos. A reserva não tira uma aba em curso.
+            let t = agora() as f64 / 1000.0;
+            let linhas = uso::em_cache_de(lista);
+            let ritmo = contas::ritmo();
+            let horas = uso::horas_ate_reset(&linhas, t);
+            let atual = linhas.iter().find(|l| l.account.engine == Motor::Claude && l.account.key == c.key);
+            if atual.is_some_and(|l| l.folga_para(t, false) != uso::Folga::Cheia
+                && l.folga_de_ritmo(t, horas, ritmo) == uso::Folga::Cheia)
+            {
+                return Some(c);
+            }
+            return uso::destino_ao_subir(&linhas, t, ritmo, false, false, |c| contas::ambiente(c).is_ok())
+                .and_then(|alvo| conta_por_dono(lista, &alvo.key))
+                .or_else(|| uso::usavel(c, None).then_some(c));
         }
         return conta_da_ordem(lista, None);
     }

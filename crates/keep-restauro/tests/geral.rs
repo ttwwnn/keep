@@ -136,6 +136,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         conteudo: nova::Conteudo::Argumentos(Vec::new()),
         nome: Some("Trabalho".into()),
         sem_enter: false,
+        para: None,
     };
     // O Claude dela tem o menu que engole o Enter de cada comando (como o Claude que ainda subia): o `/exit` digitado
     // ficaria na caixa, e o fechar sai pelo sinal. Só ela: o shell da aba herda a variável ao nascer.

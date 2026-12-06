@@ -91,6 +91,7 @@ pub(crate) fn ia_da_aba(i: &keep_ia::abas::IaAba, amb: &Ambiente) -> Option<Ia> 
         agente: i.agente.clone(),
         conversa,
         conta: i.conta.clone(),
+        para: None,
         parametros: keep_ia::linha::parametros(&i.agente, &argv),
     })
 }

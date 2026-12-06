@@ -59,7 +59,7 @@ fn a_pasta_fixa_sai_com_o_login_e_a_aba_presa_nela_passa_a_seguir_a_ordem() {
         assert!(matches!(credencial::fixa(&bia), Lido::Ausente), "o login dela também");
         assert!(matches!(credencial::global(), Lido::Ok(ref v) if v["claudeAiOauth"]["refreshToken"] == "rG"));
         // Fora da fila e das chavinhas; as outras linhas, como estavam.
-        assert_eq!(contas::ler_fila(), [("claude:ana".to_string(), None)]);
+        assert_eq!(contas::ler_ordem(), ["claude:ana"]);
         assert_eq!(chaves(), ["claude:ana"]);
         assert!(contas::desligadas(false).is_empty());
         assert_eq!(contas::desligadas(true).into_iter().collect::<Vec<_>>(), ["claude:ana"]);

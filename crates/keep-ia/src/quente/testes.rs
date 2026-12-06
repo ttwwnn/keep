@@ -443,6 +443,7 @@ fn com_o_kit_quem_segue_a_ordem_sai_da_conta_no_limite_e_a_presa_fica() {
     // A Ana chega ao limite; o kit, que ainda não a mediu, fica nela.
     let lista = contas::listar(false);
     crate::uso::testes::no_limite(contas::achar(&lista, "claude:ana").unwrap());
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:bia").unwrap(), 20.0);
     let r = espalhar(&lista);
     assert_eq!(r.trocadas, vec![(o.chave.clone(), "claude:bia".to_string())], "{r:?}");
     assert_eq!(acesso(&o.pasta), "F");
@@ -451,6 +452,11 @@ fn com_o_kit_quem_segue_a_ordem_sai_da_conta_no_limite_e_a_presa_fica() {
     assert_eq!((ro.escolha.as_str(), ro.conta.as_str()), (SEGUIR_ORDEM, "claude:bia"));
     assert!(ro.chrome_pendente_desde.is_some(), "a troca automática também renova a ponte");
     assert!(registro_da_pasta(&p.pasta).unwrap().1.chrome_pendente_desde.is_none());
+    // Agora a Bia entrou na reserva, sem parar no limite, e a Ana recuperou a folga.
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:bia").unwrap(), 90.0);
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:ana").unwrap(), 20.0);
+    assert!(espalhar(&lista).trocadas.is_empty(), "nem o gerente externo promove a aba em curso na reserva");
+    assert_eq!(acesso(&o.pasta), "F");
 }
 
 #[test]
@@ -919,6 +925,7 @@ fn com_o_kit_a_ordem_nao_leva_para_a_conta_sem_remote_control_um_claude_sem_a_tr
     std::fs::write(caminhos::ordem(), "claude:bia\nclaude:ana\n").unwrap();
     let shell = Filho::novo(&[]);
     let lista = contas::listar(true);
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:bia").unwrap(), 20.0);
     let ana = contas::achar(&lista, "claude:ana").cloned().unwrap();
     let p = preparar("T", shell.pid(), Some(SEGUIR_ORDEM), Some(&ana), "teste").unwrap();
     let pasta = p.pasta.to_string_lossy().into_owned();

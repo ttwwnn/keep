@@ -146,9 +146,7 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   aba aberta que segue a ordem, troca no limite e restauração vão para a próxima da fila, e o
   resto da semana fica para quem divide a conta. A aba aberta que segue a ordem só sai dela para
   uma conta com folga: sem nenhuma, fica, trabalhando (0.3.135; antes ia para a primeira que roda
-  sem passar do teto, mesmo no limite). A aba nova e a troca pelo menu a partir do shell, que
-  precisam de uma conta para subir o Claude, vão, com todas no limite, para a primeira que roda
-  sem passar do teto; a conta acima do teto só recebe aba nova se não houver outra que rode. O
+  sem passar do teto, mesmo no limite). Pedido novo e retomada automática nunca escolhem uma conta acima do teto. O
   núcleo dá o teto em `weeklyCap` (`null` sem teto); o rodapé e o menu dizem "reservada: passou do
   teto de 80% da semana". Reordenar ou acrescentar conta regrava o teto junto. Linha sem teto vale
   como antes.
@@ -171,12 +169,39 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   isso. Disponível (`disponivel` no `keep ia uso`, e o `keep continuar`) = não se sabe cheia: sem medição, o benefício
   da dúvida.
 
+### Reserva de ritmo do Claude
+
+Por padrão, o Keep guarda **0,5 ponto percentual da semana por hora** até o próximo reset semanal conhecido de
+qualquer conta ligada do Claude. Vale o mesmo horizonte para todas, incluindo a própria candidata se o reset
+dela vier primeiro. Contas desligadas por inteiro, outras janelas, resets passados e o GPT não entram no cálculo.
+Uma leitura ausente ou com mais de 15 min não dá folga nem fornece um reset para esse cálculo.
+
+A reserva é arredondada ao inteiro mais próximo. A conta recebe trabalho novo só quando a sobra da semana é
+estritamente maior que a reserva, e o teto `teto7d` continua valendo. Se faltam 20,5 h para o primeiro reset, a
+reserva é 10 pontos. A conta que gastou 88% ainda pode ser usada, mas, a 90%, não recebe novos pedidos.
+
+- `keep nova --pedido` e `--passagem` escolhem a primeira conta do Claude apta da fila. Sem nenhuma, tentam
+  `gpt:principal` somente se estiver ligada e com folga medida. Senão, não abrem uma aba. `--argumentos` continua
+  sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
+- Ao voltar da hibernação ou do restauro, o Claude segue a mesma seleção. Se for para o GPT, o Codex recebe o
+  contexto local da conversa, sem perder o transcrito do Claude. Sem destino, a conversa fica guardada. A retomada
+  de uma conversa do próprio Codex continua na conta dele.
+- O ritmo não interrompe nem promove uma aba em curso por ela ter atingido a reserva. Também não há aviso no rodapé
+  quando todas estão sem folga. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou
+  `keep ia trocar --para=CONTA` não passa pelo filtro de ritmo.
+- O rodapé permite editar o ritmo global e, expandido, o de cada conta do Claude. Em `~/.claude/contas/.ordem`, o
+  global fica numa linha `ritmo=0.5` e o individual na linha da conta, por exemplo
+  `claude:reserva teto7d=80 ritmo=0.25`. No CLI, `keep ia ordem` mostra `ritmo` e `ritmos`.
+  `keep ia ordem ritmo 0,5` grava o global e `keep ia ordem ritmo 0,25 claude:reserva` grava o individual.
+  Use `0` para desligar a reserva no escopo escolhido ou `padrao` para restaurar o padrão global ou a herança.
+
 ### Gerente externo
 
 Se o kit do autor estiver instalado e ligado (`~/.claude/contas/.ativa`, `~/.local/bin/claude-melhor-conta`
 e o agente de renovação dele, `~/Library/LaunchAgents/br.ttwwnn.kit.claude-conectado.plist`), quem troca a conta do armazém global é ele: no Keep, `claude:ordem` passa a ser a conta que ele pôs
-no global (`.ativa`) — as abas de armazém próprio que seguem a ordem vão para ela na renovação
-seguinte, a quente —, o dono de uma conta é a pasta fixa dela (o global só por último: ele muda de
+no global (`.ativa`) para quem abre o Claude pelo shell. Os pedidos e retomadas do Keep usam a reserva de ritmo.
+A renovação dos armazéns próprios também só troca para uma conta com folga e deixa a aba em curso que atingiu a
+reserva onde ela está. O dono de uma conta é a pasta fixa dela (o global só por último: ele muda de
 dono), o global não é renovado pelo Keep, e `sincronizar` não faz nada (o kit tem a própria). Sem o
 kit, o Keep faz tudo. Um kit pela metade (cofre e scripts, sem o agente) não conta: até a 0.3.2 o Keep se
 calava e ninguém renovava o login global, que caía na tela de login (um MacBook, 20/10/2026).
@@ -1190,7 +1215,7 @@ Nunca sobe daemon: sem o Keep no ar, `sem-keepd`. Aba que não existe ou acabou:
 keep ia contas --json
 keep ia contas excluir <chave> [--seco] [--ultima] --json
 keep ia uso [--agora] [--conta=<chave>] --json
-keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable]] --json
+keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable] | ritmo <valor|padrao> [claude:<conta>]] --json
 keep ia abas --json
 keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho] --json
 keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>] --json

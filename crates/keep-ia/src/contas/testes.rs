@@ -341,6 +341,7 @@ fn achar_prefere_a_conta_que_roda_entre_duas_com_a_mesma_chave() {
         token: None,
         roda,
         weekly_cap: None,
+        weekly_pace: None,
         off: false,
         fable_off: false,
     };
@@ -392,7 +393,10 @@ fn o_teto_da_semanal_vem_da_ordem_e_fica_quando_ela_e_regravada() {
     assert!(serde_json::to_string(&contas[0]).unwrap().contains(r#""weeklyCap":80.0"#), "o rodapé lê o teto");
     // Reordenar pela barra não perde o teto.
     assert_eq!(mover("claude:ana", true, "keep ia ordem").unwrap(), ["claude:ana", "claude:bia"]);
-    assert_eq!(ler_fila(), [("claude:ana".to_string(), None), ("claude:bia".to_string(), Some(80.0))]);
+    assert_eq!(ler_fila().fila, [
+        LinhaDaOrdem { chave: "claude:ana".into(), teto: None, ritmo: None },
+        LinhaDaOrdem { chave: "claude:bia".into(), teto: Some(80.0), ritmo: None },
+    ]);
     assert_eq!(ler_ordem(), ["claude:ana", "claude:bia"]);
     // Nem um login novo que entra no fim da fila.
     c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
@@ -412,6 +416,35 @@ fn o_teto_aceita_por_cento_e_recusa_o_que_nao_e_teto() {
     assert_eq!(teto_de("teto7d=150"), None, "acima de 100 não é teto");
     assert_eq!(teto_de("teto7d=-1"), None);
     assert_eq!(teto_de("teto5h=80"), None, "só a semanal tem teto");
+}
+
+#[test]
+fn o_ritmo_global_e_o_da_conta_sobrevivem_as_mudancas_da_fila() {
+    let c = casa("ritmo");
+    c.fixa("k-1", Some(("A", "r")), Some(("ana", "", "u-1")));
+    c.fixa("k-2", Some(("B", "r")), Some(("bia", "", "u-2")));
+    assert_eq!(ritmo(), RITMO_PADRAO);
+    c.ordem(&["ritmo=0,75", "claude:bia teto7d=80 ritmo=0", "claude:ana"]);
+    assert_eq!(ler_ordem(), ["claude:bia", "claude:ana"]);
+    assert_eq!(ritmo(), 0.75);
+    assert_eq!(listar(false)[0].weekly_pace, Some(0.0));
+    mover("claude:ana", true, "keep ia ordem").unwrap();
+    assert_eq!(ritmo(), 0.75);
+    assert_eq!(listar(false)[1].weekly_pace, Some(0.0));
+    ajustar_ritmo(Some("claude:bia"), None).unwrap();
+    assert_eq!(listar(false)[1].weekly_pace, None);
+    assert_eq!(listar(false)[1].weekly_cap, Some(80.0));
+    ajustar_ritmo(None, Some(0.0)).unwrap();
+    ajustar_ritmo(Some("claude:ana"), ler_ritmo("1,25")).unwrap();
+    acrescentar_na_ordem("gpt:principal").unwrap();
+    assert_eq!(ritmo(), 0.0);
+    assert_eq!(listar(false)[0].weekly_pace, Some(1.25));
+    tirar_da_ordem(&["claude:ana".into()]).unwrap();
+    assert_eq!(ritmo(), 0.0);
+    assert_eq!(ler_ordem(), ["claude:bia", "gpt:principal"]);
+    ajustar_ritmo(None, None).unwrap();
+    assert_eq!(ritmo(), RITMO_PADRAO);
+    for s in ["NaN", "inf", "-0.1", "101", "texto"] { assert_eq!(ler_ritmo(s), None); }
 }
 
 #[test]

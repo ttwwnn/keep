@@ -1048,6 +1048,27 @@ kill "$SMTP_PID" 2>/dev/null
 sleep 0.5
 
 say ""
+say "the Claude's global reserve pace and an account's override"
+ax
+check "the global default is visible" yes "$(has 'Ritmo do Claude · 0,5%/h')"
+check "there is a control for Claude, not for GPT" "yes no" "$(shown usage-pace-claude:principal) $(shown usage-pace-gpt:principal)"
+"$AXPRESS" "$APP_NAME" press usage-pace-global
+check "the global editor opens" yes "$(until_shown usage-pace-value $((SECONDS + 8)))"
+"$AXPRESS" "$APP_NAME" set usage-pace-value "0,75"
+"$AXPRESS" "$APP_NAME" button "Guardar"
+check "the new global value comes back from the core" yes "$(until_text 'Ritmo do Claude · 0,75%/h' 24)"
+"$AXPRESS" "$APP_NAME" press usage-pace-claude:principal
+check "the account inherits the global value" "0,75" "$("$AXPRESS" "$APP_NAME" value usage-pace-value 2>/dev/null)"
+"$AXPRESS" "$APP_NAME" set usage-pace-value "0"
+"$AXPRESS" "$APP_NAME" button "Guardar"
+check "the account can disable its own reserve" yes "$(until_text 'Ritmo · 0%/h' 24)"
+check "both settings are written to the same order" "yes yes" \
+    "$(grep -qx 'ritmo=0.75' "$FAKE/.claude/contas/.ordem" && echo yes || echo no) $(grep -q '^claude:principal .*ritmo=0$' "$FAKE/.claude/contas/.ordem" && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press usage-pace-claude:principal
+"$AXPRESS" "$APP_NAME" button "Herdar global"
+check "the account's override disappears" yes "$(until_text 'Ritmo · 0,75%/h (global)' 24)"
+
+say ""
 say "without a keep to ask, no footer"
 stop_app
 : >"$WORK/app-without-helper.log"

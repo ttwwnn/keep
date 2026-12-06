@@ -334,6 +334,7 @@ mod testes {
                 agente: agente.into(),
                 conversa: conversa.into(),
                 conta: conta.into(),
+                para: None,
                 parametros: vec!["--effort".into(), "max".into()],
             }),
             adormecida: false,

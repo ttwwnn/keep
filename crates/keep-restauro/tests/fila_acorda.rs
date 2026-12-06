@@ -8,6 +8,8 @@
 //! - a pressão sozinha não hiberna ninguém para abrir lugar, e o swap usado não segura a fila.
 #![cfg(unix)]
 
+mod contas;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -128,6 +130,7 @@ fn a_hibernada_pela_memoria_volta_pela_fila_quando_chega_a_vez_dela() {
         std::env::set_var("PS1", "$ ");
         std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     }
+    contas::claude("principal", 20.0, 24.0);
     let sock = raiz.join("k.sock");
     let server = std::sync::Arc::new(keepd::Server::bind(&sock).expect("bind"));
     let run = std::sync::Arc::clone(&server);

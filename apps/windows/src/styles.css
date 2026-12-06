@@ -880,6 +880,20 @@ button {
   gap: 3px;
 }
 
+.usage-pace {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-resting);
+  font: inherit;
+  cursor: pointer;
+}
+
+.usage-pace:hover {
+  color: var(--ink);
+}
+
 .usage-block {
   display: flex;
   flex-direction: column;
