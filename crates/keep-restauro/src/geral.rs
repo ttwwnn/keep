@@ -376,13 +376,18 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
     let mut estado: Estado = crate::ler(&crate::pasta().join(ESTADO)).unwrap_or_default();
     let estado_antes = estado.clone();
     let keepd_novo = agora.saturating_sub(v.keepd.inicio_ms) < ESPERA_RESTAURO_MS;
+    // A geral de antes do reinício (guardada noutro keepd, ou já sem número neste) fica guardada pela conversa
+    // enquanto a restauração pode trazê-la, mesmo antes de o workspace e as conversas dele voltarem: a rodada de
+    // logo depois do reinício a largava, e a restauração não a reconhecia nem a rodada a achava depois.
+    let de_antes = |g: &&Geral| keepd_novo && !g.conversa.is_empty() && (!mesmo_keepd || g.aba == 0);
 
     let (abertas, _) = continuar::conversas(&v.lista);
     let idade = prazo("KEEP_GERAL_IDADE_S", IDADE_MS);
     let mut gerais = Vec::new();
     let mut relato = Vec::new();
     let mut nomear = Vec::new();
-    for ws in v.workspaces() {
+    let workspaces = v.workspaces();
+    for ws in workspaces.iter().cloned() {
         let abas = v.abas(&ws);
         let anterior = antigo.abas.iter().find(|g| g.workspace == ws);
         let chamado = v.nome_ws(&ws);
@@ -396,17 +401,17 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
             gerais.push(g);
             continue;
         }
+        if let Some(g) = anterior.filter(de_antes) {
+            gerais.push(Geral { aba: 0, ..g.clone() });
+            relato.push(json!({ "workspace": ws, "situacao": "a aba geral de antes ainda pode voltar com a restauração" }));
+            continue;
+        }
         // Ninguém a coordenar enquanto nenhuma conversa do workspace está viva; e a de um workspace recém-aberto espera.
         if !abas.iter().any(|a| a.viva) {
             continue;
         }
         if !abertas.iter().any(|c| c.ws == ws && agora.saturating_sub(c.inicio_ms) >= idade) {
             relato.push(json!({ "workspace": ws, "situacao": "conversas novas demais; espero" }));
-            continue;
-        }
-        if let Some(g) = anterior.filter(|g| !g.conversa.is_empty() && !mesmo_keepd && keepd_novo) {
-            gerais.push(Geral { aba: 0, ..g.clone() });
-            relato.push(json!({ "workspace": ws, "situacao": "a aba geral de antes ainda pode voltar com a restauração" }));
             continue;
         }
         if estado.tentativas.get(&ws).is_some_and(|t| agora.saturating_sub(*t) < prazo("KEEP_GERAL_NOVA_TENTATIVA_S", NOVA_TENTATIVA_MS)) {
@@ -444,6 +449,8 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
             }
         }
     }
+    // E a do workspace que a restauração ainda nem recriou.
+    gerais.extend(antigo.abas.iter().filter(de_antes).filter(|g| !workspaces.contains(&g.workspace)).map(|g| Geral { aba: 0, ..g.clone() }));
     let novo = Arquivo { keepd: v.keepd.clone(), abas: gerais.clone() };
     if !seco && novo != antigo {
         crate::gravar(&arquivo(), &novo).map_err(|e| format!("não gravei {ARQUIVO}: {e}"))?;

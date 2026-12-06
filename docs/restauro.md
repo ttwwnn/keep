@@ -461,7 +461,9 @@ arquivos e o que o gancho entrega).
 
 - **Qual é**: a rodada anda com o `keep continuar`, que os dois apps já pedem a cada 15 s. A guardada vale pelo número
   no mesmo keepd (um `/clear` troca a conversa e a aba segue geral), e pela conversa depois de um reinício (a
-  restauração tem 15 min para trazê-la antes de outra ser aberta). Na primeira vez, a que a pessoa já usava assim é
+  restauração tem 15 min para trazê-la antes de outra ser aberta). Nesses 15 min ela fica guardada mesmo antes de o
+  workspace e as conversas dele voltarem: em 06/12/2026 a rodada de logo depois do reinício a largava, a restauração
+  não a reconhecia como geral e o workspace ficava com a geral duplicada. Na primeira vez, a que a pessoa já usava assim é
   adotada: a aba chamada "Geral", com conversa (a de mesmo nome do workspace não: pode ser uma conversa de trabalho
   sobre ele). Sem nenhuma, a rodada abre uma
   (`keep nova`, na pasta de casa) assim que uma conversa do workspace está viva há 5 min (um workspace que um
