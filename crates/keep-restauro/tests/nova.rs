@@ -3,6 +3,8 @@
 //! conversa nova aberta numa aba nova, com o pedido, os argumentos de um link e o nome.
 #![cfg(unix)]
 
+mod contas;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -44,11 +46,14 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
         std::fs::create_dir_all(d).unwrap();
     }
     std::fs::copy(&falsa, bin.join("claude")).unwrap();
+    std::fs::copy(&falsa, bin.join("codex")).unwrap();
     let sock = raiz.join("k.sock");
     // SAFETY: o único teste deste arquivo.
     unsafe {
         std::env::set_var("KEEP_IA_HOME", &casa);
         std::env::set_var("KEEP_IA_ESTADO", raiz.join("ia"));
+        std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+        std::env::set_var("KEEP_IA_CODEX_BIN", bin.join("codex"));
         std::env::set_var("KEEP_STATE_DIR", &app);
         std::env::set_var("KEEP_SOCKET", &sock);
         std::env::set_var("SHELL", "/bin/sh");
@@ -60,6 +65,11 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
         std::env::set_var("PS1", "$ ");
         std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     }
+    contas::claude("principal", 100.0, 20.5);
+    contas::claude("reserva", 88.0, 82.0);
+    contas::gpt();
+    let ordem = keep_ia::caminhos::ordem();
+    std::fs::write(ordem, "gpt:principal\nclaude:principal\nclaude:reserva\n").unwrap();
     let server = std::sync::Arc::new(keepd::Server::bind(&sock).expect("bind"));
     let run = std::sync::Arc::clone(&server);
     std::thread::spawn(move || {
@@ -69,7 +79,7 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
 
     // Keep fechado para o workspace que não existe: recusa, sem abrir nada
     let base = keep_restauro::daemon::nova_aba("W", Some(&proj.to_string_lossy()), 120, 30, 0, 0).unwrap();
-    let errado = Pedido { workspace: Some("Nao".into()), pasta: proj.clone(), conteudo: Conteudo::Pedido("x".into()), nome: None, sem_enter: false };
+    let errado = Pedido { workspace: Some("Nao".into()), pasta: proj.clone(), conteudo: Conteudo::Pedido("x".into()), nome: None, sem_enter: false, para: None };
     assert!(nova::abrir(&errado).unwrap_err().contains("não existe"));
 
     // um pedido: vai para um arquivo, e a conversa o lê
@@ -79,11 +89,15 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
         conteudo: Conteudo::Pedido("faça a tarefa \"x\"\ncom duas linhas".into()),
         nome: Some("Tarefa X".into()),
         sem_enter: false,
+        para: None,
     };
     let (ws, tab, linha) = nova::abrir(&p).unwrap();
     assert_eq!(ws, "W");
     assert_ne!(tab, base);
     assert!(tela_tem("W", tab, "FALSO claude"), "a conversa subiu");
+    let contas_ativas = keep_ia::contas::listar(false);
+    let infos = keep_ia::abas::das_abas(&daemon::listar().unwrap(), &contas_ativas);
+    assert_eq!(infos.iter().find(|a| a.aba == tab).and_then(|a| a.atual.as_deref()), Some("claude:reserva"));
     let arquivo = linha.split("Leia o arquivo ").nth(1).and_then(|r| r.split(" inteiro").next()).expect("o arquivo na linha");
     assert_eq!(std::fs::read_to_string(arquivo).unwrap(), "faça a tarefa \"x\"\ncom duas linhas\n");
     assert!(arquivo.starts_with(&casa.join(".claude/handoffs/abas").to_string_lossy().into_owned()));
@@ -98,15 +112,40 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
         conteudo: Conteudo::Argumentos(vec!["--deep-link-origin".into(), "--prefill-b64=ZmHDp2E=".into()]),
         nome: None,
         sem_enter: false,
+        para: None,
     };
     let (ws2, tab2, _) = nova::abrir(&link).unwrap();
     assert_eq!(ws2, "W");
     assert!(tela_tem("W", tab2, r#"args=["--deep-link-origin", "--prefill-b64=ZmHDp2E="]"#));
 
     // --sem-enter: digita e espera
-    let espera = Pedido { workspace: Some("W".into()), pasta: proj.clone(), conteudo: Conteudo::Argumentos(vec!["--version".into()]), nome: None, sem_enter: true };
+    let espera = Pedido { workspace: Some("W".into()), pasta: proj.clone(), conteudo: Conteudo::Argumentos(vec!["--version".into()]), nome: None, sem_enter: true, para: None };
     let (_, tab3, _) = nova::abrir(&espera).unwrap();
     std::thread::sleep(Duration::from_millis(800));
     let t = daemon::tela("W", tab3).unwrap();
     assert!(t.contains("claude --version") && !t.contains("FALSO"), "{t}");
+
+    contas::claude("reserva", 90.0, 82.0);
+    let (_, tab_gpt, _) = nova::abrir(&p).unwrap();
+    assert!(tela_tem("W", tab_gpt, "FALSO codex"), "o GPT assume ao atingir a reserva");
+    assert!(tela_tem("W", tab, "FALSO claude"), "a conversa que já começou fica");
+    let rodada = keep_ia::sincronizar::rodada();
+    assert_eq!(rodada["alteradas"], serde_json::json!([]), "a conversa em curso não muda de conta: {rodada}");
+    assert!(rodada["aviso"].is_null(), "falta de folga não é um aviso no rodapé: {rodada}");
+    keep_ia::contas::desligar("gpt:principal", true, false).unwrap();
+    let antes = daemon::listar().unwrap().abas.len();
+    assert_eq!(nova::abrir(&p).unwrap_err(), keep_ia::uso::AGUARDA_CONTA);
+    assert_eq!(daemon::listar().unwrap().abas.len(), antes, "não abre nem uma aba vazia");
+    let manual = Pedido { para: Some("claude:reserva".into()), ..p };
+    let (_, tab_manual, _) = nova::abrir(&manual).unwrap();
+    assert!(tela_tem("W", tab_manual, "FALSO claude"), "a escolha explícita vale mesmo dentro da reserva");
+
+    keep_ia::remote_control::mudar("claude:reserva", true).unwrap();
+    let antes = daemon::listar().unwrap().abas.len();
+    let invalida = Pedido {
+        conteudo: Conteudo::Argumentos(vec!["--settings".into(), raiz.join("inexistente.json").to_string_lossy().into_owned()]),
+        ..manual
+    };
+    assert!(nova::abrir(&invalida).unwrap_err().contains("--settings"));
+    assert_eq!(daemon::listar().unwrap().abas.len(), antes, "uma subida recusada não deixa a aba que acabou de criar");
 }

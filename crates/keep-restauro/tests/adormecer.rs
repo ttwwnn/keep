@@ -5,6 +5,8 @@
 //! reinício (outro daemon) ela volta adormecida e acorda do mesmo jeito.
 #![cfg(unix)]
 
+mod contas;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -100,6 +102,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
         }
         std::env::set_var("PS1", "$ ");
     }
+    contas::claude("principal", 20.0, 24.0);
     let sock1 = raiz.join("k1.sock");
     sobe_daemon(&sock1);
     unsafe { std::env::set_var("KEEP_SOCKET", &sock1) };
@@ -160,8 +163,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(nome_no_app(parada), Some(format!("Conversa {parada}")));
 
     // ---- trocar a IA da aba hibernada só muda a escolha guardada: nada sobe na aba (abria uma conversa nova)
-    let conta_antes = guardadas[0].ia.conta.clone();
-    let para = if conta_antes.starts_with("claude:") { conta_antes.clone() } else { keep_ia::abas::SEGUIR_ORDEM.to_string() };
+    let para = "claude:principal".to_string();
     let tela_antes = daemon::tela("A", parada).unwrap_or_default();
     let pedido = keep_ia::trocar::Pedido {
         ws: "A".into(),
@@ -177,9 +179,9 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert!(feito.starts_with("a aba está hibernada"), "{feito}");
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(daemon::tela("A", parada).unwrap_or_default(), tela_antes, "nada digitado na aba hibernada");
-    assert_eq!(adormecer::do_keepd(&k1)[0].ia.conta, para, "a escolha nova fica para quando a conversa voltar");
+    assert_eq!(adormecer::do_keepd(&k1)[0].ia.para.as_deref(), Some(para.as_str()), "a escolha nova fica para quando a conversa voltar");
     let gpt = keep_ia::trocar::Pedido { para: "gpt:principal".into(), ..pedido };
-    assert_eq!(keep_ia::trocar::trocar(&gpt).unwrap_err().motivo, "hibernada", "trocar de motor espera a conversa voltar");
+    assert_eq!(keep_ia::trocar::trocar(&gpt).unwrap_err().motivo, "sem-conta", "o GPT ausente não é uma escolha");
 
     // ---- o retrato leva a conversa da adormecida
     let foto = retrato::fotografar().unwrap();
@@ -353,8 +355,36 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert!(tela_tem("A", nova, "$", 15));
     assert!(!tela_tem("A", nova, "FALSO claude", 2), "não subiu sozinha");
     assert_eq!(nome_no_app(nova).as_deref(), Some("Meu nome"), "o nome volta com a aba");
+    contas::claude("principal", 90.0, 24.0);
     let r = adormecer::acordar("A", nova).unwrap();
-    assert_eq!(r["acordadas"], 1, "{r:#}");
+    assert_eq!(r["acordadas"], 1, "a conta fixada antes de hibernar segue nela mesmo na reserva: {r:#}");
     assert!(tela_tem("A", nova, &format!(r#""--effort", "max", "--resume", "{id}""#), 15));
     assert_eq!(nome_no_app(nova).as_deref(), Some("Meu nome"), "o nome dado pela pessoa fica ao acordar");
+
+    let keep = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("keep");
+    if keep.is_file() {
+        // O executável de verdade do launcher, quando a suíte roda com o keep também compilado.
+        let codex = bin.join("codex");
+        std::fs::copy(&falsa, &codex).unwrap();
+        unsafe {
+            std::env::set_var("KEEP_IA_KEEP_BIN", keep);
+            std::env::set_var("KEEP_IA_CODEX_BIN", codex);
+        }
+        assert_eq!(adormecer::adormecer_agora("A", Some(nova), &HashSet::new()).unwrap()["adormecidas"], 1);
+        keep_ia::trocar::trocar(&keep_ia::trocar::Pedido {
+            ws: "A".into(), aba: nova, para: keep_ia::abas::SEGUIR_ORDEM.into(), ..Default::default()
+        }).unwrap();
+        contas::gpt();
+        keep_ia::contas::desligar("gpt:principal", true, false).unwrap();
+        let espera = adormecer::acordar("A", nova).unwrap();
+        assert_eq!(espera["acordadas"], 0, "{espera:#}");
+        assert!(espera["falhas"][0].as_str().unwrap().contains(keep_ia::uso::AGUARDA_CONTA), "{espera:#}");
+        keep_ia::contas::desligar("gpt:principal", false, false).unwrap();
+        let volta = adormecer::acordar("A", nova).unwrap();
+        assert_eq!(volta["acordadas"], 1, "{volta:#}");
+        assert!(tela_tem("A", nova, "FALSO codex args=[\"Continue a tarefa desta aba a partir do contexto local em:", 15));
+        assert!(keep_ia::sessoes::transcrito_claude(&id).is_some(), "o Claude conserva seu histórico");
+        let chave = keep_ia::historico::chave(&daemon::listar().unwrap(), "A", nova);
+        assert_eq!(keep_ia::historico::le(&chave).claude.as_deref(), Some(id.as_str()), "a troca de volta pode retomar o Claude");
+    }
 }

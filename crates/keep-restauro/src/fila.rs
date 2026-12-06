@@ -322,6 +322,7 @@ pub enum Desfecho {
 /// `keep nova` com a memória medida: abre, ou põe na fila. Quem está acima na barra lateral vai antes: o que espera
 /// num lugar acima do pedido anda primeiro, e o pedido passa à frente do que espera abaixo dele.
 pub fn nova(p: &nova::Pedido) -> Result<Desfecho, String> {
+    nova::destino(p)?;
     let _trava = crate::Trava::esperar(".fila.lock", Duration::from_secs(60)).ok_or("a fila de memória está ocupada; tente de novo")?;
     let mut a = ler();
     let barra = Barra::agora();
@@ -401,16 +402,25 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
     let mut abertas = Vec::new();
     let mut saiu = Vec::new();
     let mut espera = None;
+    let mut aguardam_conta = Vec::new();
     let keepd = keepd_de_agora();
     loop {
         // Ordenada a cada passo: as abas que hibernaram nele entram no lugar delas.
         barra.ordenar(&mut a.itens);
-        let Some(primeiro) = a.itens.first().cloned() else { break };
+        let Some(i) = a.itens.iter().position(|f| !aguardam_conta.contains(f)) else { break };
+        let primeiro = a.itens[i].clone();
         // A aba que já acordou por outro caminho (ou de um keepd que se foi) sai sem pedir memória.
         if let Item::Acordar { workspace, aba, keepd: dela } = &primeiro.item {
             if !ainda_dorme(workspace, *aba, dela, primeiro.desde_ms, keepd.as_ref()) {
-                a.itens.remove(0);
+                a.itens.remove(i);
                 registrar(&format!("{workspace}: a aba {aba} saiu da fila sem precisar dela (já acordou, ou o Keep reiniciou)"));
+                continue;
+            }
+        }
+        if let Item::Nova { pedido } = &primeiro.item {
+            if nova::destino(pedido).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA) {
+                espera = Some(keep_ia::uso::AGUARDA_CONTA.into());
+                aguardam_conta.push(primeiro);
                 continue;
             }
         }
@@ -426,9 +436,15 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
             espera = Some(format!("{porque}; {}", s.resumo()));
             break;
         }
-        a.itens.remove(0);
         let (ws, nome) = de_quem(&primeiro.item);
-        match abrir(&primeiro.item) {
+        let abertura = abrir(&primeiro.item);
+        if abertura.as_ref().is_err_and(|e| e.contains(keep_ia::uso::AGUARDA_CONTA)) {
+            espera = Some(keep_ia::uso::AGUARDA_CONTA.into());
+            aguardam_conta.push(primeiro);
+            continue;
+        }
+        a.itens.remove(i);
+        match abertura {
             Ok((ws, aba)) => {
                 registrar(&format!("{ws}: «{nome}» abriu da fila (aba {aba})"));
                 let texto = match &primeiro.item {
@@ -500,6 +516,7 @@ mod testes {
             conteudo: nova::Conteudo::Passagem("/h/abas/1.md".into()),
             nome: None,
             sem_enter: false,
+            para: None,
         }
     }
 
@@ -579,6 +596,7 @@ mod testes {
             conteudo: nova::Conteudo::Passagem("/h/abas/1.md".into()),
             nome: Some("Compras".into()),
             sem_enter: false,
+            para: None,
         };
         let a = Arquivo {
             itens: vec![

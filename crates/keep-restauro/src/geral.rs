@@ -430,6 +430,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
             conteudo: nova::Conteudo::Argumentos(Vec::new()),
             nome: Some(chamado.clone()),
             sem_enter: false,
+            para: None,
         };
         match nova::abrir(&pedido) {
             Ok((_, aba, _)) => {

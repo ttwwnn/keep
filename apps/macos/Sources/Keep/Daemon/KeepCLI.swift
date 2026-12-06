@@ -288,6 +288,11 @@ enum AIHelper {
             .map { ($0[fable ? "semFable" : "desligadas"] as? [String]) ?? [] }
     }
 
+    static func setPace(_ value: String, account key: String?) -> Result<Void, Problem> {
+        if let key, (!isValidKey(key) || !key.hasPrefix("claude:") || key == followOrder) { return .failure(invalid(key)) }
+        return ask(["ordem", "ritmo", value] + (key.map { [$0] } ?? []) + ["--json"], within: 10 * timeScale).map { _ in () }
+    }
+
     /// What deleting an account would do, as the core words the question to ask before it (`keep ia contas excluir
     /// --seco`): the same words on the Mac and on Windows. `last`: it is the last account of its service, and the
     /// question says so.

@@ -38,6 +38,7 @@ import {
 } from "../ia";
 import {
   automation,
+  editWeeklyPace,
   footerFolded,
   iaAvailable,
   jev,
@@ -53,6 +54,7 @@ import {
   toggleAutomation,
   toggleFooter,
   usageClock,
+  weeklyPace,
   usageLines,
   usageNotice,
   accountWarning,
@@ -283,6 +285,25 @@ function Heading(props: { text: string; index: number; used: boolean }) {
   );
 }
 
+function PaceButton(props: { line?: UsageLine; index?: number }) {
+  const global = weeklyPace.value;
+  if (global === null) return null;
+  const { line, index = 0 } = props;
+  const own = line?.account.weeklyPace;
+  const value = own ?? global;
+  const title = line ? `Ritmo da ${numberedName(index + 1, line.account)}` : "Ritmo do Claude";
+  const key = line && orderKeyOf(line.account);
+  return (
+    <button
+      class="usage-pace"
+      title={`Ajustar ${title.toLowerCase()}`}
+      onClick={() => void editWeeklyPace(value, key, title)}
+    >
+      {line ? "Ritmo" : title} · {value.toLocaleString("pt-BR")}%/h{line && own == null ? " (global)" : ""}
+    </button>
+  );
+}
+
 function Block(props: { line: UsageLine; index: number; count: number; nowMs: number }) {
   const { line, index, count, nowMs } = props;
   const selected = selectedAccount.value;
@@ -323,6 +344,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           ))}
         </div>
       )}
+      {line.account.engine === "claude" && <PaceButton line={line} index={index} />}
       {note && <div class={`usage-note ${line.reading?.limitReached ? "critical" : ""}`}>{note}</div>}
     </div>
   );
@@ -623,6 +645,7 @@ export function UsageFooter() {
         />
       )}
       <div class={`usage-lines ${folded ? "folded" : ""}`}>
+        {lines.some((line) => line.account.engine === "claude") && <PaceButton />}
         {lines.map((line, i) =>
           folded ? (
             <Compact key={lineId(line)} line={line} index={i} count={lines.length} />

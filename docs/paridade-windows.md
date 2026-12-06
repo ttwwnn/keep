@@ -1362,3 +1362,17 @@ todas.
   teste cai nesse passo).
 - [ ] Android num aparelho real; ver `docs/android.md`.
 - [x] Mac e Windows: nada muda.
+
+## Reserva de ritmo das contas do Claude (0.3.164)
+
+O núcleo comum calcula a reserva semanal até o primeiro reset de uma conta ligada do Claude. Aberturas por pedido ou
+passagem e retomadas automáticas usam a fila. O GPT principal, se ligado e com folga, é o último recurso. Abas em
+curso e escolhas manuais não são interrompidas pelo ritmo. Sem destino, não há aviso no rodapé. Ver
+[Reserva de ritmo](ia.md#reserva-de-ritmo-do-claude).
+
+- [x] Núcleo comum: o cálculo, o limiar de 88% a 90%, a medição velha e o GPT desligado têm testes. O teste do
+  cálculo cai se a reserva arredondar sempre para cima ou tomar o reset da própria candidata.
+- [~] Mac: o KeepDev compilou e `tools/usage-test.sh` confirmou que o app grava e relê os ritmos com o núcleo real.
+  O teste visual do rodapé foi preparado, mas não foi executado com a tela bloqueada.
+- [~] Windows: os mesmos controles de ritmo global e por conta no rodapé. A página passou no `tsc` e no vitest,
+  e o núcleo compilou para Windows. Não exercitado na WebView2 de um Windows.

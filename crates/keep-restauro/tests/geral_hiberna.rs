@@ -7,6 +7,8 @@
 //! - o zzz da pessoa vale para a geral como para as outras.
 #![cfg(unix)]
 
+mod contas;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -113,6 +115,7 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
         std::env::set_var("PS1", "$ ");
         std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     }
+    contas::claude("principal", 20.0, 24.0);
     let sock = raiz.join("k.sock");
     let server = std::sync::Arc::new(keepd::Server::bind(&sock).expect("bind"));
     let run = std::sync::Arc::clone(&server);

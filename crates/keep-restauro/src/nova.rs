@@ -1,4 +1,4 @@
-//! `keep nova`: uma conversa nova do Claude numa aba nova do Keep.
+//! `keep nova`: uma conversa nova numa aba nova do Keep, Claude primeiro na fila e GPT como último recurso.
 //!
 //! É o caminho para qualquer sessão (Claude ou Codex) abrir outra conversa — e o
 //! dos links `claude-cli://`. O Terminal do macOS só a pessoa abre, à mão
@@ -28,8 +28,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use keep_ia::caminhos;
+use keep_ia::contas::{self, Conta, Motor};
 use keep_ia::daemon;
 use keep_ia::linha::{self, Subida};
+use crate::Ia;
 
 const TAMANHO_PADRAO: (u16, u16) = (144, 47);
 
@@ -51,6 +53,8 @@ pub struct Pedido {
     pub conteudo: Conteudo,
     pub nome: Option<String>,
     pub sem_enter: bool,
+    #[serde(default)]
+    pub para: Option<String>,
 }
 
 /// Lê os argumentos de `keep nova`. Tudo depois de `--argumentos` (e de um `--`
@@ -70,6 +74,7 @@ pub fn ler_argumentos(args: &[String]) -> Result<Option<Pedido>, String> {
     let mut pedido = None;
     let mut nome = None;
     let mut sem_enter = false;
+    let mut para = None;
     let mut i = 0;
     while i < proprios.len() {
         let a = proprios[i].as_str();
@@ -97,6 +102,11 @@ pub fn ler_argumentos(args: &[String]) -> Result<Option<Pedido>, String> {
                 nome = Some(valor(i)?);
                 i += 1;
             }
+            "--para" => {
+                para = Some(valor(i)?);
+                i += 1;
+            }
+            a if a.starts_with("--para=") => para = Some(a["--para=".len()..].into()),
             outro => return Err(format!("opção desconhecida: {outro}")),
         }
         i += 1;
@@ -112,7 +122,7 @@ pub fn ler_argumentos(args: &[String]) -> Result<Option<Pedido>, String> {
         return Err("faltou --workspace".into());
     }
     let pasta = pasta.ok_or("faltou --pasta")?;
-    Ok(Some(Pedido { workspace, pasta: expande(&pasta), conteudo, nome, sem_enter }))
+    Ok(Some(Pedido { workspace, pasta: expande(&pasta), conteudo, nome, sem_enter, para }))
 }
 
 fn expande(p: &str) -> PathBuf {
@@ -134,6 +144,24 @@ pub fn argumentos_do_claude(conteudo: &Conteudo, arquivo: Option<&Path>) -> Vec<
     }
 }
 
+pub(crate) fn destino(p: &Pedido) -> Result<Option<Conta>, String> {
+    let argumentos = matches!(p.conteudo, Conteudo::Argumentos(_));
+    if argumentos && p.para.is_none() {
+        // Um link e opções do Claude são pedidos explícitos desse motor, não argumentos do Codex.
+        return Ok(None);
+    }
+    let contas = contas::listar(false);
+    if let Some(chave) = &p.para {
+        let c = contas::achar(&contas, chave).ok_or("a conta escolhida não está no Keep")?;
+        keep_ia::trocar::conferir_ligada(&contas, chave).map_err(|e| e.detalhe)?;
+        if argumentos && c.engine != Motor::Claude {
+            return Err("os argumentos do Claude não podem ser passados ao Codex".into());
+        }
+        return Ok(Some(c.clone()));
+    }
+    keep_ia::uso::conta_ao_subir(&contas, false).map(Some).ok_or_else(|| keep_ia::uso::AGUARDA_CONTA.into())
+}
+
 /// Abre a aba e digita a linha. Devolve o workspace, a aba e a linha.
 pub fn abrir(p: &Pedido) -> Result<(String, u32, String), String> {
     let lista = daemon::listar().map_err(|e| format!("O Keep não está aberto ({e}). Abra o Keep; não use o Terminal."))?;
@@ -142,13 +170,6 @@ pub fn abrir(p: &Pedido) -> Result<(String, u32, String), String> {
     if !pasta.is_dir() {
         return Err(format!("pasta inexistente: {}", pasta.display()));
     }
-    let arquivo = match &p.conteudo {
-        Conteudo::Passagem(a) => {
-            Some(a.canonicalize().map(caminhos::sem_prefixo).map_err(|_| format!("passagem inexistente: {}", a.display()))?)
-        }
-        Conteudo::Pedido(t) => Some(grava_pedido(t)?),
-        Conteudo::Argumentos(_) => None,
-    };
     let vivas: Vec<&daemon::Aba> = lista.abas.iter().filter(|a| !a.info.finished).collect();
     let ws = match &p.workspace {
         Some(w) => w.clone(),
@@ -165,15 +186,32 @@ pub fn abrir(p: &Pedido) -> Result<(String, u32, String), String> {
         existem.dedup();
         return Err(format!("workspace {ws:?} não existe no Keep; existem: {}", existem.join(", ")));
     }
+    let conta = destino(p)?;
+    let arquivo = match &p.conteudo {
+        Conteudo::Passagem(a) => {
+            Some(a.canonicalize().map(caminhos::sem_prefixo).map_err(|_| format!("passagem inexistente: {}", a.display()))?)
+        }
+        Conteudo::Pedido(t) => Some(grava_pedido(t)?),
+        Conteudo::Argumentos(_) => None,
+    };
     let (cols, rows) = vivas.iter().find(|a| a.ws == ws).map(|a| (a.info.cols, a.info.rows)).unwrap_or(TAMANHO_PADRAO);
     let tab = crate::daemon::nova_aba(&ws, Some(&pasta.to_string_lossy()), cols, rows, 0, 0)?;
     let shell = crate::restaurar::espera_shell(&ws, tab).ok_or_else(|| format!("a aba {tab} de {ws} não mostrou o prompt do shell"))?;
-    let s = Subida {
-        programa: "claude".into(),
-        args: argumentos_do_claude(&p.conteudo, arquivo.as_deref()),
-        definir: Vec::new(),
-        tirar: Vec::new(),
-        pasta: None,
+    let args = argumentos_do_claude(&p.conteudo, arquivo.as_deref());
+    let s = match &conta {
+        Some(c) => {
+            let conta = if p.para.is_none() && c.engine == Motor::Claude { keep_ia::abas::SEGUIR_ORDEM.into() } else { c.order_key.clone() };
+            let ia = Ia { agente: c.engine.programa().into(), conta, parametros: args, ..Ia::default() };
+            crate::restaurar::subida_na_conta(&ws, tab, &ia, Some(c), None, "subida de aba nova (keep nova)").inspect_err(|_| {
+                // Não deixar uma aba vazia se o preparo falhou. Só a que acabamos de criar, antes de digitar algo.
+                if daemon::listar().is_ok_and(|r| {
+                    r.exato && r.daemon == lista.daemon && r.aba(&ws, tab).is_some_and(|a| !a.info.busy)
+                }) {
+                    let _ = daemon::fecha_aba(&ws, tab);
+                }
+            })?
+        }
+        None => Subida { programa: "claude".into(), args, ..Subida::default() },
     };
     let texto = linha::linha(linha::sintaxe(&shell), &s);
     match keep_ia::trocar::digita(&ws, tab, &texto, !p.sem_enter) {
@@ -233,7 +271,7 @@ pub fn cli(args: &[String]) -> i32 {
     let pedido = match ler_argumentos(args) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("{e}\nuso: keep nova --workspace W --pasta P (--passagem ARQ | --pedido TEXTO | --argumentos -- ARG…) [--nome N] [--sem-enter] | --listar");
+            eprintln!("{e}\nuso: keep nova --workspace W --pasta P (--passagem ARQ | --pedido TEXTO | --argumentos -- ARG…) [--para=CONTA] [--nome N] [--sem-enter] | --listar");
             return 2;
         }
     };

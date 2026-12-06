@@ -100,8 +100,10 @@ pub struct Conta {
     pub roda: bool,
     /// O teto da semanal que a ordem dá a ela (`claude:x teto7d=80`): dele
     /// para cima o Keep não põe aba nela, e o resto da semana fica para quem
-    /// divide a conta. Sem teto, só os 100% a tiram da fila.
+    /// divide a conta.
     pub weekly_cap: Option<f64>,
+    /// Ritmo próprio do Claude (`ritmo=0.5` na linha da conta); sem ele vale o global.
+    pub weekly_pace: Option<f64>,
     /// Desligada pela chavinha geral do rodapé (`keep ia ordem desligar`): fica com o login, a configuração e a
     /// medição, mas nenhuma conversa fora do Fable a usa (para elas o Keep a tem por cheia), até ser ligada de novo.
     pub off: bool,
@@ -587,6 +589,7 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
             token,
             roda,
             weekly_cap: None,
+            weekly_pace: None,
             off: false,
             fable_off: false,
         });
@@ -596,8 +599,21 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
 
 // -------------------------------------------------------------------- ordem
 
-/// Uma linha da ordem: a chave e o teto da semanal, quando ela tem um.
-pub type LinhaDaOrdem = (String, Option<f64>);
+/// Reserva padrão, em pontos percentuais da semana por hora.
+pub const RITMO_PADRAO: f64 = 0.5;
+
+#[derive(Default)]
+struct Ordem {
+    ritmo: Option<f64>,
+    fila: Vec<LinhaDaOrdem>,
+}
+
+#[derive(Debug, PartialEq)]
+struct LinhaDaOrdem {
+    chave: String,
+    teto: Option<f64>,
+    ritmo: Option<f64>,
+}
 
 /// O teto escrito depois da chave: `teto7d=80` (ou `80%`), de 0 a 100.
 fn teto_de(resto: &str) -> Option<f64> {
@@ -607,37 +623,60 @@ fn teto_de(resto: &str) -> Option<f64> {
     })
 }
 
+pub(crate) fn ler_ritmo(texto: &str) -> Option<f64> {
+    let v = texto.trim().replace(',', ".").parse::<f64>().ok()?;
+    (0.0..=100.0).contains(&v).then_some(v)
+}
+
 /// A ordem como está no arquivo: uma chave por linha, e depois dela, se a
-/// conta tem, o teto da semanal (`claude:x teto7d=80`).
-pub fn ler_fila() -> Vec<LinhaDaOrdem> {
+/// conta tem, o teto da semanal e o ritmo próprio. O ritmo global fica numa linha só dele.
+fn ler_ordem_do_disco() -> std::io::Result<Ordem> {
     // Sem o arquivo, a fila é a padrão; e apagá-lo por fora também é uma mudança a registrar.
     let texto = match caminhos::ler_texto_ate(&caminhos::ordem(), caminhos::LEITURA_MAXIMA) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return Vec::new(),
+        Err(e) => return Err(e),
     };
     mudancas::vigiar(&texto);
     let mut vistos = BTreeSet::new();
-    texto
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter_map(|l| {
-            let (chave, resto) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
-            vistos.insert(chave.to_string()).then(|| (chave.to_string(), teto_de(resto)))
-        })
-        .collect()
+    let mut ordem = Ordem::default();
+    for linha in texto.lines().map(|l| l.split('#').next().unwrap_or_default().trim()).filter(|l| !l.is_empty()) {
+        if let Some(valor) = linha.strip_prefix("ritmo=") {
+            ordem.ritmo = ordem.ritmo.or_else(|| ler_ritmo(valor));
+            continue;
+        }
+        let (chave, resto) = linha.split_once(char::is_whitespace).unwrap_or((linha, ""));
+        if vistos.insert(chave) {
+            ordem.fila.push(LinhaDaOrdem {
+                chave: chave.into(),
+                teto: teto_de(resto),
+                ritmo: resto.split_whitespace().find_map(|p| ler_ritmo(p.strip_prefix("ritmo=")?)),
+            });
+        }
+    }
+    Ok(ordem)
+}
+
+fn ler_fila() -> Ordem {
+    ler_ordem_do_disco().unwrap_or_default()
+}
+
+pub fn ritmo() -> f64 {
+    ler_fila().ritmo.unwrap_or(RITMO_PADRAO)
 }
 
 /// As chaves da ordem, da primeira à última.
 pub fn ler_ordem() -> Vec<String> {
-    ler_fila().into_iter().map(|(k, _)| k).collect()
+    ler_fila().fila.into_iter().map(|l| l.chave).collect()
 }
 
-/// Dá a cada conta o teto que a ordem dá a um dos apelidos dela.
-fn aplicar_tetos(contas: &mut [Conta], fila: &[LinhaDaOrdem]) {
+/// Dá a cada conta os limites que a ordem dá a um dos apelidos dela.
+fn aplicar_limites(contas: &mut [Conta], fila: &[LinhaDaOrdem]) {
     for c in contas {
-        c.weekly_cap = fila.iter().filter(|(k, _)| c.e(k)).find_map(|(_, t)| *t);
+        c.weekly_cap = fila.iter().filter(|l| c.e(&l.chave)).find_map(|l| l.teto);
+        if c.engine == Motor::Claude {
+            c.weekly_pace = fila.iter().filter(|l| c.e(&l.chave)).find_map(|l| l.ritmo);
+        }
     }
 }
 
@@ -680,10 +719,10 @@ pub fn listar(perguntar: bool) -> Vec<Conta> {
     achados.extend(armazens_claude(perguntar));
     achados.extend(armazens_codex());
     let ativa = ativa_do_kit();
-    let fila = ler_fila();
-    let chaves: Vec<String> = fila.iter().map(|(k, _)| k.clone()).collect();
+    let fila = ler_fila().fila;
+    let chaves: Vec<String> = fila.iter().map(|l| l.chave.clone()).collect();
     let mut contas = ordenar(juntar(achados, ativa.as_deref()), &chaves);
-    aplicar_tetos(&mut contas, &fila);
+    aplicar_limites(&mut contas, &fila);
     let (desligadas, sem_fable) = (desligadas(false), desligadas(true));
     for c in &mut contas {
         c.off = c.chaves().iter().any(|k| desligadas.contains(k));
@@ -747,31 +786,59 @@ pub fn ordem_efetiva(contas: &[Conta]) -> Vec<String> {
     contas.iter().map(|c| c.order_key.clone()).collect()
 }
 
-/// A fila efetiva, com o teto de cada conta, para gravar de volta.
+/// A fila efetiva, com os limites de cada conta, para gravar de volta.
 fn fila_efetiva(contas: &[Conta]) -> Vec<LinhaDaOrdem> {
-    contas.iter().map(|c| (c.order_key.clone(), c.weekly_cap)).collect()
+    contas
+        .iter()
+        .map(|c| LinhaDaOrdem { chave: c.order_key.clone(), teto: c.weekly_cap, ritmo: c.weekly_pace })
+        .collect()
 }
 
-/// Grava a fila inteira; o teto de cada conta vai junto, na linha dela. `por`: de onde veio o pedido, para o
+/// Grava a fila inteira, com os limites. `por`: de onde veio o pedido, para o
 /// registro das mudanças (`mudancas`).
-fn gravar_ordem(fila: &[LinhaDaOrdem], por: &str) -> std::io::Result<()> {
+fn gravar_ordem(ordem: &Ordem, por: &str) -> std::io::Result<()> {
     let caminho = caminhos::ordem();
     if let Some(dir) = caminho.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut texto = String::from("# fila de prioridade das contas de IA (Keep); a 1a disponivel atende\n");
-    for (chave, teto) in fila {
+    if let Some(ritmo) = ordem.ritmo {
+        texto.push_str(&format!("ritmo={ritmo}\n"));
+    }
+    for LinhaDaOrdem { chave, teto, ritmo } in &ordem.fila {
         texto.push_str(chave);
         if let Some(t) = teto {
             texto.push_str(&format!(" teto7d={t}"));
         }
+        if let Some(r) = ritmo {
+            texto.push_str(&format!(" ritmo={r}"));
+        }
         texto.push('\n');
     }
-    mudancas::gravar(por, &texto, || {
-        let tmp = caminho.with_extension("tmp");
-        std::fs::write(&tmp, &texto)?;
-        std::fs::rename(&tmp, &caminho)
-    })
+    mudancas::gravar(por, &texto, || caminhos::grava_privado(&caminho, texto.as_bytes()))
+}
+
+pub(crate) fn ajustar_ritmo(chave: Option<&str>, valor: Option<f64>) -> Result<(), String> {
+    let mut ordem = ler_ordem_do_disco().map_err(|e| e.to_string())?;
+    if let Some(chave) = chave {
+        let contas = listar(false);
+        let c = achar(&contas, chave).filter(|c| c.engine == Motor::Claude).ok_or("escolha uma conta do Claude")?;
+        for l in ordem.fila.iter_mut().filter(|l| c.e(&l.chave)) {
+            l.ritmo = None;
+        }
+        if valor.is_some() && !ordem.fila.iter().any(|l| l.chave == c.order_key) {
+            // Incluir as omitidas na ordem que já tinham, sem adiantar só a conta cujo ritmo mudou.
+            let novas: Vec<_> =
+                fila_efetiva(&contas).into_iter().filter(|l| !ordem.fila.iter().any(|o| o.chave == l.chave)).collect();
+            ordem.fila.extend(novas);
+        }
+        if let Some(l) = ordem.fila.iter_mut().find(|l| l.chave == c.order_key) {
+            l.ritmo = valor;
+        }
+    } else {
+        ordem.ritmo = valor;
+    }
+    gravar_ordem(&ordem, "ritmo").map_err(|e| e.to_string())
 }
 
 /// Troca uma conta de lugar com a vizinha e grava a ordem inteira. Subir a
@@ -787,17 +854,19 @@ pub fn mover(chave: &str, para_cima: bool, por: &str) -> Result<Vec<String>, Str
     if let Some(j) = j {
         fila.swap(i, j);
     }
-    gravar_ordem(&fila, por).map_err(|e| e.to_string())?;
-    Ok(fila.into_iter().map(|(k, _)| k).collect())
+    let ordem = Ordem { ritmo: ler_fila().ritmo, fila };
+    gravar_ordem(&ordem, por).map_err(|e| e.to_string())?;
+    Ok(ordem.fila.into_iter().map(|l| l.chave).collect())
 }
 
 /// Tira da fila as linhas de uma conta excluída (todas as chaves dela, `chaves`), e das listas das chavinhas
 /// desligadas. As outras linhas ficam como estão, com o teto delas; a fila que não tinha a conta não é regravada.
 pub fn tirar_da_ordem(chaves: &[String]) -> Result<(), String> {
-    let fila = ler_fila();
-    if fila.iter().any(|(k, _)| chaves.contains(k)) {
-        let resto: Vec<LinhaDaOrdem> = fila.into_iter().filter(|(k, _)| !chaves.contains(k)).collect();
-        gravar_ordem(&resto, "conta excluída").map_err(|e| e.to_string())?;
+    let mut ordem = ler_fila();
+    let antes = ordem.fila.len();
+    ordem.fila.retain(|l| !chaves.contains(&l.chave));
+    if ordem.fila.len() != antes {
+        gravar_ordem(&ordem, "conta excluída").map_err(|e| e.to_string())?;
     }
     for fable in [false, true] {
         let mut d = desligadas(fable);
@@ -814,10 +883,10 @@ pub fn tirar_da_ordem(chaves: &[String]) -> Result<(), String> {
 pub fn acrescentar_na_ordem(chave: &str) -> std::io::Result<()> {
     let contas = listar(false);
     let mut fila = fila_efetiva(&contas);
-    if !fila.iter().any(|(k, _)| k == chave) {
-        fila.push((chave.to_string(), None));
+    if !fila.iter().any(|l| l.chave == chave) {
+        fila.push(LinhaDaOrdem { chave: chave.into(), teto: None, ritmo: None });
     }
-    gravar_ordem(&fila, "login de conta nova")
+    gravar_ordem(&Ordem { ritmo: ler_fila().ritmo, fila }, "login de conta nova")
 }
 
 // ----------------------------------------------------------------- rodar

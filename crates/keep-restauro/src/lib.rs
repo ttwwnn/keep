@@ -52,6 +52,9 @@ pub struct Ia {
     /// A escolha de conta da aba (`claude:ordem`, `claude:<apelido>`, `gpt:<apelido>`).
     #[serde(default)]
     pub conta: String,
+    /// A escolha feita à mão enquanto a aba espera, sem mudar a conta de origem do transcrito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub para: Option<String>,
     /// As opções com que o programa rodava (`--model`, `--effort`…), sem a conversa.
     #[serde(default)]
     pub parametros: Vec<String>,

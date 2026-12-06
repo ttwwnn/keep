@@ -132,16 +132,17 @@ aviso; app aberto sobre um keepd morto: o mesmo).
 
 # Conversa nova numa aba, e os links `claude-cli://`
 
-`keep nova` abre uma conversa nova do Claude numa aba nova (no lugar do
+`keep nova` abre uma conversa numa aba nova (no lugar do
 `claude-nova-aba` do kit-mac): é o caminho para uma sessão abrir outra, e o
 Terminal do macOS só a pessoa abre. A aba nasce do keepd, com o ambiente limpo
-dele, na pasta pedida; o `claude` é digitado na aba, e a função `claude` do
-shell (o esforço padrão, a pasta presa do workspace) vale.
+dele, na pasta pedida. Pedidos e passagens seguem a [reserva de ritmo](ia.md#reserva-de-ritmo-do-claude).
+Se nenhuma conta estiver apta, não abre uma aba. Os argumentos específicos e os links continuam na função
+`claude` do shell.
 
     keep nova --workspace W --pasta P --passagem ARQUIVO     lê o arquivo inteiro e segue
     keep nova --workspace W --pasta P --pedido "texto"       o texto vai para ~/.claude/handoffs/abas/
     keep nova [--workspace W] --pasta P --argumentos -- ARG…  claude ARG… (sem workspace: o da última aba usada)
-        [--nome "rótulo"] [--sem-enter]
+        [--nome "rótulo"] [--sem-enter] [--para=CONTA]
     keep nova --listar
 
 `keep links instalar | conferir` monta `~/Applications/Ghostty.app`, por onde o
@@ -333,10 +334,9 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   sem isto, a rodada das 12 h a hibernava de novo antes de o pedido entrar): sem fala nenhuma depois do
   acordar, a rodada a deixa (`acordada há N min, à espera da mensagem que a acordou`) por até 30 min; e a parada dela
   conta do acordar, não da última fala de dias atrás (`acordadas.json`, por keepd). O zzz da pessoa vale sempre.
-  Uma aba presa a uma conta do Claude que está no limite pela última medição
-  volta seguindo a ordem, na primeira conta livre da fila, quando há outra
-  livre (pedido de 12/11/2026); vale também para a restauração depois de um
-  reinício.
+  A retomada automática do Claude segue a [reserva de ritmo](ia.md#reserva-de-ritmo-do-claude), inclusive depois de
+  um reinício. Sem Claude com folga, o GPT ligado e com folga pode retomar pelo contexto local. Sem nenhum
+  destino, a conversa continua guardada. A seleção de conta feita à mão enquanto a aba espera vale ao acordar.
 - **Reinício**: o retrato leva a aba adormecida com a conversa (`adormecida`)
   e a restauração a recria adormecida, sem subir a conversa; ela acorda do
   mesmo jeito. A varredura de worktrees não a toma por órfã (o shell da aba
@@ -400,7 +400,8 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   fila hibernava uma conversa por minuto sem abrir nada (27/11/2026). Se ainda faltar, o pedido vai
   para a fila (`fila.json`), antes das abas que hibernaram para ele, e `keep nova` responde "na fila: memória cheia
   (X livres, N conversas vivas)", com o motivo e a posição. O texto do pedido vai já para o arquivo que a aba vai
-  ler; a pasta é conferida na hora.
+  ler e a pasta é conferida na hora. Se não houver uma conta apta quando for abrir, o pedido já na fila
+  continua guardado sem impedir a abertura de outros pedidos aptos.
 - **O workspace novo não espera** (`keep geral iniciar`, pedido de 04/12/2026): a pessoa acabou de criá-lo, e ele
   entra no Claude já, na conta da vez da fila de prioridade. Sem lugar, as paradas hibernam antes, como para uma aba
   nova, e o Claude sobe de qualquer jeito (`fila.log`: "sobe sem esperar a memória").

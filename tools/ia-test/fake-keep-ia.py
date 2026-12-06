@@ -235,6 +235,9 @@ def daemon_info():
 
 
 def ordem(argv):
+    if argv[1:2] == ["ritmo"]:
+        to_core(argv)
+        refuse("erro", "o núcleo de teste não está disponível")
     # An account's switch, or its Fable's (`--fable`): the real core keeps it, inside the made-up home.
     if argv[1:2] in (["ligar"], ["desligar"]):
         to_core(argv)
