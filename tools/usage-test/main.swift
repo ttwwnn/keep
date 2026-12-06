@@ -170,6 +170,10 @@ confere(cambio?.help == "PTAX de venda de 26/11/2026: R$ 5,0000 · spread 2% · 
         "reais: a dica diz a data, a PTAX, o spread, o IOF e o dólar em reais", cambio?.help ?? "")
 confere(comCambio?.spendingText == "Gasto em 30 dias: R$ 1,29" && abs((comCambio?.spendingFraction ?? 0) - 0.01225) < 1e-9,
         "jev: o rodapé formata spent30d em reais e usa esse gasto na barra")
+var periodoComTeto = jev
+periodoComTeto?.spent30d = 0.245
+confere(abs((periodoComTeto?.spendingFraction ?? 0) - 0.049) < 1e-9,
+        "jev: a barra compara o gasto de 30 dias com o teto da chave")
 var gastoDolar = jev
 gastoDolar?.spent30d = 0
 confere(gastoDolar?.spendingText == "Gasto em 30 dias: US$ 0,00", "jev: zero é medido mesmo sem PTAX")
@@ -843,9 +847,16 @@ if let nucleo = ambiente["NUCLEO"], fm.isExecutableFile(atPath: nucleo) {
                     "núcleo de verdade: o crédito do Jev chega ao app", "\(String(describing: r.jev))")
             confere(r.jev?.measuredAt.map { abs($0.timeIntervalSinceNow) < 60 } == true && r.jev?.problem == nil,
                     "núcleo de verdade: o crédito do Jev medido agora")
-            confere(credito?.counters.first.map { $0.label == "gasto" && abs($0.figure - 0.0042) < 1e-9 } == true,
-                    "núcleo de verdade: o gasto do rodapé é o da chave do Keep (US$ 0,0042), não o da conta (US$ 0,0246)",
-                    "\(String(describing: credito?.counters.first))")
+            confere(r.jev?.spendingText == nil, "núcleo de verdade: sem livro não inventa gasto de 30 dias")
+            let livro = outra.appendingPathComponent(".claude/jev/chamadas.jsonl")
+            try! fm.createDirectory(at: livro.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let agora = Date().timeIntervalSince1970
+            let linhas = "{\"quando\":\(agora - 31 * 86_400),\"custo_usd\":1}\n"
+                + "{\"quando\":\(agora - 86_400),\"custo_usd\":0.245}\n"
+            try! linhas.write(to: livro, atomically: true, encoding: .utf8)
+            let comLivro = (try? AIHelper.jev(.cached).get())?.jev
+            confere(abs((comLivro?.spent30d ?? 0) - 0.245) < 1e-9,
+                    "núcleo de verdade: o gasto é o dos últimos 30 dias no livro, não o da chave ou da conta")
         } else { confere(false, "núcleo de verdade: jev com chave respondeu") }
         let guardado = (try? String(contentsOf: outra.appendingPathComponent(".keep-ia-estado/jev.json"), encoding: .utf8)) ?? ""
         confere(!guardado.isEmpty && !guardado.contains("sk-or-do-teste"), "núcleo de verdade: o cache do Jev não guarda a chave")
