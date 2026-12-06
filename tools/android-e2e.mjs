@@ -518,7 +518,14 @@ async function pelaPagina() {
     passo("no sh, que não recebe colagem, Enviar avisa que um texto de várias linhas roda linha a linha, e só o segundo toque o manda");
 
     console.log("==> a pergunta da IA");
-    await digita(`bash ${scriptDaPergunta()}`);
+    // Typed as the person types it, by Android's keyboard (the inspector's text, right after the box, can come while
+    // the keyboard starts over with the terminal, and go nowhere), once the box closed handed the terminal the focus
+    // back and the keyboard is up for it.
+    await espera("o foco de volta no terminal depois de Enviar", `!${caixa} && document.activeElement === document.querySelector(".xterm-helper-textarea")`);
+    for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
+    await dorme(500);
+    adb("shell", "input", "text", `'bash%s${scriptDaPergunta()}'`);
+    adb("shell", "input", "keyevent", "66");
     await espera("as opções da pergunta sobre a barra", `JSON.stringify([...document.querySelectorAll(".pergunta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
     // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
     await dorme(1000);
