@@ -312,7 +312,9 @@ enum AIChoices {
     /// can be chosen: the core will not type into a program it does not
     /// know. Then following the order, and one line per account in the
     /// order's order — the accounts that cannot take work now say so, and
-    /// can still be chosen, since that is the person's call.
+    /// can still be chosen, since that is the person's call. Except one
+    /// switched off in the footer (`desligada`): it says so and is not offered,
+    /// and the core refuses it from anywhere (pedido de 05/12/2026).
     ///
     /// Following the order is asked as such (`claude:ordem`), whatever
     /// account comes first in it now: the core resolves it and keeps the tab
@@ -353,18 +355,18 @@ enum AIChoices {
             }
             rows.append(Row(
                 kind: .account, title: title(line, number: index + 1), key: account.engine.key(account.alias),
-                mark: mark, enabled: enabled, help: nil, label: name(number: index + 1)))
+                mark: mark, enabled: enabled && line.desligada != true, help: nil, label: name(number: index + 1)))
         }
         return rows
     }
 
     /// The account a tab following the order goes to now, as the core
     /// decides it (`quente::conta_da_ordem`): the first Claude one in the
-    /// list that can take work, or the first Claude one. Never the account of
-    /// the global login: the tabs run on their own logins.
+    /// list that can take work, or the first Claude one not switched off.
+    /// Never the account of the global login: the tabs run on their own logins.
     static func followed(in lines: [AccountUsage]) -> AccountUsage? {
         let claude = lines.filter { $0.account.engine == .claude }
-        return claude.first(where: \.isAvailable) ?? claude.first
+        return claude.first(where: \.isAvailable) ?? claude.first { $0.desligada != true }
     }
 
     /// An account is called by its place in the footer's list, "Consumo de

@@ -136,8 +136,10 @@ describe("which accounts can take work", () => {
     expect(reservedNote(capped(80, "7d", 79))).toBeNull();
     expect(accountTitle(capped(80, "7d", 85), 3)).toBe("IA·3 · ana@exemplo.com — reservada: passou do teto de 80% da semana");
     expect(noteText(capped(80, "7d", 85), now)).toBe("reservada: passou do teto de 80% da semana");
+    // The only Claude one past its ceiling: following the order still lands there as the last resort, never on the
+    // GPT (the core's `conta_da_ordem`, the macOS `followed`).
     const rows = menuRows([capped(80, "7d", 85), gpt], FOLLOW_ORDER, { kind: "claude" });
-    expect(rows[0].help).toBe("Agora: IA·2");
+    expect(rows[0].help).toBe("Agora: IA·1");
   });
   it("keys are refused before anything runs", () => {
     expect(isValidKey("claude:ordem")).toBe(true);
@@ -179,9 +181,25 @@ describe("an account is its place in the list", () => {
 
 describe("a tab's menu", () => {
   const lines = [ana, bia, gpt];
+  it("an account switched off in the footer says so and is not offered (05/12/2026)", () => {
+    // The core's word (`desligada` in `keep ia uso`): IA·1 and IA·3 off, IA·2 at its limit and still on.
+    const off = (l: UsageLine): UsageLine => ({ ...l, account: { ...l.account, off: true, fableOff: true }, desligada: true });
+    const rows = menuRows([off(ana), bia, off(gpt)], FOLLOW_ORDER, { kind: "claude" }).filter((r) => r.kind === "account");
+    expect(rows.map((r) => [r.label, r.enabled])).toEqual([["IA·1", false], ["IA·2", true], ["IA·3", false]]);
+    expect(rows[0].title).toBe("IA·1 · ana@exemplo.com — desligada: nenhuma conversa a usa; o consumo segue medido");
+    // Following the order never points at one off: none can take work, so the first one on.
+    expect(menuRows([off(ana), bia], null, { kind: "shell" })[0].help).toBe("Agora: IA·2");
+    expect(menuRows([off(ana)], null, { kind: "shell" })[0].help).toBeNull();
+    // From a core older than the app, without the word: offered as before.
+    expect(menuRows([ana], null, { kind: "shell" }).find((r) => r.kind === "account")?.enabled).toBe(true);
+  });
   it("following the order always asks for claude:ordem, whatever it resolves to now", () => {
+    // The GPT is never where following the order goes by itself (the core's `conta_da_ordem`, 0.3.135): no Claude one
+    // can take work, so the first Claude one, as on the Mac.
     const rows = menuRows([bia, gpt], null, { kind: "shell" });
-    expect(rows[0]).toMatchObject({ kind: "follow", key: FOLLOW_ORDER, mark: null, enabled: true, help: "Agora: IA·2" });
+    expect(rows[0]).toMatchObject({ kind: "follow", key: FOLLOW_ORDER, mark: null, enabled: true, help: "Agora: IA·1" });
+    expect(menuRows([gpt, ana], null, { kind: "shell" })[0].help).toBe("Agora: IA·2");
+    expect(menuRows([gpt], null, { kind: "shell" })[0].help).toBeNull();
     // None can take work: the first.
     expect(menuRows([bia], null, { kind: "shell" })[0].help).toBe("Agora: IA·1");
     expect(menuRows([], null, { kind: "shell" })[0].help).toBeNull();

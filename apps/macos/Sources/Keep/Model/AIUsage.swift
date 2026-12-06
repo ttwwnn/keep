@@ -202,6 +202,10 @@ struct AccountUsage: Identifiable, Equatable, Codable {
     var measuredAt: Date?
     /// Why the latest attempt brought nothing back, when it did not.
     var problem: String?
+    /// Switched off entirely in the footer, as the core judges it (`desligada` in `keep ia uso`, its
+    /// `uso::Linha::usavel`): no conversation uses it, and a tab's menu does not offer it (pedido de 05/12/2026:
+    /// "mesmo com a IA3 desligada ela estava sendo usada"). Nil from a core older than the app.
+    var desligada: Bool?
 
     init(
         account: AIAccountSummary, reading: UsageReading? = nil, measuredAt: Date? = nil,

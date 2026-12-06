@@ -185,6 +185,10 @@ sabotage "$USAGE" "a footer switch let go by a reading asked before the core ans
     'let answeredAt = hold.answeredAt, askedAt >= answeredAt else { return hold }|||hold.answeredAt != nil else { return hold }' || ok=1
 sabotage "$CHOICE" "the menu saying 'no limite' of an account kept by its ceiling" \
     'line.account.warning ?? line.reservedNote ?? "no limite"|||line.account.warning ?? "no limite"' || ok=1
+sabotage "$CHOICE" "the menu offering an account switched off in the footer" \
+    'enabled: enabled && line.desligada != true, help: nil|||enabled: enabled, help: nil' || ok=1
+sabotage "$CHOICE" "following the order pointing at an account switched off" \
+    'claude.first(where: \.isAvailable) ?? claude.first { $0.desligada != true }|||claude.first(where: \.isAvailable) ?? claude.first' || ok=1
 sabotage "$USAGE" "the watcher blind to the order" \
     '[".ativa", ".preferida", ".ordem"]|||[".ativa", ".preferida"]' || ok=1
 sabotage "$USAGE" "the watcher blind to Keep's own logins" \

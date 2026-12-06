@@ -359,19 +359,22 @@ fn fonte_renovando(conta: &Conta) -> Option<Fonte> {
 /// destino, e a sem medição também não (05/12/2026); senão a primeira que não
 /// se sabe cheia; com o kit, a que ele pôs no login global (`.ativa`); por
 /// fim, a primeira que roda, para a aba que precisa subir não ficar sem IA.
+/// Desligada no rodapé, nunca: nenhuma ligada, nenhuma conta.
 /// O `.ativa` não vale antes da fila: o kit o deixa numa conta no limite
 /// quando o cofre dele perde o login de outra que o Keep ainda tem (29/10: a
 /// aba nova nascia na IA·2, semanal a 100%, com a IA·1 livre). A conta acima
 /// do teto da semanal só quando não há outra: o fim da semana dela fica com
 /// quem divide a conta.
 pub fn conta_da_ordem<'a>(lista: &'a [Conta], ficar: Option<&'a Conta>) -> Option<&'a Conta> {
-    let claude = |c: &&Conta| c.engine == Motor::Claude;
+    // Só as ligadas no rodapé (`uso::Linha::usavel`), até no último recurso: a conversa nova não está no Fable, e a
+    // aba que fica onde está, na conta dela, sai de uma desligada por inteiro.
+    let claude = |c: &&Conta| c.engine == Motor::Claude && uso::usavel(c, Some(false));
     let rodam: Vec<&Conta> = lista.iter().filter(claude).filter(|c| c.roda).collect();
     let com_folga = uso::com_folga_de(lista);
     if let Some(c) = rodam.iter().find(|c| com_folga.contains(&c.key)) {
         return Some(c);
     }
-    if let Some(c) = ficar.filter(|c| c.roda && c.engine == Motor::Claude && !contas::gerente_externo()) {
+    if let Some(c) = ficar.filter(|c| c.roda && c.engine == Motor::Claude && !contas::gerente_externo() && uso::usavel(c, None)) {
         return Some(c);
     }
     let livres = uso::disponiveis_de(lista);
@@ -646,6 +649,12 @@ pub fn preparar(ws: &str, shell: u32, escolha: Option<&str>, conta: Option<&Cont
         .unwrap_or_else(|| (ws.to_string(), 0));
     let chave = format!("{shell}-{nascimento}");
     let lista = contas::listar(false);
+    // A escolha dada (`KEEP_IA_ESCOLHA`, `--escolha=`, a troca) de uma conta desligada no rodapé é recusada antes de
+    // tudo, e a conta já decidida também: o Claude não sobe nela, nem no login global no lugar dela (`rodar`, o
+    // `ai.ps1`).
+    for e in escolha.into_iter().chain(conta.map(|c| c.order_key.as_str())) {
+        crate::trocar::conferir_ligada(&lista, e)?;
+    }
     let antes = le_estado().abas.get(&chave).cloned();
     let pasta = antes.as_ref().map(|r| r.pasta.clone()).unwrap_or_else(|| caminhos::abas().join(&chave));
 
@@ -679,13 +688,21 @@ pub fn preparar(ws: &str, shell: u32, escolha: Option<&str>, conta: Option<&Cont
         .or(escolha_antes.filter(|e| !e.is_empty()))
         .or_else(|| ja.filter(|_| antes.is_some()).map(|c| c.order_key.clone()))
         .unwrap_or_else(|| SEGUIR_ORDEM.into());
+    // A aba que volta presa numa conta desligada depois (a escolha guardada no armazém, ou o dono de um /login feito
+    // nela) passa a seguir a ordem, como a sincronização a tiraria dali.
+    let desligada = (escolha != SEGUIR_ORDEM)
+        .then(|| contas::achar(&lista, &escolha))
+        .flatten()
+        .filter(|c| !uso::usavel(c, None))
+        .map(|c| format!("{por}, com a {} desligada", rotulo_em(&lista, &c.order_key)));
+    let escolha = if desligada.is_some() { SEGUIR_ORDEM.to_string() } else { escolha };
     let alvo = match conta {
         Some(c) => Some(c),
         None => conta_da_escolha(&lista, &escolha, None),
     }
     .ok_or_else(|| {
         if escolha == SEGUIR_ORDEM {
-            Recusa::nova("sem-conta", "Não há conta do Claude em que esta aba possa rodar. Entre numa pelo + do rodapé.")
+            Recusa::nova("sem-conta", "Não há conta do Claude ligada em que esta aba possa rodar: ligue uma no rodapé, ou entre noutra pelo +.")
         } else {
             Recusa::nova("sem-conta", "Essa conta não está no Keep. Entre nela pelo + do rodapé.")
         }
@@ -710,7 +727,12 @@ pub fn preparar(ws: &str, shell: u32, escolha: Option<&str>, conta: Option<&Cont
     }
     let mut estado = le_estado();
     let legada = antes.as_ref().is_some_and(|r| r.legada);
-    let (escolha_por, escolha_quando) = origem_da_escolha(antes.as_ref(), &escolha, if do_login { POR_LOGIN } else { por });
+    let por = match &desligada {
+        Some(p) => p.as_str(),
+        None if do_login => POR_LOGIN,
+        None => por,
+    };
+    let (escolha_por, escolha_quando) = origem_da_escolha(antes.as_ref(), &escolha, por);
     estado.abas.insert(
         chave.clone(),
         Registro {
@@ -876,7 +898,7 @@ pub fn trocar_processo(
     .filter(|c| c.engine == Motor::Claude)
     .ok_or_else(|| {
         if para == SEGUIR_ORDEM {
-            Recusa::nova("sem-conta", "Não há conta do Claude em que esta aba possa rodar. Entre numa pelo + do rodapé.")
+            Recusa::nova("sem-conta", "Não há conta do Claude ligada em que esta aba possa rodar: ligue uma no rodapé, ou entre noutra pelo +.")
         } else {
             Recusa::nova("sem-conta", "Essa conta não está no Keep. Entre nela pelo + do rodapé.")
         }

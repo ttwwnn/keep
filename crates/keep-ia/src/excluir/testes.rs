@@ -39,13 +39,14 @@ fn a_pasta_fixa_sai_com_o_login_e_a_aba_presa_nela_passa_a_seguir_a_ordem() {
     nos_dois("excluir-fixa", |c| {
         let bia = duas_contas(c);
         c.ordem(&["# fila", "claude:ana", "claude:bia teto7d=80"]);
-        contas::desligar("claude:bia", true, false).unwrap();
-        contas::desligar("claude:bia", true, true).unwrap();
-        contas::desligar("claude:ana", true, true).unwrap();
+        // Presa na Bia enquanto ela está ligada: desligada, nada a põe nela (`uso::Linha::usavel`).
         let shell = Filho::novo(&[]);
         let presa = quente::preparar("T", shell.pid(), Some("claude:bia"), None, "teste").unwrap();
         let outro = Filho::novo(&[]);
         let livre = quente::preparar("T", outro.pid(), None, None, "teste").unwrap();
+        contas::desligar("claude:bia", true, false).unwrap();
+        contas::desligar("claude:bia", true, true).unwrap();
+        contas::desligar("claude:ana", true, true).unwrap();
         assert_eq!(acesso(&presa.pasta), "F");
         hibernadas_com(&[("T", 7, "claude:bia"), ("T", 8, "claude:ana"), ("T", 9, SEGUIR_ORDEM)]);
 
@@ -157,6 +158,21 @@ fn o_gpt_sai_so_com_o_auth_json_e_as_conversas_ficam() {
     assert_eq!(chaves(), ["gpt:principal"]);
     assert_eq!(contas::ler_ordem(), ["gpt:principal"]);
     assert_eq!(contas_hibernadas(), ["gpt:principal", "gpt:principal"], "a hibernada volta na outra conta do GPT");
+}
+
+/// A outra conta do GPT desligada no rodapé não recebe as abas da excluída (05/12/2026: "mesmo com a IA3 desligada
+/// ela estava sendo usada").
+#[test]
+fn a_conta_desligada_nao_recebe_as_abas_da_excluida() {
+    let c = casa("excluir-gpt-desligada");
+    c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+    c.codex(&c.raiz.join(".codex-contas/outra"), "carla@z.com", "acct-2");
+    c.ordem(&["gpt:outra", "gpt:principal"]);
+    contas::desligar("gpt:principal", true, false).unwrap();
+    hibernadas_com(&[("T", 1, "gpt:outra")]);
+    let r = excluir("gpt:outra", false).unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(contas_hibernadas(), ["gpt:outra"], "a hibernada não vai para a desligada; ao voltar, a recusa diz por quê");
 }
 
 #[test]

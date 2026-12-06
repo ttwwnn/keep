@@ -87,6 +87,15 @@ struct Aviso {
     ate: f64,
 }
 
+/// As abas que seguem numa conta desligada no rodapé depois de uma rodada, e o aviso delas: ele fica enquanto elas
+/// estiverem nela, e o `ate` é só o episódio (o conjunto delas), pelo qual o "x" do rodapé o dispensa.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Presas {
+    /// `W#N@IA·n` de cada uma, na ordem das abas.
+    chaves: Vec<String>,
+    aviso: Aviso,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Registro {
@@ -100,6 +109,7 @@ struct Registro {
     /// nem bloqueia de novo a mesma conta quando o bloqueio vence (aí quem diz
     /// é a medição).
     culpas: BTreeMap<String, f64>,
+    presas: Option<Presas>,
 }
 
 fn arquivo() -> PathBuf {
@@ -204,15 +214,6 @@ fn parou_na_trava_de_creditos(fala: Option<&Value>, nasceu: u64) -> bool {
     fala.is_some_and(|f| sessoes::pediu_creditos(f) && sessoes::carimbo_ms(f) >= nasceu.max(1))
 }
 
-/// Se a aba presa numa conta sai dela: só com a conta desligada por inteiro para as conversas — a geral desligada e,
-/// numa conta do Claude, o Fable também (desligado, ou sem a barra dele: o serviço não o dá a ela). Com uma das duas
-/// chavinhas ligada a aba fica, qualquer que seja o modelo da conversa: a conta foi escolha da pessoa, e o modelo é
-/// que acompanha a conta (o Jev troca na mensagem seguinte, por `keep ia modelos --aba`). 02/12/2026: a aba posta à
-/// mão numa conta só com o Fable ligado voltava sozinha para outra enquanto a conversa estava no Opus.
-fn presa_sai(c: &Conta, barra_do_fable: bool) -> bool {
-    c.off && !(c.engine == contas::Motor::Claude && !c.fable_off && barra_do_fable)
-}
-
 /// Para onde vai a aba cuja conversa está no Fable (`fable`) ou fora dele: a primeira conta do Claude com folga para
 /// esse modelo (`alvo_de`), na ordem da fila. A conversa no Fable numa conta reservada (`reservada_atual`: acima do
 /// teto da semanal, ou com a chavinha do Fable desligada) sem nenhuma com folga para o Fable vai à primeira com folga
@@ -246,8 +247,7 @@ fn folga_da_conta(
     t: f64,
 ) -> uso::Folga {
     let bloqueada = bloqueio.is_some_and(|b| b.ate > t && medida.and_then(|l| l.measured_at).is_none_or(|m| m <= b.em));
-    let desligada = if fable { c.fable_off } else { c.off };
-    if !c.roda || desligada || bloqueada || !com_login() {
+    if !c.roda || !uso::usavel(c, Some(fable)) || bloqueada || !com_login() {
         return uso::Folga::Cheia;
     }
     medida.map_or(uso::Folga::Desconhecida, |l| l.folga_para(t, fable))
@@ -277,6 +277,52 @@ fn texto_do_aviso(trocas: &[(String, String, String, String)]) -> String {
         .join(" ")
 }
 
+/// O aviso das abas que seguem numa conta desligada no rodapé (pedido de 05/12/2026: "mesmo com a IA3 desligada ela
+/// estava sendo usada"): a aba que estava na conta quando ela foi desligada sai pela regra de sempre, e a que não tem
+/// para onde ir, ou ainda não pode trocar, não fica calada. `presas`: a aba (`W#N`) e a conta (`IA·n`), na ordem das
+/// abas.
+fn texto_das_presas(presas: &[(String, String)]) -> String {
+    let mut contas: Vec<&str> = Vec::new();
+    for (_, c) in presas {
+        if !contas.contains(&c.as_str()) {
+            contas.push(c);
+        }
+    }
+    contas
+        .iter()
+        .map(|conta| {
+            let abas: Vec<&str> = presas.iter().filter(|(_, c)| c == conta).map(|(a, _)| a.as_str()).collect();
+            match abas.as_slice() {
+                [uma] => format!(
+                    "A aba {uma} segue na {conta}, desligada no rodapé: sai sozinha para uma conta ligada com folga assim \
+                     que houver uma e ela puder trocar. Para tirá-la antes, ligue outra conta ou feche a aba."
+                ),
+                varias => format!(
+                    "{} abas seguem na {conta}, desligada no rodapé ({}): saem sozinhas para uma conta ligada com folga \
+                     assim que houver uma e cada uma puder trocar. Para tirá-las antes, ligue outra conta ou feche as abas.",
+                    varias.len(),
+                    varias.join(", ")
+                ),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// O aviso do rodapé: o das abas numa conta desligada, enquanto houver, antes do das trocas sem pedido. O episódio é o
+/// mais novo dos dois, e o das presas o guarda: quando o das trocas sai, fica o mesmo episódio, e o que o "x" dispensou
+/// segue dispensado até o conjunto das presas mudar.
+fn juntar(presas: Option<&mut Aviso>, trocas: Option<&Aviso>) -> Option<Aviso> {
+    match (presas, trocas) {
+        (Some(p), Some(a)) => {
+            p.ate = p.ate.max(a.ate);
+            Some(Aviso { texto: format!("{} {}", p.texto, a.texto), ate: p.ate })
+        }
+        (Some(p), None) => Some(p.clone()),
+        (None, a) => a.cloned(),
+    }
+}
+
 /// Uma rodada. Devolve o objeto da resposta (sem `versao`).
 pub fn rodada() -> Value {
     if contas::gerente_externo() {
@@ -295,7 +341,8 @@ pub fn rodada() -> Value {
         return json!({ "ok": true, "estado": "em-andamento", "alteradas": [], "pendentes": [] });
     }
     let anterior: Registro = std::fs::read_to_string(arquivo()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let aviso_vigente = anterior.aviso.clone().filter(|a| a.ate > agora());
+    let mut presas_antes = anterior.presas.clone();
+    let aviso_vigente = juntar(presas_antes.as_mut().map(|p| &mut p.aviso), anterior.aviso.as_ref().filter(|a| a.ate > agora()));
     // O login que não se lê com o Chaveiro trancado (ou o securityd fora do ar) não é conta que acabou: nenhuma aba sai
     // da conta em que está; a próxima rodada olha de novo.
     if let Some(por) = crate::contas::credencial::chaveiro_indisponivel() {
@@ -347,7 +394,7 @@ pub fn rodada() -> Value {
     // que o Claude Code guardou de antes (do limite desta conta ou de outra), e só um processo novo a desfaz.
     let fable_com_folga = |c: &Conta| {
         let leitura = linhas.iter().find(|l| l.account.key == c.key).and_then(|l| l.reading.as_ref());
-        !c.fable_off && leitura.is_some_and(|r| r.windows.iter().any(|j| j.label == "Fable" && j.percent < 100.0))
+        uso::usavel(c, Some(true)) && leitura.is_some_and(|r| r.windows.iter().any(|j| j.label == "Fable" && j.percent < 100.0))
     };
     let travada = |i: &abas::IaAba| {
         // Só a conversa no Fable: é o modelo que a trava segura.
@@ -359,18 +406,17 @@ pub fn rodada() -> Value {
             })
     };
     let travadas: Vec<abas::IaAba> = ia.iter().filter(|i| travada(i)).cloned().collect();
-    // E as presas numa conta desligada por inteiro (`presa_sai`) ou numa do Claude acima do teto da semanal, que passam
-    // a seguir a ordem: o teto guarda o fim da semana para quem divide a conta também da aba escolhida à mão.
-    let barra_do_fable = |c: &Conta| {
-        let leitura = linhas.iter().find(|l| l.account.key == c.key).and_then(|l| l.reading.as_ref());
-        leitura.is_none_or(|r| r.windows.iter().any(|j| j.label == "Fable"))
-    };
+    // E as presas numa conta desligada por inteiro (`usavel`) ou numa do Claude acima do teto da semanal, que passam a
+    // seguir a ordem: o teto guarda o fim da semana para quem divide a conta também da aba escolhida à mão. Desligada
+    // por inteiro é a regra única das chavinhas (`uso::Linha::usavel`), com a medição desta rodada: a geral e, numa do
+    // Claude com a barra do Fable, a do Fable. Com uma das duas ligada a aba presa fica, qualquer que seja o modelo da
+    // conversa: a conta foi escolha da pessoa, e o modelo é que acompanha a conta (o Jev troca na mensagem seguinte).
+    let usavel = |c: &Conta| linhas.iter().find(|l| l.account.key == c.key).map_or_else(|| uso::usavel(c, None), |l| l.usavel(None));
     let acima_do_teto = |c: &Conta| {
         c.engine == contas::Motor::Claude && linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.acima_do_teto(t))
     };
-    let presa_desligada = |i: &abas::IaAba| {
-        contas::achar(&contas, &i.conta).is_some_and(|c| presa_sai(c, barra_do_fable(c)) || acima_do_teto(c))
-    };
+    let presa_desligada =
+        |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| !usavel(c) || acima_do_teto(c));
     let no_fable = |i: &abas::IaAba| i.agente == "claude" && abas::no_fable(i.pid);
     let com_modelo = ia.into_iter().map(|i| {
         let fable = no_fable(&i);
@@ -445,8 +491,7 @@ pub fn rodada() -> Value {
     let gpt = || contas.iter().find(|c| c.engine == contas::Motor::Codex && livre(c, false));
     let alvo: Option<&Conta> = alvo_de(false);
     let reservada = |c: &Conta, fable: bool| {
-        (if fable { c.fable_off } else { c.off })
-            || linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_para(t, fable))
+        !uso::usavel(c, Some(fable)) || linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.reservada_para(t, fable))
     };
     let mut alteradas = Vec::new();
     let mut pendentes = Vec::new();
@@ -548,10 +593,9 @@ pub fn rodada() -> Value {
                     // O teto só quando foi ele: a chavinha desligada foi pedido da pessoa, sem aviso. A aba presa
                     // só sai pela chavinha com a conta desligada por inteiro; fora disso, quem a tirou foi o teto.
                     let pelo_teto = if i.conta == SEGUIR_ORDEM {
-                        let desligada = if s.fable { de.fable_off } else { de.off };
-                        !desligada && reservada(de, s.fable)
+                        uso::usavel(de, Some(s.fable)) && reservada(de, s.fable)
                     } else {
-                        !presa_sai(de, barra_do_fable(de)) && acima_do_teto(de)
+                        usavel(de) && acima_do_teto(de)
                     };
                     let teto = de.weekly_cap.filter(|_| pelo_teto);
                     let (rotulo_de, rotulo_para) = (trocar::rotulo_em(&contas, &de.order_key), trocar::rotulo_em(&contas, &alvo.order_key));
@@ -632,13 +676,52 @@ pub fn rodada() -> Value {
         let espera = if creditos { 60.0 } else { CACHE_MS as f64 / 1000.0 };
         esperas.insert(chave_aba, Espera { alvo: REABERTURA.into(), ate: t + espera, motivo, detalhe });
     }
+    // As que seguem numa conta desligada por inteiro depois desta rodada (sem conta ligada com folga para onde ir, ou
+    // ainda sem poder trocar): o aviso fica no rodapé enquanto elas estiverem nela, e a aba geral sabe de cada uma
+    // quando ela entra no conjunto.
+    let saiu = |i: &abas::IaAba| alteradas.iter().any(|x| x["ws"] == json!(i.workspace) && x["aba"] == json!(i.aba));
+    let presas: Vec<(&abas::IaAba, (String, String))> = seguidoras
+        .iter()
+        .map(|s| &s.ia)
+        .filter(|&i| !saiu(i))
+        .filter_map(|i| {
+            let c = i.atual.as_deref().and_then(|k| contas::achar(&contas, k)).filter(|&c| !usavel(c))?;
+            Some((i, (format!("{}#{}", i.workspace, i.aba), trocar::rotulo_em(&contas, &c.order_key))))
+        })
+        .collect();
+    let rotulos: Vec<(String, String)> = presas.iter().map(|(_, r)| r.clone()).collect();
+    let (mut presas_agora, novas) = episodio_das_presas(anterior.presas.as_ref(), &rotulos, t);
+    for n in novas {
+        let (i, (_, conta)) = &presas[n];
+        novidades.push(crate::geral::Evento {
+            quando_ms: crate::contas::donos::agora_ms(),
+            workspace: i.workspace.clone(),
+            aba: i.aba,
+            nome: String::new(),
+            tipo: "conta".into(),
+            texto: format!(
+                "segue na {conta}, desligada no rodapé: sai sozinha para uma conta ligada com folga assim que houver uma e \
+                 ela puder trocar."
+            ),
+        });
+    }
+    if !novidades.is_empty() {
+        crate::geral::anotar(&novidades);
+    }
     let aviso = if sem_pedir.is_empty() {
         anterior.aviso.clone().filter(|a| a.ate > t)
     } else {
-        crate::geral::anotar(&novidades);
         Some(Aviso { texto: texto_do_aviso(&sem_pedir), ate: t + AVISO_POR })
     };
-    let novo = Registro { limites: bloqueios, esperas, alvo: alvo.map(|c| c.order_key.clone()), aviso: aviso.clone(), culpas };
+    let mostrado = juntar(presas_agora.as_mut().map(|p| &mut p.aviso), aviso.as_ref());
+    let novo = Registro {
+        limites: bloqueios,
+        esperas,
+        alvo: alvo.map(|c| c.order_key.clone()),
+        aviso: aviso.clone(),
+        culpas,
+        presas: presas_agora,
+    };
     if let Ok(texto) = serde_json::to_vec_pretty(&novo) {
         let tmp = arquivo().with_extension("json.tmp");
         if std::fs::write(&tmp, texto).is_ok() {
@@ -654,8 +737,23 @@ pub fn rodada() -> Value {
             "alteradas": alteradas,
             "pendentes": pendentes,
         }),
-        aviso.as_ref(),
+        mostrado.as_ref(),
     )
+}
+
+/// O episódio das abas numa conta desligada depois de uma rodada (`presas`: a aba e a conta, na ordem das abas): o
+/// mesmo de antes enquanto o conjunto não muda (o "x" do rodapé segue valendo), outro quando muda, nenhum sem elas. Diz
+/// também quais entraram agora (os índices em `presas`), para a aba geral saber delas.
+fn episodio_das_presas(antes: Option<&Presas>, presas: &[(String, String)], t: f64) -> (Option<Presas>, Vec<usize>) {
+    let chaves: Vec<String> = presas.iter().map(|(aba, conta)| format!("{aba}@{conta}")).collect();
+    if chaves.is_empty() {
+        return (None, Vec::new());
+    }
+    if let Some(p) = antes.filter(|p| p.chaves == chaves) {
+        return (Some(p.clone()), Vec::new());
+    }
+    let novas = (0..chaves.len()).filter(|&n| antes.is_none_or(|p| !p.chaves.contains(&chaves[n]))).collect();
+    (Some(Presas { chaves, aviso: Aviso { texto: texto_das_presas(presas), ate: t + AVISO_POR } }), novas)
 }
 
 /// O aviso na resposta: o texto e `aviso_ate`, quando ele deixa de valer. Cada troca sem pedido faz um aviso com outro
@@ -718,25 +816,46 @@ mod testes {
     }
 
     #[test]
-    fn a_aba_presa_so_sai_da_conta_desligada_por_inteiro() {
-        let conta = |motor: Motor, off: bool, fable_off: bool| {
-            let mut c = linha(motor, "x", &[]).account;
-            c.off = off;
-            c.fable_off = fable_off;
-            c
-        };
-        // Só o Fable ligado: a aba escolhida para ela fica (o modelo é que muda), com a barra do Fable.
-        assert!(!presa_sai(&conta(Motor::Claude, true, false), true));
-        // Sem a barra do Fable (o serviço não o dá à conta), o Fable ligado não segura ninguém.
-        assert!(presa_sai(&conta(Motor::Claude, true, false), false));
-        // As duas desligadas: sai.
-        assert!(presa_sai(&conta(Motor::Claude, true, true), true));
-        // A geral ligada: fica, com o Fable ligado ou não.
-        assert!(!presa_sai(&conta(Motor::Claude, false, true), true));
-        assert!(!presa_sai(&conta(Motor::Claude, false, false), false));
-        // O GPT não tem Fable: vale só a geral.
-        assert!(presa_sai(&conta(Motor::Codex, true, false), true));
-        assert!(!presa_sai(&conta(Motor::Codex, false, false), true));
+    fn a_aba_que_fica_numa_conta_desligada_e_avisada_enquanto_estiver_nela() {
+        let t = 1_900_000_000.0;
+        let presas = |abas: &[(&str, &str)]| abas.iter().map(|(a, c)| (a.to_string(), c.to_string())).collect::<Vec<_>>();
+        // 05/12/2026: três abas do Codex na IA·3 desligada, sem conta ligada com folga para onde ir.
+        let tres = presas(&[("Clinica#30", "IA·3"), ("Clinica#31", "IA·3"), ("Clinica#32", "IA·3")]);
+        let (p, novas) = episodio_das_presas(None, &tres, t);
+        let p = p.expect("o aviso");
+        assert_eq!(novas, [0, 1, 2], "a aba geral sabe de cada uma");
+        assert_eq!(
+            p.aviso.texto,
+            "3 abas seguem na IA·3, desligada no rodapé (Clinica#30, Clinica#31, Clinica#32): saem sozinhas para uma conta \
+             ligada com folga assim que houver uma e cada uma puder trocar. Para tirá-las antes, ligue outra conta ou feche as abas."
+        );
+        // As mesmas na rodada seguinte: o mesmo episódio, também depois da hora (o aviso fica enquanto elas ficam), e
+        // nada de novo para a aba geral.
+        let (mesmo, novas) = episodio_das_presas(Some(&p), &tres, t + 2.0 * AVISO_POR);
+        assert_eq!((mesmo.map(|m| m.aviso.ate), novas.len()), (Some(p.aviso.ate), 0));
+        // Uma saiu: outro episódio, sem novidade.
+        let duas = presas(&[("Clinica#30", "IA·3"), ("Clinica#32", "IA·3")]);
+        let (outro, novas) = episodio_das_presas(Some(&p), &duas, t + 60.0);
+        assert!(outro.as_ref().is_some_and(|o| o.aviso.ate != p.aviso.ate) && novas.is_empty());
+        // Uma entrou: só ela é novidade.
+        let mais = presas(&[("Clinica#30", "IA·3"), ("Keep#2", "IA·1"), ("Clinica#32", "IA·3")]);
+        assert_eq!(episodio_das_presas(outro.as_ref(), &mais, t + 120.0).1, [1]);
+        // Nenhuma: o aviso sai.
+        assert!(episodio_das_presas(Some(&p), &[], t).0.is_none());
+        assert_eq!(
+            texto_das_presas(&presas(&[("W#1", "IA·1")])),
+            "A aba W#1 segue na IA·1, desligada no rodapé: sai sozinha para uma conta ligada com folga assim que houver uma \
+             e ela puder trocar. Para tirá-la antes, ligue outra conta ou feche a aba."
+        );
+        // Junto do aviso das trocas sem pedido: o das presas primeiro, e o episódio é o mais novo.
+        let troca = Aviso { texto: "1 aba saiu.".into(), ate: t + AVISO_POR + 10.0 };
+        let mut das_presas = p.aviso.clone();
+        let j = juntar(Some(&mut das_presas), Some(&troca)).unwrap();
+        assert!(j.texto.starts_with("3 abas seguem") && j.texto.ends_with(" 1 aba saiu.") && j.ate == troca.ate, "{j:?}");
+        // O das trocas sai depois de uma hora, e o das presas fica no mesmo episódio: o "x" dado no aviso junto segue
+        // valendo até o conjunto das presas mudar.
+        assert_eq!(juntar(Some(&mut das_presas), None).map(|a| a.ate), Some(j.ate));
+        assert_eq!(juntar(None, Some(&troca)).map(|a| a.texto), Some("1 aba saiu.".into()));
     }
 
     /// Uma conta da fila, para os testes: a chave, o motor e a semanal medida há um minuto (`None`: sem medição).

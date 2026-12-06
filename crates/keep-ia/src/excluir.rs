@@ -192,7 +192,11 @@ pub fn plano(chave: &str) -> Result<Plano, Recusa> {
     let ultima = !outras.iter().any(|c| c.engine == conta.engine);
     let destino = match conta.engine {
         Motor::Claude => quente::conta_da_ordem(&outras, None).map(|c| c.order_key.clone()),
-        Motor::Codex => outras.iter().find(|c| c.engine == Motor::Codex && c.codex_home().is_some()).map(|c| c.order_key.clone()),
+        // Só uma ligada no rodapé (`uso::Linha::usavel`), como a ordem faz no Claude.
+        Motor::Codex => outras
+            .iter()
+            .find(|c| c.engine == Motor::Codex && c.codex_home().is_some() && crate::uso::usavel(c, None))
+            .map(|c| c.order_key.clone()),
     };
     let rotulo_destino = destino.as_deref().map(|d| {
         let email = contas::achar(&lista, d).and_then(|c| c.email.clone());
@@ -268,7 +272,7 @@ impl Plano {
                 )),
                 (None, _) if self.ultima => {}
                 (None, _) => texto.push_str(&format!(
-                    " Nenhuma outra conta do {s} tem login em dia para recebê-las: elas ficam sem conta até uma ter."
+                    " Nenhuma outra conta do {s} ligada tem login em dia para recebê-las: elas ficam sem conta até uma ter."
                 )),
             }
         }
@@ -449,7 +453,7 @@ pub fn excluir(chave: &str, ultima: bool) -> Result<Value, Recusa> {
         let Some(destino) = &p.destino else {
             let mut j = a.json();
             j["motivo"] = json!("sem-outra-conta");
-            j["detalhe"] = json!(format!("Não há outra conta do {s} com login em dia para receber a aba."));
+            j["detalhe"] = json!(format!("Não há outra conta do {s} ligada e com login em dia para receber a aba."));
             pendentes.push(j);
             continue;
         };

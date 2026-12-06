@@ -1288,3 +1288,25 @@ botão de aprovar fica para a 3b.
 - [ ] Android num aparelho real: o aviso com a tela apagada por horas e a economia de bateria de cada fabricante; ver
   `docs/android.md`.
 - [x] Mac e Windows: nada muda (o `keep ls --json` que o app lê é o de sempre).
+
+## Conta desligada não é usada por caminho nenhum (0.3.158)
+
+Pedido de 05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada". A aba geral de um workspace passou abas para
+o GPT desligado no rodapé por `keep ia trocar --para=gpt:principal --por=menu`, e elas ficaram nele por horas, sem aviso.
+A regra é uma função do núcleo (`uso::Linha::usavel`), a mesma nos dois sistemas: a troca, a escolha pela ordem, a subida
+do Claude no armazém da aba, a restauração e o acordar, a sincronização (`docs/ia.md`, "Chaves e ordem").
+
+- [x] Mac e Windows, núcleo: recusa `desligada` na troca (`trocar`, antes de tocar na aba) e no `preparar`; a ordem nunca
+  escolhe a desligada; a conversa do Claude presa nela volta seguindo a ordem e a do Codex não volta; a aba que fica
+  numa conta desligada tem o aviso no rodapé e na aba geral; o `--por` do app não vale de dentro de uma aba. Testado em
+  `cargo test -p keep-ia` (unidade e ponta a ponta com a IA falsa) e `cargo test -p keep-restauro`, cada caminho com
+  sabotagem.
+- [x] Mac: o menu da aba não oferece a conta que o núcleo diz `desligada` no `keep ia uso`, e "Seguir a ordem" não
+  aponta para ela (`AIChoices`, `AccountUsage.desligada`); a porta das abas é o `keep ia rodar` (o `codex` e o Claude no
+  login global numa conta desligada saem com 1). Testado em `tools/usage-test.sh` (com `--sabotage`) e no
+  `o_keep_ia_rodar_nao_sobe_a_ia_numa_conta_desligada`.
+- [~] Windows: o mesmo menu (`menuRows` em `ia.ts`, testado no vitest com sabotagem), e o "Agora" de "Seguir a ordem"
+  olha só o Claude, como o Mac e o núcleo (antes apontava o GPT livre, para onde a aba não vai sozinha); a porta é o
+  `keep ia confinar` do `ai.ps1` (`rodar::conta_desligada`), e o `ai.ps1` não sobe o Claude quando o `preparar` diz
+  `desligada`. O `ai.ps1` foi testado com um `pwsh` de verdade e o núcleo de mentira; o `keep ia confinar` do Windows só
+  foi compilado (`cargo check --target x86_64-pc-windows-msvc`), não rodou num Windows.

@@ -101,10 +101,19 @@ impl Linha {
     /// Fable ou a geral (pedido de 02/12/2026).
     pub fn reservada_para(&self, agora: f64, fable: bool) -> bool {
         // Desligada pela chavinha: cheia para o Keep, medida como sempre.
-        if if fable { self.account.fable_off } else { self.account.off } {
-            return true;
-        }
-        self.acima_do_teto(agora)
+        !self.usavel(Some(fable)) || self.acima_do_teto(agora)
+    }
+
+    /// A regra única das chavinhas do rodapé (pedido de 05/12/2026: "mesmo com a IA3 desligada ela estava sendo
+    /// usada"): se uma conversa pode estar nesta conta. Todo caminho que põe uma conversa numa conta, ou a deixa nela,
+    /// pergunta aqui: a escolha pela ordem, a troca (o menu, `--para=`, a sincronização, o login que a esperava), a
+    /// subida numa aba (`KEEP_IA_ESCOLHA`, o armazém da aba, o login global, o `codex` digitado), a restauração e o
+    /// acordar. `fable`: a conversa está no Fable (`Some(true)`) ou fora dele (`Some(false)`), e vale a chavinha do
+    /// modelo; `None`, o modelo acompanha a conta (a escolha da pessoa, a aba presa nela, a que volta para ela), e
+    /// basta uma das duas ligada, a do Fable só numa conta do Claude com a barra dele (sem ela, o serviço não lhe dá o
+    /// Fable e o rodapé não mostra a chavinha). O GPT não tem Fable: só a geral.
+    pub fn usavel(&self, fable: Option<bool>) -> bool {
+        usavel_com(&self.account, self.reading.as_ref(), fable)
     }
 
     /// Só o teto da semanal (`teto7d=80`), sem as chavinhas: vale para qualquer modelo, porque a semanal é uma só.
@@ -466,6 +475,29 @@ pub fn em_cache_de(lista: &[Conta]) -> Vec<Linha> {
     linhas(lista.to_vec(), &le_cache())
 }
 
+/// `Linha::usavel` de uma conta: com o modelo da conversa dito, só as chavinhas; sem ele, também a última medição dela
+/// (a barra do Fable), sem ir à rede.
+pub fn usavel(c: &Conta, fable: Option<bool>) -> bool {
+    if fable.is_some() {
+        return usavel_com(c, None, fable);
+    }
+    let cache = le_cache();
+    usavel_com(c, cache.contas.get(&id(c)).and_then(|r| r.reading.as_ref()), None)
+}
+
+/// A regra de `Linha::usavel`, com a leitura da conta.
+fn usavel_com(c: &Conta, leitura: Option<&Leitura>, fable: Option<bool>) -> bool {
+    let claude = c.engine == Motor::Claude;
+    match fable {
+        Some(true) if claude => !c.fable_off,
+        Some(_) => !c.off,
+        None => {
+            let barra_do_fable = || leitura.is_none_or(|l| l.windows.iter().any(|j| j.label == "Fable"));
+            !c.off || (claude && !c.fable_off && barra_do_fable())
+        }
+    }
+}
+
 /// As contas (o `key`) que podem receber trabalho agora, pela última
 /// medição, entre as dadas — sem ir à rede nem reler os logins.
 pub fn disponiveis_de(lista: &[Conta]) -> Vec<String> {
@@ -576,9 +608,10 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
 }
 
 /// As linhas como saem no JSON, cada uma com a decisão do núcleo: se a
-/// conta pode receber trabalho agora (`disponivel`, a mesma regra das abas)
-/// e se está acima do teto da semanal (`reservada`). Programas que rodam o
-/// Claude fora das abas seguem a fila por elas.
+/// conta pode receber trabalho agora (`disponivel`, a mesma regra das abas),
+/// se está acima do teto da semanal (`reservada`) e se está desligada por
+/// inteiro no rodapé (`desligada`: nenhuma conversa a usa, e o menu da aba não a
+/// oferece). Programas que rodam o Claude fora das abas seguem a fila por elas.
 fn linhas_json(lista: &[Linha], agora: f64) -> Vec<Value> {
     lista
         .iter()
@@ -587,6 +620,7 @@ fn linhas_json(lista: &[Linha], agora: f64) -> Vec<Value> {
             if let Some(o) = v.as_object_mut() {
                 o.insert("disponivel".into(), json!(l.disponivel_em(agora)));
                 o.insert("reservada".into(), json!(l.reservada_em(agora)));
+                o.insert("desligada".into(), json!(!l.usavel(None)));
             }
             v
         })
@@ -854,6 +888,38 @@ pub(crate) mod testes {
         assert!(l.reading.is_some(), "a medição continua");
         l.reading = None;
         assert!(!l.disponivel_em(t) && !l.disponivel_para(t, true), "nem sem medição");
+    }
+
+    #[test]
+    fn a_conta_desligada_por_inteiro_nao_recebe_conversa_nenhuma() {
+        let t = 1_900_000_000.0;
+        let com = |motor: Motor, off: bool, fable_off: bool, barra: bool| {
+            let janelas: &[(&str, f64)] = if barra { &[("7d", t + 3600.0), ("Fable", t + 3600.0)] } else { &[("7d", t + 3600.0)] };
+            let mut l = crate::abas::testes::linha(motor, "x", janelas);
+            l.account.off = off;
+            l.account.fable_off = fable_off;
+            l
+        };
+        // Só o Fable ligado, com a barra dele: a escolha da pessoa vale (o modelo acompanha a conta), e das conversas
+        // que seguem a ordem só a do Fable a usa.
+        let so_fable = com(Motor::Claude, true, false, true);
+        assert!(so_fable.usavel(None) && so_fable.usavel(Some(true)) && !so_fable.usavel(Some(false)));
+        // Sem a barra do Fable (o serviço não lhe dá o Fable, e o rodapé não mostra a chavinha), a geral é tudo.
+        assert!(!com(Motor::Claude, true, false, false).usavel(None));
+        // As duas desligadas: nenhuma conversa.
+        let nada = com(Motor::Claude, true, true, true);
+        assert!(!nada.usavel(None) && !nada.usavel(Some(true)) && !nada.usavel(Some(false)));
+        // A geral ligada: a conta recebe, e a conversa no Fable segue a chavinha dele.
+        let sem_fable = com(Motor::Claude, false, true, true);
+        assert!(sem_fable.usavel(None) && sem_fable.usavel(Some(false)) && !sem_fable.usavel(Some(true)));
+        // O GPT não tem Fable: vale só a geral.
+        let gpt = com(Motor::Codex, true, false, false);
+        assert!(!gpt.usavel(None) && !gpt.usavel(Some(true)) && !gpt.usavel(Some(false)));
+        assert!(com(Motor::Codex, false, false, false).usavel(None));
+        // O JSON do `uso` diz a desligada por inteiro, para o menu da aba não a oferecer.
+        let json = linhas_json(&[nada, so_fable, gpt], t);
+        let desligadas: Vec<Option<bool>> = json.iter().map(|l| l["desligada"].as_bool()).collect();
+        assert_eq!(desligadas, [Some(true), Some(false), Some(true)]);
     }
 
     #[test]
