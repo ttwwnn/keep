@@ -102,6 +102,7 @@ function scriptDaPergunta() {
   writeFileSync(
     script,
     [
+      `: > ${MARCA}.pergunta.iniciou`,
       "velho=$(stty -g)",
       "esc=$(printf '\\033')",
       "p=1",
@@ -128,6 +129,23 @@ function scriptDaPergunta() {
     ].join("\n"),
   );
   return script;
+}
+
+/** The question's script run in the tab, typed with Android's keyboard as a person types. Right after the
+ *  composition box closes, the keyboard starts over with the terminal and can drop what is typed, also part of it
+ *  ("bash /", and no Enter): typed again, over the line erased with Ctrl-U, while the script does not start. */
+async function rodaAPergunta() {
+  const script = scriptDaPergunta();
+  const iniciou = `${MARCA}.pergunta.iniciou`;
+  for (let vez = 1; !existsSync(iniciou); vez++) {
+    if (vez > 3) throw new Error("o script da pergunta não começou, digitado três vezes");
+    if (vez > 1) console.log(`    o comando da pergunta não chegou inteiro à aba: digitado de novo (${vez}ª vez)`);
+    adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_U");
+    await dorme(300);
+    adb("shell", "input", "text", `'bash%s${script}'`);
+    adb("shell", "input", "keyevent", "66");
+    for (let i = 0; i < 40 && !existsSync(iniciou); i++) await dorme(250);
+  }
 }
 
 /** The test's tab, as the keep here lists it. */
@@ -522,14 +540,13 @@ async function pelaPagina() {
     passo("no sh, que não recebe colagem, Enviar avisa que um texto de várias linhas roda linha a linha, e só o segundo toque o manda");
 
     console.log("==> a pergunta da IA");
-    // Typed as the person types it, by Android's keyboard (the inspector's text, right after the box, can come while
-    // the keyboard starts over with the terminal, and go nowhere), once the box closed handed the terminal the focus
-    // back and the keyboard is up for it.
+    // Typed with Android's keyboard (the inspector's text, right after the box, can come while the keyboard starts
+    // over with the terminal, and go nowhere), once the box closed handed the terminal the focus back and the
+    // keyboard is up for it.
     await espera("o foco de volta no terminal depois de Enviar", `!${caixa} && document.activeElement === document.querySelector(".xterm-helper-textarea")`);
     for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
     await dorme(500);
-    adb("shell", "input", "text", `'bash%s${scriptDaPergunta()}'`);
-    adb("shell", "input", "keyevent", "66");
+    await rodaAPergunta();
     await espera("as opções da pergunta sobre a barra", `JSON.stringify([...document.querySelectorAll(".pergunta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
     // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
     await dorme(1000);
@@ -753,8 +770,7 @@ async function pelaAcessibilidade() {
   passo("Compor abre a caixa, e Enviar manda à aba o que se escreveu nela: a aba escreveu composto-42");
 
   console.log("==> a pergunta da IA");
-  adb("shell", "input", "text", `'bash%s${scriptDaPergunta()}'`);
-  adb("shell", "input", "keyevent", "66");
+  await rodaAPergunta();
   const no = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === "No");
   const opcaoNo = await esperaTela("a opção No sobre a barra", (ns) => ns.some((n) => n.texto === "Yes") && no(ns), 30);
   // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.

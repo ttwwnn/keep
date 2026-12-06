@@ -247,7 +247,9 @@ Rodado no computador que o celular vai alcançar:
     colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
   - a pergunta: um script na aba desenha uma como o Claude desenha (duas opções numeradas, o ponteiro na primeira e a
     dica embaixo), sob uma tela cheia de linhas diferentes cujo topo sobe para o histórico quando os botões
-    aparecem, lê as teclas cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
+    aparecem (o comando dele digitado de novo, sobre a linha apagada com Ctrl-U, enquanto não começa: logo depois da
+    caixa de composição, o teclado do Android recomeça com o terminal e pode perder o que se digita), lê as teclas
+    cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
     aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
     que o script escreve); respondida, os botões somem;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
