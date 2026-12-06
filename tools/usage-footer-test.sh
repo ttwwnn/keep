@@ -418,7 +418,7 @@ check "the account's balance: ten bought, a little spent, in reais" yes "$(has "
 check "the account's spending nowhere: not 0,13" no "$(grep -F "Jev" "$WORK/ax.txt" | grep -qF "R\$ 0,13" && echo yes || echo no)"
 check "no counter of the account's or the key's of before" "no no" "$(has "Jev conta:") $(has "Jev chave:")"
 check "the spending above the balance" yes \
-    "$(g=$(mid_y usage-jev-spending); b=$(mid_y "Jev saldo: restam R\$ 52,66"); [ -n "$g" ] && [ -n "$b" ] && [ "$g" -lt "$b" ] && echo yes || echo no)"
+    "$(g=$(mid_y usage-jev-spending); b=$(mid_y usage-jev-balance); [ -n "$g" ] && [ -n "$b" ] && [ "$g" -lt "$b" ] && echo yes || echo no)"
 check "the PTAX asked of the stand-in, not of the Banco Central" yes \
     "$(grep -qF '"path": "/ptax/CotacaoDolarPeriodo(' "$WORK/requests.jsonl" && echo yes || echo no)"
 check "the credit was asked with the key from the Keychain, on both routes" "/or/credits /or/key" \
@@ -460,8 +460,8 @@ jev_switch_on_spend() {
 check "the Jev switch is to the right of the expense, in the accounts' column" yes "$(jev_switch_on_spend)"
 check "the OpenRouter trash is beside the account name" yes "$(
     [ -n "$(frame usage-remove-openrouter)" ] &&
-        [ "$(near "$(mid_y "Jev · OpenRouter")" "$(mid_y usage-remove-openrouter)")" = yes ] &&
-        [ "$(mid_x "Jev · OpenRouter")" -lt "$(mid_x usage-remove-openrouter)" ] && echo yes || echo no
+        [ "$(near "$(mid_y usage-heading-jev)" "$(mid_y usage-remove-openrouter)")" = yes ] &&
+        [ "$(mid_x usage-heading-jev)" -lt "$(mid_x usage-remove-openrouter)" ] && echo yes || echo no
 )"
 # Disabling the routing does not disable the connected account's counters.
 touch "$FAKE/.claude/jev/desligado"
