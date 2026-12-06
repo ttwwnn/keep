@@ -141,12 +141,25 @@ impl Linha {
     /// medição é de agora; sem medição, ou com ela velha (o HTTP 429 do serviço segura a leitura por até uma hora),
     /// não se sabe.
     pub fn folga_para(&self, agora: f64, fable: bool) -> Folga {
-        if self.account.warning.is_some() || self.reservada_para(agora, fable) {
+        if self.acima_do_teto(agora) {
+            return Folga::Cheia;
+        }
+        self.folga_na_janela(agora, fable, NO_FIM)
+    }
+
+    /// A aba geral pode usar até o fim da cota do Claude, sem teto do Keep nem margem de 1%.
+    /// Sem leitura conclusiva, não se presume que a cota acabou.
+    pub fn claude_com_cota(&self, agora: f64, fable: bool) -> bool {
+        self.account.engine == Motor::Claude && self.account.roda && self.folga_na_janela(agora, fable, 100.0) != Folga::Cheia
+    }
+
+    fn folga_na_janela(&self, agora: f64, fable: bool, fim: f64) -> Folga {
+        if self.account.warning.is_some() || !self.usavel(Some(fable)) {
             return Folga::Cheia;
         }
         let Some(l) = &self.reading else { return Folga::Desconhecida };
         let conta = |j: &&Janela| j.label == "5h" || j.label == "7d" || (fable && j.label == "Fable");
-        let cheias: Vec<&Janela> = l.windows.iter().filter(conta).filter(|j| j.percent >= NO_FIM).collect();
+        let cheias: Vec<&Janela> = l.windows.iter().filter(conta).filter(|j| j.percent >= fim).collect();
         if cheias.iter().any(|j| j.resets_at.is_none_or(|r| r > agora)) {
             return Folga::Cheia;
         }
@@ -542,24 +555,25 @@ pub fn com_folga_de(lista: &[Conta]) -> Vec<String> {
 }
 
 pub(crate) fn destino_ao_subir(
-    linhas: &[Linha], agora: f64, tempo: u32, fable: bool, pode_gpt: bool, mut login: impl FnMut(&Conta) -> bool,
+    linhas: &[Linha], agora: f64, tempo: u32, fable: bool, pode_gpt: bool, geral: bool, login: impl Fn(&Conta) -> bool,
 ) -> Option<&Conta> {
     let minutos = minutos_ate_reset(linhas, agora);
-    let mut pode = |l: &Linha, fable| {
+    let pode = |l: &Linha, fable| {
         l.account.roda
             && l.folga_para(agora, fable) == Folga::Tem
             && l.folga_de_ritmo(agora, minutos, tempo) == Folga::Tem
             && login(&l.account)
     };
     linhas.iter().find(|l| l.account.engine == Motor::Claude && pode(l, fable))
+        .or_else(|| geral.then(|| linhas.iter().find(|l| l.claude_com_cota(agora, fable) && login(&l.account))).flatten())
         .or_else(|| pode_gpt.then(|| linhas.iter().find(|l| l.account.e("gpt:principal") && pode(l, false))).flatten())
         .map(|l| &l.account)
 }
 
-/// Conta para um pedido novo ou um Claude retomado, pela medição em cache. Nenhuma com folga: não se sobe uma IA.
-pub fn conta_ao_subir(lista: &[Conta], fable: bool) -> Option<Conta> {
+/// Conta para um pedido novo ou um Claude retomado. Na aba geral, só esgotar a cota permite recorrer ao Codex.
+pub fn conta_ao_subir(lista: &[Conta], fable: bool, geral: bool) -> Option<Conta> {
     let (claude, codex) = (programas::claude().is_some(), programas::codex().is_some());
-    destino_ao_subir(&em_cache_de(lista), agora(), contas::tempo_1pct(), fable, codex, |c| {
+    destino_ao_subir(&em_cache_de(lista), agora(), contas::tempo_1pct(), fable, codex, geral, |c| {
         (c.engine != Motor::Claude || claude) && contas::ambiente(c).is_ok()
     }).cloned()
 }
@@ -1068,7 +1082,7 @@ pub(crate) mod testes {
             l.reading.as_mut().unwrap().windows[0].percent = pct;
             l
         };
-        let destino = |fila: &[Linha]| destino_ao_subir(fila, t, 120, false, true, |_| true).map(|c| c.order_key.clone());
+        let destino = |fila: &[Linha]| destino_ao_subir(fila, t, 120, false, true, false, |_| true).map(|c| c.order_key.clone());
         let principal = linha(Motor::Claude, "principal", 100.0, 20.4);
         let reserva = linha(Motor::Claude, "reserva", 88.0, 82.0);
         let gpt = linha(Motor::Codex, "principal", 5.0, 1.0);
@@ -1105,6 +1119,18 @@ pub(crate) mod testes {
         assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"));
         fila[2].account.weekly_cap = Some(88.0);
         assert_eq!(destino(&fila).as_deref(), Some("gpt:principal"), "o teto semanal ainda vale");
+
+        let destino_geral = |fila: &[Linha]| destino_ao_subir(fila, t, 120, false, true, true, |_| true).map(|c| c.order_key.clone());
+        fila[2].account.minutes_per_percent = None;
+        fila[2].reading.as_mut().unwrap().windows[0].percent = 99.9;
+        assert_eq!(destino_geral(&fila).as_deref(), Some("claude:reserva"), "a geral aproveita qualquer cota, acima do teto e na reserva");
+        assert_eq!(destino(&fila).as_deref(), Some("gpt:principal"), "as outras abas continuam respeitando os limiares");
+        fila[2].reading.as_mut().unwrap().windows[0].percent = 100.0;
+        assert_eq!(destino_geral(&fila).as_deref(), Some("gpt:principal"), "quando a cota acaba, vale a alternativa");
+        fila[2].reading = None;
+        assert_eq!(destino_geral(&fila).as_deref(), Some("claude:reserva"), "sem leitura, não se presume que a cota acabou");
+        fila[2].account.off = true;
+        assert_eq!(destino_geral(&fila).as_deref(), Some("gpt:principal"), "a chavinha continua valendo para a geral");
     }
 
     #[test]

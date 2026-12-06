@@ -653,6 +653,14 @@ pub(crate) fn do_keepd(k: &Keepd) -> Vec<(String, u32)> {
     a.abas.iter().filter(|g| g.aba != 0).map(|g| (g.workspace.clone(), g.aba)).collect()
 }
 
+/// Na retomada de uma aba, o número só vale no mesmo keepd. Depois de reiniciar, vale a conversa.
+pub(crate) fn e_geral(k: &Keepd, ws: &str, aba: u32, conversa: &str) -> bool {
+    let a: Arquivo = crate::ler(&arquivo()).unwrap_or_default();
+    a.abas.iter().any(|g| {
+        g.workspace == ws && ((g.aba == aba && a.keepd.mesmo(k)) || (!g.conversa.is_empty() && g.conversa == conversa))
+    })
+}
+
 /// As abas gerais deste keepd, para o app desenhar (o do macOS lê o arquivo; o do Windows pergunta).
 pub fn listar() -> Result<Value, String> {
     let lista = daemon::listar()?;

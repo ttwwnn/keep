@@ -4,7 +4,8 @@
 //! - pelas 12 h (aqui, 1 h): a geral parada fica enquanto outra aba tem conversa viva, do Claude ou do Codex; a aba só
 //!   com terminal não a segura; parada a outra também, as duas saem na mesma rodada, a geral por último;
 //! - pela memória (a rodada e o lugar para uma aba nova): o mesmo;
-//! - o zzz da pessoa vale para a geral como para as outras.
+//! - o zzz da pessoa vale para a geral como para as outras;
+//! - acordada com a conta do Claude no último 1% e o GPT livre, a geral volta no Claude (pedido de 06/12/2026).
 #![cfg(unix)]
 
 mod contas;
@@ -104,6 +105,7 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
         std::env::set_var("KEEP_RESTAURO_ESTADO", &restauro);
         std::env::set_var("KEEP_STATE_DIR", &app);
         std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+        std::env::set_var("KEEP_IA_CODEX_BIN", bin.join("codex"));
         std::env::set_var("KEEP_MEMORIA_TESTE", &leituras);
         // As 12 h viram 1 h, e os 10 min da memória apertada, 2 s.
         std::env::set_var("KEEP_ADORMECER_PARADA_S", "3600");
@@ -170,6 +172,17 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     let r = adormecer::adormecer(&ninguem, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(situacao(&r, g).starts_with("adormecida (parada há 2 h)"), "{r:#}");
+    assert!(dormindo(g));
+
+    // ---- a geral acorda no Claude no último 1% da conta, com o GPT livre (pedido de 06/12/2026): outra aba, sem
+    // folga no Claude, iria para o GPT
+    contas::uso("claude:dono-principal", 99.5, 24.0);
+    contas::gpt();
+    assert_eq!(adormecer::acordar("A", g).unwrap()["acordadas"], 1);
+    assert!(tela_tem("A", g, &format!(r#""--resume", "{id_g}""#), 15), "a geral volta no Claude, na mesma conversa");
+    assert!(tela_tem("A", g, "Pronto.", 15) && !tela_tem("A", g, "FALSO codex", 1));
+    contas::uso("claude:dono-principal", 20.0, 24.0);
+    assert_eq!(adormecer::adormecer_agora("A", Some(g), &ninguem).unwrap()["adormecidas"], 1);
     assert!(dormindo(g));
 
     // ---- na mesma rodada: paradas as duas, a outra sai primeiro e a geral logo depois

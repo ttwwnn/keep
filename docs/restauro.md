@@ -358,6 +358,10 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   workspace tiver conversa viva, do Claude ou do Codex (a aba só com terminal, que nunca hiberna, não conta). A
   rodada a deixa (`geral: a aba N ainda tem conversa viva (parada há …)`) e a hiberna na mesma rodada em que a última
   outra sair. O zzz da pessoa (`--agora`) vale para ela como para as outras.
+- **A aba geral não sai sozinha do Claude** (pedido de 06/12/2026): ao acordar e na restauração, ela volta numa conta
+  do Claude ligada que ainda tenha cota, qualquer que seja o resto: acima do teto da semanal, sem a reserva de ritmo
+  ou no último 1%. Sem medição, a conta não conta como esgotada. O Codex só a recebe com todas as contas do Claude
+  ligadas no fim da cota; a troca pelo menu da aba continua valendo.
 
 ```
 keep restauro adormecer [--seco] [--agora W [--aba N]] [--vista W/N]…

@@ -406,6 +406,18 @@ fn find_on_path(exe: &str) -> Option<std::path::PathBuf> {
     std::env::split_paths(&path).map(|dir| dir.join(exe)).find(|p| p.is_file())
 }
 
+/// What Codex (`CODEX_CI`, `CODEX_THREAD_ID`, `CODEX_SANDBOX`) and Claude Code
+/// (`CLAUDECODE`) put on every command they run.
+const AI_SHELL_MARKS: [&str; 4] = ["CODEX_CI", "CODEX_THREAD_ID", "CODEX_SANDBOX", "CLAUDECODE"];
+
+/// What an AI's tool shell sets for the tool's sake, and a tab must not take
+/// from a daemon started in one.
+fn set_by_ai_shell(key: &str) -> bool {
+    matches!(key, "NO_COLOR" | "PAGER" | "GIT_PAGER" | "GH_PAGER" | "GIT_EDITOR")
+        || key.starts_with("CODEX_")
+        || key.starts_with("CLAUDE")
+}
+
 /// The terminal to call ourselves, if the system can look it up.
 ///
 /// Checked rather than assumed: ghostty's description is installed with
@@ -545,9 +557,21 @@ impl Workspace {
         // point of it — and it inherits that shell's environment whole,
         // session markers and credentials included. Anything downstream then
         // believes it is a child of a session that may have ended hours ago.
-        for (key, _) in std::env::vars() {
-            if key == "CLAUDECODE" || key.starts_with("CLAUDE_CODE_") {
-                cmd.env_remove(&key);
+        //
+        // An AI's tool shell leaves more than its name. Codex runs commands
+        // with no colour (`NO_COLOR`, which Claude Code obeys by drawing in
+        // plain grey) and no pager, and marks its sandbox (`CODEX_SANDBOX_*`);
+        // Claude Code, with an editor that does nothing and its tab's own
+        // login folder. An install run by an AI reopens the app, and the
+        // daemon it starts handed all that to every tab: on 06/12/2026 every
+        // conversation lost its colours. Coming from such a shell, none of
+        // it is the person's. Its locale stays: `C.UTF-8` is still UTF-8,
+        // and a shell left with none reads a typed accent as editing keys.
+        let from_ai_shell = std::env::vars_os().any(|(key, _)| AI_SHELL_MARKS.iter().any(|m| key == *m));
+        for (key, _) in std::env::vars_os() {
+            let Some(key) = key.to_str() else { continue };
+            if key == "CLAUDECODE" || key.starts_with("CLAUDE_CODE_") || (from_ai_shell && set_by_ai_shell(key)) {
+                cmd.env_remove(key);
             }
         }
 

@@ -159,7 +159,7 @@ pub(crate) fn destino(p: &Pedido) -> Result<Option<Conta>, String> {
         }
         return Ok(Some(c.clone()));
     }
-    keep_ia::uso::conta_ao_subir(&contas, false).map(Some).ok_or_else(|| keep_ia::uso::AGUARDA_CONTA.into())
+    keep_ia::uso::conta_ao_subir(&contas, false, false).map(Some).ok_or_else(|| keep_ia::uso::AGUARDA_CONTA.into())
 }
 
 /// Abre a aba e digita a linha. Devolve o workspace, a aba e a linha.
