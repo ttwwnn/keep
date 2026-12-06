@@ -156,10 +156,11 @@ Rodado no computador que o celular vai alcançar:
   lá; a rede cortada e a rede congelada (com a troca de rede avisada), e a aba de volta com a tela; a chave do
   computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
   computador sem o Keep; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
-  um acima do limite recusado sem deixar nada lá; e o envio parado, largado pelo vigia. Depois, a página: o TypeScript e
-  os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas da barra e o que cada uma manda,
-  a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a caixa fechada no meio do envio, e
-  quando a caixa avisa que o texto iria linha a linha).
+  um acima do limite recusado sem deixar nada lá; o envio parado, largado pelo vigia; e o arquivo que lá não cabe (uma
+  pasta onde ele iria), que volta logo, com o que o computador disse, em vez de esperar espaço num canal já fechado.
+  Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
+  da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
+  caixa fechada no meio do envio, e quando a caixa avisa que o texto iria linha a linha).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o

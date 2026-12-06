@@ -477,6 +477,16 @@ async fn um_arquivo_do_celular_chega_inteiro() {
         std::fs::read_dir(&pasta).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(nomes, vec!["20261205-221530-Foto-da-tela.png".to_string()]);
 
+    // A folder there where the file would go: the script there ends before it takes the stream, and the send ends
+    // with what it said, at once. Larger than the channel's window, the stream would wait for room in a closed channel.
+    std::fs::create_dir(pasta.join("ocupado.bin")).unwrap();
+    std::fs::write(&no_celular, &dados).unwrap();
+    let ocupado = tokio::time::timeout(Duration::from_secs(20), conexao.envia_arquivo("ocupado.bin", &no_celular))
+        .await
+        .expect("o envio para uma pasta ficou esperando")
+        .unwrap_err();
+    assert!(ocupado.to_string().contains("já existe e é uma pasta"), "{ocupado}");
+
     // Past the limit, nothing is sent.
     let grande = std::fs::File::create(&no_celular).unwrap();
     grande.set_len(keep_android_nucleo::LIMITE + 1).unwrap();

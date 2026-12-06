@@ -7,7 +7,7 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
@@ -157,16 +157,24 @@ async function pelaPagina() {
    *  not. A screen opened without one adds a history entry that Chromium lets Android's back skip, and the back
    *  then leaves the app. */
   async function tocaNoElemento(elemento, descricao) {
-    let p = await espera(descricao, meio(elemento));
-    // Only where it stays put: the keyboard closing resizes the page, and a tap aimed before lands on what moved there.
-    for (let i = 0; i < 20; i++) {
+    // The keyboard coming or going resizes the page. A tap aimed before lands on what moved there: only where the
+    // element stays put. One aimed below a page that just shrank, before it laid itself out again, is refused and
+    // reaches nothing ("Position out of bounds"): again, a moment later, for some seconds.
+    for (let tentativa = 1; ; tentativa++) {
+      let p = await espera(descricao, meio(elemento));
+      for (let i = 0; i < 20; i++) {
+        await dorme(250);
+        const q = await espera(descricao, meio(elemento));
+        if (q.x === p.x && q.y === p.y) break;
+        p = q;
+      }
+      const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
+      if (!r.error) return;
+      if (!/out of bounds/i.test(r.error.message) || tentativa === 20) {
+        throw new Error(`o toque em ${descricao} não foi: ${r.error.message}`);
+      }
       await dorme(250);
-      const q = await espera(descricao, meio(elemento));
-      if (q.x === p.x && q.y === p.y) break;
-      p = q;
     }
-    const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
-    if (r.error) throw new Error(`o toque em ${descricao} não foi: ${r.error.message}`);
   }
   const toca = (texto) => tocaNoElemento(botao(texto), `o botão “${texto}”`);
   const tela = () => avalia(`document.querySelector(".xterm-rows")?.innerText ?? ""`);
@@ -384,25 +392,18 @@ async function pelaPagina() {
     await espera("a caixa fechada", `!${caixa}`);
     await esperaIgual("o arquivo copiado pela aba", `${MARCA}.anexo`, ANEXO_LOCAL);
     passo(`o arquivo escolhido no seletor do Android foi para o computador (${comCaminho.trim().replace(/^cp .*\//, "…/")}), e o cp que a caixa mandou à aba o copiou inteiro`);
-    // A program that takes no paste whole (the Mac's sh, bash 3.2: zsh turns bracketed paste off to run it) gets a
-    // text of many lines line by line, each one run at once: the box says so, and sends it only on a second tap. The
-    // prompt is put together from two pieces, so the command line on the screen does not already show it.
-    await tocaNaTecla("Compor");
-    await escreveNaCaixa("PS1='sem-''colagem$ ' sh");
-    await toca("Enviar");
-    await espera("o sh, que não recebe colagem", naTela("sem-colagem$"));
+    // The tab's shell here is the Mac's sh (SHELL=/bin/sh; bash 3.2), which does not turn bracketed paste on: a text
+    // of many lines would go line by line, each one run at once. The box says so, and sends it only on a second tap.
     await tocaNaTecla("Compor");
     await escreveNaCaixa(`echo um>${MARCA}.linhas\necho dois>>${MARCA}.linhas`);
     await toca("Enviar");
     await espera("o aviso de que cada linha roda na hora, com a caixa aberta", `!!document.querySelector(".compor .linhas") && !!${caixa}`);
+    await dorme(1000);
+    if (existsSync(`${MARCA}.linhas`)) throw new Error("o primeiro toque em Enviar já mandou as linhas");
     await toca("Enviar assim mesmo");
     await espera("a caixa fechada", `!${caixa}`);
     await esperaArquivo("as duas linhas rodadas pelo sh", `${MARCA}.linhas`, "um\ndois");
-    await tocaNaTecla("Compor");
-    await escreveNaCaixa("exit");
-    await toca("Enviar");
-    await espera("a caixa fechada", `!${caixa}`);
-    passo("num programa sem colagem (o sh), a caixa avisa que um texto de várias linhas roda linha a linha e só o manda no segundo toque");
+    passo("no sh, que não recebe colagem, Enviar avisa que um texto de várias linhas roda linha a linha, e só o segundo toque o manda");
 
     console.log("==> voltar e backup");
     await voltar();

@@ -148,25 +148,43 @@ impl Conexao {
     ) -> Result<String, Erro> {
         let nome = &self.computador().nome;
         let sessao = self.sessao().await?;
-        let mut canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
         canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
-        if let Some(entrada) = entrada {
-            canal.data(entrada).await.map_err(|e| Erro::SemRede(e.to_string()))?;
-        }
-        canal.eof().await.map_err(|e| Erro::SemRede(e.to_string()))?;
-        let (mut saida, mut erro, mut codigo) = (Vec::new(), Vec::new(), None);
-        while let Some(msg) = canal.wait().await {
-            if let Some(a) = andamento {
-                a.anda();
+        let (mut leitor, escritor) = canal.split();
+        // The input goes while what comes from there is read. A script that ends before it takes all of it (a full
+        // disk there, a folder where the file would go) closes the channel, and russh drops what is written to a closed
+        // channel and then waits for room in it forever: the end there, with what it said, ends the writing here. What
+        // tar there says is what counts: a stream that came short, because a read here failed, it refuses.
+        let escrita = async {
+            if let Some(entrada) = entrada {
+                let _ = escritor.data(entrada).await;
             }
-            match msg {
-                ChannelMsg::Data { data } if saida.len() < 4096 => saida.extend_from_slice(&data),
-                ChannelMsg::ExtendedData { data, .. } if erro.len() < 4096 => erro.extend_from_slice(&data),
-                ChannelMsg::ExitStatus { exit_status } => codigo = Some(exit_status),
-                ChannelMsg::Close => break,
-                _ => {}
+            let _ = escritor.eof().await;
+        };
+        let leitura = async {
+            let (mut saida, mut erro, mut codigo) = (Vec::new(), Vec::new(), None);
+            while let Some(msg) = leitor.wait().await {
+                if let Some(a) = andamento {
+                    a.anda();
+                }
+                match msg {
+                    ChannelMsg::Data { data } if saida.len() < 4096 => saida.extend_from_slice(&data),
+                    ChannelMsg::ExtendedData { data, .. } if erro.len() < 4096 => erro.extend_from_slice(&data),
+                    ChannelMsg::ExitStatus { exit_status } => codigo = Some(exit_status),
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
             }
-        }
+            (saida, erro, codigo)
+        };
+        tokio::pin!(escrita, leitura);
+        let mut escrito = false;
+        let (saida, erro, codigo) = loop {
+            tokio::select! {
+                () = &mut escrita, if !escrito => escrito = true,
+                lido = &mut leitura => break lido,
+            }
+        };
         // The first line says what went wrong; tar's last one only that it ended in error.
         let disse = String::from_utf8_lossy(&erro);
         let disse = disse.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
