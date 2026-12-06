@@ -1055,8 +1055,18 @@ pub fn cli(args: &[String]) -> i32 {
 
 #[cfg(windows)]
 pub fn cli(args: &[String]) -> i32 {
-    // No Windows o Claude da aba sobe por aqui (o `ai.ps1` do keepd), e não pelo `keep ia rodar`: o modelo de
-    // partida ligado no rodapé vem nesta porta.
+    // No Windows o Claude e o Codex da aba sobem por aqui (o `ai.ps1` do keepd), e não pelo `keep ia rodar`: o modelo
+    // de partida ligado no rodapé vem nesta porta, e a recusa de uma conta desligada também (`rodar::conta_desligada`).
+    let linha = match args.first().map(String::as_str) {
+        Some("--") => &args[1..],
+        _ => args,
+    };
+    if std::env::var_os("KEEP_WORKSPACE").is_some_and(|w| !w.is_empty()) {
+        if let Some(porque) = linha.split_first().and_then(|(programa, resto)| crate::rodar::conta_desligada(programa, resto)) {
+            eprintln!("Keep: {porque}");
+            return 1;
+        }
+    }
     match args.split_first() {
         Some((traco, resto)) if traco == "--" && resto.first().is_some_and(|p| abre_conversa_do_claude(p, &resto[1..])) => {
             let mut linha = vec![traco.clone()];

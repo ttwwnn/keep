@@ -71,12 +71,15 @@ fn dona<'a>(contas: &'a [Conta], achar: impl Fn(&Armazem) -> bool) -> Option<&'a
 pub fn conta_do_processo(pid: u32, agente: &str, contas: &[Conta]) -> (String, Option<String>) {
     let ambiente = processos::ambiente(pid).unwrap_or_default();
     let var = |nome: &str| -> Option<String> {
-        ambiente
-            .iter()
-            .find(|(n, _)| if cfg!(windows) { n.eq_ignore_ascii_case(nome) } else { n == nome })
-            .map(|(_, v)| v.clone())
-            .filter(|v| !v.is_empty())
+        ambiente.iter().find(|(n, _)| if cfg!(windows) { n.eq_ignore_ascii_case(nome) } else { n == nome }).map(|(_, v)| v.clone())
     };
+    conta_do_ambiente(var, agente, contas)
+}
+
+/// O mesmo, pelo ambiente `var` (o valor de uma variável): o de um processo que roda, ou o desta subida
+/// (`rodar::conta_desligada`).
+pub fn conta_do_ambiente(var: impl Fn(&str) -> Option<String>, agente: &str, contas: &[Conta]) -> (String, Option<String>) {
+    let var = |nome: &str| var(nome).filter(|v| !v.is_empty());
     let marcada = var("KEEP_IA_ESCOLHA").or_else(|| var("CLAUDE_KIT_CONTA")).filter(|c| chave_valida(c));
     if agente == "codex" {
         let home = var("CODEX_HOME");

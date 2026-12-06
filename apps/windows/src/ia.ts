@@ -66,6 +66,12 @@ export interface UsageLine {
   /** Unix seconds. */
   measuredAt: number | null;
   problem: string | null;
+  /**
+   * Switched off entirely in the footer, as the core judges it (its `uso::Linha::usavel`): no conversation uses it,
+   * and a tab's menu does not offer it (pedido de 05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada").
+   * Absent from a core older than the app.
+   */
+  desligada?: boolean;
 }
 
 /** What the core answers, before it is read: `ok`, and `motivo` and `detalhe` when not. */
@@ -248,7 +254,9 @@ export const FOLLOW_TITLE = "Seguir a ordem de prioridade";
  * The menu, top to bottom: a tab running some other program is told so
  * first, and nothing in it can be chosen. Then following the order, and one
  * line per account in the order's order — those that cannot take work now
- * say so, and can still be chosen: that is the person's call.
+ * say so, and can still be chosen: that is the person's call. Except one
+ * switched off in the footer (`desligada`): it says so and is not offered, and
+ * the core refuses it from anywhere (pedido de 05/12/2026).
  */
 export function menuRows(
   lines: UsageLine[],
@@ -261,8 +269,12 @@ export function menuRows(
   if (program.kind === "other") {
     rows.push({ kind: "note", title: `Esta aba está rodando ${program.name}`, key: null, mark: null, enabled: false, help: null, label: "" });
   }
-  const first = lines.findIndex(isAvailable);
-  const now = first >= 0 ? first + 1 : lines.length > 0 ? 1 : null;
+  // Where following the order goes now, as the core decides it (`quente::conta_da_ordem`, the macOS `followed`): the
+  // first Claude account that can take work, else the first Claude one not switched off. Never the GPT by itself.
+  const claude = (line: UsageLine) => line.account.engine === "claude";
+  const first = lines.findIndex((line) => claude(line) && isAvailable(line));
+  const on = lines.findIndex((line) => claude(line) && !line.desligada);
+  const now = first >= 0 ? first + 1 : on >= 0 ? on + 1 : null;
   rows.push({
     kind: "follow",
     title: FOLLOW_TITLE,
@@ -284,7 +296,7 @@ export function menuRows(
       title: accountTitle(line, index + 1),
       key: keyOf(account.engine, account.alias),
       mark,
-      enabled,
+      enabled: enabled && !line.desligada,
       help: null,
       label: iaName(index + 1),
     });

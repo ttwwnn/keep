@@ -318,7 +318,13 @@ pub fn subida(ws: &str, ia: &Ia, programa: String, conversa: &str, contas: &[kee
 /// A conversa `ia` volta na aba `ws`#`tab`. `por`: a rotina que a traz, para o registro da escolha da aba.
 pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[keep_ia::contas::Conta], por: &str) -> Result<(), String> {
     let mut ia = ia.clone();
-    if ia.agente != "codex" {
+    if ia.agente == "codex" {
+        // A conversa do Codex volta na conta dela, e sem ela (não dita, ou que saiu do Keep) na principal, o `~/.codex`
+        // (`subida`): desligada no rodapé, não volta (`keep_ia::uso::usavel`); nada é digitado, e a hibernada segue
+        // hibernada.
+        let conta = keep_ia::contas::achar(contas, &ia.conta).map_or("gpt:principal", |c| c.order_key.as_str());
+        keep_ia::trocar::conferir_ligada(contas, conta).map_err(|r| r.detalhe)?;
+    } else {
         ia.conta = escolha_ao_subir(&ia.conta, contas, &keep_ia::uso::disponiveis_de(contas), &keep_ia::uso::com_folga_de(contas));
     }
     let ia = &ia;
@@ -364,7 +370,8 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[keep_ia::contas::Con
 /// A escolha com que o Claude volta: a conta presa da aba, salvo quando ela está no limite pela última medição
 /// (fora de `livres`) e outra do Claude tem folga de verdade (`com_folga`, medida há pouco); aí a aba volta seguindo a
 /// ordem, na primeira com folga da fila (pedido de 12/11/2026: a aba acordada numa conta com o limite estourado já
-/// abre na próxima da lista). Uma outra sem medição não a tira da conta dela (05/12/2026).
+/// abre na próxima da lista). Uma outra sem medição não a tira da conta dela (05/12/2026). Desligada no rodapé, a
+/// conta não a recebe de volta: ela volta seguindo a ordem, como a sincronização a tiraria dali (`keep_ia::uso::usavel`).
 fn escolha_ao_subir(escolha: &str, contas: &[keep_ia::contas::Conta], livres: &[String], com_folga: &[String]) -> String {
     use keep_ia::contas::Motor;
     let Some(c) = (escolha != keep_ia::abas::SEGUIR_ORDEM && escolha.starts_with("claude:"))
@@ -373,6 +380,9 @@ fn escolha_ao_subir(escolha: &str, contas: &[keep_ia::contas::Conta], livres: &[
     else {
         return escolha.to_string();
     };
+    if !keep_ia::uso::usavel(c, None) {
+        return keep_ia::abas::SEGUIR_ORDEM.to_string();
+    }
     let outra_livre = contas.iter().any(|o| o.engine == Motor::Claude && o.roda && o.key != c.key && com_folga.contains(&o.key));
     if !livres.contains(&c.key) && outra_livre { keep_ia::abas::SEGUIR_ORDEM.to_string() } else { escolha.to_string() }
 }
@@ -460,6 +470,26 @@ mod testes {
         assert_eq!(escolha_ao_subir("claude:ordem", &contas, &livres(&[]), &livres(&[])), "claude:ordem");
         assert_eq!(escolha_ao_subir("gpt:principal", &contas, &livres(&["u-2"]), &livres(&["u-2"])), "gpt:principal");
         assert_eq!(escolha_ao_subir("claude:ninguem", &contas, &livres(&["u-2"]), &livres(&["u-2"])), "claude:ninguem");
+    }
+
+    #[test]
+    fn a_conversa_numa_conta_desligada_nao_volta_nela() {
+        use keep_ia::contas::Motor::{Claude, Codex};
+        let mut ana = conta(Claude, "ana", "u-1");
+        (ana.off, ana.fable_off) = (true, true);
+        let mut gpt = conta(Codex, "principal", "g-1");
+        gpt.off = true;
+        let contas = [ana, conta(Claude, "bia", "u-2"), gpt];
+        let todas = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // O Claude preso na Ana, desligada: volta seguindo a ordem, mesmo com a Ana livre e nenhuma outra com folga.
+        assert_eq!(escolha_ao_subir("claude:ana", &contas, &todas(&["u-1"]), &todas(&["u-1"])), "claude:ordem");
+        // O Codex na conta dele, desligada (dita, ou a principal: sem conta dita, ou com uma que saiu do Keep): não
+        // volta, e nada é digitado na aba (a recusa vem antes do daemon, que este teste não tem).
+        let codex = |conta: &str| Ia { agente: "codex".into(), conversa: "t-1".into(), conta: conta.into(), parametros: vec![] };
+        for escolha in ["gpt:principal", "", "gpt:que-saiu"] {
+            let e = retoma("W", 1, &codex(escolha), &contas, "teste").unwrap_err();
+            assert!(e.starts_with("A IA·3 está desligada no rodapé"), "{escolha:?}: {e}");
+        }
     }
 
     fn aba(ws: &str, n: u32, mae: u32) -> AbaGuardada {

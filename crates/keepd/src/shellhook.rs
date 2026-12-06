@@ -254,6 +254,7 @@ mod in_powershell {
                  case \"$KEEP_TEST_CORE\" in\n\
                  ok) printf '{\"versao\":1,\"ok\":true,\"pasta\":\"/tmp/José/abas/1-2\",\"conta\":\"claude:ana\"}\\n' ;;\n\
                  refuse) printf '{\"versao\":1,\"ok\":false,\"motivo\":\"sem-conta\",\"detalhe\":\"Nao ha conta.\"}\\n'; exit 1 ;;\n\
+                 desligada) printf '{\"versao\":1,\"ok\":false,\"motivo\":\"desligada\",\"detalhe\":\"A IA·3 está desligada no rodapé.\"}\\n'; exit 1 ;;\n\
                  garbage) echo 'panic: algo'; exit 101 ;;\n\
                  esac\n",
             );
@@ -335,6 +336,15 @@ mod in_powershell {
             assert!(out.contains(&format!("Keep: não deu para preparar o login desta aba ({why}); o Claude sobe como antes.")), "{core}: {out}");
             assert!(out.contains("[claude] n=1") && out.contains("  store=[]"), "{core}: {out}");
         }
+
+        // The core refuses an account switched off in the footer (`desligada`): it says why, and Claude does not
+        // start, not even on the global login in its place (05/12/2026: "mesmo com a IA3 desligada ela estava sendo
+        // usada").
+        let mut off = tab.to_vec();
+        off[2] = ("KEEP_TEST_CORE", "desligada");
+        let (out, _) = w.run(&off, "", "claude hi");
+        assert!(out.contains("Keep: A IA·3 está desligada no rodapé."), "{out}");
+        assert!(!out.contains("[claude]") && !out.contains("sobe como antes"), "{out}");
 
         // No core to ask (no `keep`, a wrong path): Claude as it would have, and no complaint.
         let (out, _) = w.run(&[("KEEP_WORKSPACE", "w1"), ("KEEP_IA_BIN", "/nao/existe/keep")], "", "claude hi");

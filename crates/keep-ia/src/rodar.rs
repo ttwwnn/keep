@@ -44,8 +44,34 @@ const SEM_CONVERSA: &[&str] = &[
     "plugin", "plugins", "project", "respawn", "rm", "setup-token", "stop", "ultrareview", "update", "upgrade",
 ];
 
+/// Os subcomandos do Codex que não abrem conversa: rodam em qualquer conta.
+const SEM_CONVERSA_DO_CODEX: &[&str] =
+    &["login", "logout", "mcp", "plugin", "completion", "update", "doctor", "help", "features", "apply"];
+
 fn nome(programa: &str) -> String {
     Path::new(programa).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// A porta das abas para uma conta desligada no rodapé (pedido de 05/12/2026: "mesmo com a IA3 desligada ela estava
+/// sendo usada"): o que se digita numa aba (o `codex`, o Claude que sobe no login global ou numa pasta de login posta
+/// à mão) não abre conversa numa conta desligada por inteiro (`uso::Linha::usavel`). A conta é a do ambiente desta
+/// subida (`abas::conta_do_ambiente`); a do armazém da aba é do Keep, que já a escolheu (`quente::preparar`). Devolve
+/// o porquê da recusa. A porta é o `keep ia rodar` no Mac e o `keep ia confinar` do `ai.ps1` no Windows.
+pub fn conta_desligada(programa: &str, args: &[String]) -> Option<String> {
+    let nome = Path::new(programa).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ajuda = args.iter().any(|a| matches!(a.as_str(), "-h" | "--help" | "-V" | "--version"));
+    let agente = match nome.as_str() {
+        "claude" if modo("claude", args) != Modo::Direto => "claude",
+        "codex" if !ajuda && !args.first().is_some_and(|a| SEM_CONVERSA_DO_CODEX.contains(&a.as_str())) => "codex",
+        _ => return None,
+    };
+    let var = |n: &str| std::env::var(n).ok();
+    if agente == "claude" && var(crate::quente::VAR).is_some_and(|p| crate::quente::registro_da_pasta(Path::new(&p)).is_some()) {
+        return None;
+    }
+    let lista = crate::contas::listar(false);
+    let (_, atual) = crate::abas::conta_do_ambiente(var, agente, &lista);
+    crate::trocar::conferir_ligada(&lista, &atual?).err().map(|r| r.detalhe)
 }
 
 pub fn modo(programa: &str, args: &[String]) -> Modo {
@@ -105,6 +131,12 @@ pub fn cli(args: &[String]) -> i32 {
                         unsafe { std::env::set_var("CLAUDE_SECURESTORAGE_CONFIG_DIR", &p.pasta) };
                         trava = Some(p.trava);
                     }
+                    // A conta escolhida (`KEEP_IA_ESCOLHA`) está desligada no rodapé: o Claude não sobe, nem no login
+                    // global no lugar dela.
+                    Err(r) if r.motivo == "desligada" => {
+                        eprintln!("Keep: {}", r.detalhe);
+                        return 1;
+                    }
                     Err(r) => eprintln!("Keep: não deu para preparar o login desta aba ({}); o Claude sobe como antes.", r.motivo),
                 }
             }
@@ -123,6 +155,12 @@ pub fn cli(args: &[String]) -> i32 {
                 eprintln!("Keep: o Claude não sobe nesta conta sem a trava do Remote Control: {e}.");
                 return 1;
             }
+        }
+    }
+    if !ws.is_empty() {
+        if let Some(porque) = conta_desligada(&args[0], &args[1..]) {
+            eprintln!("Keep: {porque}");
+            return 1;
         }
     }
     if ws.is_empty() || modo == Modo::Direto {
@@ -182,5 +220,94 @@ mod testes {
             assert_eq!(modo("claude", &v(&[sub])), Modo::SoConfinar, "{sub}");
         }
         assert_eq!(modo("codex", &v(&["resume"])), Modo::SoConfinar);
+    }
+
+    /// 05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada". O que se digita numa aba não abre conversa numa
+    /// conta desligada no rodapé.
+    #[test]
+    fn a_porta_da_aba_recusa_a_conta_desligada() {
+        use crate::contas::{self, testes::{casa, perfis}};
+        let c = casa("porta-da-aba");
+        perfis(&[("G", "u-1", "ana@x.com")]);
+        c.global("G", "r");
+        c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+        let outra = c.raiz.join(".codex-contas/outra");
+        c.codex(&outra, "carla@z.com", "acct-2");
+        assert_eq!(contas::listar(true).len(), 3, "o dono do login global fica em cache");
+        let conversa = v(&["Continue a tarefa"]);
+        assert_eq!(conta_desligada("/u/.local/bin/codex", &conversa), None, "tudo ligado");
+        contas::desligar("gpt:principal", true, false).unwrap();
+        // O `codex` digitado na aba, sem CODEX_HOME: a principal, desligada.
+        let porque = conta_desligada("/u/.local/bin/codex", &conversa).expect("recusado");
+        assert!(porque.starts_with("A IA·2 está desligada no rodapé"), "{porque}");
+        assert!(conta_desligada("/u/.local/bin/codex.exe", &v(&["exec", "oi"])).is_some(), "o do Windows também");
+        // O que não abre conversa roda em qualquer conta.
+        for a in [&["login"][..], &["--version"], &["resume", "--help"]] {
+            assert_eq!(conta_desligada("codex", &v(a)), None, "{a:?}");
+        }
+        // Outra conta, ligada, pelo CODEX_HOME dela: passa.
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe { std::env::set_var("CODEX_HOME", &outra) };
+        assert_eq!(conta_desligada("codex", &conversa), None);
+        unsafe { std::env::remove_var("CODEX_HOME") };
+        // O Claude que sobe no login global (o armazém da aba não deu), numa conta desligada por inteiro: recusado; o
+        // que não abre conversa passa.
+        assert_eq!(conta_desligada("claude", &v(&["--resume", "x"])), None, "a Ana ligada");
+        contas::desligar("claude:ana", true, false).unwrap();
+        contas::desligar("claude:ana", true, true).unwrap();
+        assert!(conta_desligada("claude", &v(&["--resume", "x"])).is_some_and(|p| p.starts_with("A IA·1 está desligada")));
+        assert_eq!(conta_desligada("claude", &v(&["mcp", "list"])), None);
+        // O do Windows (`claude.exe`, pelo `keep ia confinar` do `ai.ps1`): o mesmo, com e sem conversa.
+        assert!(conta_desligada("/u/.local/bin/claude.exe", &v(&["--resume", "x"])).is_some());
+        assert_eq!(conta_desligada("/u/.local/bin/claude.exe", &v(&["mcp", "list"])), None);
+    }
+
+    /// A porta de verdade: o `keep ia rodar` que a função `codex()`/`claude()` do zsh chama numa aba (o `keep`
+    /// compilado; `cargo build -p keep`). Recusada, nada sobe e a saída é 1; o Claude pedido numa conta desligada não
+    /// cai no login global de outra conta.
+    #[cfg(unix)]
+    #[test]
+    fn o_keep_ia_rodar_nao_sobe_a_ia_numa_conta_desligada() {
+        use crate::contas::{self, testes::{casa, perfis}};
+        let Some(keep) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("keep"))).filter(|k| k.is_file())
+        else {
+            eprintln!("sem o launcher (cargo build -p keep): pulado");
+            return;
+        };
+        let c = casa("rodar-desligada");
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let _bia = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+        let _ = contas::listar(true);
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for nome in ["claude", "codex"] {
+            let p = bin.join(nome);
+            std::fs::write(&p, "#!/bin/sh\necho SUBIU \"$0\"\n").unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let roda = |programa: &str, escolha: Option<&str>| {
+            let mut cmd = std::process::Command::new(&keep);
+            cmd.args(["ia", "rodar", "--"]).arg(bin.join(programa)).arg("oi").env("KEEP_WORKSPACE", "T");
+            if let Some(e) = escolha {
+                cmd.env("KEEP_IA_ESCOLHA", e);
+            }
+            let s = cmd.output().unwrap();
+            (s.status.code(), String::from_utf8_lossy(&s.stdout).into_owned() + &String::from_utf8_lossy(&s.stderr))
+        };
+        let (codigo, saida) = roda("codex", None);
+        assert!(codigo == Some(0) && saida.contains("SUBIU"), "ligada, sobe: {saida}");
+        contas::desligar("gpt:principal", true, false).unwrap();
+        let (codigo, saida) = roda("codex", None);
+        assert_eq!(codigo, Some(1), "{saida}");
+        assert!(saida.contains("Keep: A IA·3 está desligada no rodapé") && !saida.contains("SUBIU"), "{saida}");
+        // O Claude pedido na Bia, desligada: não sobe, nem no login global, da Ana, ligada.
+        contas::desligar("claude:bia", true, false).unwrap();
+        contas::desligar("claude:bia", true, true).unwrap();
+        let (codigo, saida) = roda("claude", Some("claude:bia"));
+        assert_eq!(codigo, Some(1), "{saida}");
+        assert!(saida.contains("Keep: A IA·2 está desligada no rodapé") && !saida.contains("SUBIU"), "{saida}");
     }
 }

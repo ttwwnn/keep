@@ -70,6 +70,29 @@ pub struct Pedido {
     pub reabrir: bool,
 }
 
+/// A recusa de uma conta desligada no rodapé (`uso::Linha::usavel`), dita a quem a escolheu (pedido de 05/12/2026:
+/// "mesmo com a IA3 desligada ela estava sendo usada").
+pub fn desligada(contas: &[Conta], c: &Conta) -> Recusa {
+    Recusa::nova(
+        "desligada",
+        format!(
+            "A {} está desligada no rodapé (Consumo de IA): nenhuma conversa a usa. Para usá-la, ligue a chavinha \
+             dela; até lá, escolha uma conta ligada.",
+            rotulo_em(contas, &c.order_key)
+        ),
+    )
+}
+
+/// `Err` com a recusa quando a chave escolhida nomeia uma conta desligada por inteiro (`uso::usavel`): nem o menu, nem
+/// `--para=`, nem `KEEP_IA_ESCOLHA` a põem numa aba. Seguir a ordem e uma chave que não é conta passam: quem as resolve
+/// escolhe só entre as ligadas, ou recusa adiante.
+pub fn conferir_ligada(contas: &[Conta], chave: &str) -> Result<(), Recusa> {
+    match contas::achar(contas, chave) {
+        Some(c) if chave != SEGUIR_ORDEM && !uso::usavel(c, None) => Err(desligada(contas, c)),
+        _ => Ok(()),
+    }
+}
+
 /// O nome de uma conta para quem lê: `IA·n`, a posição dela na lista do
 /// rodapé "Consumo de IA" (a ordem efetiva, Claude e GPT juntos, contando de
 /// 1). Pedido de 13/10/2026: nada de "principal" ou "reserva" para a pessoa;
@@ -140,13 +163,16 @@ fn folgas() -> (Vec<String>, Vec<String>, Vec<String>) {
 
 fn destino(p: &Pedido, contas: &[Conta]) -> Result<Destino, Recusa> {
     if p.para == SEGUIR_ORDEM {
+        // Seguir a ordem só leva a aba a uma conta ligada no rodapé (`uso::Linha::usavel`).
+        let ligada = |c: &&Conta| c.engine == Motor::Claude && uso::usavel(c, Some(false));
         if contas::gerente_externo() {
             // O kit troca a conta do login global: seguir a ordem é rodar nele.
             let conta = contas
                 .iter()
-                .find(|c| c.engine == Motor::Claude && c.global())
-                .or_else(|| contas.iter().find(|c| c.engine == Motor::Claude))
-                .ok_or_else(|| Recusa::nova("sem-conta", "Não há conta do Claude neste Mac."))?;
+                .filter(ligada)
+                .find(|c| c.global())
+                .or_else(|| contas.iter().find(ligada))
+                .ok_or_else(|| Recusa::nova("sem-conta", "Não há conta do Claude ligada neste Mac."))?;
             return Ok(Destino { escolha: p.para.clone(), conta: conta.clone(), ambiente: Vec::new() });
         }
         if let Some(chave) = &p.conta {
@@ -166,7 +192,8 @@ fn destino(p: &Pedido, contas: &[Conta]) -> Result<Destino, Recusa> {
         let (com_folga, livres, reservadas) = folgas();
         let candidatas: Vec<(&Conta, Vec<(String, String)>)> = contas
             .iter()
-            .filter(|c| c.roda && c.engine == Motor::Claude)
+            .filter(ligada)
+            .filter(|c| c.roda)
             .filter_map(|c| contas::ambiente(c).ok().map(|a| (c, a)))
             .collect();
         let escolhida = candidatas
@@ -180,7 +207,7 @@ fn destino(p: &Pedido, contas: &[Conta]) -> Result<Destino, Recusa> {
         }
         return Err(Recusa::nova(
             "sem-conta",
-            "Não há conta em que uma aba possa rodar. Entre numa pelo + do rodapé.",
+            "Não há conta do Claude ligada em que uma aba possa rodar: ligue uma no rodapé, ou entre noutra pelo +.",
         ));
     }
     let c = contas::achar(contas, &p.para)
@@ -808,8 +835,14 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     if !abas::chave_valida(&p.para) {
         return Err(Recusa::nova("uso", format!("“{}” não é uma conta.", p.para)));
     }
-    let _trava = trava_da_aba(&p.ws, p.aba)?;
     let contas = contas::listar(true);
+    // A conta pedida (o menu, `--para=`, o login que a esperava) ou decidida (a sincronização) desligada no rodapé não
+    // recebe a aba: a recusa vem antes de qualquer coisa nela, até da trava de outra troca em curso, e vale também na
+    // hibernada e na troca a quente.
+    for chave in std::iter::once(&p.para).chain(&p.conta) {
+        conferir_ligada(&contas, chave)?;
+    }
+    let _trava = trava_da_aba(&p.ws, p.aba)?;
     let (r, a) = aba_viva(&p.ws, p.aba)?;
     let prog = tela::programa(&a.info.command);
     match &prog {
@@ -1185,24 +1218,23 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     Ok(feito)
 }
 
-/// De onde veio um `keep ia trocar`, para o registro da escolha da aba: o app diz `--por=menu` (o menu da aba) ou
-/// `--por=cabecalho` (a seta do cabeçalho do workspace). Sem isso, o comando e a aba de onde ele foi chamado (a IA de
-/// uma aba, uma aba geral), ou o programa que o chamou.
+/// De onde veio um `keep ia trocar`, para o registro da escolha da aba: o comando e a aba de onde ele foi chamado (a IA
+/// de uma aba, uma aba geral); fora de uma aba, o app diz `--por=menu` (o menu da aba) ou `--por=cabecalho` (a seta do
+/// cabeçalho do workspace), e sem isso vale o programa que o chamou. De dentro de uma aba o `--por` não vale: em
+/// 05/12/2026 a aba geral de um workspace passava `--por=menu` e as trocas dela ficavam registradas como do menu.
 fn origem_do_comando(por: Option<&str>) -> String {
-    match por {
-        Some("menu") => "menu da aba".into(),
-        Some("cabecalho") => "seta do cabeçalho do workspace".into(),
-        _ => {
-            let aba = daemon::listar().ok().and_then(|r| {
-                let shell = quente::shell_da_aba(std::process::id(), Some(&r));
-                crate::vinculo::vincular(&r).into_iter().find(|(_, v)| v.shell == shell).map(|((ws, aba), _)| format!("{ws}#{aba}"))
-            });
-            match (aba, contas::mudancas::pai()) {
-                (Some(aba), _) => format!("keep ia trocar, da aba {aba}"),
-                (None, Some(pai)) => format!("keep ia trocar, chamado por {pai}"),
-                (None, None) => "keep ia trocar".into(),
-            }
-        }
+    let aba = daemon::listar().ok().and_then(|r| {
+        let shell = quente::shell_da_aba(std::process::id(), Some(&r));
+        crate::vinculo::vincular(&r).into_iter().find(|(_, v)| v.shell == shell).map(|((ws, aba), _)| format!("{ws}#{aba}"))
+    });
+    match (aba, por) {
+        (Some(aba), _) => format!("keep ia trocar, da aba {aba}"),
+        (None, Some("menu")) => "menu da aba".into(),
+        (None, Some("cabecalho")) => "seta do cabeçalho do workspace".into(),
+        (None, _) => match contas::mudancas::pai() {
+            Some(pai) => format!("keep ia trocar, chamado por {pai}"),
+            None => "keep ia trocar".into(),
+        },
     }
 }
 
@@ -1905,6 +1937,102 @@ mod ponta_a_ponta {
         }
     }
 
+    /// 05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada". A aba geral de um workspace passou abas para o
+    /// GPT desligado pelo `keep ia trocar --para= --por=menu`, e as abas que ficaram nele não tinham para onde ir e não
+    /// diziam nada. Agora: a troca vinda de uma aba fica registrada como dela, a conta desligada recusa a aba, a que
+    /// está nela e não tem para onde ir fica com o aviso no rodapé, e sai quando outra conta tem folga.
+    #[test]
+    fn a_conta_desligada_recusa_a_aba_e_a_que_fica_nela_e_avisada() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let keep = falsa.parent().unwrap().parent().unwrap().join("keep");
+        assert!(keep.is_file(), "compile o launcher: cargo build -p keep -p keep-ia --examples --bins");
+        let c = casa("desligada-ponta");
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let _fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for nome in ["claude", "codex"] {
+            std::fs::copy(&falsa, bin.join(nome)).unwrap();
+        }
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_IA_CODEX_BIN", bin.join("codex"));
+            std::env::set_var("KEEP_IA_KEEP_BIN", &keep);
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+        }
+        // A Ana livre; a semanal da Bia, que o teste muda, no limite.
+        let semanal_da_bia = std::sync::Arc::new(AtomicU64::new(100));
+        let da_bia = semanal_da_bia.clone();
+        let _uso = crate::uso::testes::servidor(move |p| {
+            let pct = if p.token == "F" { da_bia.load(Ordering::SeqCst) } else { 10 };
+            (200, vec![], format!(r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"2030-03-17T17:46:40+00:00"}}}}"#))
+        });
+        let _ = contas::listar(true); // os donos ficam em cache
+        let _ = crate::uso::medir(false, None);
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        let geral = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", tab, "$") && tela_tem("T", geral, "$"), "os prompts");
+        // Presa na Ana por uma IA de outra aba, que diz `--por=menu`: o registro diz a aba de onde veio.
+        let pedido = format!("'{}' ia trocar --ws=T --aba={tab} --para=claude:ana --por=menu", keep.display());
+        assert!(digita("T", geral, &pedido, true).unwrap());
+        assert!(tela_tem("T", tab, "FALSO claude"), "o Claude na Ana");
+        // A troca digitada acabou (a resposta dela na aba de onde veio): a trava da aba está solta para a próxima.
+        assert!(tela_tem("T", geral, r#""ok":true"#), "a resposta da troca digitada");
+        let ia = ia_da_aba(tab);
+        assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:ana", Some("claude:ana")));
+        let registro = quente::registro_do_processo(ia.pid).expect("o armazém da aba").1;
+        assert_eq!(registro.escolha_por, format!("keep ia trocar, da aba T#{geral}"));
+
+        // O GPT desligado: a troca para ele é recusada, mesmo interrompendo, e a aba segue no Claude da Ana.
+        contas::desligar("gpt:principal", true, false).unwrap();
+        let e = trocar(&Pedido { ws: "T".into(), aba: tab, para: "gpt:principal".into(), interromper: true, ..Default::default() })
+            .unwrap_err();
+        assert_eq!(e.motivo, "desligada", "{}", e.detalhe);
+        assert_eq!((ia_da_aba(tab).agente.as_str(), ia_da_aba(tab).atual.as_deref()), ("claude", Some("claude:ana")));
+
+        // A Ana desligada por inteiro, e a Bia no limite: a aba não tem para onde ir, fica, e o rodapé avisa, o mesmo
+        // episódio enquanto ela estiver lá.
+        contas::desligar("claude:ana", true, false).unwrap();
+        contas::desligar("claude:ana", true, true).unwrap();
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"), "{r}");
+        let aviso = r["aviso"].as_str().unwrap_or_default();
+        assert!(aviso.starts_with(&format!("A aba T#{tab} segue na IA·1, desligada no rodapé")), "{r}");
+        let episodio = r["aviso_ate"].as_f64();
+        let r = crate::sincronizar::rodada();
+        assert_eq!((r["aviso"].as_str(), r["aviso_ate"].as_f64()), (Some(aviso), episodio), "{r}");
+
+        // A Bia com folga: a aba sai a quente para ela, passa a seguir a ordem, e o aviso sai.
+        semanal_da_bia.store(20, Ordering::SeqCst);
+        let _ = crate::uso::medir(false, Some("claude:bia"));
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
+        let ia = ia_da_aba(tab);
+        assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:ordem", Some("claude:bia")), "{r}");
+        assert!(r["aviso"].is_null(), "{r}");
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+        }
+    }
+
     /// Depois da troca a quente, a ponte do Chrome é reconectada na conta nova
     /// (`/mcp reconnect claude-in-chrome`) mesmo com a aba levada para outra
     /// área e com um shell em segundo plano na sessão (06/11/2026: as duas
@@ -2253,6 +2381,46 @@ mod origem {
             let o = origem_do_comando(por);
             assert!(o.starts_with("keep ia trocar, chamado por ") && o.contains("(pid "), "{o}");
         }
+    }
+}
+
+#[cfg(test)]
+mod desligada {
+    use super::*;
+    use crate::contas::testes::{casa, perfis};
+
+    /// 05/12/2026: a aba geral de um workspace passou três abas para a IA·3, desligada no rodapé, por `keep ia trocar
+    /// --para=gpt:principal --por=menu`, e a troca subiu o Codex nela.
+    #[test]
+    fn a_troca_para_uma_conta_desligada_e_recusada_antes_de_tocar_na_aba() {
+        let c = casa("troca-desligada");
+        perfis(&[("G", "u-1", "ana@x.com")]);
+        c.global("G", "r");
+        c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+        let _ = contas::listar(true); // o dono do login global fica em cache
+        contas::desligar("gpt:principal", true, false).unwrap();
+        // O menu, o `--para=` de uma IA, o login que a esperava: recusados com o porquê, antes do Keep (aqui fora do
+        // ar) e da aba.
+        let p = Pedido { ws: "Clinica".into(), aba: 30, para: "gpt:principal".into(), por: "menu da aba".into(), ..Default::default() };
+        let e = trocar(&p).unwrap_err();
+        assert_eq!(e.motivo, "desligada", "{}", e.detalhe);
+        assert_eq!(
+            e.detalhe,
+            "A IA·2 está desligada no rodapé (Consumo de IA): nenhuma conversa a usa. Para usá-la, ligue a chavinha dela; \
+             até lá, escolha uma conta ligada."
+        );
+        // A conta que a sincronização decidisse: também.
+        let s = Pedido { para: SEGUIR_ORDEM.into(), conta: Some("gpt:principal".into()), ..p.clone() };
+        assert_eq!(trocar(&s).unwrap_err().motivo, "desligada");
+        // Seguir a ordem com a única do Claude desligada por inteiro: nenhuma conta, e não a primeira da fila "para a
+        // aba não ficar sem IA".
+        contas::desligar("claude:ana", true, false).unwrap();
+        contas::desligar("claude:ana", true, true).unwrap();
+        let ordem = Pedido { para: SEGUIR_ORDEM.into(), ..Default::default() };
+        assert_eq!(destino(&ordem, &contas::listar(false)).err().map(|r| r.motivo), Some("sem-conta".into()));
+        // Religada, a troca segue adiante (e para aqui, sem o Keep no ar).
+        contas::desligar("gpt:principal", false, false).unwrap();
+        assert_ne!(trocar(&p).unwrap_err().motivo, "desligada");
     }
 }
 

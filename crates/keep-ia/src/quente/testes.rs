@@ -507,6 +507,55 @@ fn a_conta_acima_do_teto_da_semanal_nao_recebe_aba_nova() {
     assert_eq!(conta_da_ordem(&lista, ana).map(|c| c.order_key.as_str()), Some("claude:bia"));
 }
 
+/// 05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada". Nenhuma subida do Claude numa aba põe a conversa
+/// numa conta desligada no rodapé: nem a escolha pela ordem (nem no último recurso), nem a escolha dada
+/// (`KEEP_IA_ESCOLHA`, `--escolha=`), nem a da aba presa que sobe de novo.
+#[test]
+fn a_conta_desligada_no_rodape_nao_recebe_a_subida_do_claude() {
+    let c = casa("desligada-subida");
+    duas_contas(&c);
+    let lista = contas::listar(false);
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:ana").unwrap(), 10.0);
+    crate::uso::testes::semanal(contas::achar(&lista, "claude:bia").unwrap(), 10.0);
+    // Presa na Ana enquanto ela está ligada.
+    let presa = Filho::novo(&[]);
+    assert_eq!(preparar("T", presa.pid(), Some("claude:ana"), None, "menu da aba").unwrap().conta, "claude:ana");
+    // A Ana desligada por inteiro (a geral e o Fable).
+    contas::desligar("claude:ana", true, false).unwrap();
+    contas::desligar("claude:ana", true, true).unwrap();
+    // A aba nova que segue a ordem: a Bia, mesmo com a Ana à frente na fila e com folga.
+    let nova = Filho::novo(&[]);
+    assert_eq!(preparar("T", nova.pid(), None, None, "teste").unwrap().conta, "claude:bia");
+    // A escolha dada: recusada, com o porquê, e nada gravado para a aba.
+    let dada = Filho::novo(&[]);
+    let e = preparar("T", dada.pid(), Some("claude:ana"), None, "teste").unwrap_err();
+    assert_eq!(e.motivo, "desligada", "{}", e.detalhe);
+    assert!(e.detalhe.starts_with("A IA·1 está desligada no rodapé"), "{}", e.detalhe);
+    assert!(le_estado().abas.values().all(|r| r.shell != dada.pid()), "nada gravado para a aba recusada");
+    // A conta já decidida por quem chama (a troca que sobe o Claude): também.
+    let lista_agora = contas::listar(false);
+    let decidida = Filho::novo(&[]);
+    let e = preparar("T", decidida.pid(), None, contas::achar(&lista_agora, "claude:ana"), "teste").unwrap_err();
+    assert_eq!(e.motivo, "desligada", "{}", e.detalhe);
+    // A aba presa na Ana que sobe de novo (a escolha guardada no armazém dela): segue a ordem, na Bia, e o registro
+    // diz por quê.
+    let p = preparar("T", presa.pid(), None, None, "subida do Claude na aba (keep ia rodar)").unwrap();
+    assert_eq!((p.conta.as_str(), p.escolha.as_str()), ("claude:bia", SEGUIR_ORDEM));
+    assert_eq!(le_estado().abas[&p.chave].escolha_por, "subida do Claude na aba (keep ia rodar), com a IA·1 desligada");
+    // A ordem nunca a escolhe: nem para a aba que estava nela ficar onde está, nem no último recurso, com a Bia no
+    // limite; e, sem nenhuma ligada, nenhuma.
+    crate::uso::testes::no_limite(contas::achar(&lista, "claude:bia").unwrap());
+    let lista = contas::listar(false);
+    let ana = contas::achar(&lista, "claude:ana");
+    assert_eq!(conta_da_ordem(&lista, ana).map(|c| c.order_key.as_str()), Some("claude:bia"));
+    contas::desligar("claude:bia", true, false).unwrap();
+    contas::desligar("claude:bia", true, true).unwrap();
+    let lista = contas::listar(false);
+    assert_eq!(conta_da_ordem(&lista, contas::achar(&lista, "claude:ana")).map(|c| c.order_key.as_str()), None);
+    let sem = Filho::novo(&[]);
+    assert_eq!(preparar("T", sem.pid(), None, None, "teste").unwrap_err().motivo, "sem-conta");
+}
+
 #[test]
 fn confirmar_uma_reconexao_nao_apaga_outra_troca() {
     let c = casa("reconectar-chrome");

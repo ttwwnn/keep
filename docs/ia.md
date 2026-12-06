@@ -77,6 +77,30 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   no limite, restauração, fila). As abas nela saem para a primeira livre da fila, inclusive as presas nela, que passam
   a seguir a ordem. O núcleo diz `off` na conta; o rodapé, "desligada: nenhuma conversa a usa". Numa conta do Claude
   ela vale para as conversas fora do Fable: o Fable tem a chavinha dele (abaixo).
+- Nenhum caminho a contorna (pedido de 05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada"; a aba geral de
+  um workspace passava abas para o GPT desligado por `keep ia trocar --para=gpt:principal`, e a troca subia o Codex
+  nele). A regra é uma função só, `uso::Linha::usavel` (`uso::usavel` para quem tem só a conta), e todo caminho que
+  põe uma conversa numa conta, ou a deixa nela, pergunta a ela: com o modelo da conversa dito, vale a chavinha dele (a
+  do Fable para a conversa no Fable, a geral para as outras); com o modelo acompanhando a conta (a escolha da pessoa,
+  a aba presa, a que volta), a conta desligada por inteiro: a geral desligada e, numa do Claude com a barra do Fable,
+  a do Fable também. Desligada por inteiro, a conta:
+  - não é oferecida no menu da aba (os dois apps leem `desligada` no `keep ia uso`), e a escolha dela por qualquer
+    pedido é recusada com o motivo `desligada` e o porquê ("A IA·3 está desligada no rodapé…"): o menu, `keep ia
+    trocar --para=` (também com `--interromper`, para a aba hibernada e na troca a quente), a sincronização, o login
+    que esperava a troca, `keep ia preparar --escolha=`, `KEEP_IA_ESCOLHA`;
+  - não recebe a aba que segue a ordem, nem como último recurso "para a aba não ficar sem IA"
+    (`quente::conta_da_ordem`, `trocar::destino`): sem nenhuma ligada, `sem-conta`;
+  - não recebe a conversa que volta (restauração, acordar, importação, `keep restauro`): a do Claude presa nela volta
+    seguindo a ordem, e a do Codex não volta (a aba fica no shell; a hibernada segue hibernada, e a recusa diz por
+    quê). A aba presa nela em que o Claude sobe de novo passa a seguir a ordem, e o `escolhaPor` diz "…, com a IA·n
+    desligada";
+  - não abre conversa pelo que se digita numa aba (a porta das abas, `rodar::conta_desligada`, no `keep ia rodar` do
+    Mac e no `keep ia confinar` do `ai.ps1` do Windows): o `codex` (sem `CODEX_HOME`, o principal) e o Claude que
+    subiria no login global, ou numa pasta de login posta à mão, numa conta desligada saem com 1 e o porquê; o que não
+    abre conversa (`codex login`, `claude mcp`, `--version`) roda. O Claude no armazém da aba fica com a conta que o
+    Keep escolheu;
+  - a aba que já estava nela sai pela sincronização (abaixo, "Seguir a ordem"), e a que não tem para onde ir, ou ainda
+    não pode trocar, fica com o aviso no rodapé e na aba geral.
 - Fable de cada conta (02/12/2026, pedido: "os botões dos modelos devem ser só 2, um do fable o outro do resto, ao
   lado da barra de limite de cada conta"): a chavinha ao lado da barra do Fable de cada conta do Claude (`keep ia
   ordem desligar|ligar <chave> --fable`, guardada em `<estado>/contas-sem-fable.json`) faz o mesmo para as conversas
@@ -239,7 +263,9 @@ assim que o cache de login venceu e a aba ficou livre.
   mudança dela, `escolhaPor` e `escolhaQuando` (hora local, `AAAA-MM-DD HH:MM:SS`); uma gravação com a mesma escolha
   mantém os dois. `escolhaPor`: `menu da aba` e `seta do cabeçalho do workspace` (o app, por `--por=menu|cabecalho`
   no `keep ia trocar`); `keep ia trocar, da aba <W>#<N>` (chamado de dentro de uma aba, pela IA dela) ou `keep ia
-  trocar, chamado por <programa> (pid <n>)`; `sincronização da ordem de prioridade`; `login da conta (a troca para
+  trocar, chamado por <programa> (pid <n>)`, e de dentro de uma aba o `--por` não vale (05/12/2026: a aba geral de
+  um workspace passava `--por=menu`, e as trocas dela ficavam registradas como do menu); `sincronização da ordem de
+  prioridade`; `login da conta (a troca para
   ela esperava por ele)`; `login feito na aba`; `acordar da aba hibernada (keep restauro)`; `restauração das abas
   (keep restauro)`; `subida do Claude na aba (keep ia rodar)` ou `(keep ia preparar)`. Só o pedido de uma conta
   (o menu, a seta, `keep ia trocar --para=claude:<apelido>`), o login feito na aba e a volta de uma aba que já
@@ -752,11 +778,11 @@ rodapé mostra. O módulo é `excluir.rs`.
   (`gerente-externo`); com o Chaveiro trancado, também não (`chaveiro`).
 - Primeiro as abas. A escolha guardada que nomeia a conta passa a seguir a ordem: a do armazém da aba
   (`quente::soltar_escolha`, com "conta excluída" como origem) e a da conversa hibernada (`adormecidas.json`; no GPT,
-  a outra conta do GPT). A aba aberta nela troca como no menu: a do Claude para a primeira conta que roda, a quente;
-  a do Codex para a primeira outra conta do GPT, na mesma conversa. A que não troca agora (trabalhando, com um diálogo
-  na frente) fica em `pendentes`: a do Claude, a sincronização da ordem leva na rodada seguinte; a do Codex, a pessoa
-  troca pelo menu dela. A aba que roda o Claude direto num login da conta (sem armazém de aba) não troca sem sair
-  dele, e a pergunta diz isso.
+  a outra conta do GPT). A aba aberta nela troca como no menu: a do Claude para a primeira conta ligada que roda, a
+  quente; a do Codex para a primeira outra conta do GPT ligada no rodapé, na mesma conversa (sem nenhuma, fica). A que
+  não troca agora (trabalhando, com um diálogo na frente) fica em `pendentes`: a do Claude, a sincronização da ordem
+  leva na rodada seguinte; a do Codex, a pessoa troca pelo menu dela. A aba que roda o Claude direto num login da
+  conta (sem armazém de aba) não troca sem sair dele, e a pergunta diz isso.
 - Depois os logins, sob a trava das rodadas da renovação (`renovar::trava_da_rodada`) e as travas do Claude Code em
   cada armazém: o login global perde só a chave `claudeAiOauth`, como no `/logout` do Claude Code (lido no 2.1.336),
   e o resto dele (o `mcpOAuth` dos servidores MCP) fica; no macOS, o item do Chaveiro e a cópia em
@@ -917,6 +943,14 @@ dizem nada (pedido de 05/12/2026, 0.3.154: o aviso de que a aba ficou era desnec
 de todas do Claude, onde quer que esteja nela, e só ligado e com folga; mas a aba não vai sozinha para ele: a troca de
 motor abre outra conversa, só com um resumo da anterior (o contexto em arquivo privado), e a volta ao Claude abre outra
 ainda, sem retomar a de antes. A pessoa o escolhe no menu da aba, e a pendência leva `detalhe: "só o GPT tem folga"`.
+
+A aba numa conta desligada por inteiro é diferente (pedido de 05/12/2026: "mesmo com a IA3 desligada ela estava
+sendo usada"; as abas do Codex postas no GPT desligado ficaram nele por horas, em `todas-no-limite`, sem nada dizer):
+ela sai assim que houver uma conta ligada com folga e ela puder trocar, e enquanto fica (sem para onde ir, trabalhando
+sem troca a quente, no login global) o rodapé dos dois apps diz no `aviso` "A aba W#N segue na IA·3, desligada no
+rodapé: sai sozinha…" (ou "3 abas seguem…", por conta), antes do aviso das trocas sem pedido, e a aba geral recebe a
+novidade (`conta`) de cada aba quando ela entra no conjunto. O aviso fica enquanto elas estiverem lá; o `aviso_ate`
+dele é o episódio (o conjunto de abas e contas), e o "x" o dispensa até o conjunto mudar.
 
 Nunca sem consentimento (pedido de 25/11/2026):
 
@@ -1190,7 +1224,8 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 - `uso` → `{"linhas": [Linha], "ordem": [chave], "gerenteExterno": bool, "medidoEm": s}`. Linha
   (`AccountUsage`): `account` (Conta), `reading` (`{"windows": [{"label", "title", "percent",
   "resetsAt"}], "limitReached"}` ou `null`), `measuredAt`, `problem`, `disponivel` (a conta pode
-  receber trabalho agora, pela mesma regra das abas) e `reservada` (a 7d passou do teto da fila).
+  receber trabalho agora, pela mesma regra das abas), `reservada` (a 7d passou do teto da fila) e
+  `desligada` (desligada por inteiro no rodapé, `uso::Linha::usavel`: o menu da aba não a oferece).
   Programas que rodam o Claude fora das abas seguem a `ordem` pulando as linhas com
   `disponivel: false`. `--cache` responde sem rede; `--agora` é o "Medir agora"; `--conta=<chave>`
   mede só essa.
@@ -1215,15 +1250,20 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   `precisa-login` (com `ws_login` e `aba_login`: a aba do login, aberta pelo Keep; a troca acontece
   sozinha quando ele termina), `claude-global`, `pasta-compartilhada`, `armazem-desconhecido`,
   `em-uso`, `segundo-plano`, `outro-programa`, `tela-inesperada`, `sem-conta`,
-  `contexto-indisponivel`, `inicio-falhou`, `erro`.
+  `contexto-indisponivel`, `inicio-falhou`, `desligada` (a conta pedida, ou a que a sincronização decidiu, está
+  desligada por inteiro no rodapé: nada é tocado na aba), `erro`.
 - `preparar` → `{"chave", "pasta", "conta", "escolha"}`. Recusas: `uso`, `sem-conta`,
-  `precisa-login`, `ocupada`, `erro` — quem chama sobe o Claude como antes, sem a variável.
+  `precisa-login`, `ocupada`, `erro` — quem chama sobe o Claude como antes, sem a variável —, e `desligada` (a
+  `--escolha=` numa conta desligada por inteiro): aí quem chama não sobe o Claude (o `keep ia rodar` sai com 1, e o
+  `ai.ps1` não o roda), nem no login global no lugar dela.
 - `entrar` → `{"ws", "aba"}`: a aba nova, rodando `keep ia login …`.
 - `sincronizar` → `{"estado": "feito"|"gerente-externo"|"em-andamento"|"sem-keepd"|"chaveiro-trancado", "alvo":
   chave|null, "alteradas": [{"ws", "aba", "feito"}], "pendentes": [{"ws", "aba", "motivo", "detalhe"?}], "aviso":
-  texto|null, "aviso_ate": número|null}`. `aviso`: as abas que trocaram de conta sem pedido na última hora, com o
-  motivo e como desfazer (o rodapé o mostra enquanto vier, salvo se dispensado no "x"). `aviso_ate`: quando ele deixa de
-  valer (segundos desde 1970); muda a cada troca sem pedido nova, e marca o episódio que o "x" dispensou.
+  texto|null, "aviso_ate": número|null}`. `aviso`: as abas que seguem numa conta desligada no rodapé (enquanto
+  estiverem nela) e as que trocaram de conta sem pedido na última hora, com o motivo e como desfazer (o rodapé o mostra
+  enquanto vier, salvo se dispensado no "x"). `aviso_ate`: quando ele deixa de valer (segundos desde 1970; no das
+  abas numa conta desligada, só o episódio); muda a cada troca sem pedido nova e a cada mudança do conjunto das abas
+  numa conta desligada, e marca o episódio que o "x" dispensou.
 - `renovar` → `{"estado": "feito"|"em-andamento", "renovados": [{"conta", "armazem"}], "falhas":
   [{"conta", "armazem", "motivo"}], "abas": {…}}` (ver "Renovação").
 - `pode-confiar` → `{}` quando o Keep pode responder sozinho "sim" à pergunta de confiança do Claude Code

@@ -68,8 +68,9 @@ let respostaDoNucleo = """
    "measuredAt":1791084861.45,"problem":null},
   {"account":{"engine":"codex","key":"acct","alias":"principal","aliases":["principal"],"email":null,
               "plan":"Pro","isActive":true,"isPreferred":false,"warning":null,"orderKey":"gpt:principal",
-              "hasToken":true,"roda":true,"armazens":[]},
-   "reading":null,"measuredAt":null,"problem":"consultas demais (HTTP 429); tenta de novo hoje às 01:50"},
+              "hasToken":true,"roda":true,"armazens":[],"off":true},
+   "reading":null,"measuredAt":null,"problem":"consultas demais (HTTP 429); tenta de novo hoje às 01:50",
+   "desligada":true},
   {"account":{"engine":"claude","key":"bbbb2222","alias":"principal","aliases":["principal","assinaturas"],
               "email":"a@y.com","plan":null,"isActive":false,"isPreferred":false,
               "warning":"login recusado: entre de novo com /login","orderKey":"claude:principal",
@@ -98,6 +99,8 @@ confere(primeira?.isAvailable == true, "núcleo: a sessão a 82% não passa pelo
 let segunda = resposta?.linhas[1]
 confere(segunda?.reading == nil && segunda?.problem?.hasPrefix("consultas demais") == true && segunda?.account.email == nil,
         "núcleo: sem leitura, com o problema dito")
+confere(segunda?.desligada == true && primeira?.desligada == nil,
+        "núcleo: a conta desligada por inteiro, como ele a diz (e um núcleo antigo, sem a palavra)")
 let terceira = resposta?.linhas[2]
 confere(terceira?.account.keys == ["claude:principal", "claude:assinaturas"] && terceira?.isAvailable == false,
         "núcleo: apelidos viram chaves; aviso e limite tiram da fila")
@@ -466,6 +469,25 @@ confere(AIChoices.title(reservada, number: 3) == "IA·3 · ana@x — reservada: 
 let livreDepois = linha(conta(.claude, "bia", email: "bia@x"), [("5h", 3), ("7d", 20)])
 confere(AIChoices.followed(in: [reservada, livreDepois])?.account.alias == "bia",
         "menu: seguir a ordem pula a conta acima do teto")
+// A conta desligada no rodapé, como o núcleo a diz (05/12/2026: "mesmo com a IA3 desligada ela estava sendo usada"):
+// o menu diz que está desligada e não a oferece, e seguir a ordem nunca aponta para ela.
+func desligada(_ l: AccountUsage) -> AccountUsage {
+    var conta = l.account
+    conta.off = true
+    conta.fableOff = true
+    var nova = AccountUsage(account: conta, reading: l.reading, measuredAt: l.measuredAt, problem: l.problem)
+    nova.desligada = true
+    return nova
+}
+let comDesligadas = AIChoices.rows(lines: [desligada(ativa), cheia, desligada(gptP)], current: AIHelper.followOrder, program: .claude)
+    .filter { $0.kind == .account }
+confere(comDesligadas.map(\.enabled) == [false, true, false], "menu: a desligada não é oferecida; a no limite é",
+        "\(comDesligadas.map(\.enabled))")
+confere(comDesligadas.first?.title == "IA·1 · p@x — desligada: nenhuma conversa a usa; o consumo segue medido",
+        "menu: a desligada diz que está", "\(String(describing: comDesligadas.first?.title))")
+confere(AIChoices.followed(in: [desligada(ativa), cheia])?.account.alias == "cheia"
+            && AIChoices.followed(in: [desligada(ativa)]) == nil,
+        "seguir a ordem: nenhuma livre, a 1ª Claude ligada; só desligadas, nenhuma")
 // A lateral: a aba de IA leva só o número da conta em que roda, "(IA·n)" (13/10/2026).
 func rotulo(_ comando: String, _ conta: String?, _ rodando: String? = nil) -> String {
     AIChoices.tabLabel(command: comando, account: conta, running: rodando, lines: fila)

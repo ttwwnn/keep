@@ -30,6 +30,10 @@ function global:__KeepClaudeStore {
     try { [Console]::OutputEncoding = $old } catch {}
   }
   if ($answer -and $answer.ok -eq $true -and $answer.pasta) { return [string]$answer.pasta }
+  if ($answer -and $answer.motivo -eq 'desligada') {
+    Write-Host "Keep: $([string]$answer.detalhe)" -ForegroundColor Yellow
+    return $false
+  }
   $why = 'sem resposta do keep'
   if ($answer -and $answer.detalhe) { $why = [string]$answer.detalhe }
   Write-Host "Keep: não deu para preparar o login desta aba ($why); o Claude sobe como antes." -ForegroundColor Yellow
@@ -51,6 +55,7 @@ function global:__KeepRun([string]$name, $rest) {
   $kind = __KeepKind $name $rest
   $store = $null
   if ($name -eq 'claude' -and $kind -eq 'conversation') { $store = __KeepClaudeStore }
+  if ($store -is [bool]) { return }
   if ($store) { $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $store }
   $hold = $null
   if ($kind -ne 'plain') { $hold = __KeepHold $name }
