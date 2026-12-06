@@ -1079,8 +1079,15 @@ acessibilidade lê como "Claude" ou "GPT".
   sem chave de API, sem token do GitHub e sem publicar nada no PR. O `pr-agent.sh` da skill monta o diff (o
   ramo contra a base, com o que não foi commitado, ou o do PR pelo `gh`), roda `claude-opus-5-5` com esforço
   `medium`, até 100 mil tokens de entrada e respostas em português, e imprime o Markdown e a cobertura (os
-  arquivos fora do orçamento). A skill manda revisar antes do merge de um PR e avaliar cada apontamento pelo
-  mérito. Instalado = há o `pr-agent` (`KEEP_IA_PR_AGENT_BIN`, o PATH ou `~/.local/bin`, onde o põe
+  arquivos fora do orçamento). A IA avalia cada apontamento pelo mérito. A revisão não roda em todo merge
+  (06/12/2026, pedido: "coloque o jev pra escolher nos demais, mas so é pro jev usar quando for realmente importante,
+  preciso de agilidade"): a cada mensagem, na mesma consulta do perfil, o gancho da skill `jev` pergunta ao Jev se o
+  pedido é importante (dinheiro, segurança, contas, e-mail, migrations, dados de pacientes, mudança grande ou de alto
+  risco); só com 0,7 ou mais vai, como contexto daquele pedido, "PR-AGENT: o Jev julgou este pedido importante", e
+  depois de um "sim" na conversa um "não" é avisado uma vez. A descrição da skill a reserva para essa linha ou para o
+  pedido do usuário. Nunca no Brokerfy, que tem o PR-Agent próprio no servidor: no workspace `Brokerfy` (o
+  `KEEP_WORKSPACE`) ou numa pasta `777leads` ou `Brokerfy` o Jev nem é perguntado, e o `pr-agent.sh` sai com 0 e
+  "Revisão dispensada", também por um PR desses repositórios. A chavinha continua global. Instalado = há o `pr-agent` (`KEEP_IA_PR_AGENT_BIN`, o PATH ou `~/.local/bin`, onde o põe
   `uv tool install --python 3.12 'pr-agent @ git+https://github.com/ttwwnn/pr-agent-claude@main'`; instalado
   em outro lugar do PATH, o botão aparece na leitura seguinte, porque o olhar de 2 s vigia só essa pasta) ou a
   skill está numa IA. Ligado = a skill do Keep em alguma IA. A skill é do Keep pela marca

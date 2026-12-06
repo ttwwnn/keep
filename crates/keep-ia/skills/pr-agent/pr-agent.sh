@@ -9,7 +9,7 @@
 # Sem --pr: o ramo atual contra a base (padrão: o ramo principal do origin), com o que não foi commitado (arquivo
 # novo só depois do `git add`). Com --pr: o diff do PR, pelo gh; a árvore entra como contexto só quando está na
 # cabeça do PR e limpa. Imprime o resultado em Markdown e onde ficaram o .md, o .json (revisar) e o log.
-# Saída: 0 = ok (também "nada a revisar"); 1 = falhou; 2 = uso errado.
+# Saída: 0 = ok (também "nada a revisar" e no Brokerfy, que dispensa); 1 = falhou; 2 = uso errado.
 # Variáveis: PR_AGENT_BIN (o executável), PR_AGENT_MODELO (claude-opus-5-5), PR_AGENT_ESFORCO (medium) e as do
 # próprio PR-Agent, que valem por cima dos padrões daqui (CONFIG__MAX_MODEL_TOKENS, CONFIG__RESPONSE_LANGUAGE…).
 
@@ -49,6 +49,14 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
+
+# O Brokerfy (o workspace, o repositório 777leads e a pasta Brokerfy) tem o PR-Agent próprio no servidor.
+onde_roda=$(printf '%s|%s/|%s/' "${KEEP_WORKSPACE:-}" "$(pwd -P)" "$pr" | tr '[:upper:]' '[:lower:]')
+case "$onde_roda" in
+  'brokerfy|'* | */brokerfy/* | */777leads/*)
+    echo "Revisão dispensada: o Brokerfy tem o PR-Agent próprio no servidor."
+    exit 0 ;;
+esac
 
 bin=${PR_AGENT_BIN:-}
 [ -n "$bin" ] || bin=$(command -v pr-agent 2>/dev/null) || bin=""

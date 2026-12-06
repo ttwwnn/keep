@@ -1,6 +1,6 @@
 ---
 name: pr-agent
-description: Revisa um PR ou as mudanças de um ramo com o PR-Agent pela assinatura do Claude Code (claude -p), sem chave de API e sem publicar nada no GitHub. Use antes de fazer o merge de um PR que você abriu e quando o usuário pedir revisão pelo PR-Agent, sugestões de código ou a descrição de um PR. O botão "PR-Agent" do rodapé do Keep liga e desliga esta skill.
+description: Revisa um PR ou as mudanças de um ramo com o PR-Agent pela assinatura do Claude Code (claude -p), sem chave de API e sem publicar nada no GitHub. Use só quando o contexto da mensagem trouxer "PR-AGENT: o Jev julgou este pedido importante" ou quando o usuário pedir revisão pelo PR-Agent, sugestões de código ou a descrição de um PR; sem isso, o merge segue sem esta revisão. Nunca no Brokerfy (o workspace Brokerfy, o repositório 777leads, a pasta Brokerfy), que tem o PR-Agent próprio no servidor. O botão "PR-Agent" do rodapé do Keep liga e desliga esta skill.
 ---
 
 <!-- Instalada e mantida pelo Keep (keep ia automacao pr-agent): o Keep regrava esta pasta quando muda. -->
@@ -25,6 +25,10 @@ Rode na pasta do repositório, com prazo de 15 minutos (`timeout` de 900000 no B
   `--esforco low|medium|high|xhigh|max`.
 
 ## Antes do merge
+
+Só quando o Jev julgou o pedido importante (dinheiro, segurança, contas, envio de e-mail, migrations, dados de
+pacientes, mudança grande ou de alto risco) ou o usuário pediu. PR pequeno e de baixo risco segue sem revisão: a
+agilidade vale mais. No Brokerfy o script dispensa a revisão e sai com 0.
 
 1. Com o push feito e o PR aberto, rode `revisar --pr <número>`.
 2. Avalie cada apontamento pelo mérito: corrija o defeito real e descarte, com o motivo, o que não procede. O
