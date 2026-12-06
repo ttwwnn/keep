@@ -19,7 +19,11 @@ const passo = (texto) => console.log(`    ${texto}`);
 function protegida() {
   const janelas = adb("shell", "dumpsys", "window", "windows");
   const blocos = janelas.split(/\n(?=  Window #)/).filter((b) => b.includes(`${PACOTE}/`));
-  return blocos.some((b) => /fl=[^\n]*\bSECURE\b/.test(b));
+  return blocos.some((b) => {
+    // Samsung's window dump uses a hexadecimal mask instead of names.
+    const hex = b.match(/\bfl=(?:0x)?([0-9a-f]+)\b/i)?.[1];
+    return /fl=[^\n]*\bSECURE\b/.test(b) || (parseInt(hex ?? "0", 16) & 0x2000) !== 0;
+  });
 }
 async function esperaProtecao(descricao, quer, segundos = 10) {
   const fim = Date.now() + segundos * 1000;
@@ -234,8 +238,10 @@ async function abreEFechaOLeitor(toca) {
   adb("shell", "pm", "grant", PACOTE, "android.permission.CAMERA");
   await toca("Escanear o QR");
   await esperaFrente("o leitor de QR", "CaptureActivity");
-  await dorme(1000);
-  adb("shell", "input", "keyevent", "4");
+  for (let i = 0; i < 3 && daFrente().includes("CaptureActivity"); i++) {
+    await dorme(1000);
+    if (daFrente().includes("CaptureActivity")) adb("shell", "input", "keyevent", "4");
+  }
   await esperaFrente("a volta do leitor", "MainActivity");
   passo("o leitor de QR abre por cima do app e, fechado, devolve a tela do código");
 }
