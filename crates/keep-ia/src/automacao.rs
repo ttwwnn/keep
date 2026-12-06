@@ -30,11 +30,9 @@
 //!   o diagnóstico que exige um teste vermelho antes da hipótese, e o TDD sem
 //!   teste tautológico; o `tdd` adaptado para a IA escolher as costuras sem
 //!   pedir confirmação.
-//! - Keep (`keep`): ensina a IA a dirigir o Keep pelo `keep` (ver, enviar,
-//!   esperar, rodar, dividir, as abas, a `api`). Vem ligada: ler o estado a
-//!   grava onde falta, até `keep ia automacao keep desligar`, que deixa a
-//!   marca `skill-keep-desligada` no estado do Keep. O rodapé não tem botão
-//!   para ela, e os apps ignoram a chave.
+//! - Keep (`keep`): skill nativa para dirigir as abas. Ler o estado a grava
+//!   onde falta, mesmo com a marca antiga `skill-keep-desligada`. Não tem botão;
+//!   os comandos antigos só devolvem o estado, por compatibilidade.
 //!
 //! `keep ia automacao` responde o estado de todos; `keep ia automacao <botão>
 //! ligar|desligar` muda um e responde o estado novo. O que não está instalado
@@ -417,46 +415,15 @@ fn ligar_pacote(pacote: &Pacote, ligar: bool) -> Result<(), String> {
     if erros.is_empty() { Ok(()) } else { Err(erros.join("; ")) }
 }
 
-/// A marca de que a skill do Keep foi desligada: sem ela, ler o estado a grava.
-fn keep_desligada() -> PathBuf {
-    caminhos::estado().join("skill-keep-desligada")
-}
-
-/// A skill do Keep vem ligada: gravada onde falta, no Claude e no Codex que
-/// rodaram aqui, até ser desligada. Uma skill da pessoa com o mesmo nome fica,
-/// e a do Keep não é gravada por cima dela.
+/// A skill nativa é instalada ou reparada nas IAs já configuradas.
 fn keep_estado() -> Value {
-    if !keep_desligada().exists() {
-        for (_, ia) in ias() {
-            let Some(estados) = pacote_em(&ia, &PACOTE_KEEP) else { continue };
-            for (skill, estado) in PACOTE_KEEP.skills.iter().zip(&estados) {
-                if *estado == Skill::Nenhuma {
-                    let _ = grava_skill(&ia, skill);
-                }
-            }
+    let skill = &PACOTE_KEEP.skills[0];
+    for (_, ia) in ias() {
+        if ia.is_dir() && skill_em(&ia, &PACOTE_KEEP, skill) == Skill::Nenhuma {
+            let _ = grava_skill(&ia, skill);
         }
     }
     pacote_estado(&PACOTE_KEEP, alguma_ia())
-}
-
-/// Desligar deixa a marca, para ler não a gravar de novo, e tira a do Keep das
-/// duas IAs; ligar tira a marca e a grava.
-pub fn ligar_keep(ligar: bool) -> Result<(), String> {
-    let marca = keep_desligada();
-    if ligar {
-        if let Err(e) = std::fs::remove_file(&marca) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                return Err(format!("não religuei a skill do Keep: {e}"));
-            }
-        }
-        return ligar_pacote(&PACOTE_KEEP, true);
-    }
-    if let Some(pasta) = marca.parent() {
-        std::fs::create_dir_all(pasta).map_err(|e| format!("não desliguei a skill do Keep: {e}"))?;
-    }
-    let quando = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
-    std::fs::write(&marca, quando + "\n").map_err(|e| format!("não desliguei a skill do Keep: {e}"))?;
-    ligar_pacote(&PACOTE_KEEP, false)
 }
 
 pub fn estado() -> Value {
@@ -504,9 +471,9 @@ pub fn ligar_pr_agent(ligar: bool) -> Result<(), String> {
     ligar_pacote(&PACOTE_PR_AGENT, ligar)
 }
 
-const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|keep ligar|desligar]";
+const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]";
 
-/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|keep ligar|desligar]`.
+/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]`.
 pub fn cli(a: &Args) -> i32 {
     let alvo = a.posicoes.get(1).map(String::as_str);
     let acao = a.posicoes.get(2).map(String::as_str);
@@ -524,7 +491,7 @@ pub fn cli(a: &Args) -> i32 {
         (Some("impeccable"), Some(l)) => ligar_impeccable(l),
         (Some(SEGURANCA), Some(l)) => ligar_pacote(&PACOTE_SEGURANCA, l),
         (Some(ENGENHARIA), Some(l)) => ligar_pacote(&PACOTE_ENGENHARIA, l),
-        (Some(KEEP), Some(l)) => ligar_keep(l),
+        (Some(KEEP), Some(_)) => Ok(()), // Scripts antigos recebem o estado, sem alternar a skill nativa.
         _ => return uso_errado(USO),
     };
     match feito {
@@ -874,27 +841,33 @@ mod testes {
         assert_eq!(arquivos_de(&c.raiz.join(".claude/skills")), vec!["keep/SKILL.md".to_string()], "desligado, ler não grava nada dele (a do Keep vem ligada)");
     }
 
-    /// A skill do Keep vem ligada: ler o estado a grava no Claude e no Codex;
-    /// desligada, ler não a grava de novo, até ser religada.
     #[test]
-    fn a_skill_do_keep_vem_ligada_e_desligada_fica_de_fora() {
+    fn a_skill_nativa_volta_mesmo_com_a_marca_antiga_e_nao_pode_ser_desligada() {
         let c = casa("automacao-keep");
         std::fs::create_dir_all(c.raiz.join(".codex")).unwrap();
-        assert_eq!(estado()["keep"], json!({ "instalado": true, "ligado": true, "claude": true, "codex": true }));
-        for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
-            assert_eq!(arquivos_de(&ia.join("skills")), vec!["keep/SKILL.md".to_string()], "só ela, sem temporário: {}", ia.display());
-            let md = std::fs::read_to_string(ia.join("skills/keep/SKILL.md")).unwrap();
-            assert_eq!(md, conteudo(PACOTE_KEEP.skills[0].arquivos[0].1));
-            assert!(md.starts_with("---\nname: keep\ndescription: "), "o cabeçalho que o Claude e o Codex leem");
+        std::fs::create_dir_all(caminhos::estado()).unwrap();
+        let marca = caminhos::estado().join("skill-keep-desligada");
+        std::fs::write(&marca, "desligada na versão anterior").unwrap();
+
+        let ligado = json!({ "instalado": true, "ligado": true, "claude": true, "codex": true });
+        assert_eq!(estado()["keep"], ligado);
+        let confere = || {
+            for ia in [c.raiz.join(".claude"), c.raiz.join(".codex")] {
+                assert_eq!(arquivos_de(&ia.join("skills")), vec!["keep/SKILL.md".to_string()]);
+                let md = std::fs::read_to_string(ia.join("skills/keep/SKILL.md")).unwrap();
+                assert_eq!(md, conteudo(PACOTE_KEEP.skills[0].arquivos[0].1));
+                assert!(md.starts_with("---\nname: keep\ndescription: "));
+            }
+        };
+        confere();
+        for acao in ["desligar", "ligar"] {
+            assert_eq!(cli(&args(&["automacao", KEEP, acao])), 0);
+            confere();
+            assert_eq!(estado()["keep"], ligado);
         }
-        assert_eq!(cli(&args(&["automacao", KEEP, "desligar"])), 0);
-        assert!(!c.raiz.join(".claude/skills/keep").exists());
-        assert!(!c.raiz.join(".codex/skills/keep").exists());
-        assert_eq!(estado()["keep"], json!({ "instalado": true, "ligado": false, "claude": false, "codex": false }));
-        assert!(!c.raiz.join(".claude/skills/keep").exists(), "desligada, ler não a grava");
-        assert_eq!(cli(&args(&["automacao", KEEP, "ligar"])), 0);
-        assert_eq!(estado()["keep"]["ligado"], true);
-        assert!(c.raiz.join(".codex/skills/keep/SKILL.md").is_file());
+        std::fs::remove_file(c.raiz.join(".codex/skills/keep/SKILL.md")).unwrap();
+        assert_eq!(estado()["keep"], ligado);
+        confere();
     }
 
     #[test]
@@ -906,10 +879,10 @@ mod testes {
         std::fs::write(dela.join("SKILL.md"), texto).unwrap();
         assert_eq!(estado()["keep"]["ligado"], false, "não é a do Keep");
         assert_eq!(std::fs::read_to_string(dela.join("SKILL.md")).unwrap(), texto, "ler não grava por cima dela");
-        let e = ligar_keep(true).unwrap_err();
-        assert!(e.contains("o Claude já tem uma skill keep que não é a do Keep"), "{e}");
-        ligar_keep(false).unwrap();
-        assert_eq!(arquivos_de(&dela), vec!["SKILL.md".to_string()], "desligar não apaga a dela");
+        for acao in ["ligar", "desligar"] {
+            assert_eq!(cli(&args(&["automacao", KEEP, acao])), 0);
+            assert_eq!(std::fs::read_to_string(dela.join("SKILL.md")).unwrap(), texto);
+        }
     }
 
     #[test]

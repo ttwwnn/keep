@@ -371,8 +371,8 @@ fn signature_in(home: &Path) -> String {
     // in two seconds rather than when OpenRouter catches up.
     files.push(claude.join("jev").join("chamadas.jsonl"));
     // The footer's switches, where the Jev and each AI read them: turned in a
-    // terminal (`jev auto desligar`, `/plugin`, `keep ia automacao keep
-    // desligar`) they show as well. The skills the core writes in each AI, and
+    // terminal (`jev auto desligar`, `/plugin`) they show as well. The skills
+    // the core writes in each AI include the native Keep skill. They and
     // the PR-Agent itself, which `uv tool install` puts in ~/.local/bin:
     // installed later, its switch shows.
     files.push(claude.join("jev"));
@@ -810,7 +810,7 @@ mod tests {
     use super::*;
 
     /// A switch turned in a terminal shows in the footer: the two-second glance sees each skill the core writes, in
-    /// each AI, come and go — the Keep's own (`keep ia automacao keep desligar`) as well as the PR-Agent's.
+    /// each AI, come and go — including the native Keep skill, which the core restores if removed.
     #[test]
     fn each_skill_of_the_switches_changes_the_signature() {
         let home = std::env::temp_dir().join(format!("keep-signature-{}", std::process::id()));

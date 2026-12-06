@@ -511,10 +511,6 @@ function automationHelp(which: AutomationSwitch, on: boolean): string {
       return on
         ? "PR Agent ligado no Claude e no Codex: revisa o PR antes do merge, pela assinatura do Claude"
         : "PR Agent desligado: as IAs não revisam com ele";
-    case "keep":
-      return on
-        ? "Skill do Keep ligada no Claude e no Codex: as IAs leem, digitam, rodam e esperam nas abas pelo comando keep"
-        : "Skill do Keep desligada: as IAs não dirigem as abas pelo comando keep";
     case "impeccable":
       return on
         ? "Impeccable ligado: critica, audita e acerta as telas que a IA faz, e confere cada arquivo de tela editado"

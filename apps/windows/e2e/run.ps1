@@ -70,6 +70,8 @@ Remove-Item -Force -ErrorAction SilentlyContinue $env:KEEP_E2E_REPORT
 $falso = Join-Path $here 'ia-falso.mjs'
 $env:KEEP_IA_HOME = Join-Path $Out 'casa-ia'
 $env:KEEP_IA_ESTADO = Join-Path $Out 'estado-ia'
+New-Item -ItemType Directory -Force $env:KEEP_IA_ESTADO | Out-Null
+Set-Content -Path (Join-Path $env:KEEP_IA_ESTADO 'skill-keep-desligada') -Value 'desligada na versão anterior'
 $env:KEEP_IA_TESTE_CHAVEIRO = Join-Path $Out 'chaveiro-ia'
 New-Item -ItemType Directory -Force $env:KEEP_IA_TESTE_CHAVEIRO | Out-Null
 Set-Content -Path (Join-Path $env:KEEP_IA_TESTE_CHAVEIRO 'openrouter-api-key') -Value 'fixture'

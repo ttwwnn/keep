@@ -1078,12 +1078,12 @@ refaz as chaves das decisões pelo caminho canônico, e nenhuma decisão se perd
 ## Botões do Jev, do Ponytail, do PR-Agent e das skills
 
 No Mac e no Windows, **Skills** começa recolhida abaixo do **Consumo de IA**. Ao expandir, aparece uma
-grade com duas colunas iguais alinhadas à esquerda, na ordem Ponytail, PR Agent, Keep, Impeccable,
+grade com duas colunas iguais alinhadas à esquerda, na ordem Ponytail, PR Agent, Impeccable,
 Segurança e Engenharia. Só aparecem as instaladas, da esquerda para a direita, sem truncar os nomes.
 O cabeçalho funciona pelo teclado, anuncia se a seção está expandida ou recolhida e o app lembra a escolha
 ao reabrir. O Jev fica em **Consumo de IA**, fora de **Skills**.
 
-Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|keep|impeccable|seguranca|engenharia
+Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia
 ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
 
 - Jev: os ganchos da skill `jev` nada fazem enquanto existir `~/.claude/jev/desligado` (o mesmo arquivo de
@@ -1132,12 +1132,12 @@ ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
   `crates/keep-ia/skills/`. O `tdd` foi adaptado: a IA escolhe as costuras e as escreve antes dos testes, sem pedir
   confirmação, e as referências às skills que não vieram saíram. O resto do repositório ficou de fora: depende de
   fluxo de issues e de entrevistas (`grill-me`, `to-spec`, `triage`) ou repete o que já há (`/code-review`, PR-Agent).
-- Keep (05/12/2026): a skill `keep` (`crates/keep-ia/skills/keep`), que ensina a IA a dirigir o Keep pelo `keep`
-  (README, "Controle pela linha de comando": `quem`, `api llms`, as abas, as esperas com prazo). Vem ligada: a
-  leitura do estado (`keep ia automacao`, que os dois apps fazem) a grava no Claude e no Codex onde falta, até o
-  botão "Keep" (0.3.148, ao lado do PR Agent) ou `keep ia automacao keep desligar` a tirar, deixando a marca
-  `skill-keep-desligada` na pasta de estado do Keep; ligar apaga a marca e a grava. Numa recusa, o rodapé a chama
-  de "a skill do Keep", não "o Keep" (o app). Uma skill `keep` da pessoa não é tocada.
+- Keep: a skill nativa `keep` (`crates/keep-ia/skills/keep`) ensina a IA a dirigir as abas do Keep.
+  Não tem chavinha. Quando os apps leem `keep ia automacao`, o núcleo instala ou atualiza a skill no Claude
+  e no Codex já configurados. A marca antiga `skill-keep-desligada` é ignorada, portanto a skill volta
+  mesmo se estava desligada antes da atualização. `keep ia automacao keep ligar|desligar` permanece aceito
+  por compatibilidade, apenas retorna o estado e não liga nem desliga. O campo `keep` no JSON informa
+  a instalação em cada IA. Uma skill `keep` da pessoa não é sobrescrita.
 - Segurança e Engenharia são pacotes como o do PR-Agent (`Pacote` em `automacao.rs`): sem programa a instalar,
   aparecem onde houver o Claude Code ou o Codex. Cada `SKILL.md` leva a marca `keep ia automacao <botão>`; uma skill
   da pessoa com o mesmo nome barra o ligar do pacote inteiro e fica. Ligado = alguma skill do pacote numa IA; na
@@ -1148,7 +1148,7 @@ ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
   arquivo, por exemplo) aparece no rodapé, e o botão volta ao que a IA tem.
 - Resposta: `{"jev": {"instalado", "ligado"}, "ponytail": {"instalado", "ligado", "claude": bool|null,
   "codex": bool|null}, "pr-agent" | "impeccable" | "seguranca" | "engenharia" | "keep": {o mesmo}}`
-  (`null` = a IA nunca rodou aqui).
+  (`null` = a IA nunca rodou aqui, e `keep` é informativo).
 - Teste: `cargo test -p keep-ia automacao` (casa falsa, `claude` e `pr-agent` falsos por `KEEP_IA_CLAUDE_BIN` e
   `KEEP_IA_PR_AGENT_BIN`; o `pr-agent.sh` rodado com git de verdade e `gh` falso) e
   `tools/automation-switch-test.sh` (o app, pela acessibilidade).
