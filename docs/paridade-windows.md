@@ -690,8 +690,8 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
   fileira medida (zoom, bateria quando aparece, botão de recolher) mais o recuo e o cartão, refeita quando o zoom ou a
   bateria a mudam (`sidebarFloor` em `state.ts`, testado). O Windows não tem a hora na fileira.
 - [x] Rodapé do Jev: o bloco aberto traz **Jev** e, na linha seguinte, **OpenRouter** com a lixeira.
-  O gasto de 30 dias por extenso aparece com barra, valor e chavinha. **Pôr crédito** separa **saldo** do
-  valor. Dobrado, fica só uma linha com **Jev · OpenRouter**, a figura de 30 dias e a chavinha.
+  O gasto de 30 dias por extenso aparece com barra, valor e chavinha. **Saldo** vem antes do valor, alinhado à direita
+  com o gasto, e **Pôr Crédito** fica na coluna da chavinha. Dobrado, fica só uma linha com **Jev · OpenRouter**, a figura de 30 dias e a chavinha.
 - [~] Shift+← / Shift+→ no prompt do Claude Code marcam texto: no xterm.js a tecla ia ao Claude Code, que só move o
   cursor. Agora, dentro da caixa do prompt, a seta vai sem o Shift e a seleção do terminal é desenhada do começo da
   marca até o cursor, depois que o cursor do programa chega lá (`markByArrow` em `input.ts`; `arrowStep` e `markSpan`
@@ -1427,7 +1427,8 @@ O núcleo recusa pedidos vindos de uma aba ou IA.
 
 Desde a 0.3.177, no rodapé aberto, **Jev** ocupa a primeira linha. **OpenRouter** e a lixeira ficam na
 segunda, no padrão do e-mail das outras contas. Seguem **Gasto em 30 dias**, por extenso, com barra, valor
-e chavinha, e a linha do **saldo** com **Pôr crédito** antes do valor. No rodapé dobrado, **Jev · OpenRouter**
+e chavinha, e a linha **Saldo**, valor, **Pôr Crédito**. Os valores coincidem pela borda direita mesmo com
+a fonte ampliada e o botão fica na coluna da chavinha. No rodapé dobrado, **Jev · OpenRouter**
 ocupa só uma linha, com o valor do gasto e a chavinha. Não há lixeira, barra, saldo nem botão de crédito ali.
 
 - Mac: `tools/usage-footer-test.sh` confere o valor, a ordem e a geometria dos dois modos pela acessibilidade.

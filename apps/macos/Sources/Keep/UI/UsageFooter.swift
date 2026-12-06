@@ -1337,8 +1337,27 @@ struct UsageFooter: View {
                 }
                 let stale = jev.problem != nil
                     || jev.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
-                jevSpending(jev, stale: stale)
-                jevBalance(jev, stale: stale)
+                Grid(alignment: .leading, horizontalSpacing: 5, verticalSpacing: 3) {
+                    GridRow {
+                        jevSpending(jev, stale: stale)
+                        HStack(spacing: 5) { jevSwitch() }
+                    }
+                    GridRow {
+                        jevBalance(jev, stale: stale)
+                        Button {
+                            NSWorkspace.shared.open(openRouterCreditsURL)
+                        } label: {
+                            Text("Pôr Crédito")
+                                .font(numbers)
+                                .foregroundStyle(Color(nsColor: .linkColor))
+                                .fixedSize()
+                        }
+                        .buttonStyle(.plain)
+                        .help("Abre a página de créditos do OpenRouter")
+                        .accessibilityIdentifier("usage-jev-credit")
+                    }
+                }
+                .keptWhole("jev valores")
                 if let note = jevNote(jev, now: now) {
                     Text(note)
                         .font(numbers)
@@ -1374,63 +1393,50 @@ struct UsageFooter: View {
 
     private func jevSpending(_ jev: JevLine, stale: Bool) -> some View {
         let level = UsageText.level((jev.spendingFraction ?? 0) * 100)
-        return HStack(spacing: 5) {
-            HStack(spacing: 6) {
-                Text("Gasto em 30 dias").fixedSize()
-                GeometryReader { space in
-                    if let fraction = jev.spendingFraction {
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(UsageInk.wash(0.12))
-                            if fraction > 0 {
-                                Capsule().fill(UsageInk.fill(level)).frame(width: max(2, space.size.width * fraction))
-                            }
+        return HStack(spacing: 6) {
+            Text("Gasto em 30 dias").fixedSize().accessibilityHidden(true)
+            GeometryReader { space in
+                if let fraction = jev.spendingFraction {
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(UsageInk.wash(0.12))
+                        if fraction > 0 {
+                            Capsule().fill(UsageInk.fill(level)).frame(width: max(2, space.size.width * fraction))
                         }
                     }
                 }
-                .frame(minWidth: 8 * scale)
-                .frame(height: 4)
-                Text(jev.spent30d.map { UsageText.money($0, jev.cambio) } ?? "—")
-                    .monospacedDigit()
-                    .fixedSize()
             }
-            .font(numbers)
-            .foregroundStyle(UsageInk.inkResting)
-            .opacity(stale ? 0.55 : 1)
-            .help("Gasto em 30 dias do Keep desta máquina. A barra compara o valor ao teto da chave ou ao crédito comprado.")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(jev.spendingText ?? "Gasto em 30 dias: indisponível")
-            .accessibilityIdentifier("usage-jev-spending")
-            jevSwitch()
+            .frame(minWidth: 8 * scale)
+            .frame(height: 4)
+            .accessibilityHidden(true)
+            Text(jev.spent30d.map { UsageText.money($0, jev.cambio) } ?? "—")
+                .monospacedDigit()
+                .fixedSize()
+                .accessibilityLabel(jev.spendingText ?? "Gasto em 30 dias: indisponível")
+                .accessibilityIdentifier("usage-jev-spending")
         }
-        .keptWhole("jev gasto")
+        .font(numbers)
+        .foregroundStyle(UsageInk.inkResting)
+        .opacity(stale ? 0.55 : 1)
+        .help("Gasto em 30 dias do Keep desta máquina. A barra compara o valor ao teto da chave ou ao crédito comprado.")
     }
 
     private func jevBalance(_ jev: JevLine, stale: Bool) -> some View {
         let figure = jev.credit.map { UsageText.money($0.accountLeft, jev.cambio) }
         let level = UsageText.level(jev.credit.map { max($0.accountPercent, $0.keyPercent ?? 0) } ?? 0)
         return HStack(spacing: 6) {
-            Text("saldo")
+            Text("Saldo")
                 .foregroundStyle(UsageInk.inkResting)
                 .accessibilityIdentifier("usage-jev-balance-label")
-            Button {
-                NSWorkspace.shared.open(openRouterCreditsURL)
-            } label: {
-                Text("Pôr crédito")
-                    .foregroundStyle(Color(nsColor: .linkColor))
-            }
-            .buttonStyle(.plain)
-            .help("Abre a página de créditos do OpenRouter")
-            .accessibilityIdentifier("usage-jev-credit")
             Spacer(minLength: 0)
             Text(figure ?? "—")
                 .monospacedDigit()
+                .fixedSize()
                 .foregroundStyle(level == .normal ? UsageInk.inkResting : UsageInk.fill(level))
                 .opacity(stale ? 0.55 : 1)
                 .accessibilityLabel(figure.map { "Jev saldo: restam \($0)" } ?? "Jev saldo: indisponível")
                 .accessibilityIdentifier("usage-jev-balance")
         }
         .font(numbers)
-        .keptWhole("jev saldo")
     }
 
     private func jevNote(_ jev: JevLine, now: Date) -> String? {
