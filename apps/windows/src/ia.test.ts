@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   automationNamed,
   AUTOMATION_TITLES,
+  SKILL_SWITCHES,
   FOLLOW_ORDER,
   accountHelp,
   accountTitle,
@@ -635,7 +636,9 @@ describe("the footer's switches", () => {
       engenharia: null,
     });
     expect(AUTOMATION_TITLES["pr-agent"]).toBe("PR Agent");
-    expect(Object.values(AUTOMATION_TITLES)).toEqual(["Jev", "Ponytail", "PR Agent", "Keep", "Impeccable", "Segurança", "Engenharia"]);
+    expect(SKILL_SWITCHES.map((key) => AUTOMATION_TITLES[key])).toEqual([
+      "Ponytail", "PR Agent", "Keep", "Impeccable", "Segurança", "Engenharia",
+    ]);
     expect(automationNamed("seguranca")).toBe("a Segurança");
     expect(automationNamed("impeccable")).toBe("o Impeccable");
     // "Não deu para desligar a skill do Keep", not "o Keep": the app is the Keep.

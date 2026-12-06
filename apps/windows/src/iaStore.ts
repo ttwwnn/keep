@@ -203,7 +203,7 @@ export function toggleAutomation(which: AutomationSwitch): void {
   })();
 }
 
-/** The Jev as the core had it: none when there is no key, which takes the line off the footer. */
+/** The OpenRouter reading is absent without a key. The Jev's switch is tracked separately. */
 function applyJev(answer: CoreAnswer): void {
   if (answer.ok !== true || !("jev" in answer)) return;
   const next = readJev(answer.jev);

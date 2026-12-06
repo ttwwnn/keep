@@ -422,14 +422,23 @@ check "and the key went to no other service" no \
     "$(python3 -c 'import json,sys; print("yes" if any(r["token"] == "sk-or-do-teste" and not r["path"].startswith("/or/") for r in map(json.loads, open(sys.argv[1]))) else "no")' "$WORK/requests.jsonl")"
 
 say ""
-say "the service of each account, and the Jev's switch only under Skills"
+say "the service of each account, with the Jev's switch in the accounts' column"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
 check "Claude's accounts wear Claude's mark" yes "$([ -n "$(frame usage-engine-claude:principal)" ] && echo yes || echo no)"
 check "and the Codex one Codex's" yes "$([ -n "$(frame usage-engine-gpt:principal)" ] && echo yes || echo no)"
 check "said aloud as the service" "yes yes" \
     "$(grep -qx "Claude" "$WORK/ax.txt" && echo yes || echo no) $(grep -qx "GPT" "$WORK/ax.txt" && echo yes || echo no)"
 check "Skills has its own header" yes "$(shown usage-skills)"
-check "no Jev switch beside the expanded credit" no "$(shown automation-jev)"
+switch_x() { frame "$1" | awk '{ print $1 }'; }
+jev_switch_column() {
+    local account
+    account=$(switch_x usage-switch-claude:principal)
+    [ -n "$account" ] && [ "$(switch_x usage-switch-jev)" = "$account" ] && echo yes || echo no
+}
+check "the Jev switch is in the accounts' column" yes "$(jev_switch_column)"
+# Disabling the routing does not disable the connected account's counters.
+touch "$FAKE/.claude/jev/desligado"
+check "disabled Jev still shows its counters" "yes yes" "$(has "Jev gasto:") $(has "Jev saldo:")"
 
 say ""
 say "each Claude account's Fable switch, beside its Fable bar"
@@ -617,7 +626,11 @@ check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
 check "the Jev on one line, with what it can still spend: the key's, the smaller" yes "$(has "Jev OpenRouter restam R\$ 23,65")"
 check "folded for real: no bar of the Jev's" "no no" "$(has "Jev gasto:") $(has "Jev saldo:")"
-check "no Jev switch beside the folded credit" no "$(shown automation-jev)"
+check "the Jev switch is in the same column when folded" yes "$(jev_switch_column)"
+check "the connected Jev still says off when folded" yes "$(
+    case "$("$AXPRESS" "$APP_NAME" value usage-switch-jev 2>/dev/null)" in 0|desligado) echo yes ;; *) echo no ;; esac
+)"
+rm -f "$FAKE/.claude/jev/desligado"
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
 sleep 1
 # The refusal's word is said for a few seconds and then goes, and the footer

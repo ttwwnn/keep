@@ -847,6 +847,8 @@ export const AUTOMATION_TITLES: Record<AutomationSwitch, string> = {
   engenharia: "Engenharia",
 };
 
+export const SKILL_SWITCHES = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter((key) => key !== "jev");
+
 /** How a sentence names each switch: "o Jev", "a Segurança"; the Keep's is "a skill do Keep", not the app. */
 export function automationNamed(which: AutomationSwitch): string {
   if (which === "keep") return "a skill do Keep";

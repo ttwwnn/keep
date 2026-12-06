@@ -16,7 +16,8 @@
 # its state folder). What this checks:
 #   - Skills starts collapsed, shows one switch per line when expanded, and
 #     remembers the choice after reopening the app;
-#   - the Jev's switch writes and removes the Jev's "off" file;
+#   - the Jev is an account even without a key, never a skill; its switch
+#     writes and removes the Jev's "off" file;
 #   - the Ponytail's switch turns the plugin off and on in both AIs, through
 #     Claude Code itself and the one line of Codex's file;
 #   - the PR-Agent's switch writes the skill into both AIs and takes it out;
@@ -83,7 +84,7 @@ check() {  # check <what> <wanted> <got>
 # when there is none. A model's is `model-<family>`.
 value() {
     local id=$1
-    case $id in model-*) ;; *) id=automation-$id ;; esac
+    case $id in jev) id=usage-switch-jev ;; model-*|automation-*) ;; *) id=automation-$id ;; esac
     case "$("$AXPRESS" "$APP_NAME" value "$id" 2>/dev/null)" in
         1|ligado) echo ligado ;;
         0|desligado) echo desligado ;;
@@ -189,8 +190,11 @@ launch_app
 
 say "Skills opens, closes and remembers its state"
 check "collapsed by default, announced by the button" recolhida "$(skills_value)"
-check "no skills are exposed when collapsed" "- - - - - - -" \
-    "$(value jev) $(value ponytail) $(value pr-agent) $(value keep) $(value impeccable) $(value seguranca) $(value engenharia)"
+check "no skills are exposed when collapsed" "- - - - - -" \
+    "$(value ponytail) $(value pr-agent) $(value keep) $(value impeccable) $(value seguranca) $(value engenharia)"
+check "the Jev is already in Consumo de IA, without a key" ligado "$(until_value jev ligado)"
+"$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
+check "the Jev's row says it has no key" yes "$(grep -qF 'sem chave' "$WORK/ax.txt" && echo yes || echo no)"
 press_skills
 check "expanded state is announced" expandida "$(skills_value)"
 check "the list appears" ligado "$(until_value keep ligado)"
@@ -207,7 +211,18 @@ check "Skills is still expanded after reopening" expandida "$(skills_value)"
 
 say ""
 say "the switches, each saying whether it is on"
-check "the Jev's switch, on" ligado "$(until_value jev ligado)"
+check "Skills never has its old Jev switch" - "$(value automation-jev)"
+check "the Jev's switch is above Skills and below Consumo de IA" yes "$(
+    {
+        "$AXPRESS" "$APP_NAME" frame "Consumo de IA"
+        "$AXPRESS" "$APP_NAME" frame usage-switch-jev
+        "$AXPRESS" "$APP_NAME" frame usage-skills
+    } 2>/dev/null | awk 'NR > 1 && $2 <= last { bad = 1 } { last = $2 }
+                          END { print (NR == 3 && !bad ? "yes" : "no") }'
+)"
+check "the Jev's switch is labelled for accessibility" yes "$(
+    "$AXPRESS" "$APP_NAME" frame "Jev OpenRouter" >/dev/null 2>&1 && echo yes || echo no
+)"
 check "the Ponytail's switch, on" ligado "$(until_value ponytail ligado)"
 check "the PR-Agent's switch, off: the skill is in no AI yet" desligado "$(until_value pr-agent desligado)"
 check "the Keep's switch, on: its skill comes on" ligado "$(until_value keep ligado)"
@@ -219,26 +234,31 @@ check "the Engenharia's switch, off" desligado "$(until_value engenharia desliga
 frames=$(
     "$AXPRESS" "$APP_NAME" frame "Medir agora" 2>/dev/null
     "$AXPRESS" "$APP_NAME" frame usage-skills 2>/dev/null
-    for s in jev ponytail pr-agent keep impeccable seguranca engenharia; do
+    for s in ponytail pr-agent keep impeccable seguranca engenharia; do
         "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null
     done
 )
-check "the seven switches are one below another, inside the sidebar" yes \
+check "the six skill switches are one below another, inside the sidebar" yes \
     "$(awk '
         NR == 1 { right = $1 + $3 + 2 }
         NR > 1 && ($2 <= previous || $1 + $3 > right) { bad = 1 }
         { previous = $2 }
-        END { print (NR == 9 && !bad ? "yes" : "no") }
+        END { print (NR == 8 && !bad ? "yes" : "no") }
     ' <<< "$frames")"
 
 say ""
 say "the Jev's switch is the Jev's off file"
-"$AXPRESS" "$APP_NAME" press automation-jev >/dev/null 2>&1
+"$AXPRESS" "$APP_NAME" press usage-switch-jev >/dev/null 2>&1
 check "pressed, the file the hooks read is written" yes "$(until_true "[ -f '$FAKE/.claude/jev/desligado' ]")"
 check "and the switch says off" desligado "$(until_value jev desligado)"
-"$AXPRESS" "$APP_NAME" press automation-jev >/dev/null 2>&1
+"$AXPRESS" "$APP_NAME" press "Consumo de IA" >/dev/null 2>&1
+check "the folded account keeps the switch when off, without a key" desligado "$(until_value jev desligado)"
+"$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
+check "the folded account still says it has no key" yes "$(grep -qF 'Jev OpenRouter, sem chave' "$WORK/ax.txt" && echo yes || echo no)"
+"$AXPRESS" "$APP_NAME" press usage-switch-jev >/dev/null 2>&1
 check "pressed again, the file is gone" yes "$(until_true "[ ! -e '$FAKE/.claude/jev/desligado' ]")"
 check "and the switch says on" ligado "$(until_value jev ligado)"
+"$AXPRESS" "$APP_NAME" press "Consumo de IA" >/dev/null 2>&1
 
 say ""
 say "the Ponytail's switch is the plugin in both AIs"
@@ -345,6 +365,11 @@ printf '{\n  "model": "opus[1m]"\n}\n' >"$FAKE/.claude/settings.json"
 check "the Ponytail gone from both AIs, its switch goes" - "$(until_value ponytail -)"
 check "and the Impeccable's" - "$(until_value impeccable -)"
 check "the Jev's stays" ligado "$(value jev)"
+rmdir "$FAKE/.claude/jev"
+check "uninstalled and without a key, the account goes" - "$(until_value jev -)"
+mkdir -p "$FAKE/.claude/skills/jev"
+touch "$FAKE/.claude/skills/jev/ganchos.py"
+check "installed by its hook alone, the account comes back" ligado "$(until_value jev ligado)"
 mv "$PR_AGENT" "$WORK/pr-agent.fora"
 check "the PR-Agent uninstalled, its switch goes" - "$(until_value pr-agent -)"
 mv "$WORK/pr-agent.fora" "$PR_AGENT"

@@ -374,6 +374,8 @@ fn signature_in(home: &Path) -> String {
     // desligar`) they show as well. The skills the core writes in each AI, and
     // the PR-Agent itself, which `uv tool install` puts in ~/.local/bin:
     // installed later, its switch shows.
+    files.push(claude.join("jev"));
+    files.push(claude.join("skills").join("jev").join("ganchos.py"));
     files.push(claude.join("jev").join("desligado"));
     files.push(claude.join("settings.json"));
     files.push(home.join(".codex").join("config.toml"));

@@ -35,6 +35,7 @@ function write(file, content) {
 }
 
 function home(dir) {
+  fs.mkdirSync(path.join(dir, ".claude", "jev"), { recursive: true });
   const until = Date.now() + DAY;
   const login = (token) => ({
     claudeAiOauth: {

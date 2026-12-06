@@ -9,6 +9,7 @@
 
 import {
   AUTOMATION_TITLES,
+  SKILL_SWITCHES,
   STALE_AFTER_S,
   accountHelp,
   available,
@@ -153,21 +154,34 @@ function RemoveButton(props: { line: UsageLine; name: string }) {
 function AccountSwitch(props: { line: UsageLine; index: number; shown: boolean }) {
   const { line, index, shown } = props;
   const on = accountOn(line);
+  // A Claude account's is for the models other than Fable, which has its own beside its bar.
+  const help = on
+    ? `Ligada: as conversas${outsideFable(line)} a usam. Desligar mantém a conta e a medição, e nenhuma conversa${outsideFable(line)} a usa`
+    : `Desligada: nenhuma conversa${outsideFable(line)} a usa; o consumo segue medido. Ligar a devolve à fila`;
+  return (
+    <AccountToggle
+      label={`Conta ${numberedName(index + 1, line.account)}`}
+      on={on}
+      shown={shown}
+      help={help}
+      onToggle={() => void setAccountOff(line, on)}
+    />
+  );
+}
+
+function AccountToggle(props: { id?: string; label: string; on: boolean; shown?: boolean; help: string; onToggle: () => void }) {
+  const { id, label, on, shown = true, help, onToggle } = props;
   return (
     <button
+      id={id}
       class={`usage-switch usage-account-switch ${on ? "on" : ""} ${shown ? "" : "hidden"}`}
       role="switch"
       aria-checked={on}
-      aria-label={`Conta ${numberedName(index + 1, line.account)}`}
+      aria-label={label}
       aria-hidden={!shown}
       tabIndex={shown ? 0 : -1}
-      title={
-        // A Claude account's is for the models other than Fable, which has its own beside its bar.
-        on
-          ? `Ligada: as conversas${outsideFable(line)} a usam. Desligar mantém a conta e a medição, e nenhuma conversa${outsideFable(line)} a usa`
-          : `Desligada: nenhuma conversa${outsideFable(line)} a usa; o consumo segue medido. Ligar a devolve à fila`
-      }
-      onClick={() => shown && void setAccountOff(line, on)}
+      title={help}
+      onClick={() => shown && onToggle()}
     >
       <span class="usage-switch-track">
         <span class="usage-switch-knob" />
@@ -415,23 +429,50 @@ function CreditBar(props: { row: CreditRow; cambio: Cambio | null }) {
   );
 }
 
-/**
- * "Jev · OpenRouter": "gasto", the Keep's alone (what the Keep's key spent, its
- * bar against the key's ceiling or the credit bought), and "saldo", what is
- * left of the account's credit, with no bar — the macOS footer's `jevBlock`.
- */
-function JevBlock(props: { line: JevLine; nowMs: number }) {
-  const { line, nowMs } = props;
-  const stale = line.problem !== null || line.measuredAt === null || nowMs / 1000 - line.measuredAt > STALE_AFTER_S;
-  const note = jevNote(line, nowMs);
+const JEV_NO_KEY = "Sem chave. No menu + do Consumo de IA, escolha Conectar o Jev ao OpenRouter…";
+
+/** The Jev's switch stands in the accounts' column, leaving the arrows' places empty. */
+function JevSwitch({ on }: { on: boolean | null }) {
+  if (on === null) return null;
+  return (
+    <span class="usage-arrows">
+      <AccountToggle
+        id="usage-switch-jev"
+        label="Jev OpenRouter"
+        on={on}
+        help={automationHelp("jev", on)}
+        onToggle={() => toggleAutomation("jev")}
+      />
+      <span class="usage-arrow hidden" aria-hidden="true" />
+      <span class="usage-arrow hidden" aria-hidden="true" />
+    </span>
+  );
+}
+
+function JevHeading(props: { line: JevLine | null; on: boolean | null; nowMs: number; compact?: boolean }) {
+  const { line, on, nowMs, compact } = props;
+  return (
+    <span class={compact ? "usage-compact-name" : "usage-title"} title={line ? jevHelp(line, nowMs) : JEV_NO_KEY}>
+      <span class="usage-engine" aria-hidden="true">⇄</span>
+      <span class={`usage-name${on === false ? " faint" : ""}`}>Jev · OpenRouter</span>
+      {!line && <span class="usage-no-key">sem chave</span>}
+    </span>
+  );
+}
+
+type JevProps = { line: JevLine | null; nowMs: number; on: boolean | null };
+
+/** "gasto" is the Keep's alone, "saldo" is the account's credit left. */
+function JevBlock({ line, nowMs, on }: JevProps) {
+  const stale = line && (line.problem !== null || line.measuredAt === null || nowMs / 1000 - line.measuredAt > STALE_AFTER_S);
+  const note = line && jevNote(line, nowMs);
   return (
     <div class="usage-block" data-account="jev">
       <div class="usage-title-row">
-        <span class="usage-title" title={jevHelp(line, nowMs)}>
-          <span class="usage-name">Jev · OpenRouter</span>
-        </span>
+        <JevHeading line={line} nowMs={nowMs} on={on} />
+        <JevSwitch on={on} />
       </div>
-      {line.credit && (
+      {line?.credit && (
         <div class={`usage-bars ${stale ? "stale" : ""}`}>
           {creditRows(line.credit, line.cambio).map((row) => (
             <CreditBar key={row.label} row={row} cambio={line.cambio} />
@@ -444,29 +485,22 @@ function JevBlock(props: { line: JevLine; nowMs: number }) {
 }
 
 /** Folded: the Jev on one line, with what it can still spend, coloured by how near it is to stopping. */
-function JevCompact(props: { line: JevLine; nowMs: number }) {
-  const { line, nowMs } = props;
-  const c = line.credit;
-  const figure = c ? money(available(c), line.cambio) : "—";
+function JevCompact({ line, nowMs, on }: JevProps) {
+  const c = line?.credit;
+  const figure = line?.credit ? money(available(line.credit), line.cambio) : "—";
   const spent = c ? nearStop(c) : 0;
   return (
-    <>
-      <div class="usage-compact" data-account="jev">
-        <span class="usage-compact-name" title={jevHelp(line, nowMs)}>
-          <span class="usage-name">Jev · OpenRouter</span>
-        </span>
+    <div class="usage-compact" data-account="jev">
+      <JevHeading line={line} nowMs={nowMs} on={on} compact />
+      {line && (
         <span class="usage-compact-figures" aria-label={`Jev OpenRouter restam ${figure}`}>
           <span class={`usage-percent-inline ${level(spent)}`}>{figure}</span>
         </span>
-      </div>
-    </>
+      )}
+      <JevSwitch on={on} />
+    </div>
   );
 }
-
-const JEV_HELP = (on: boolean) =>
-  on
-    ? "Jev ligado: escolhe modelo, esforço e Ponytail a cada mensagem do Claude e do Codex, e responde as perguntas de decisão"
-    : "Jev desligado: as mensagens e as perguntas seguem sem ele";
 
 /** One switch: the name, and a track whose knob sits right when it is on. */
 function Switch(props: { id: string; title: string; on: boolean; help: string; onToggle: () => void }) {
@@ -493,7 +527,9 @@ function Switch(props: { id: string; title: string; on: boolean; help: string; o
 function automationHelp(which: AutomationSwitch, on: boolean): string {
   switch (which) {
     case "jev":
-      return JEV_HELP(on);
+      return on
+        ? "Jev ligado: escolhe modelo, esforço e Ponytail a cada mensagem do Claude e do Codex, e responde as perguntas de decisão"
+        : "Jev desligado: as mensagens e as perguntas seguem sem ele, e o consumo segue medido";
     case "ponytail":
       return on
         ? "Ponytail ligado no Claude e no Codex: entra quando o Jev decide ou quando a própria IA o chama"
@@ -533,7 +569,7 @@ function Skills() {
         </button>
       </div>
       <div class="usage-switches" id="usage-skills-list">
-        {state && (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).map((which) => {
+        {state && SKILL_SWITCHES.map((which) => {
           const on = state[which];
           return on === null ? null : (
             <Switch
@@ -556,6 +592,7 @@ export function UsageFooter() {
   const lines = usageLines.value;
   const folded = footerFolded.value;
   const nowMs = usageClock.value;
+  const jevProps = { line: jev.value, nowMs, on: automation.value?.jev ?? null };
   return (
     <section class={`usage-footer ${folded ? "folded" : ""}`} aria-label="Consumo de IA">
       <div class="usage-head">
@@ -614,8 +651,8 @@ export function UsageFooter() {
             <Block key={lineId(line)} line={line} index={i} count={lines.length} nowMs={nowMs} />
           ),
         )}
-        {jev.value &&
-          (folded ? <JevCompact line={jev.value} nowMs={nowMs} /> : <JevBlock line={jev.value} nowMs={nowMs} />)}
+        {(jevProps.line || jevProps.on !== null) &&
+          (folded ? <JevCompact {...jevProps} /> : <JevBlock {...jevProps} />)}
       </div>
       <Skills />
     </section>

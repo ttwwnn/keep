@@ -1160,6 +1160,12 @@ button {
   flex: none;
 }
 
+.usage-no-key {
+  flex: none;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
 .usage-skills {
   border-top: 1px solid var(--rule);
   margin: 6px -17px 0;
