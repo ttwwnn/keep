@@ -224,7 +224,12 @@ frames=$(
     done
 )
 check "the seven switches are one below another, inside the sidebar" yes \
-    "$(awk 'NR == 1 { right = $1 + $3 + 2 } NR > 1 && ($2 <= previous || $1 + $3 > right) { bad = 1 } { previous = $2 } END { print NR == 9 && !bad ? "yes" : "no" }' <<< "$frames")"
+    "$(awk '
+        NR == 1 { right = $1 + $3 + 2 }
+        NR > 1 && ($2 <= previous || $1 + $3 > right) { bad = 1 }
+        { previous = $2 }
+        END { print (NR == 9 && !bad ? "yes" : "no") }
+    ' <<< "$frames")"
 
 say ""
 say "the Jev's switch is the Jev's off file"

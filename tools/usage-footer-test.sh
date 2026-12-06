@@ -114,6 +114,12 @@ has() {  # has <fixed text>: yes if some line of the window's text contains it
 frame() { "$AXPRESS" "$APP_NAME" frame "$1" 2>/dev/null; }
 shown() { [ -n "$(frame "$1")" ] && echo yes || echo no; }
 heading() { "$AXPRESS" "$APP_NAME" value "usage-heading-$1" 2>/dev/null; }
+mid_x() { frame "$1" | awk '{ print int($1 + $3 / 2 + 0.5) }'; }
+mid_y() { frame "$1" | awk '{ print int($2 + $4 / 2 + 0.5) }'; }
+width() { frame "$1" | awk '{ print int($3 + 0.5) }'; }
+near() {  # near <a> <b>: yes if both are numbers at most 1 point apart
+    [ -n "$1" ] && [ -n "$2" ] && [ $(( $1 > $2 ? $1 - $2 : $2 - $1 )) -le 1 ] && echo yes || echo no
+}
 until_heading() {  # until_heading <key> <wanted> <deadline, in $SECONDS>: the account's place, once it says it
     local got
     while :; do
