@@ -21,6 +21,9 @@ const DICAS = ["esc to cancel", "enter to confirm", "enter continue", "esc back"
 /** How far up from the last line a question is looked for: a dialog sits at the bottom of the screen. */
 const ALCANCE = 24;
 
+/** Whether a line is the question's hint ("Esc to cancel", "Enter to confirm · Esc to cancel"). */
+const ehDica = (l: string) => DICAS.some((d) => l.toLowerCase().includes(d));
+
 /** A line without the box drawn around it ("│ … │"). */
 function semMoldura(l: string): string {
   return l.replace(/^\s*[│┃|]\s?/, "").replace(/\s*[│┃|]\s*$/, "").trimEnd();
@@ -39,16 +42,12 @@ export function perguntaNaTela(linhas: string[]): Pergunta | null {
   const fim = linhas.map(semMoldura);
   while (fim.length > 0 && fim[fim.length - 1].trim() === "") fim.pop();
   const baixo = fim.slice(-ALCANCE);
-  // The hint closes the question, at the very bottom: a question with output under it was answered already.
-  let dica = -1;
-  for (let i = baixo.length - 1; i >= Math.max(0, baixo.length - 2) && dica < 0; i--) {
-    const t = baixo[i].toLowerCase();
-    if (DICAS.some((d) => t.includes(d))) dica = i;
-  }
-  if (dica < 0) return null;
+  // The hint closes the question, on the screen's last line (a hint of two lines, on the last two): a question with
+  // anything under it was answered already, as one the Claude left on the screen under the shell's prompt.
+  if (baixo.length === 0 || !ehDica(baixo[baixo.length - 1])) return null;
   // The options: the block of lines over the hint with the pointer in it, numbered in order when numbered.
-  let i = dica - 1;
-  while (i >= 0 && baixo[i].trim() === "") i--;
+  let i = baixo.length - 2;
+  while (i >= 0 && (baixo[i].trim() === "" || ehDica(baixo[i]))) i--;
   const bloco: { ponteiro: boolean; texto: string; numero: number | null; recuo: number; coluna: number }[] = [];
   for (; i >= 0; i--) {
     const l = baixo[i];
@@ -56,7 +55,10 @@ export function perguntaNaTela(linhas: string[]): Pergunta | null {
     const o = opcao(l);
     if (!o) break;
     const n = /^\s*[❯›»]?\s*(\d{1,2})[.)]\s+/.exec(l);
-    bloco.unshift({ ...o, numero: n ? Number(n[1]) : null, recuo: l.length - l.trimStart().length, coluna: n ? n[0].length : 0 });
+    const recuo = l.length - l.trimStart().length;
+    // Where its text starts: after the number, or after the pointer, or after the indent.
+    const coluna = n ? n[0].length : o.ponteiro ? (/^\s*[❯›»]\s*/.exec(l)?.[0].length ?? recuo) : recuo;
+    bloco.unshift({ ...o, numero: n ? Number(n[1]) : null, recuo, coluna });
   }
   const numeradas = bloco.filter((o) => o.numero !== null);
   // Numbered, the options are the numbered lines, and a long one that wrapped on a narrow screen goes on in the lines
@@ -70,7 +72,18 @@ export function perguntaNaTela(linhas: string[]): Pergunta | null {
       }
     }
   }
-  const opcoes = numeradas.length >= 2 ? numeradas : bloco;
+  let opcoes = numeradas;
+  if (numeradas.length < 2) {
+    // Without numbers, the options are the lines next to the pointer's whose text starts where its text does: a title
+    // stuck over them, or the box drawn around them, is not one. One pointer only, in the whole block.
+    const k = bloco.findIndex((o) => o.ponteiro);
+    if (k < 0 || bloco.filter((o) => o.ponteiro).length !== 1) return null;
+    let de = k;
+    let ate = k;
+    while (de > 0 && bloco[de - 1].recuo === bloco[k].coluna) de--;
+    while (ate < bloco.length - 1 && bloco[ate + 1].recuo === bloco[k].coluna) ate++;
+    opcoes = bloco.slice(de, ate + 1);
+  }
   if (opcoes.length < 2 || opcoes.filter((o) => o.ponteiro).length !== 1) return null;
   if (numeradas.length >= 2 && numeradas.some((o, k) => o.numero !== k + 1)) return null;
   const primeira = bloco.indexOf(opcoes[0]);

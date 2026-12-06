@@ -103,11 +103,41 @@ describe("a pergunta no pé da tela", () => {
     });
   });
 
+  it("sem números: só as linhas alinhadas ao ponteiro, nem o título colado nelas nem a moldura", () => {
+    const colado = linhas(
+      " Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel",
+    );
+    expect(perguntaNaTela(colado)).toEqual({
+      titulo: "Quick safety check: Is this a project you created or one you trust?",
+      opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }],
+      ponteiro: 0,
+    });
+    const moldura = linhas("╭──────────────╮\n│ Pick one:    │\n│ ❯ Red        │\n│   Blue       │\n╰──────────────╯\nEnter to confirm");
+    expect(perguntaNaTela(moldura)).toEqual({ titulo: "Pick one:", opcoes: [{ texto: "Red" }, { texto: "Blue" }], ponteiro: 0 });
+  });
+
+  it("a dica de duas linhas", () => {
+    expect(perguntaNaTela(linhas("Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEnter to confirm\nEsc to cancel"))).toMatchObject({
+      opcoes: [{ texto: "Yes" }, { texto: "No" }],
+    });
+  });
+
   it("o Codex, com o ponteiro dele", () => {
     const tela = linhas(
       "  Would you like to run the following command?\n\n  $ make test\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for this command (a)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel",
     );
     expect(perguntaNaTela(tela)).toMatchObject({ ponteiro: 0, opcoes: [{ texto: "Yes, proceed (y)" }, {}, {}] });
+    // The Codex's dialogs that the computer's app already reads (apps/windows/src/claude.test.ts).
+    expect(perguntaNaTela(linhas("Would you like to run this command?\n› 1. Yes\n  2. No\nenter continue · esc back"))).toEqual({
+      titulo: "Would you like to run this command?",
+      opcoes: [{ texto: "Yes" }, { texto: "No" }],
+      ponteiro: 0,
+    });
+    expect(perguntaNaTela(linhas("Escolha uma opção\n» 1. Continuar\n  2. Parar\nenter to submit · esc to interrupt"))).toMatchObject({
+      titulo: "Escolha uma opção",
+      ponteiro: 0,
+    });
+    expect(perguntaNaTela(linhas("Old dialog\n› 1. Yes\n  2. No\nEnter to submit\n• Cancelled.\n» "))).toBeNull();
   });
 
   it("sem pergunta: a caixa livre, uma lista na conversa, o texto citado sem ponteiro, uma lista fora de ordem", () => {
@@ -115,8 +145,10 @@ describe("a pergunta no pé da tela", () => {
     expect(perguntaNaTela(linhas("● Os passos:\n  1. compilar\n  2. testar\n\n❯ \n"))).toBeNull();
     expect(perguntaNaTela(linhas("Do you want to proceed?\n  1. Yes\n  2. No\n\nEsc to cancel"))).toBeNull();
     expect(perguntaNaTela(linhas("Do you want to proceed?\n❯ 1. Yes\n  3. No\n\nEsc to cancel"))).toBeNull();
-    // Answered, with what came after it under it: no longer a question.
+    // Answered, with what came after it under it: no longer a question. Also with only the shell's prompt under it, as
+    // the Claude may leave it on the screen when it ends: an Enter there would run the shell's line.
     expect(perguntaNaTela(linhas("Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\nescolheu:\n$ "))).toBeNull();
+    expect(perguntaNaTela(linhas("Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n$ "))).toBeNull();
     // A question that scrolled up out of the bottom is no longer the screen's.
     expect(perguntaNaTela(linhas(`Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n${"saída\n".repeat(30)}`))).toBeNull();
   });

@@ -144,10 +144,11 @@ Rodado no computador que o celular vai alcançar:
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
   desligar a chave para os dois.
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
-  escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm"
-  embaixo, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em negrito e contornada, e
-  uma comprida, que a tela estreita quebrou em duas linhas, inteira. O terminal acima mostra o que a pergunta pede: o
-  botão só poupa o teclado.
+  escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm" na
+  última linha da tela, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em
+  negrito e contornada, e uma comprida, que a tela estreita quebrou em duas linhas, inteira. Sem números, as opções
+  são as linhas alinhadas à do ponteiro: um título colado nelas ou a moldura em volta não vira botão. O terminal
+  acima mostra o que a pergunta pede: o botão só poupa o teclado.
   - Tocado, ele faz o que uma pessoa faria com as teclas, olhando a tela: leva o ponteiro até a opção, uma seta por
     vez, cada uma depois que a tela mostra a anterior, e só aperta Enter com o ponteiro na opção. Uma linha lida como
     opção sem ser uma (uma opção sem número que a tela quebrou) nunca recebe o Enter, nem a opção ao lado dela; uma
@@ -157,7 +158,8 @@ Rodado no computador que o celular vai alcançar:
     respondida cuja tela ainda não mudou (numa conexão lenta, o segundo toque não manda as teclas de novo). A aba
     anexada de novo depois de uma queda mostra a pergunta como nova: um Enter que se perdeu na queda não prende os
     botões.
-  - Uma pergunta com saída embaixo dela já foi respondida e não vira botão.
+  - Uma pergunta com qualquer linha embaixo da dica já foi respondida e não vira botão: a saída que veio depois, ou o
+    prompt do shell sob uma pergunta que o Claude deixou na tela ao sair (um Enter ali rodaria a linha do shell).
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -206,10 +208,12 @@ Rodado no computador que o celular vai alcançar:
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
   caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
-  na lista, e a pergunta no pé da tela: a permissão do Claude, a moldura, a confiança na pasta sem números, o Codex,
-  a opção quebrada na tela estreita, as telas de verdade que o `keep` do computador lê (o pedido com a contagem
-  regressiva, que não muda a pergunta, e a permissão que mostra um arquivo com outro ponteiro), o que não é pergunta,
-  como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida, as guardas do toque (o toque
+  na lista, e a pergunta no pé da tela: a permissão do Claude, a moldura, a confiança na pasta sem números (também
+  com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
+  as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
+  permissão que mostra um arquivo com outro ponteiro) e os diálogos do Codex que o app do computador já lê; o que não
+  é pergunta, como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida (também com só o
+  prompt do shell embaixo); as guardas do toque (o toque
   duplo, a pergunta já respondida e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
   a seta que a tela não mostra, a pergunta que muda ou some, a tela apagada no meio do desenho, e a linha lida como
   opção sem ser uma, também com o ponteiro que dá a volta).
