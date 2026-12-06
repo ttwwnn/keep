@@ -11,9 +11,11 @@ export interface Opcao {
 export interface Pergunta {
   /** The line over the options ("Do you want to proceed?"), when there is one. */
   titulo: string;
-  /** The letters over the title (the command or the file asked about), the last CONTEXTO of them: two questions alike
-   *  for two commands are two questions. Only the letters, in one line: a countdown over the question, a spinner's
-   *  frames, or the countdown's line wrapped at another word on a narrow screen do not make it another one. */
+  /** The letters over the title, up to the rule or the box's edge over the dialog (the Claude draws one) or up to the
+   *  top of the lines read: the command or the file asked about, and its description. Two questions alike for two
+   *  commands are two questions, and the conversation over the dialog, which goes on under a question, does not make
+   *  it another one. Only the letters, in one line: a countdown over the question, a spinner's frames, or a line
+   *  wrapped at another word on a narrow screen do not make it another one either. */
   contexto: string;
   opcoes: Opcao[];
   /** Which option the pointer is on. */
@@ -25,11 +27,12 @@ const DICAS = ["esc to cancel", "enter to confirm", "enter continue", "esc back"
 /** How far up from the last line a question is looked for: a dialog sits at the bottom of the screen. Also how many
  *  lines of the history over the screen the terminal hands with it (perguntaNaTela). */
 export const ALCANCE = 24;
-/** How many letters over the title tell a question from another alike. */
-const CONTEXTO = 160;
 
 /** Whether a line is the question's hint ("Esc to cancel", "Enter to confirm · Esc to cancel"). */
 const ehDica = (l: string) => DICAS.some((d) => l.toLowerCase().includes(d));
+
+/** A rule or a box's edge over a dialog ("────", "╭────╮"): what the letters over the title stop at. */
+const ehRegua = (l: string) => /[─━═]/.test(l) && /^[\s─━═╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]+$/.test(l);
 
 /** A line without the box drawn around it ("│ … │"). */
 function semMoldura(l: string): string {
@@ -101,15 +104,15 @@ export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergu
   const inicio = i + 1 + primeira;
   let t = inicio - 1;
   while (t >= 0 && baixo[t].trim() === "") t--;
-  const titulo = t >= 0 && !PONTEIROS.some((p) => baixo[t].trimStart().startsWith(p)) ? baixo[t].trim() : "";
+  const titulo = t >= 0 && !ehRegua(baixo[t]) && !PONTEIROS.some((p) => baixo[t].trimStart().startsWith(p)) ? baixo[t].trim() : "";
   let contexto = "";
-  for (let c = titulo ? t - 1 : t; c >= 0 && contexto.length < CONTEXTO; c--) {
+  for (let c = titulo ? t - 1 : t; c >= 0 && !ehRegua(baixo[c]); c--) {
     const letras = baixo[c].replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
     if (letras) contexto = contexto ? `${letras} ${contexto}` : letras;
   }
   return {
     titulo,
-    contexto: contexto.slice(-CONTEXTO),
+    contexto,
     opcoes: opcoes.map((o) => ({ texto: o.texto })),
     ponteiro: opcoes.findIndex((o) => o.ponteiro),
   };
@@ -119,17 +122,21 @@ export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergu
  *  question before, does not answer the one drawn right after it. */
 export const RECENTE = 500;
 
+/** What tells a question from another: all of it but the pointer, which the person and the arrows move. */
+const identidade = (p: Pergunta | null) => (p === null ? "null" : JSON.stringify([p.titulo, p.contexto, p.opcoes]));
+
 /** The question the buttons show: when it was drawn, and whether a tap answered it already (its Enter sent, the
- *  screen not changed since). */
+ *  screen not changed since). The pointer moved, by the person or by the arrows, is the same question: a tap right
+ *  after it is not held, and an answered one stays answered. */
 export class Vista {
-  // Never a question's text ("null" or "{…}"): the next screen read is a new question, also with none on it.
+  // Never a question's identity ("null" or "[…]"): the next screen read is a new question, also with none on it.
   private texto = "";
   private desde = 0;
   private respondida = false;
 
   /** The screen read again, at `agora` (ms): true when the question on it changed. */
   muda(p: Pergunta | null, agora: number): boolean {
-    const texto = JSON.stringify(p);
+    const texto = identidade(p);
     if (texto === this.texto) return false;
     this.texto = texto;
     this.desde = agora;
@@ -146,7 +153,7 @@ export class Vista {
   /** Whether a tap on option `n` answers `p`, the question on the screen now: the one the buttons show, there for a
    *  moment, and not answered yet. */
   responde(p: Pergunta, n: number, agora: number): boolean {
-    if (JSON.stringify(p) !== this.texto || this.respondida || n < 0 || n >= p.opcoes.length) return false;
+    if (identidade(p) !== this.texto || this.respondida || n < 0 || n >= p.opcoes.length) return false;
     return agora - this.desde >= RECENTE;
   }
 
@@ -177,8 +184,7 @@ export async function escolhe(
   seta: (s: "A" | "B") => string,
   espera: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
 ): Promise<boolean> {
-  const mesma = (q: Pergunta | null): q is Pergunta =>
-    q !== null && q.titulo === p.titulo && q.contexto === p.contexto && JSON.stringify(q.opcoes) === JSON.stringify(p.opcoes);
+  const mesma = (q: Pergunta | null): q is Pergunta => q !== null && identidade(q) === identidade(p);
   let q: Pergunta | null = p;
   // At most an arrow for each option and the Enter: a pointer that never gets there does not go on forever.
   for (let passo = 0; passo <= p.opcoes.length; passo++) {

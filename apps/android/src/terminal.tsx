@@ -135,9 +135,16 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       return perguntaNaTela(Array.from({ length: term.rows }, (_, i) => linha(b.baseY + i)), historia);
     };
     const vista = new Vista();
+    // The buttons follow the pointer too, which does not make the question another one.
+    let mostrada = "";
     const conferePergunta = () => {
       const p = lePergunta();
-      if (vista.muda(p, performance.now())) setPergunta(p);
+      vista.muda(p, performance.now());
+      const texto = JSON.stringify(p);
+      if (texto !== mostrada) {
+        mostrada = texto;
+        setPergunta(p);
+      }
     };
     term.onWriteParsed(conferePergunta);
     // A screen of another width wraps the lines again, and nothing is written to it: read again.

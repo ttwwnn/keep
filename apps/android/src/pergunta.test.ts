@@ -116,6 +116,38 @@ describe("a pergunta no pé da tela", () => {
     });
   });
 
+  it("as letras acima do título: o comando, também acima de uma descrição comprida e da contagem, e nada acima da régua", () => {
+    const regua = "─".repeat(40);
+    const pedido = (conversa: string, comando: string) =>
+      linhas(
+        [
+          conversa,
+          regua,
+          " Bash command",
+          "",
+          `   ${comando}`,
+          "   Run the whole test suite of the project again, with the coverage report and the slow tests too",
+          "",
+          " ⚠ Claude Code will automatically block this request in 1:53, to avoid holding up an unattended session",
+          " Do you want to proceed?",
+          " ❯ 1. Yes",
+          "   2. No",
+          "",
+          " Esc to cancel · Tab to amend",
+        ].join("\n"),
+      );
+    const a = perguntaNaTela(pedido("● Rodo os testes de a.", "npm test -- a"));
+    expect(a?.contexto).toBe(
+      "Bash command npm test a Run the whole test suite of the project again with the coverage report and the slow tests too Claude Code will automatically block this request in to avoid holding up an unattended session",
+    );
+    // Two commands with the same long description and the countdown under them: two questions.
+    expect(perguntaNaTela(pedido("● Rodo os testes de a.", "npm test -- b"))?.contexto).not.toBe(a?.contexto);
+    // The conversation over the dialog's rule goes on (another agent's line), and the question is the same one.
+    expect(perguntaNaTela(pedido("● Agora leio os arquivos de b.", "npm test -- a"))).toEqual(a);
+    // A rule right over the options is not their title.
+    expect(perguntaNaTela(linhas(`● Antes.\n${regua}\n ❯ 1. Yes\n   2. No\n\n Esc to cancel`))).toMatchObject({ titulo: "", contexto: "" });
+  });
+
   it("sem números: só as linhas alinhadas ao ponteiro, nem o título colado nelas nem a moldura", () => {
     const colado = linhas(
       " Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel",
@@ -223,6 +255,18 @@ describe("o toque que responde", () => {
     // The Enter went, and the screen has not changed yet (a slow connection): a second tap sends nothing.
     v.respondeu();
     expect(v.responde(q, 0, 5000)).toBe(false);
+  });
+
+  it("o ponteiro movido, pela pessoa ou pelas setas, é a mesma pergunta: o toque não espera de novo, e a respondida fica", () => {
+    const v = new Vista();
+    v.muda(q, 0);
+    // The person took the pointer to No with the bar's arrow, right before the tap.
+    expect(v.muda({ ...q, ponteiro: 1 }, RECENTE)).toBe(false);
+    expect(v.responde({ ...q, ponteiro: 1 }, 0, RECENTE + 10)).toBe(true);
+    v.respondeu();
+    // The screen drawn again with the pointer moved (the last arrow's, late, on a slow connection): still answered.
+    expect(v.muda(q, RECENTE + 20)).toBe(false);
+    expect(v.responde(q, 1, 5000)).toBe(false);
   });
 
   it("uma pergunta nova, a mesma de novo depois de sair da tela, ou a aba anexada de novo: o toque depois do seu momento", () => {

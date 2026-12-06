@@ -160,9 +160,11 @@ Rodado no computador que o celular vai alcançar:
     botões.
   - Uma pergunta com qualquer linha embaixo da dica já foi respondida e não vira botão: a saída que veio depois, ou o
     prompt do shell sob uma pergunta que o Claude deixou na tela ao sair (um Enter ali rodaria a linha do shell).
-  - A pergunta é a mesma enquanto o título, as opções e as letras acima do título (o comando ou o arquivo pedido) não
-    mudam: uma igual para outro comando, logo depois, é outra pergunta, e a escolha que estava no meio para sem Enter.
-    A contagem regressiva do Claude sobre a pergunta não a muda, nem quebrada em outra palavra na tela estreita.
+  - A pergunta é a mesma enquanto o título, as opções e as letras acima do título até a régua do diálogo (o comando
+    ou o arquivo pedido, e a descrição) não mudam: uma igual para outro comando, logo depois, é outra pergunta, também
+    com a mesma descrição, e a escolha que estava no meio para sem Enter. A contagem regressiva do Claude sobre a
+    pergunta não a muda, nem quebrada em outra palavra na tela estreita, nem a conversa que segue acima da régua. O
+    ponteiro movido, pela pessoa ou pelas setas, é a mesma pergunta: o toque logo depois vale, e a respondida fica.
   - A pergunta é lida na tela e no histórico logo acima dela: os botões, ao aparecer, encolhem o terminal (e o
     teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
     título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
@@ -216,14 +218,15 @@ Rodado no computador que o celular vai alcançar:
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
   caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
   na lista, e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
-  histórico) e nenhuma numa tela em branco, a moldura, a confiança na pasta sem números (também
+  histórico) e nenhuma numa tela em branco, as letras acima do título (o comando acima de uma descrição comprida e da
+  contagem, e nada acima da régua do diálogo), a moldura, a confiança na pasta sem números (também
   com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
   as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
   permissão que mostra um arquivo com outro ponteiro, com a contagem quebrada em outra palavra e duas permissões iguais
   para dois comandos) e os diálogos do Codex que o app do computador já lê; o que não
   é pergunta, como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida (também com só o
   prompt do shell embaixo); as guardas do toque (o toque
-  duplo, a pergunta já respondida e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
+  duplo, a pergunta já respondida, o ponteiro movido, que não a muda, e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
   a seta que a tela não mostra, a pergunta que muda ou some (também para uma igual, de outro comando), a tela apagada
   no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
