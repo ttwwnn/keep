@@ -1081,13 +1081,13 @@ liga e desliga do Jev e um botão de liga desliga do ponytail no keep"; 06/11/20
 skill dentro do keep com uma chave como o jev e o ponytail"; 02/12/2026, os do Impeccable, da Segurança e da
 Engenharia, depois da avaliação de quatro skills: security-audit-skill, Hallmark, Impeccable e mattpocock/skills;
 05/12/2026, o da skill do Keep): `keep ia automacao [jev|ponytail|pr-agent|keep|impeccable|seguranca|engenharia
-ligar|desligar]`. São duas linhas, cada uma sempre numa linha só, os nomes encolhendo juntos numa lateral estreita:
-Jev, Ponytail, PR Agent e Keep na primeira;
-Impeccable, Segurança e Engenharia na segunda. O do Jev fica no bloco
-"Jev · OpenRouter", à direita do valor, na coluna das chavinhas das contas, com o mesmo tamanho, aberto e dobrado
-(27/11/2026); sem a chave do OpenRouter não há bloco do Jev, e o botão dele volta para a linha dos outros. Cada conta
-do rodapé tem o símbolo do serviço antes do nome: o `✳` do Claude e o `◆` do Codex, nas cores das abas, que a
-acessibilidade lê como "Claude" ou "GPT".
+ligar|desligar]`. No Mac e no Windows, uma linha separa **Skills** do **Consumo de IA**. Skills começa recolhida, com
+apenas o cabeçalho. Ao expandir, aparece uma chavinha por linha, nesta ordem: Jev, Ponytail, PR Agent, Keep,
+Impeccable, Segurança e Engenharia, quando instalados. O cabeçalho funciona pelo teclado, anuncia se a seção está
+expandida ou recolhida e o app lembra a escolha ao reabrir.
+
+O gasto e o saldo de "Jev · OpenRouter" continuam no Consumo de IA, assim como os avisos do rodapé. Cada conta tem o
+símbolo do serviço antes do nome: o `✳` do Claude e o `◆` do Codex, que a acessibilidade lê como "Claude" ou "GPT".
 
 - Jev: os ganchos da skill `jev` nada fazem enquanto existir `~/.claude/jev/desligado` (o mesmo arquivo de
   `jev auto desligar`). Desligar grava o arquivo; ligar o apaga. Instalado = existe `~/.claude/jev` ou

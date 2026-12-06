@@ -778,7 +778,7 @@ button {
   padding: 7px 0 5px;
 }
 
-.usage-footer.folded .usage-head {
+.usage-footer.folded > .usage-head {
   padding-bottom: 4px;
 }
 
@@ -1160,14 +1160,16 @@ button {
   flex: none;
 }
 
+.usage-skills {
+  border-top: 1px solid var(--rule);
+  margin: 6px -17px 0;
+  padding: 0 17px;
+}
+
 .usage-switches {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px 8px;
-  /* Always one row: the names shrink with the sidebar (container units). */
-  container-type: inline-size;
-  min-height: calc(18px * var(--s));
+  display: grid;
+  justify-items: start;
+  gap: 4px;
 }
 
 .usage-switch {
@@ -2488,12 +2490,10 @@ button.danger.primary {
   }
 }
 
-/* Always one row: in a narrow sidebar the names shrink, then cut, but never wrap. */
 .usage-switch-name {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: min(1em, 4.4cqi);
 }
 
 /* "Pôr crédito" in the bar under the conversation, as a link (pedido de 18/11/2026). */

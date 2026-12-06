@@ -9,7 +9,6 @@
 
 import {
   AUTOMATION_TITLES,
-  automationRow,
   STALE_AFTER_S,
   accountHelp,
   available,
@@ -51,8 +50,10 @@ import {
   fableOn,
   setAccountOff,
   selectedAccount,
+  skillsExpanded,
   toggleAutomation,
   toggleFooter,
+  toggleSkills,
   usageClock,
   weeklyPace,
   usageLines,
@@ -429,7 +430,6 @@ function JevBlock(props: { line: JevLine; nowMs: number }) {
         <span class="usage-title" title={jevHelp(line, nowMs)}>
           <span class="usage-name">Jev · OpenRouter</span>
         </span>
-        <JevSwitch />
       </div>
       {line.credit && (
         <div class={`usage-bars ${stale ? "stale" : ""}`}>
@@ -458,7 +458,6 @@ function JevCompact(props: { line: JevLine; nowMs: number }) {
         <span class="usage-compact-figures" aria-label={`Jev OpenRouter restam ${figure}`}>
           <span class={`usage-percent-inline ${level(spent)}`}>{figure}</span>
         </span>
-        <JevSwitch />
       </div>
     </>
   );
@@ -468,34 +467,6 @@ const JEV_HELP = (on: boolean) =>
   on
     ? "Jev ligado: escolhe modelo, esforço e Ponytail a cada mensagem do Claude e do Codex, e responde as perguntas de decisão"
     : "Jev desligado: as mensagens e as perguntas seguem sem ele";
-
-/**
- * The Jev's switch (pedido de 27/11/2026): right of its figure, where an account's switch is — the same size and
- * style, and its arrows' place left empty, so it stands in their column, folded or not.
- */
-function JevSwitch() {
-  const on = automation.value?.jev;
-  if (on === null || on === undefined) return null;
-  return (
-    <span class="usage-arrows">
-      <button
-        class={`usage-switch usage-account-switch ${on ? "on" : ""}`}
-        role="switch"
-        aria-checked={on}
-        aria-label="Jev"
-        title={JEV_HELP(on)}
-        data-switch="jev"
-        onClick={() => toggleAutomation("jev")}
-      >
-        <span class="usage-switch-track">
-          <span class="usage-switch-knob" />
-        </span>
-      </button>
-      <span class="usage-arrow hidden" aria-hidden="true" />
-      <span class="usage-arrow hidden" aria-hidden="true" />
-    </span>
-  );
-}
 
 /** One switch: the name, and a track whose knob sits right when it is on. */
 function Switch(props: { id: string; title: string; on: boolean; help: string; onToggle: () => void }) {
@@ -550,44 +521,34 @@ function automationHelp(which: AutomationSwitch, on: boolean): string {
   }
 }
 
-/**
- * One row of switches, each on or off — the macOS footer's `switches`. The
- * first, "Jev ⏻  Ponytail ⏻  PR Agent ⏻  Keep ⏻": who works for the AIs. The
- * Jev chooses each message's model, effort and whether it takes the Ponytail's
- * rules, and answers the AIs' questions; the Ponytail is the plugin in Claude
- * and Codex, there for the Jev and the AIs; the PR Agent is the skill that
- * reviews a PR before the merge; the Keep's skill teaches them to drive its
- * tabs with `keep` (05/12/2026). The second, "Impeccable ⏻  Segurança ⏻
- * Engenharia ⏻" (02/12/2026): the skills the AIs call on by themselves for a
- * screen, a security question or a bug and its tests. Each row always one
- * line: in a narrow sidebar the names shrink (06/11/2026).
- */
-function Switches(props: { row: 1 | 2 }) {
-  const state = automation.value;
-  if (!state) return null;
-  // The Jev's switch is beside its figure (`JevSwitch`) when it has one: without its key there is no Jev block.
-  const shown = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter(
-    (which) => automationRow(which) === props.row && state[which] !== null && (which !== "jev" || jev.value === null),
-  );
-  if (shown.length === 0) return null;
+function Skills() {
+  const expanded = skillsExpanded.value;
+  const state = expanded ? automation.value : null;
   return (
-    <div class="usage-switches">
-      {shown.map((which) => (
-        <Switch
-          key={which}
-          {...automationSwitch(which)}
-          title={AUTOMATION_TITLES[which]}
-          on={state[which]!}
-          help={automationHelp(which, state[which]!)}
-        />
-      ))}
+    <div class="usage-skills">
+      <div class="usage-head">
+        <button class="usage-fold" type="button" aria-expanded={expanded} aria-controls="usage-skills-list" onClick={toggleSkills}>
+          <icon.Chevron open={expanded} />
+          <span>Skills</span>
+        </button>
+      </div>
+      <div class="usage-switches" id="usage-skills-list">
+        {state && (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).map((which) => {
+          const on = state[which];
+          return on === null ? null : (
+            <Switch
+              key={which}
+              id={which}
+              onToggle={() => toggleAutomation(which)}
+              title={AUTOMATION_TITLES[which]}
+              on={on}
+              help={automationHelp(which, on)}
+            />
+          );
+        })}
+      </div>
     </div>
   );
-}
-
-/** What a switch of the row below the models needs to turn. */
-function automationSwitch(which: AutomationSwitch): { id: string; onToggle: () => void } {
-  return { id: which, onToggle: () => toggleAutomation(which) };
 }
 
 export function UsageFooter() {
@@ -655,9 +616,8 @@ export function UsageFooter() {
         )}
         {jev.value &&
           (folded ? <JevCompact line={jev.value} nowMs={nowMs} /> : <JevBlock line={jev.value} nowMs={nowMs} />)}
-        <Switches row={1} />
-        <Switches row={2} />
       </div>
+      <Skills />
     </section>
   );
 }

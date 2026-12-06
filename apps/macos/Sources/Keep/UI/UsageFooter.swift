@@ -630,13 +630,16 @@ struct UsageFooter: View {
     /// The terminal's zoom, which the footer's text follows as the sidebar's
     /// names do: at 100% it was too small to read, so it also sits a step up.
     @State private var zoom = GhosttyApp.shared.zoomLevel
+    @State private var footerHeight: CGFloat?
     private var scale: CGFloat { CGFloat(zoom) * 1.2 * CGFloat(GhosttyApp.textBoost) }
     @State private var hoverFold = false
+    @State private var hoverSkills = false
     @State private var hoverMeasure = false
     @State private var hoverArrow: String?
     /// Folded, it is one line per account. A convenience of this Mac's, so it
     /// lives in the app's defaults rather than in any window's record.
     @AppStorage("usageFooterFolded") private var folded = false
+    @AppStorage("skillsFooterExpanded") private var skillsExpanded = false
     @Environment(\.sidebarInUse) private var inUse
     @Environment(\.colorScheme) private var scheme
     /// The window at rest, for the controls AppKit draws (see `RestingTone`).
@@ -650,8 +653,14 @@ struct UsageFooter: View {
         } else {
             // Re-read the clock every half minute, so "4h10" keeps counting
             // down between readings without anybody publishing anything.
+            // Keep the footer snug until the window is too short for it.
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                footer(now: context.date)
+                ScrollView {
+                    footer(now: context.date)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footerHeight = $0 }
+                }
+                .frame(maxHeight: footerHeight)
+                .scrollBounceBehavior(.basedOnSize)
             }
             .onReceive(NotificationCenter.default.publisher(for: GhosttyApp.textSizeDidChange)) { _ in
                 zoom = GhosttyApp.shared.zoomLevel
@@ -724,16 +733,12 @@ struct UsageFooter: View {
                         jevBlock(jev, now: now)
                     }
                 }
-                if monitor.helperAvailable, let automation = monitor.automation {
-                    ForEach([1, 2], id: \.self) { row in
-                        if !inRow(automation, row: row).isEmpty { switches(automation, row: row) }
-                    }
-                }
             }
             .padding(.horizontal, 17)
             // An account that moves in the order is seen to move: the
             // arrows' answer, in the footer's own time.
             .animation(.easeOut(duration: 0.18), value: monitor.lines.map(\.id))
+            if monitor.helperAvailable { skills }
         }
         .padding(.bottom, 10)
         .animation(.easeOut(duration: 0.15), value: folded)
@@ -1184,46 +1189,40 @@ struct UsageFooter: View {
         return text
     }
 
-    // MARK: - the switches
+    // MARK: - Skills
 
-    /// One row of switches, each on or off. The first, "Ponytail ⏻  PR Agent ⏻
-    /// Keep ⏻" (and "Jev ⏻" first, when the Jev has no block of its own to hold
-    /// its switch): who works for the AIs. The Jev chooses each message's model,
-    /// effort and whether it takes the Ponytail's rules, and answers the AIs'
-    /// questions; the Ponytail is the plugin in Claude and Codex, there for the
-    /// Jev and the AIs to call on; the PR-Agent is the skill that reviews a PR
-    /// before the merge; the Keep's skill teaches them to drive its tabs with
-    /// `keep` (05/12/2026). The second, "Impeccable ⏻  Segurança ⏻  Engenharia ⏻"
-    /// (02/12/2026): the skills the AIs call on by themselves when the work is
-    /// a screen, a security question or a bug and its tests. Folded or not, the
-    /// same switches: they are what the person turns, not a figure. Each row
-    /// always one line (pedido de 06/11/2026): in a narrow sidebar (200 to 320
-    /// points, the font growing with the zoom) its names shrink together, to
-    /// the first size at which the row fits.
-    private func switches(_ automation: Automation, row: Int) -> some View {
-        let shown = inRow(automation, row: row)
-        return ViewThatFits(in: .horizontal) {
-            ForEach([1.0, 0.9, 0.8, 0.7, 0.6], id: \.self) { escala in
-                HStack(spacing: 8) {
-                    ForEach(shown, id: \.0) { item in switchButton(item.0, on: item.1, escala: escala) }
-                    Spacer(minLength: 0)
+    private var skills: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle()
+                .fill(UsageInk.wash(0.08))
+                .frame(height: 1)
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    skillsExpanded.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8 * scale, weight: .semibold))
+                            .rotationEffect(.degrees(skillsExpanded ? 90 : 0))
+                            .accessibilityHidden(true)
+                        Text("Skills").font(numbers)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(hoverSkills ? UsageInk.inkResting : UsageInk.inkFaint)
+                .onHover { hoverSkills = $0 }
+                .accessibilityValue(skillsExpanded ? "expandida" : "recolhida")
+                .accessibilityIdentifier("usage-skills")
+                if skillsExpanded, let automation = monitor.automation {
+                    ForEach(Automation.Switch.allCases, id: \.self) { which in
+                        if let on = automation[which] { switchButton(which, on: on) }
+                    }
                 }
             }
-            // Nem a 60% coube: os nomes encolhem mais ou são cortados, mas a linha não vaza.
-            HStack(spacing: 6) {
-                ForEach(shown, id: \.0) { item in switchButton(item.0, on: item.1, escala: 0.6, cabe: false) }
-                Spacer(minLength: 0)
-            }
+            .padding(.horizontal, 17)
         }
-        .padding(.top, folded ? 2 : 0)
-    }
-
-    /// The switches of a row, each with whether it is on. The Jev's is beside its figure (`jevSwitch`) when it has
-    /// one: without its key there is no Jev block, and the switch stays here.
-    private func inRow(_ automation: Automation, row: Int) -> [(Automation.Switch, Bool)] {
-        Automation.Switch.allCases
-            .filter { $0.row == row && ($0 != .jev || monitor.jev == nil) }
-            .compactMap { which in automation[which].map { (which, $0) } }
+        .padding(.top, 6)
     }
 
     private func switchHelp(_ which: Automation.Switch, on: Bool) -> String {
@@ -1259,17 +1258,16 @@ struct UsageFooter: View {
         }
     }
 
-    private func switchButton(_ which: Automation.Switch, on: Bool, escala: Double, cabe: Bool = true) -> some View {
-        let fonte = GhosttyApp.shared.tabNameFont
-        return Toggle(isOn: Binding(get: { on }, set: { _ in monitor.toggle(which) })) {
+    private func switchButton(_ which: Automation.Switch, on: Bool) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { _ in monitor.toggle(which) })) {
             Text(which.title)
-                .font(Font(fonte.withSize(fonte.pointSize * escala)))
+                .font(numbers)
                 .lineLimit(1)
-                .minimumScaleFactor(cabe ? 1 : 0.6)
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(on ? UsageInk.inkResting : UsageInk.inkFaint)
         }
         .toggleStyle(BlueSwitch())
-        .fixedSize(horizontal: cabe, vertical: true)
+        .fixedSize(horizontal: false, vertical: true)
         .help(switchHelp(which, on: on))
         .accessibilityLabel(which.title)
         .accessibilityValue(on ? "ligado" : "desligado")
@@ -1277,26 +1275,6 @@ struct UsageFooter: View {
     }
 
     // MARK: - the Jev's credit
-
-    /// The Jev's switch (pedido de 27/11/2026): right of its figure, where an account's switch is — the same size
-    /// and style, and its arrows' place left empty, so the switch stands in their column, folded or not.
-    @ViewBuilder
-    private func jevSwitch() -> some View {
-        if monitor.helperAvailable, let on = monitor.automation?[.jev] {
-            Toggle("", isOn: Binding(get: { on }, set: { _ in monitor.toggle(.jev) }))
-                .labelsHidden()
-                .toggleStyle(BlueSwitch())
-                .scaleEffect(0.75)
-                .frame(width: 28, height: 13)
-                .help(switchHelp(.jev, on: on))
-                .accessibilityLabel(Automation.Switch.jev.title)
-                .accessibilityValue(on ? "ligado" : "desligado")
-                .accessibilityIdentifier("automation-\(Automation.Switch.jev.rawValue)")
-            Color.clear
-                .frame(width: 24 * scale + 1, height: 1)
-                .accessibilityHidden(true)
-        }
-    }
 
     /// "Jev · OpenRouter": two counters (`JevCredit.counters`). "gasto" is the
     /// Keep's alone, what the Keep's key spent, its bar against the key's
@@ -1313,7 +1291,6 @@ struct UsageFooter: View {
                     .lineLimit(1)
                     .help(jevHelp(jev, now: now))
                 Spacer(minLength: 0)
-                jevSwitch()
             }
             .keptWhole("jev")
             if let credit = jev.credit {
@@ -1380,26 +1357,23 @@ struct UsageFooter: View {
         let spent = jev.credit.map { max($0.accountPercent, $0.keyPercent ?? 0) } ?? 0
         let level = UsageText.level(spent)
         return HStack(spacing: 5) {
-            HStack(spacing: 5) {
-                Text("Jev · OpenRouter")
-                    .font(numbers)
-                    .foregroundStyle(UsageInk.inkResting)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                Text(figure)
-                    .font(numbers)
-                    .monospacedDigit()
-                    .foregroundStyle(level == .normal ? UsageInk.inkResting : UsageInk.fill(level))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            }
-            .frame(height: 16 * scale)
-            .help(jevHelp(jev, now: now))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Jev OpenRouter restam \(figure)")
-            jevSwitch()
+            Text("Jev · OpenRouter")
+                .font(numbers)
+                .foregroundStyle(UsageInk.inkResting)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            Text(figure)
+                .font(numbers)
+                .monospacedDigit()
+                .foregroundStyle(level == .normal ? UsageInk.inkResting : UsageInk.fill(level))
+                .lineLimit(1)
+                .layoutPriority(1)
         }
+        .frame(height: 16 * scale)
+        .help(jevHelp(jev, now: now))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Jev OpenRouter restam \(figure)")
         .keptWhole("jev folded")
     }
 

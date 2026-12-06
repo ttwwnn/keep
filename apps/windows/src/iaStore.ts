@@ -82,6 +82,7 @@ import { isLeader } from "./windowPeers";
 const LINES_KEY = "keep.ia.linhas";
 const JEV_KEY = "keep.ia.jev";
 const FOLDED_KEY = "keep.ia.rodapeRecolhido";
+const SKILLS_KEY = "keep.ia.skillsExpandidas";
 /** The episode of the warning put away with its × (`aviso_ate`), never its words. */
 const DISMISSED_KEY = "keep.ia.avisoDispensado";
 
@@ -124,6 +125,7 @@ export function dismissAccountWarning(): void {
 export const externalManager = signal(false);
 /** The footer folded to one line per account. A convenience of this machine's. */
 export const footerFolded = signal(readFlag(FOLDED_KEY));
+export const skillsExpanded = signal(readFlag(SKILLS_KEY));
 /** A clock for "recomeça em…": every half minute is often enough. */
 export const usageClock = signal(Date.now());
 /** Each tab's AI as the core last reported it, by pane (`viewKey`). */
@@ -231,8 +233,17 @@ function remember(): void {
 
 export function toggleFooter(): void {
   footerFolded.value = !footerFolded.value;
+  writeFlag(FOLDED_KEY, footerFolded.value);
+}
+
+export function toggleSkills(): void {
+  skillsExpanded.value = !skillsExpanded.value;
+  writeFlag(SKILLS_KEY, skillsExpanded.value);
+}
+
+function writeFlag(key: string, value: boolean): void {
   try {
-    localStorage.setItem(FOLDED_KEY, footerFolded.value ? "1" : "0");
+    localStorage.setItem(key, value ? "1" : "0");
   } catch {
     /* a convenience */
   }

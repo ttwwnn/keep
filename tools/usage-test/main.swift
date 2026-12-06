@@ -819,8 +819,8 @@ confere(comKeep?[.keep] == false && comKeep?[.prAgent] == nil, "keep: a chavinha
 confere(Automation.decode(Data(#"{"versao":1,"ok":true,"keep":{"instalado":true,"ligado":true}}"#.utf8))?[.keep] == true,
         "keep: ligada")
 confere(Automation.decode(Data(#"{"versao":1,"ok":true}"#.utf8))?[.keep] == nil, "keep: um núcleo de antes, sem chavinha")
-confere(Automation.Switch.keep.row == 1 && Automation.Switch.allCases.firstIndex(of: .keep) == 3,
-        "keep: na primeira linha, depois do PR Agent")
+confere(Automation.Switch.allCases.map(\.rawValue) == ["jev", "ponytail", "pr-agent", "keep", "impeccable", "seguranca", "engenharia"],
+        "skills: ordem das chavinhas")
 confere(Automation.Switch.keep.named == "a skill do Keep", "keep: dita como skill, não como o app")
 
 // --- o núcleo de verdade (crates/keep-ia), o que o app vai mesmo ler

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 #
-# The footer's switches, from outside the app: the Jev, the Ponytail, the
-# PR-Agent and the Keep on the first row; the Impeccable, the Segurança and the
-# Engenharia on the second.
+# The footer's Skills section and its switches, from outside the app.
 #
 # The Jev decides each message's model, effort and whether it takes the
 # Ponytail's rules; its hooks do nothing while ~/.claude/jev/desligado is
@@ -16,8 +14,8 @@
 # diagnosing-bugs and tdd), with nothing to install; the Keep is the skill
 # `keep`, which the core writes into both until it is turned off (a mark in
 # its state folder). What this checks:
-#   - the switches are under the footer, each saying whether it is on, four
-#     on the first row and three on the second, each row on one line;
+#   - Skills starts collapsed, shows one switch per line when expanded, and
+#     remembers the choice after reopening the app;
 #   - the Jev's switch writes and removes the Jev's "off" file;
 #   - the Ponytail's switch turns the plugin off and on in both AIs, through
 #     Claude Code itself and the one line of Codex's file;
@@ -166,6 +164,7 @@ export KEEP_IA_PR_AGENT_BIN=$PR_AGENT
 export KEEP_IA_BIN=$APP/Contents/Resources/keep
 mkdir -p "$KEEP_STATE_DIR"
 defaults write dev.luhw.keep.dev usageFooterFolded -bool false 2>/dev/null
+defaults delete dev.luhw.keep.dev skillsFooterExpanded 2>/dev/null
 require_scratch_socket
 rm -f "$SOCKET"
 
@@ -174,14 +173,37 @@ DAEMON_PID=$!
 waited=0
 while [ ! -S "$SOCKET" ] && [ "$waited" -lt 20 ]; do sleep 0.25; waited=$((waited + 1)); done
 
+launch_app() {
+    KEEP_TRACE=1 "$BIN" >"$WORK/app.log" 2>&1 &
+    APP_PID=$!
+    local waited=0
+    while ! grep -aqF "keep ia automacao" "$WORK/app.log" && [ "$waited" -lt 120 ]; do
+        sleep 0.25; waited=$((waited + 1))
+    done
+    place_on_screen
+}
+skills_value() { "$AXPRESS" "$APP_NAME" value usage-skills 2>/dev/null; }
+press_skills() { "$AXPRESS" "$APP_NAME" press usage-skills >/dev/null 2>&1; }
 stop_app
-KEEP_TRACE=1 "$BIN" >"$WORK/app.log" 2>&1 &
-APP_PID=$!
-waited=0
-while ! grep -aqF "keep ia automacao" "$WORK/app.log" && [ "$waited" -lt 120 ]; do
-    sleep 0.25; waited=$((waited + 1))
-done
-place_on_screen
+launch_app
+
+say "Skills opens, closes and remembers its state"
+check "collapsed by default, announced by the button" recolhida "$(skills_value)"
+check "no skills are exposed when collapsed" "- - - - - - -" \
+    "$(value jev) $(value ponytail) $(value pr-agent) $(value keep) $(value impeccable) $(value seguranca) $(value engenharia)"
+press_skills
+check "expanded state is announced" expandida "$(skills_value)"
+check "the list appears" ligado "$(until_value keep ligado)"
+press_skills
+check "the list disappears again" - "$(until_value keep -)"
+press_skills
+if ! "$AXPRESS" "$APP_NAME" menu "$APP_NAME" "Quit Keep" >/dev/null 2>&1 ||
+    [ "$(until_true '! kill -0 "$APP_PID" 2>/dev/null')" != yes ]; then
+    say "could not quit $APP_NAME to test reopening"
+    exit 1
+fi
+launch_app
+check "Skills is still expanded after reopening" expandida "$(skills_value)"
 
 say ""
 say "the switches, each saying whether it is on"
@@ -191,30 +213,18 @@ check "the PR-Agent's switch, off: the skill is in no AI yet" desligado "$(until
 check "the Keep's switch, on: its skill comes on" ligado "$(until_value keep ligado)"
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
 check "named in the footer" yes "$(grep -qF "Ponytail" "$WORK/ax.txt" && grep -qF "PR Agent" "$WORK/ax.txt" && grep -qxF "Keep" "$WORK/ax.txt" && echo yes || echo no)"
-# The sidebar is 200 to 320 points and the font grows with the zoom: the row
-# never runs past the footer's right edge (that of "Medir agora", the last of its header), and the four
-# stay on one line, the names shrinking instead (pedido de 06/11/2026).
-edge=$("$AXPRESS" "$APP_NAME" frame "Medir agora" 2>/dev/null | awk '{ print $1 + $3 }')
-for s in jev ponytail pr-agent keep; do
-    right=$("$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print $1 + $3 }')
-    check "the $s switch inside the footer ($right <= $edge)" yes \
-        "$([ -n "$right" ] && [ -n "$edge" ] && [ "$right" -le $((edge + 2)) ] && echo yes || echo no)"
-done
-rows=$(for s in jev ponytail pr-agent keep; do "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
-check "the four switches on one line" 1 "$rows"
 check "the Impeccable's switch, on" ligado "$(until_value impeccable ligado)"
 check "the Segurança's switch, off: nothing to install" desligado "$(until_value seguranca desligado)"
 check "the Engenharia's switch, off" desligado "$(until_value engenharia desligado)"
-for s in impeccable seguranca engenharia; do
-    right=$("$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print $1 + $3 }')
-    check "the $s switch inside the footer ($right <= $edge)" yes \
-        "$([ -n "$right" ] && [ -n "$edge" ] && [ "$right" -le $((edge + 2)) ] && echo yes || echo no)"
-done
-rows2=$(for s in impeccable seguranca engenharia; do "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null | awk '{ print int(($2 + $4 / 2) / 6) }'; done | sort -u | wc -l | tr -d ' ')
-check "the second row on one line" 1 "$rows2"
-top1=$("$AXPRESS" "$APP_NAME" frame automation-ponytail 2>/dev/null | awk '{ print $2 }')
-top2=$("$AXPRESS" "$APP_NAME" frame automation-seguranca 2>/dev/null | awk '{ print $2 }')
-check "the second row under the first ($top2 > $top1)" yes "$([ -n "$top1" ] && [ -n "$top2" ] && [ "$top2" -gt "$top1" ] && echo yes || echo no)"
+frames=$(
+    "$AXPRESS" "$APP_NAME" frame "Medir agora" 2>/dev/null
+    "$AXPRESS" "$APP_NAME" frame usage-skills 2>/dev/null
+    for s in jev ponytail pr-agent keep impeccable seguranca engenharia; do
+        "$AXPRESS" "$APP_NAME" frame "automation-$s" 2>/dev/null
+    done
+)
+check "the seven switches are one below another, inside the sidebar" yes \
+    "$(awk 'NR == 1 { right = $1 + $3 + 2 } NR > 1 && ($2 <= previous || $1 + $3 > right) { bad = 1 } { previous = $2 } END { print NR == 9 && !bad ? "yes" : "no" }' <<< "$frames")"
 
 say ""
 say "the Jev's switch is the Jev's off file"
@@ -312,9 +322,11 @@ touch "$WORK/claude-fails"
 rm -f "$FAKE/.codex/config.toml"   # only Claude has it now: nothing else can turn it off
 check "the Ponytail, in Claude only, still a switch" ligado "$(until_value ponytail ligado)"
 "$AXPRESS" "$APP_NAME" press automation-ponytail >/dev/null 2>&1
+press_skills
 sleep 1
 "$AXTEXT" "$APP_NAME" >"$WORK/ax.txt" 2>/dev/null
-check "the footer says why" yes "$(grep -qF "Não deu para desligar o Ponytail" "$WORK/ax.txt" && echo yes || echo no)"
+check "the footer says why even with Skills collapsed" yes "$(grep -qF "Não deu para desligar o Ponytail" "$WORK/ax.txt" && echo yes || echo no)"
+press_skills
 check "and the switch is back on, as Claude has it" ligado "$(until_value ponytail ligado)"
 rm -f "$WORK/claude-fails"
 
@@ -332,6 +344,7 @@ mv "$PR_AGENT" "$WORK/pr-agent.fora"
 check "the PR-Agent uninstalled, its switch goes" - "$(until_value pr-agent -)"
 mv "$WORK/pr-agent.fora" "$PR_AGENT"
 check "installed again, the switch is back, off" desligado "$(until_value pr-agent desligado)"
+press_skills
 
 say ""
 say "$PASSED passed, $FAILED failed"

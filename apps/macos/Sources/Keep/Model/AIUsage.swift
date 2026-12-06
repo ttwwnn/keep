@@ -457,17 +457,6 @@ struct Automation: Equatable {
             default: return "o " + title
             }
         }
-
-        /// The footer's row: the first holds who works for the AIs on every
-        /// message (the Jev, the Ponytail) and, beside them, the tools the AIs
-        /// take up when the work asks (the PR-Agent, the Keep's skill); the
-        /// second, the skills for design, security and engineering.
-        var row: Int {
-            switch self {
-            case .impeccable, .seguranca, .engenharia: return 2
-            default: return 1
-            }
-        }
     }
 
     static func decode(_ data: Data) -> Automation? {

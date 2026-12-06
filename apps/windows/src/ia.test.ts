@@ -4,7 +4,6 @@
 import { describe, expect, it } from "vitest";
 import {
   automationNamed,
-  automationRow,
   AUTOMATION_TITLES,
   FOLLOW_ORDER,
   accountHelp,
@@ -641,8 +640,6 @@ describe("the footer's switches", () => {
     expect(automationNamed("impeccable")).toBe("o Impeccable");
     // "Não deu para desligar a skill do Keep", not "o Keep": the app is the Keep.
     expect(automationNamed("keep")).toBe("a skill do Keep");
-    expect((["jev", "ponytail", "pr-agent", "keep"] as const).map(automationRow)).toEqual([1, 1, 1, 1]);
-    expect((["impeccable", "seguranca", "engenharia"] as const).map(automationRow)).toEqual([2, 2, 2]);
     expect(readAutomation({ ok: false, motivo: "automacao", detalhe: "x" })).toBeNull();
     expect(readAutomation(null)).toBeNull();
   });

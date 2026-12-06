@@ -853,16 +853,6 @@ export function automationNamed(which: AutomationSwitch): string {
   return (which === "seguranca" || which === "engenharia" ? "a " : "o ") + AUTOMATION_TITLES[which];
 }
 
-/**
- * The footer's row of each switch: the first holds who works for the AIs on
- * every message (the Jev, the Ponytail) and, beside them, the tools the AIs
- * take up when the work asks (the PR-Agent, the Keep's skill); the second, the
- * skills for design, security and engineering.
- */
-export function automationRow(which: AutomationSwitch): 1 | 2 {
-  return which === "impeccable" || which === "seguranca" || which === "engenharia" ? 2 : 1;
-}
-
 export function readAutomation(answer: unknown): Automation | null {
   if (typeof answer !== "object" || answer === null) return null;
   const a = answer as Record<string, unknown>;
