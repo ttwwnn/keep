@@ -626,3 +626,17 @@ fn a_conta_sem_dono_sabido_espera_para_entrar_na_lista() {
     assert!(cara.fable_off, "identificada, ela é nova");
     assert_eq!(desligadas(true), lista(&[cara.order_key.as_str()]));
 }
+
+#[test]
+fn a_conta_parada_sem_dono_sabido_adia_a_lista_ate_uma_leitura_que_pergunte() {
+    let c = casa("estreia-parada");
+    perfis(&[("F", "u-2", "bia@y.com"), ("D", "u-4", "dani@w.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    // Uma pasta do kit (sem keep.json) com o login recusado: parada, com token, e sem dono sabido sem a rede.
+    c.fixa("k-4", Some(("D", "")), None);
+    let _ = listar(false);
+    assert_eq!(conhecidas(), None, "sem perguntar à rede, a conta sem dono adia a primeira lista");
+    let contas = listar(true);
+    assert!(contas.iter().all(|c| !c.fable_off), "as duas já estavam aqui: {:?}", desligadas(true));
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "u-4", "dani@w.com"])));
+}
