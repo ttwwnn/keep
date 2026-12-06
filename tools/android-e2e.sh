@@ -45,12 +45,18 @@ SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN=""
 
 acabar() {
     [ -n "$PAREAR_PID" ] && kill "$PAREAR_PID" 2>/dev/null || true
+    # The app, then the sshd and its sessions, and the daemon last: an app still in a tab reconnects as soon as the
+    # daemon goes, and the `keep ponte --subir` of that new session started a daemon again once the folder was gone.
+    [ -n "${SERIAL:-}" ] && "$ADB" -s "$SERIAL" shell am force-stop br.ttwwnn.keep >/dev/null 2>&1 || true
+    if [ -n "$SSHD_PID" ]; then
+        pkill -P "$SSHD_PID" 2>/dev/null || true
+        kill "$SSHD_PID" 2>/dev/null || true
+    fi
     if [ -S "$T/k.sock" ]; then
         pid=$(KEEP_SOCKET="$T/k.sock" "$BIN/keep" ls --json 2>/dev/null |
             node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).daemon.pid)}catch{}})')
         [ -n "$pid" ] && [ "$pid" -gt 1 ] && kill "$pid" 2>/dev/null || true
     fi
-    [ -n "$SSHD_PID" ] && kill "$SSHD_PID" 2>/dev/null || true
     if [ -n "$EMULADOR_PID" ] && [ -z "${KEEP_E2E_MANTER:-}" ]; then
         "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || kill "$EMULADOR_PID" 2>/dev/null || true
     fi
