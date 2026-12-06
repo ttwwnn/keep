@@ -10,10 +10,10 @@ import { busyMark, programOf, readActivity } from "./claude";
 import { defaultsOf, parseSettings, statusLineCommand } from "./claudeSettings";
 import { tabsSteps } from "./e2eTabs";
 import { windowsSteps } from "./e2eWindows";
-import { iaName, lineId, readAutomation } from "./ia";
+import { iaName, lineId, readAutomation, readJev } from "./ia";
 import { readSleepers } from "./restauro";
 import { tabKey } from "./state";
-import { chooseAccount, e2eHooks, iaAvailable, measureNow, moveOrder, signIn, usageLines } from "./iaStore";
+import { chooseAccount, e2eHooks, iaAvailable, automation, jev, measureNow, moveOrder, signIn, usageLines } from "./iaStore";
 import {
   activeTab,
   answer,
@@ -404,6 +404,48 @@ async function barSteps(step: StepRunner): Promise<void> {
     return `${bar.model} · ${bar.effort} · ${bar.agents}`;
   });
 
+  await step("barra: o gasto e o botão de crédito ficam apenas no rodapé, inclusive dobrado", async () => {
+    const previous = jev.value;
+    const switches = automation.value;
+    const fold = document.querySelector<HTMLButtonElement>(".usage-footer > .usage-head .usage-fold");
+    if (!fold) throw new Error("rodapé ausente");
+    automation.value = { ...(switches ?? readAutomation({ ok: true })!), jev: true };
+    jev.value = readJev({
+      credit: { total: 10, used: 1, keyLimit: 2, keyUsed: 0.5 },
+      spent30d: 0.245,
+      measuredAt: Date.now() / 1000,
+      cambio: { data: "2026-11-26", ptax: 5, spread: 0.02, iof: 0.035, fator: 5.2785 },
+    });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const spend = await waitFor(() => document.querySelector("#usage-jev-spending"), 3000);
+        const credit = document.querySelector("#usage-jev-credit");
+        const balance = document.querySelector("#usage-jev-balance");
+        if (spend.getAttribute("aria-label") !== "Gasto em 30 dias: R$ 1,29" || balance?.textContent?.trim() !== "R$ 47,51") {
+          throw new Error("gasto fora dos últimos 30 dias ou saldo fora da conta");
+        }
+        if (credit?.textContent?.trim() !== "Pôr crédito" || credit.previousElementSibling?.textContent !== "saldo" ||
+            credit.nextElementSibling !== balance || credit.getBoundingClientRect().left >= balance.getBoundingClientRect().left) {
+          throw new Error("Pôr crédito não está entre saldo e o valor");
+        }
+        if (!spend.parentElement?.querySelector("#usage-switch-jev") ||
+            !document.querySelector('.usage-title-row [data-remove="openrouter"]')) {
+          throw new Error("a chavinha não está na linha do gasto ou falta a lixeira ao lado do nome");
+        }
+        if (document.querySelector(".ai-status-bar [data-chip^=jev-]")) {
+          throw new Error("controles do Jev sobraram sob a conversa");
+        }
+        const old = fold.getAttribute("aria-expanded");
+        fold.click();
+        await waitFor(() => fold.getAttribute("aria-expanded") !== old, 3000);
+      }
+    } finally {
+      jev.value = previous;
+      automation.value = switches;
+    }
+    return "Gasto em 30 dias e Pôr crédito nos dois modos do rodapé";
+  });
+
   await step("barra: o esforço do Claude pelo /effort dele, só nesta conversa", async () => {
     const before = defaultsOf((await api.claudeSettings()).text);
     const items = await pickInBar(claude, "effort", "max");
@@ -524,6 +566,26 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
     );
     return `${names.join(" | ")} — ${figures.join("; ")}`;
   });
+  await step("IA: desconectar o Jev exige confirmação e apaga só a chave local de teste", async () => {
+    if (!(await api.iaInfo()).testHome) throw new Error("a exclusão só pode rodar na casa de teste");
+    const trash = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-remove="openrouter"][aria-label="Apagar a chave do OpenRouter"]'),
+      30000,
+    );
+    trash.click();
+    const cancelled = await waitFor(() => dialog.value, 10000);
+    if (cancelled.title !== "Apagar a chave do OpenRouter?" || !cancelled.message?.includes("não serão alterados")) {
+      throw new Error("o aviso não limita a exclusão à chave local");
+    }
+    answer("cancel");
+    await waitFor(() => !trash.disabled && trash, 5000);
+    if (jev.value === null) throw new Error("Cancelar apagou a leitura do Jev");
+    trash.click();
+    await waitFor(() => dialog.value?.title === "Apagar a chave do OpenRouter?", 10000);
+    answer("remove");
+    await waitFor(() => jev.value === null && !document.querySelector('[data-remove="openrouter"], #usage-jev-credit'), 10000);
+    return "Cancelar preservou a conexão, confirmar a desligou";
+  });
   await step("IA: o Jev fica no Consumo de IA, mesmo sem chave, e não nas Skills", async () => {
     const selector = '.usage-lines [data-account="jev"] #usage-switch-jev[role="switch"][aria-label="Jev OpenRouter"]';
     const waitSwitch = (on: boolean) =>
@@ -562,6 +624,23 @@ async function aiSteps(step: StepRunner, real: boolean): Promise<void> {
       if (skills.getAttribute("aria-expanded") === "true") skills.click();
     }
     return "chavinha nos dois modos, estado confirmado pelo núcleo e mudança externa vista no rodapé";
+  });
+  await step("IA: as Skills ficam alinhadas em duas colunas", async () => {
+    const button = document.querySelector<HTMLButtonElement>(".usage-skills .usage-fold");
+    const list = document.querySelector<HTMLElement>(".usage-switches");
+    if (!button || !list) throw new Error("seção Skills ausente");
+    if (button.getAttribute("aria-expanded") === "false") button.click();
+    try {
+      const switches = await waitFor(() => list.children.length >= 2 && list.children, 10000);
+      const [first, second] = Array.from(switches, (el) => el.getBoundingClientRect());
+      const columns = getComputedStyle(list).gridTemplateColumns.split(" ");
+      if (columns.length !== 2 || Math.abs(parseFloat(columns[0]) - parseFloat(columns[1])) > 1 || first.left >= second.left || Math.abs(first.top - second.top) > 1) {
+        throw new Error("as Skills não estão em duas colunas iguais");
+      }
+    } finally {
+      button.click();
+    }
+    return "duas colunas de mesma largura";
   });
   await step("IA: foto do rodapé", async () => {
     await api.e2eShot("rodape");

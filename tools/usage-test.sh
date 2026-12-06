@@ -198,16 +198,12 @@ sabotage "$USAGE" "the core's dates read as Foundation's own" \
         return try? decoder.decode(UsageAnswer.self, from: data)|||        return try? decoder.decode(UsageAnswer.self, from: data)' || ok=1
 sabotage "$USAGE" "the smaller of the two credits not the one that counts" \
     'keyLeft.map { min($0, accountLeft) } ?? accountLeft|||keyLeft.map { max($0, accountLeft) } ?? accountLeft' || ok=1
-sabotage "$USAGE" "the account's spending shown as the Keep's" \
-    'counters.append(Counter(label: "gasto", spent: keepPercent, bar: true, figure: max(0, keyUsed),|||counters.append(Counter(label: "gasto", spent: keepPercent, bar: true, figure: max(0, used),' || ok=1
-sabotage "$USAGE" "the Keep's bar against the account's spending, not the credit bought" \
-    'return min(100, max(0, keyUsed) / whole * 100)|||return min(100, max(0, used) / whole * 100)' || ok=1
-sabotage "$USAGE" "a key with a ceiling counted as one without" \
-    'let whole = keyLimit ?? total|||let whole = total' || ok=1
-sabotage "$USAGE" "the account's balance drawn as a bar" \
-    'counters.append(Counter(label: "saldo", spent: accountPercent, bar: false,|||counters.append(Counter(label: "saldo", spent: accountPercent, bar: true,' || ok=1
-sabotage "$USAGE" "a spending made up without the key's reading" \
-    'if let keyUsed, let keepPercent {|||if let keepPercent = Optional(accountPercent) { let keyUsed = used' || ok=1
+sabotage "$USAGE" "the key's total instead of the last 30 days" \
+    'spent30d.map { "Gasto em 30 dias: \(UsageText.money($0, cambio))" }|||credit?.keyUsed.map { "Gasto em 30 dias: \(UsageText.money($0, cambio))" }' || ok=1
+sabotage "$USAGE" "the bar against lifetime account spending" \
+    'spent30d / limit|||credit.used / limit' || ok=1
+sabotage "$USAGE" "the bar ignores the key ceiling" \
+    'let limit = credit.keyLimit ?? credit.total|||let limit = credit.total' || ok=1
 sabotage "$USAGE" "the watcher blind to the Jev's reading" \
     'parts.append("jev " + stamp(home.appendingPathComponent(state + "/jev.json")))|||_ = state' || ok=1
 sabotage "$USAGE" "a credit that rounds to nothing said as zero" \

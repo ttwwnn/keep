@@ -689,8 +689,8 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
 - [~] A barra lateral nunca esconde os ícones da fileira do topo (`SidebarHost.holdMinimum`): a largura mínima é a da
   fileira medida (zoom, bateria quando aparece, botão de recolher) mais o recuo e o cartão, refeita quando o zoom ou a
   bateria a mudam (`sidebarFloor` em `state.ts`, testado). O Windows não tem a hora na fileira.
-- [~] Rodapé "Jev · OpenRouter": "Gasto em 30 dias: US$ x" e "Pôr crédito" também no modo dobrado; a dica curta diz
-  "O que o Jev gasta no OpenRouter pelo Keep desta máquina em 30 dias; com menos histórico, na proporção" e a longa "Gasto do Jev no Keep em 30 dias: …".
+- [~] Rodapé "Jev · OpenRouter": desde a 0.3.170, "Gasto em 30 dias" e o botão "Pôr crédito" aparecem apenas no
+  rodapé da barra lateral, aberto ou dobrado. O botão separa o rótulo "saldo" do valor.
 - [~] Shift+← / Shift+→ no prompt do Claude Code marcam texto: no xterm.js a tecla ia ao Claude Code, que só move o
   cursor. Agora, dentro da caixa do prompt, a seta vai sem o Shift e a seleção do terminal é desenhada do começo da
   marca até o cursor, depois que o cursor do programa chega lá (`markByArrow` em `input.ts`; `arrowStep` e `markSpan`
@@ -1416,3 +1416,18 @@ instalado mantém a leitura sem chavinha. Desligar esmaece o nome e não para a 
   a mudança externa. `tools/usage-footer-test.sh` confere a coluna e os valores com chave.
 - Windows: teste de unidade da lista de Skills e cenário e2e do rodapé sem chave, nos dois modos, com o
   comando real. Não inspecionado em um Windows real.
+
+
+## Gasto de 30 dias, crédito e Skills em duas colunas (0.3.170)
+
+No Mac e no Windows, **Jev · OpenRouter** mostra o `spent30d` no rodapé, aberto ou dobrado, com a mesma
+formatação que era usada sob a conversa. Não há estimativa inventada quando o núcleo não manda o valor.
+**Pôr crédito** fica entre **saldo** e o saldo da conta. O teto restante da chave continua na dica.
+A barra da conversa não mostra mais esses controles. Com chave, a chavinha fica à direita do gasto na coluna
+das contas. A lixeira ao lado do nome pede confirmação, apaga só a credencial local e volta a oferecer **Conectar**
+no **+**. O núcleo recusa o pedido de uma aba ou IA. **Skills** tem duas colunas iguais, preenchidas da
+esquerda para a direita com as instaladas, sem truncar os nomes.
+
+- Mac: `tools/usage-footer-test.sh` confere origem do gasto e posição do botão, `tools/status-bar-test.sh`
+  confere que os controles não estão sob a conversa e `tools/automation-switch-test.sh` confere as colunas.
+- Windows: testes de formatação no vitest e de localização e geometria no e2e. Sem execução em um Windows real.

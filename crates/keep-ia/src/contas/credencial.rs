@@ -119,7 +119,7 @@ fn decodifica(texto: &str) -> Lido {
 /// (`KEEP_IA_SECURITY`). Numa casa de teste (`KEEP_IA_HOME`) sem o `security`
 /// de mentira, nenhum: o Chaveiro de verdade não tem item de casa falsa
 /// nenhuma, e um teste esquecido ali leria (e gravaria) as contas da pessoa.
-fn security() -> Result<String, String> {
+pub(crate) fn security() -> Result<String, String> {
     match std::env::var("KEEP_IA_SECURITY") {
         Ok(s) if !s.is_empty() => Ok(s),
         _ if std::env::var_os("KEEP_IA_HOME").is_some() => {

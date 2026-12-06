@@ -51,8 +51,10 @@ check() {  # check <what> <wanted> <got>
     fi
 }
 
-say "building $APP_NAME, the client, the daemon and the tools (yours is left alone)"
-./tools/build-dev.sh >/dev/null || { say "could not build $APP_NAME — run tools/build-dev.sh"; exit 1; }
+if [ -z "${SKIP_BUILD:-}" ]; then
+    say "building $APP_NAME, the client, the daemon and the tools (yours is left alone)"
+    ./tools/build-dev.sh >/dev/null || { say "could not build $APP_NAME — run tools/build-dev.sh"; exit 1; }
+fi
 swiftc -O tools/axpress.swift -o "$AXPRESS" 2>/dev/null || { say "could not build axpress"; exit 1; }
 swiftc -O tools/sendkey.swift -o "$SENDKEY" 2>/dev/null || { say "could not build sendkey"; exit 1; }
 swiftc -O tools/mousedrag.swift -o "$MOUSE" 2>/dev/null || { say "could not build mousedrag"; exit 1; }
@@ -63,6 +65,14 @@ export KEEP_STATE_DIR=$WORK/state
 export KEEP_STATUS_DIR=$WORK/status
 mkdir -p "$KEEP_STATUS_DIR"
 mkdir -p "$KEEP_STATE_DIR"
+# The moved controls must be absent from a real conversation bar even when the Jev has credit and a spending history.
+export KEEP_IA_BIN=$WORK/jev-helper
+cat >"$KEEP_IA_BIN" <<'SH'
+#!/bin/sh
+[ "$1:$2" = ia:jev ] || exit 2
+printf '%s\n' '{"ok":true,"versao":1,"jev":{"credit":{"total":10,"used":1},"spent30d":0.245}}'
+SH
+chmod +x "$KEEP_IA_BIN"
 require_scratch_socket
 rm -f "$SOCKET"
 
@@ -269,6 +279,12 @@ done
 check "the model" "Opus 5.5 (1M) ▾" "$(bar claude-model title)"
 check "the effort" "esforço xhigh ▾" "$(bar claude-effort title)"
 check "the agents" "3 agentes" "$(bar claude-agents value)"
+
+for _ in $(seq 20); do [ -n "$(bar usage-jev-spending frame)" ] && break; sleep 0.5; done
+check "the spending and credit button are in the footer" yes \
+    "$([ -n "$(bar usage-jev-spending frame)" ] && [ -n "$(bar usage-jev-credit frame)" ] && echo yes || echo no)"
+check "no spending or credit button under the conversation" "" \
+    "$(bar claude-jev-average frame)$(bar claude-jev-credit frame)"
 
 say ""
 say "clicking the effort"

@@ -315,55 +315,6 @@ struct JevCredit: Equatable, Codable {
         guard let keyLimit else { return nil }
         return keyLimit > 0 ? min(100, (keyUsed ?? 0) / keyLimit * 100) : 100
     }
-
-    /// The Keep's spending as a bar, from 0 to 100 (pedido de 05/12/2026: "a barra de gasto do openrouter deve ser
-    /// somente o gasto com o keep"): what the Keep's key spent of its ceiling, or, without one, of the credit the
-    /// account bought. Nil without the key's reading.
-    var keepPercent: Double? {
-        guard let keyUsed else { return nil }
-        let whole = keyLimit ?? total
-        guard whole > 0 else { return keyUsed > 0 ? 100 : 0 }
-        return min(100, max(0, keyUsed) / whole * 100)
-    }
-
-    /// One of the footer's counters: `spent` colours the figure and, with
-    /// `bar`, is the bar; `figure` the dollars beside it, and `says` how the
-    /// figure reads aloud.
-    struct Counter: Equatable {
-        let label: String
-        let spent: Double
-        let bar: Bool
-        let figure: Double
-        let says: String
-        let help: String
-    }
-
-    /// "gasto", the Keep's: what the Keep's key spent, its bar against the
-    /// key's ceiling or, without one, against the credit the account bought;
-    /// and "saldo", what is left of the account's credit, every key's, with
-    /// no bar: one needs it to know whether the Jev will stop, and the account
-    /// spends for more than the Keep.
-    var counters: [Counter] { counters(in: nil) }
-
-    /// The same, the figures in the help in reais by `cambio` (in dollars without it). `figure` stays in dollars:
-    /// the footer writes it with `UsageText.money`.
-    func counters(in cambio: JevCambio?) -> [Counter] {
-        let money = { (usd: Double) in UsageText.money(usd, cambio) }
-        var counters: [Counter] = []
-        if let keyUsed, let keepPercent {
-            let help = keyLimit.map { limit in
-                "Gasto do Jev no Keep desta máquina: \(money(keyUsed)) do teto de \(money(limit)) da chave do Keep; "
-                    + "restam \(money(keyLeft ?? 0))"
-            } ?? "Gasto do Jev no Keep desta máquina: \(money(keyUsed)), \(UsageText.share(keepPercent)) dos "
-                + "\(money(total)) de crédito comprado; a chave do Keep não tem teto"
-            counters.append(Counter(label: "gasto", spent: keepPercent, bar: true, figure: max(0, keyUsed),
-                                    says: "gastou", help: help))
-        }
-        counters.append(Counter(label: "saldo", spent: accountPercent, bar: false, figure: accountLeft, says: "restam",
-                                help: "Saldo da conta no OpenRouter, de onde gastam o Keep e as outras chaves da conta: "
-                                    + "restam \(money(accountLeft)) de \(money(total)) comprados"))
-        return counters
-    }
 }
 
 /// The exchange the core sends with the Jev's credit (`keep ia jev`, pedido de 27/11/2026): the PTAX of `data`
@@ -399,6 +350,16 @@ struct JevLine: Equatable, Codable {
     var spent30d: Double?
     /// The exchange to show the dollars above in reais; nil before the first PTAX (they stay in dollars).
     var cambio: JevCambio?
+    var spendingFraction: Double? {
+        guard let spent30d, let credit else { return nil }
+        let limit = credit.keyLimit ?? credit.total
+        return limit > 0 ? min(1, max(0, spent30d / limit)) : nil
+    }
+
+    var spendingText: String? {
+        spent30d.map { "Gasto em 30 dias: \(UsageText.money($0, cambio))" }
+    }
+
 }
 
 /// Where the OpenRouter account buys credit.
@@ -545,12 +506,6 @@ enum UsageText {
         let value = max(0, usd) * cambio.fator
         if value > 0, value < 0.01 { return "< R$ 0,01" }
         return "R$ " + decimal(value, places: 2)
-    }
-
-    /// "0,4%": a share with one place, and "menos de 0,1%" for what rounds to nothing.
-    static func share(_ percent: Double) -> String {
-        if percent > 0, percent < 0.05 { return "menos de 0,1%" }
-        return decimal(percent, places: 1) + "%"
     }
 
     /// `value` written the Brazilian way, with `places` decimals: "1.234,56".

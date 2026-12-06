@@ -9,17 +9,19 @@
 
 import {
   AUTOMATION_TITLES,
+  OPENROUTER_CREDITS_URL,
   SKILL_SWITCHES,
   STALE_AFTER_S,
   accountHelp,
-  available,
   barHelp,
-  creditRows,
+  accountLeft,
   nearStop,
   money,
   engineTitle,
   isUsedBy,
   jevHelp,
+  jevSpendingText,
+  jevSpendingFraction,
   jevNote,
   level,
   lineId,
@@ -29,8 +31,6 @@ import {
   percentText,
   untilText,
   type AutomationSwitch,
-  type Cambio,
-  type CreditRow,
   type Engine,
   type JevLine,
   type UsageLine,
@@ -63,6 +63,7 @@ import {
   dismissAccountWarning,
   dismissNotice,
 } from "../iaStore";
+import { openUrl } from "../api";
 import { busyMark } from "../claude";
 import { dismissLua, luaLine } from "../luaStore";
 import { openSignInMenu } from "./AccountMenu";
@@ -133,17 +134,16 @@ function Arrows(props: { line: UsageLine; index: number; count: number; switchHe
  * where its tabs go (pedido de 04/12/2026). Unfolded only, beside the address (without one, beside the name); as faint
  * as the arrows, red under the pointer; while the core is deleting it, nothing to press.
  */
-function RemoveButton(props: { line: UsageLine; name: string }) {
-  const { line, name } = props;
-  const busy = removing.value.has(orderKeyOf(line.account));
+function RemoveButton({ account, label, help }: { account: string; label: string; help: string }) {
+  const busy = removing.value.has(account);
   return (
     <button
       class="usage-arrow usage-remove"
-      title="Excluir esta conta do Keep"
-      aria-label={`Excluir ${name}`}
-      data-remove={orderKeyOf(line.account)}
+      title={help}
+      aria-label={label}
+      data-remove={account}
       disabled={busy}
-      onClick={() => void removeAccount(line)}
+      onClick={() => void removeAccount(account)}
     >
       <icon.Trash />
     </button>
@@ -336,7 +336,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           <EngineMark engine={line.account.engine} />
           <Heading text={name} index={index} used={used} />
           {used && <span class="usage-live" title="Conta usada nesta aba" aria-label="Conta usada nesta aba" />}
-          {!line.account.email && <RemoveButton line={line} name={numbered} />}
+          {!line.account.email && <RemoveButton account={orderKeyOf(line.account)} label={`Excluir ${numbered}`} help="Excluir esta conta do Keep" />}
         </span>
         <Arrows line={line} index={index} count={count} switchHere={accountBar === null} />
       </div>
@@ -346,7 +346,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           <span class="usage-email" title={help}>
             {line.account.email}
           </span>
-          <RemoveButton line={line} name={numbered} />
+          <RemoveButton account={orderKeyOf(line.account)} label={`Excluir ${numbered}`} help="Excluir esta conta do Keep" />
         </div>
       )}
       {line.reading && line.reading.windows.length > 0 && (
@@ -401,34 +401,6 @@ function Compact(props: { line: UsageLine; index: number; count: number }) {
   );
 }
 
-/**
- * One of the Jev's counters: `spent` colours the figure and, with `bar`, is the bar (the balance has none: the space
- * stays, so the figures line up); the figure the dollars beside it.
- */
-function CreditBar(props: { row: CreditRow; cambio: Cambio | null }) {
-  const { row, cambio } = props;
-  const lvl = level(row.spent);
-  return (
-    <div
-      class="usage-bar"
-      title={row.help}
-      role={row.bar ? "meter" : "group"}
-      aria-valuenow={row.bar ? Math.round(row.spent) : undefined}
-      aria-valuemin={row.bar ? 0 : undefined}
-      aria-valuemax={row.bar ? 100 : undefined}
-      aria-label={`Jev ${row.label}: ${row.says} ${money(row.figure, cambio)}`}
-    >
-      <span class="usage-bar-label">{row.label}</span>
-      <span class={row.bar ? "usage-track" : "usage-track-none"}>
-        {row.bar && (
-          <span class={`usage-fill ${lvl}`} style={{ width: `max(2px, ${Math.min(100, Math.max(0, row.spent))}%)` }} />
-        )}
-      </span>
-      <span class={`usage-dollars ${lvl}`}>{money(row.figure, cambio)}</span>
-    </div>
-  );
-}
-
 const JEV_NO_KEY = "Sem chave. No menu + do Consumo de IA, escolha Conectar o Jev ao OpenRouter…";
 
 /** The Jev's switch stands in the accounts' column, leaving the arrows' places empty. */
@@ -449,55 +421,56 @@ function JevSwitch({ on }: { on: boolean | null }) {
   );
 }
 
-function JevHeading(props: { line: JevLine | null; on: boolean | null; nowMs: number; compact?: boolean }) {
-  const { line, on, nowMs, compact } = props;
-  return (
-    <span class={compact ? "usage-compact-name" : "usage-title"} title={line ? jevHelp(line, nowMs) : JEV_NO_KEY}>
-      <span class="usage-engine" aria-hidden="true">⇄</span>
-      <span class={`usage-name${on === false ? " faint" : ""}`}>Jev · OpenRouter</span>
-      {!line && <span class="usage-no-key">sem chave</span>}
-    </span>
-  );
-}
-
-type JevProps = { line: JevLine | null; nowMs: number; on: boolean | null };
-
-/** "gasto" is the Keep's alone, "saldo" is the account's credit left. */
-function JevBlock({ line, nowMs, on }: JevProps) {
+function JevBlock(props: { line: JevLine | null; nowMs: number; on: boolean | null; folded: boolean }) {
+  const { line, nowMs, on, folded } = props;
+  const credit = line?.credit;
+  const spend = line && jevSpendingText(line);
+  const fraction = line && jevSpendingFraction(line);
+  const balance = line?.credit ? money(accountLeft(line.credit), line.cambio) : null;
   const stale = line && (line.problem !== null || line.measuredAt === null || nowMs / 1000 - line.measuredAt > STALE_AFTER_S);
-  const note = line && jevNote(line, nowMs);
+  const note = line && !folded && jevNote(line, nowMs);
   return (
     <div class="usage-block" data-account="jev">
       <div class="usage-title-row">
-        <JevHeading line={line} nowMs={nowMs} on={on} />
-        <JevSwitch on={on} />
+        <span class="usage-title" title={line ? jevHelp(line, nowMs) : JEV_NO_KEY}>
+          <span class="usage-engine" aria-hidden="true">⇄</span>
+          <span class={`usage-name${on === false ? " faint" : ""}`}>Jev · OpenRouter</span>
+          {line
+            ? <RemoveButton account="openrouter" label="Apagar a chave do OpenRouter" help="Desconectar o Jev deste computador" />
+            : <span class="usage-no-key">sem chave</span>}
+        </span>
+        {!line && <JevSwitch on={on} />}
       </div>
-      {line?.credit && (
+      {line && (
         <div class={`usage-bars ${stale ? "stale" : ""}`}>
-          {creditRows(line.credit, line.cambio).map((row) => (
-            <CreditBar key={row.label} row={row} cambio={line.cambio} />
-          ))}
+          <div class="usage-title-row usage-jev-spending">
+            <div class="usage-jev-period" id="usage-jev-spending"
+              role="group" aria-label={spend ?? "Gasto em 30 dias: indisponível"}
+              title="Gasto em 30 dias do Keep desta máquina. A barra compara o valor ao teto da chave ou ao crédito comprado.">
+              <span class="usage-jev-period-label">Gasto em 30 dias</span>
+              <span class={fraction === null ? "usage-spacer" : "usage-track"} aria-hidden="true">
+                {fraction !== null && fraction > 0 && (
+                  <span class={`usage-fill ${level(fraction * 100)}`} style={{ width: `${fraction * 100}%` }} />
+                )}
+              </span>
+              <span class="usage-dollars">{line.spent30d === null ? "—" : money(line.spent30d, line.cambio)}</span>
+            </div>
+            <JevSwitch on={on} />
+          </div>
+          <div class="usage-title-row usage-jev-balance">
+            <span aria-hidden="true">saldo</span>
+            <button type="button" id="usage-jev-credit" class="usage-credit" title="Abre a página de créditos do OpenRouter"
+              onClick={() => void openUrl(OPENROUTER_CREDITS_URL)}>
+              Pôr crédito
+            </button>
+            <span class={`usage-dollars ${level(credit ? nearStop(credit) : 0)}`} id="usage-jev-balance"
+              aria-label={balance ? `Jev saldo: restam ${balance}` : "Jev saldo: indisponível"}>
+              {balance ?? "—"}
+            </span>
+          </div>
         </div>
       )}
       {note && <div class="usage-note">{note}</div>}
-    </div>
-  );
-}
-
-/** Folded: the Jev on one line, with what it can still spend, coloured by how near it is to stopping. */
-function JevCompact({ line, nowMs, on }: JevProps) {
-  const c = line?.credit;
-  const figure = line?.credit ? money(available(line.credit), line.cambio) : "—";
-  const spent = c ? nearStop(c) : 0;
-  return (
-    <div class="usage-compact" data-account="jev">
-      <JevHeading line={line} nowMs={nowMs} on={on} compact />
-      {line && (
-        <span class="usage-compact-figures" aria-label={`Jev OpenRouter restam ${figure}`}>
-          <span class={`usage-percent-inline ${level(spent)}`}>{figure}</span>
-        </span>
-      )}
-      <JevSwitch on={on} />
     </div>
   );
 }
@@ -651,8 +624,7 @@ export function UsageFooter() {
             <Block key={lineId(line)} line={line} index={i} count={lines.length} nowMs={nowMs} />
           ),
         )}
-        {(jevProps.line || jevProps.on !== null) &&
-          (folded ? <JevCompact {...jevProps} /> : <JevBlock {...jevProps} />)}
+        {(jevProps.line || jevProps.on !== null) && <JevBlock {...jevProps} folded={folded} />}
       </div>
       <Skills />
     </section>

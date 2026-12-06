@@ -1094,8 +1094,7 @@ pub fn aviso_do_gancho(sessao: &str) -> Option<String> {
 /// fica). Uma barreira contra o atalho, não uma tranca: quem tira as variáveis passa, como passa quem grava o
 /// `contas.json` (docs/ia.md).
 fn mudanca_de_uma_aba(comando: &str) -> Option<String> {
-    let aba = ["KEEP_WORKSPACE", "CLAUDECODE"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()));
-    (aba && matches!(comando, "guardar" | "ligar" | "padrao" | "apagar")).then(|| {
+    (crate::cli::de_uma_aba() && matches!(comando, "guardar" | "ligar" | "padrao" | "apagar")).then(|| {
         format!(
             "“{comando}” muda as contas de e-mail, o que é da pessoa, na folha E-mail do Keep (o envelope do topo da \
              janela), não de uma aba nem de uma IA; daqui valem contas, enviados, enviar, testar e desligar"

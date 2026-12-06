@@ -6,8 +6,8 @@
 //! do Chaveiro (lido com `security`, como as credenciais do Claude); no
 //! Windows, a credencial genérica de mesmo nome do Gerenciador de Credenciais;
 //! nos outros, um arquivo só do dono na pasta de estado do Keep (ou
-//! `OPENROUTER_API_KEY`). Sem chave, não há Jev e o rodapé não mostra nada. A
-//! chave nunca sai daqui nem vai para o cache.
+//! `OPENROUTER_API_KEY`). Sem chave, o rodapé não mostra os valores. A chave
+//! não vai para o cache. A lixeira só remove o item local após confirmação.
 //!
 //! Quem não tem chave conecta pelo "+" do rodapé: `keep ia entrar openrouter`
 //! abre uma aba com `keep ia login openrouter`, o login do OpenRouter no
@@ -16,9 +16,8 @@
 //!
 //! Duas perguntas ao OpenRouter: `/api/v1/credits` (o que a conta comprou e
 //! gastou) e `/api/v1/key` (o teto e o gasto da chave do Jev). O que vale é o
-//! menor dos dois saldos. O gasto que o rodapé mostra é só o da chave, que é
-//! do Keep desta máquina; o da conta, que paga também outros programas, só
-//! entra no saldo (pedido de 05/12/2026). Uma leitura por minuto (são duas consultas de
+//! menor dos dois saldos. O rodapé mostra o gasto de 30 dias do livro desta
+//! máquina e o saldo da conta. Uma leitura por minuto (são duas consultas de
 //! metadados, que o OpenRouter não cobra), "Medir agora" no máximo a cada
 //! 15 s, 429 espera o `Retry-After`, sem rede tenta de novo em um minuto.
 //!
@@ -42,7 +41,7 @@ use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::cli::{Args, responde};
+use crate::cli::{Args, de_uma_aba, recusa, responde, uso_errado};
 use crate::{caminhos, rede};
 
 const PERIODO: f64 = 60.0;
@@ -136,6 +135,13 @@ fn arquivo() -> PathBuf {
     caminhos::estado().join("jev.json")
 }
 
+/// Serializa as gravações do cache com a desconexão, para uma medição antiga não o pôr de volta.
+fn trava() -> std::io::Result<std::fs::File> {
+    let estado = caminhos::estado();
+    std::fs::create_dir_all(&estado)?;
+    std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(estado.join("jev.trava"))
+}
+
 fn le_cache() -> Registro {
     std::fs::read_to_string(arquivo()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
@@ -156,10 +162,15 @@ fn grava_cache(r: &Registro) {
 /// A chave do Jev, se esta máquina tem uma.
 fn chave() -> Option<String> {
     #[cfg(not(target_os = "macos"))]
-    if let Some(c) = std::env::var("OPENROUTER_API_KEY").ok().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()) {
+    if let Some(c) = chave_do_ambiente() {
         return Some(c);
     }
     chave_guardada()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn chave_do_ambiente() -> Option<String> {
+    std::env::var("OPENROUTER_API_KEY").ok().map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
 }
 
 /// Nos testes, `KEEP_IA_TESTE_CHAVEIRO` (uma pasta, um arquivo por item) fica
@@ -309,9 +320,9 @@ fn chave_guardada() -> Option<String> {
     if crate::contas::credencial::chaveiro_trancado().is_some() {
         return None;
     }
-    let security = std::env::var("KEEP_IA_SECURITY").unwrap_or_else(|_| "/usr/bin/security".into());
-    let mut filho = std::process::Command::new(security)
-        .args(["find-generic-password", "-w", "-s", SERVICO])
+    use crate::contas::credencial::{conta_do_item, security};
+    let mut filho = std::process::Command::new(security().ok()?)
+        .args(["find-generic-password", "-w", "-a", &conta_do_item(), "-s", SERVICO])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -336,6 +347,27 @@ fn chave_guardada() -> Option<String> {
     }
     let texto = String::from_utf8_lossy(&saida.stdout).trim().to_string();
     (!texto.is_empty()).then_some(texto)
+}
+
+#[cfg(target_os = "macos")]
+fn apaga_chave_guardada() -> Result<(), String> {
+    crate::contas::credencial::apagar(&crate::contas::credencial::Local::Chaveiro(SERVICO.into()))
+}
+
+#[cfg(windows)]
+fn apaga_chave_guardada() -> Result<(), String> {
+    if let Some(arq) = chaveiro_de_teste() {
+        return crate::contas::credencial::apagar(&crate::contas::credencial::Local::Arquivo(arq));
+    }
+    if std::env::var_os("KEEP_IA_HOME").is_some() {
+        return Err("Casa de teste sem cofre de teste: nenhuma chave do Windows foi apagada.".into());
+    }
+    credencial_windows::apaga(SERVICO)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn apaga_chave_guardada() -> Result<(), String> {
+    crate::contas::credencial::apagar(&crate::contas::credencial::Local::Arquivo(arquivo_da_chave()))
 }
 
 fn numero(v: Option<&Value>) -> Option<f64> {
@@ -546,6 +578,8 @@ pub fn em_cache() -> Option<Saldo> {
 /// Uma rodada: mede se é devida (ou `forcar`). `None` quando não há chave,
 /// e o que sobrou de uma chave que foi embora some junto.
 pub fn medir(forcar: bool) -> Option<Saldo> {
+    let Ok(trava) = trava() else { return em_cache() };
+    if trava.try_lock().is_err() { return em_cache() }
     // Chaveiro trancado não é chave que foi embora: apagar o arquivo aqui
     // zeraria o livro de gastos. Fica o que já se sabia, com o porquê, sem
     // abrir pedido de senha; a leitura volta sozinha quando ele destrancar.
@@ -823,6 +857,8 @@ pub fn login() -> Result<String, String> {
         } else if let Some(codigo) = valor("code").filter(|c| !c.is_empty()) {
             troca_o_codigo(&codigo, &verificador).and_then(|chave| {
                 let teto = confere_a_chave(&chave)?;
+                let trava = trava().map_err(|e| e.to_string())?;
+                trava.lock().map_err(|e| e.to_string())?;
                 guarda_chave(&chave)?;
                 if chave_guardada().as_deref() != Some(chave.as_str()) {
                     return Err("a chave não ficou guardada".into());
@@ -853,11 +889,54 @@ pub fn login() -> Result<String, String> {
     }
 }
 
-/// `keep ia jev [--agora] [--cache]`. `jev: null` quando não há Jev nesta
-/// máquina.
+fn desconectar(a: &Args) -> Value {
+    if de_uma_aba() || std::env::var_os("CODEX_THREAD_ID").is_some_and(|id| !id.is_empty()) {
+        return recusa("pessoa", "Só a pessoa pode apagar a chave pela lixeira do OpenRouter no Keep, não uma aba nem uma IA.");
+    }
+    #[cfg(not(target_os = "macos"))]
+    if chave_do_ambiente().is_some() {
+        return recusa("ambiente", "OPENROUTER_API_KEY fornece a chave do Jev. O Keep não apaga variáveis de ambiente.");
+    }
+    if a.tem("seco") {
+        return json!({ "ok": true, "pergunta": {
+            "titulo": "Apagar a chave do OpenRouter?",
+            "detalhe": "O Keep apaga a chave guardada neste computador. A conta, o saldo e a chave no OpenRouter não serão alterados.",
+            "acao": "Apagar chave"
+        }});
+    }
+
+    let resultado = (|| {
+        let trava = trava().map_err(|e| e.to_string())?;
+        trava.lock().map_err(|e| e.to_string())?;
+        // Sem limpar a última leitura, o rodapé ainda mostraria a chave como conectada.
+        let anterior = le_cache();
+        crate::contas::credencial::apagar(&crate::contas::credencial::Local::Arquivo(arquivo()))?;
+        apaga_chave_guardada().inspect_err(|_| {
+            if anterior.credit.is_some() || anterior.problem.is_some() {
+                grava_cache(&anterior);
+            }
+        })
+    })();
+    match resultado {
+        Ok(()) => json!({ "ok": true, "jev": null, "feito": "Chave do OpenRouter apagada deste computador." }),
+        Err(e) => recusa("erro", &e),
+    }
+}
+
+/// `keep ia jev [--agora|--cache]` ou `keep ia jev desconectar --seco|--confirmar`.
 pub fn cli(a: &Args) -> i32 {
-    let s = if a.tem("cache") { em_cache() } else { medir(a.tem("agora")) };
-    responde(json!({ "ok": true, "jev": s, "medidoEm": agora() }))
+    match &a.posicoes[1..] {
+        [] => {
+            let s = if a.tem("cache") { em_cache() } else { medir(a.tem("agora")) };
+            responde(json!({ "ok": true, "jev": s, "medidoEm": agora() }))
+        }
+        [acao] if acao == "desconectar" && a.tem("seco") != a.tem("confirmar")
+            && a.opcoes.iter().all(|(nome, valor)| valor.is_empty() && matches!(nome.as_str(), "seco" | "confirmar" | "json")) =>
+        {
+            responde(desconectar(a))
+        }
+        _ => uso_errado("keep ia jev [--agora|--cache] | keep ia jev desconectar --seco|--confirmar"),
+    }
 }
 
 #[cfg(test)]
@@ -871,6 +950,51 @@ mod testes {
 
     fn com_chave(c: &crate::contas::testes::Casa) {
         std::fs::write(c.raiz.join("chaveiro").join(SERVICO), "sk-or-v1-segredo\n").unwrap();
+    }
+
+    #[test]
+    fn desconectar_exige_pessoa_e_confirmacao_e_preserva_o_livro() {
+        let c = casa("jev-desconectar");
+        com_chave(&c);
+        let chave = c.raiz.join("chaveiro").join(SERVICO);
+        let outra = c.raiz.join("chaveiro/outro-item");
+        std::fs::write(&outra, "intocado").unwrap();
+        std::fs::create_dir_all(livro().parent().unwrap()).unwrap();
+        std::fs::write(livro(), "histórico local").unwrap();
+        grava_cache(&Registro { credit: ler(CREDITOS.as_bytes(), Some(CHAVE.as_bytes())), ..Default::default() });
+        let args = |texto: &str| Args::de(&texto.split_whitespace().map(str::to_owned).collect::<Vec<_>>());
+        let variaveis = ["KEEP_WORKSPACE", "CLAUDECODE", "CODEX_THREAD_ID", "OPENROUTER_API_KEY"];
+        let antes = variaveis.map(std::env::var_os);
+        // SAFETY: a casa mantém a trava de ambiente dos testes.
+        unsafe {
+            for var in variaveis { std::env::remove_var(var); }
+        }
+        assert_eq!(cli(&args("jev desconectar --json")), 2);
+        assert_eq!(cli(&args("jev desconectar --seco --confirmar --json")), 2);
+        assert_eq!(cli(&args("jev desconectar --seco --json")), 0);
+        assert!(chave.is_file() && em_cache().is_some());
+        for var in &variaveis[..3] {
+            unsafe { std::env::set_var(var, "teste") };
+            assert_eq!(desconectar(&args("jev desconectar --seco"))["motivo"], "pessoa");
+            assert_eq!(desconectar(&args("jev desconectar --confirmar"))["motivo"], "pessoa");
+            assert!(chave.is_file() && em_cache().is_some());
+            unsafe { std::env::remove_var(var) };
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            unsafe { std::env::set_var("OPENROUTER_API_KEY", "teste") };
+            assert_eq!(desconectar(&args("jev desconectar --confirmar"))["motivo"], "ambiente");
+            assert!(chave.is_file() && em_cache().is_some());
+            unsafe { std::env::remove_var("OPENROUTER_API_KEY") };
+        }
+        assert_eq!(cli(&args("jev desconectar --confirmar --json")), 0);
+        assert!(!chave.exists());
+        assert!(outra.is_file());
+        assert!(em_cache().is_none());
+        assert_eq!(std::fs::read_to_string(livro()).unwrap(), "histórico local");
+        for (var, value) in variaveis.into_iter().zip(antes) {
+            if let Some(value) = value { unsafe { std::env::set_var(var, value) }; }
+        }
     }
 
     fn aponta(porta_do_servidor: &str) {
