@@ -38,6 +38,8 @@ export interface Aba {
 
 export interface Workspace {
   nome: string;
+  /** Root of this workspace's general tab, as named by `keep geral`. */
+  geral: number | null;
   abas: Aba[];
 }
 

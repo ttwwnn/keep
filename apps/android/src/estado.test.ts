@@ -1,8 +1,37 @@
 import { describe, expect, it } from "vitest";
 import type { Aba } from "./api";
-import { abaDoAviso, atividade, detalhe, ponto } from "./estado";
+import { abaDoAviso, atividade, detalhe, ponto, abasDoWorkspace, estadoDaGeral } from "./estado";
 
 const aba = (mais: Partial<Aba>): Aba => ({ ...abaDoAviso(1, "aba"), pasta: "/p", ...mais });
+
+describe("a aba geral no cabeçalho", () => {
+  const primeira = aba({ id: 1, titulo: "Geral" });
+  const geral = aba({ id: 7, titulo: "Uma tarefa" });
+  const painel = aba({ id: 9, painel_de: 7 });
+  const abas = [primeira, geral, painel];
+
+  it("abre a aba identificada pelo servidor e não a repete na lista", () => {
+    expect(abasDoWorkspace(abas, 7)).toEqual({ geral, outras: [primeira, painel] });
+  });
+
+  it("não adivinha a aba geral pelo nome ou pela posição e não escolhe um painel", () => {
+    for (const id of [null, 8, 9]) {
+      expect(abasDoWorkspace(abas, id)).toEqual({ geral: undefined, outras: abas });
+    }
+  });
+
+  it("mostra o trabalho e a espera da geral", () => {
+    expect(estadoDaGeral({ ...geral, ia: "trabalhando" }, [])).toBe("trabalhando");
+    expect(estadoDaGeral({ ...geral, nivel: "bloqueado" }, [])).toBe("espera você");
+  });
+
+  it("só destaca o fim quando as outras abas não ocupam o workspace", () => {
+    const terminou = { ...geral, nivel: "concluido" };
+    expect(estadoDaGeral(terminou, [aba({ ocupada: true })])).toBe("turno encerrado");
+    expect(estadoDaGeral(terminou, [aba({ ia: "esperando" })])).toBe("turno encerrado");
+    expect(estadoDaGeral(terminou, [aba({ acabou: true, ocupada: true })])).toBe("terminou");
+  });
+});
 
 describe("o estado de uma aba na lista", () => {
   it("o que a aba disse vem antes da IA dela", () => {

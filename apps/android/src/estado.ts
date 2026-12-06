@@ -27,6 +27,25 @@ export function atividade(a: Aba): Atividade | undefined {
   return undefined;
 }
 
+/** Only the root named by `keep geral` stands in the header. Old hosts and stale ids leave the list intact. */
+export function abasDoWorkspace(abas: Aba[], id: number | null | undefined) {
+  const geral = abas.find((a) => a.id === id && a.painel_de === null);
+  return { geral, outras: geral ? abas.filter((a) => a !== geral) : abas };
+}
+
+/** Like the desktop, an unfinished child keeps the header off the completed highlight. */
+export function estadoDaGeral(geral: Aba, outras: Aba[]) {
+  const at = atividade(geral);
+  if (!geral.acabou && at === "esperando") return "espera você";
+  if (!geral.acabou && (at === "trabalhando" || (at === undefined && geral.ocupada))) return "trabalhando";
+  if (!geral.acabou && at !== "acabou") return;
+  const emAndamento = outras.some((a) => {
+    const estado = atividade(a);
+    return !a.acabou && (a.ocupada || estado === "trabalhando" || estado === "esperando");
+  });
+  return emAndamento ? "turno encerrado" : "terminou";
+}
+
 /** The dot's classes: waiting on the person, busy, attached, idle, or ended. */
 export function ponto(a: Aba): string {
   if (a.acabou) return "ponto vazio";

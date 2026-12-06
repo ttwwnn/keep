@@ -122,6 +122,31 @@ impl Conexao {
         };
         le_lista(&c.nome, &feito.saida, feito.codigo)
     }
+
+    /// The authoritative general-tab roots. An older host still supplies its ordinary tab list.
+    pub async fn gerais(&self) -> HashMap<String, u32> {
+        #[derive(Deserialize)]
+        struct Geral {
+            workspace: String,
+            aba: u32,
+        }
+        #[derive(Deserialize)]
+        struct Gerais {
+            abas: Vec<Geral>,
+        }
+        let c = self.computador();
+        let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &["geral"]);
+        let consulta = async {
+            let sessao = self.sessao().await.ok()?;
+            let feito = executa(&sessao, &linha, None::<Cursor<Vec<u8>>>, None, LISTA_MAX).await.ok()?;
+            if feito.codigo != Some(0) {
+                return None;
+            }
+            let lido: Gerais = serde_json::from_slice(&feito.saida).ok()?;
+            Some(lido.abas.into_iter().filter(|g| g.aba != 0).map(|g| (g.workspace, g.aba)).collect())
+        };
+        tokio::time::timeout(ESPERA_PONTE, consulta).await.ok().flatten().unwrap_or_default()
+    }
 }
 
 /// What `keep ls --json` wrote, ending with `codigo`.
