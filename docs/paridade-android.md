@@ -5,7 +5,7 @@ Base em `0.3.167`. **Já** significa implementado na base indicada, com os teste
 [plano](android.md#plano-para-o-keep-inteiro-no-celular). **Nativo** indica mecanismo que não roda no Android e
 como preservar a função. Lacunas de Windows e Mac seguem em [Paridade Windows](paridade-windows.md).
 
-A base responsiva (0.3.171) extrai a moldura, a estrutura da barra lateral e o espaço do terminal. A lista muda
+A base responsiva (0.3.172) extrai a moldura, a estrutura da barra lateral e o espaço do terminal. A lista muda
 de posição sem reiniciar a aba. A faixa de abas completa, a árvore de painéis e os controles do Windows entram
 nas fatias de cada superfície.
 

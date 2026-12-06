@@ -1417,6 +1417,7 @@ instalado mantém a leitura sem chavinha. Desligar esmaece o nome e não para a 
 - Windows: teste de unidade da lista de Skills e cenário e2e do rodapé sem chave, nos dois modos, com o
   comando real. Não inspecionado em um Windows real.
 
+
 ## Gasto de 30 dias, crédito e Skills em duas colunas (0.3.170)
 
 No Mac e no Windows, **Jev · OpenRouter** mostra o `spent30d` no rodapé, aberto ou dobrado, com a mesma
@@ -1431,7 +1432,7 @@ esquerda para a direita com as instaladas, sem truncar os nomes.
   confere que os controles não estão sob a conversa e `tools/automation-switch-test.sh` confere as colunas.
 - Windows: testes de formatação no vitest e de localização e geometria no e2e. Sem execução em um Windows real.
 
-## Base responsiva do Android (0.3.171)
+## Base responsiva do Android (0.3.172)
 
 - Windows e Android usam a moldura, a estrutura da barra lateral e a área de terminal de `packages/ui`. No
   Windows o estado, as ações e o comportamento da janela permanecem locais.

@@ -238,7 +238,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    botões sobre a barra (0.3.159). Na 3c, o processo acaba com a atividade, e o app aberto de novo depois de tirado
    dos recentes não fica sem a lista e sem os avisos; nenhuma mudança de configuração (a fonte, o tamanho da tela)
    refaz a atividade (0.3.163).
-4. **Base responsiva** (0.3.171): Windows e Android usam a moldura, a barra lateral e a área do terminal de
+4. **Base responsiva** (0.3.172): Windows e Android usam a moldura, a barra lateral e a área do terminal de
    `packages/ui`. No celular, a lista vira gaveta sobre a aba já aberta. Pode alternar de aba dentro da gaveta.
    Enquanto ela cobre o terminal, a sessão fica anexada, mas o celular não vota no tamanho da aba. Ao alargar a
    tela, a barra fica ao lado do terminal. Pareamento, atalhos da barra, composição e avisos continuam na casca
