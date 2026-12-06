@@ -209,12 +209,13 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
         // Off the UI thread: a video takes seconds to copy.
         Thread {
+            val copia = File(anexos(), UUID.randomUUID().toString())
             try {
                 var nome = "arquivo"
                 activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst() && !c.isNull(0)) nome = c.getString(0)
                 }
-                val copia = File(anexos().apply { mkdirs() }, UUID.randomUUID().toString())
+                anexos().mkdirs()
                 val copiados = activity.contentResolver.openInputStream(uri)?.use { entrada ->
                     copia.outputStream().use { saida -> copiaAte(entrada, saida, LIMITE + 1) }
                 } ?: throw IllegalStateException("sem conteúdo")
@@ -229,6 +230,8 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                     put("tamanho", copiados)
                 })
             } catch (e: Exception) {
+                // What was copied before it failed (a document from the cloud that dropped, a full disk) goes now.
+                copia.delete()
                 invoke.reject("o arquivo não abriu (${e.javaClass.simpleName})")
             }
         }.start()
