@@ -137,7 +137,7 @@ pub fn servico(app: &AppHandle, liga: bool) -> Result<(), String> {
     chama::<serde_json::Value>(app, "servico", Liga { liga }).map(|_| ())
 }
 
-/// Whether the service runs, and whether the app is in front.
+/// Whether the notices are on (VigiaServico.ligado), and whether the app is in front.
 #[derive(Deserialize)]
 pub struct Vigiando {
     pub ligado: bool,

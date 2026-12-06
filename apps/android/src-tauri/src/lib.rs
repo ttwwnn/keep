@@ -242,40 +242,69 @@ async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<
 
 async fn vigia_roda(app: AppHandle) {
     let mut vigias: HashMap<String, Vigia> = HashMap::new();
+    // The looks under way, by computer: one at a time for each, and a computer away or asleep (each of its addresses
+    // tried for seconds) holds back only its own news, never the others'.
+    let mut olhando = tokio::task::JoinSet::new();
+    let mut sob_olhar: HashMap<tokio::task::Id, String> = HashMap::new();
     loop {
-        // The person's word, as the page last gave it, until the app's task goes (VigiaServico.ligado): off, the
-        // watching ends.
-        let a = app.clone();
-        let Ok(Ok(situacao)) = tauri::async_runtime::spawn_blocking(move || aparelho::vigiando(&a)).await else { return };
+        let Some(situacao) = vigiando(&app).await else { return };
         if !situacao.ligado {
             return;
         }
         let estado = app.state::<Estado>();
         let conexoes: Vec<Conexao> = estado.conexoes.lock().unwrap().clone();
-        let mut olhando = tokio::task::JoinSet::new();
+        let pareados: HashSet<String> = conexoes.iter().map(|c| c.computador().impressao_digital()).collect();
+        vigias.retain(|id, _| pareados.contains(id));
         for c in conexoes {
-            olhando.spawn(async move {
-                let abas = c.abas().await;
-                (c, abas)
-            });
-        }
-        let mut vistos = HashSet::new();
-        while let Some(olhado) = olhando.join_next().await {
-            let Ok((c, abas)) = olhado else { continue };
             let id = c.computador().impressao_digital();
-            vistos.insert(id.clone());
-            // A computer away or asleep: no news, and the next look asks again.
+            if !sob_olhar.values().any(|v| *v == id) {
+                let tarefa = olhando.spawn(async move {
+                    let abas = c.abas().await;
+                    (c, abas)
+                });
+                sob_olhar.insert(tarefa.id(), id);
+            }
+        }
+        // The answers as they come, until the next look is due.
+        let proxima = tokio::time::Instant::now() + PASSO;
+        while let Ok(Some(olhado)) = tokio::time::timeout_at(proxima, olhando.join_next_with_id()).await {
+            let (c, abas) = match olhado {
+                Ok((tarefa, feito)) => {
+                    sob_olhar.remove(&tarefa);
+                    feito
+                }
+                Err(e) => {
+                    sob_olhar.remove(&e.id());
+                    continue;
+                }
+            };
+            let id = c.computador().impressao_digital();
+            // A computer away or asleep: no news, and its next look asks again. One forgotten meanwhile: none.
             let Ok(abas) = abas else { continue };
-            let vendo = if situacao.frente { estado.vendo.lock().unwrap().clone() } else { None };
+            if !estado.conexoes.lock().unwrap().iter().any(|p| p.computador().impressao_digital() == id) {
+                continue;
+            }
+            // Asked again as each answer comes: turned off, or the app in front on that tab, since the look began.
+            let Some(agora) = vigiando(&app).await else { return };
+            if !agora.ligado {
+                return;
+            }
+            let vendo = if agora.frente { estado.vendo.lock().unwrap().clone() } else { None };
             let aqui = vendo.as_ref().filter(|(v, _, _)| *v == id).map(|(_, w, aba)| (w.as_str(), *aba));
             for aviso in vigias.entry(id.clone()).or_default().olha(&abas, Instant::now(), aqui) {
                 let (a, id, nome) = (app.clone(), id.clone(), c.computador().nome.clone());
                 let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
             }
         }
-        vigias.retain(|id, _| vistos.contains(id));
-        tokio::time::sleep(PASSO).await;
+        tokio::time::sleep_until(proxima).await;
     }
+}
+
+/// The person's word, as the page last gave it, until the app's task goes (VigiaServico.ligado), and whether the app
+/// is in front; none when Android could not be asked.
+async fn vigiando(app: &AppHandle) -> Option<aparelho::Vigiando> {
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || aparelho::vigiando(&a)).await.ok()?.ok()
 }
 
 /// Android's permission to notify, asked of the person where Android asks it: whether it is given.

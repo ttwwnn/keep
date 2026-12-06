@@ -133,7 +133,8 @@ Rodado no computador que o celular vai alcançar:
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
   serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
   a tela apagada, o Android para o app e nada é perguntado. A cada 15 s o app pede o `keep ls --json` de cada
-  computador pareado e tira dele as novidades com as regras do app do Mac (`TabEvent`): "Terminou o turno." (a IA
+  computador pareado (cada um no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
+  outros) e tira dele as novidades com as regras do app do Mac (`TabEvent`): "Terminou o turno." (a IA
   estava trabalhando e parou), "Espera você." (apareceu uma pergunta, ou a aba disse `bloqueado`), "O comando
   terminou." (um comando na frente do shell rodou 30 s ou mais, numa aba sem IA) e "Concluído." (`keep estado --nivel
   concluido`). A primeira olhada não avisa nada (o que já era assim não é novidade); a mesma novidade da mesma aba não
