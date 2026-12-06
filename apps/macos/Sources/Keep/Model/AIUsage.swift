@@ -284,7 +284,7 @@ struct UsageReading: Equatable, Codable {
 
 /// What OpenRouter says of the credit the Jev spends, in dollars (`keep ia
 /// jev`): what the account bought and spent, and the ceiling and spending of
-/// the Jev's own key when the key has a ceiling.
+/// the Keep's own key (the Jev's, which only the Keep of this machine uses).
 struct JevCredit: Equatable, Codable {
     let total: Double
     let used: Double
@@ -300,7 +300,7 @@ struct JevCredit: Equatable, Codable {
     /// What the Jev can still spend: the smaller of the two.
     var available: Double { keyLeft.map { min($0, accountLeft) } ?? accountLeft }
 
-    /// Spent, from 0 to 100 — the figure a bar draws.
+    /// How much of the account's credit is gone, from 0 to 100: the colour of its balance, never a bar.
     var accountPercent: Double { total > 0 ? min(100, used / total * 100) : 100 }
 
     var keyPercent: Double? {
@@ -308,37 +308,52 @@ struct JevCredit: Equatable, Codable {
         return keyLimit > 0 ? min(100, (keyUsed ?? 0) / keyLimit * 100) : 100
     }
 
-    /// One of the footer's two counters: `spent` is the bar, `figure` the
-    /// dollars beside it, and `says` how the figure reads aloud.
+    /// The Keep's spending as a bar, from 0 to 100 (pedido de 05/12/2026: "a barra de gasto do openrouter deve ser
+    /// somente o gasto com o keep"): what the Keep's key spent of its ceiling, or, without one, of the credit the
+    /// account bought. Nil without the key's reading.
+    var keepPercent: Double? {
+        guard let keyUsed else { return nil }
+        let whole = keyLimit ?? total
+        guard whole > 0 else { return keyUsed > 0 ? 100 : 0 }
+        return min(100, max(0, keyUsed) / whole * 100)
+    }
+
+    /// One of the footer's counters: `spent` colours the figure and, with
+    /// `bar`, is the bar; `figure` the dollars beside it, and `says` how the
+    /// figure reads aloud.
     struct Counter: Equatable {
         let label: String
         let spent: Double
+        let bar: Bool
         let figure: Double
         let says: String
         let help: String
     }
 
-    /// The account — what is left of what it bought, its bar what is spent —
-    /// and a second counter: with a ceiling on the Jev's key, what is left of
-    /// the ceiling ("chave"); without one, what the whole account has spent
-    /// ("gasto"), every key's decisions and not only the Jev's, which is what
-    /// one reads against the credit one bought.
+    /// "gasto", the Keep's: what the Keep's key spent, its bar against the
+    /// key's ceiling or, without one, against the credit the account bought;
+    /// and "saldo", what is left of the account's credit, every key's, with
+    /// no bar: one needs it to know whether the Jev will stop, and the account
+    /// spends for more than the Keep.
     var counters: [Counter] { counters(in: nil) }
 
     /// The same, the figures in the help in reais by `cambio` (in dollars without it). `figure` stays in dollars:
     /// the footer writes it with `UsageText.money`.
     func counters(in cambio: JevCambio?) -> [Counter] {
         let money = { (usd: Double) in UsageText.money(usd, cambio) }
-        var counters = [Counter(label: "conta", spent: accountPercent, figure: accountLeft, says: "restam",
-                                help: "Crédito da conta no OpenRouter: \(money(used)) gastos de \(money(total))")]
-        if let keyPercent, let keyLeft, let keyLimit {
-            counters.append(Counter(label: "chave", spent: keyPercent, figure: keyLeft, says: "restam",
-                                    help: "Teto da chave do Jev: \(money(keyUsed ?? 0)) gastos de \(money(keyLimit))"))
-        } else {
-            counters.append(Counter(label: "gasto", spent: accountPercent, figure: max(0, used), says: "gastou",
-                                    help: "Gasto da conta no OpenRouter, de todas as chaves: \(money(used)) de \(money(total))"
-                                        + (keyUsed.map { "; a chave do Jev gastou \(money($0))" } ?? "")))
+        var counters: [Counter] = []
+        if let keyUsed, let keepPercent {
+            let help = keyLimit.map { limit in
+                "Gasto do Jev no Keep desta máquina: \(money(keyUsed)) do teto de \(money(limit)) da chave do Keep; "
+                    + "restam \(money(keyLeft ?? 0))"
+            } ?? "Gasto do Jev no Keep desta máquina: \(money(keyUsed)), \(UsageText.share(keepPercent)) dos "
+                + "\(money(total)) de crédito comprado; a chave do Keep não tem teto"
+            counters.append(Counter(label: "gasto", spent: keepPercent, bar: true, figure: max(0, keyUsed),
+                                    says: "gastou", help: help))
         }
+        counters.append(Counter(label: "saldo", spent: accountPercent, bar: false, figure: accountLeft, says: "restam",
+                                help: "Saldo da conta no OpenRouter, de onde gastam o Keep e as outras chaves da conta: "
+                                    + "restam \(money(accountLeft)) de \(money(total)) comprados"))
         return counters
     }
 }
@@ -533,6 +548,12 @@ enum UsageText {
         let value = max(0, usd) * cambio.fator
         if value > 0, value < 0.01 { return "< R$ 0,01" }
         return "R$ " + decimal(value, places: 2)
+    }
+
+    /// "0,4%": a share with one place, and "menos de 0,1%" for what rounds to nothing.
+    static func share(_ percent: Double) -> String {
+        if percent > 0, percent < 0.05 { return "menos de 0,1%" }
+        return decimal(percent, places: 1) + "%"
     }
 
     /// `value` written the Brazilian way, with `places` decimals: "1.234,56".

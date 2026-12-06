@@ -1238,12 +1238,10 @@ struct UsageFooter: View {
         }
     }
 
-    /// "Jev · OpenRouter": the credit the Jev spends, in two counters
-    /// (`JevCredit.counters`). The account: its bar is what is spent of what
-    /// was bought, and the figure what is left. The second: with a ceiling on
-    /// the Jev's key, the same of the ceiling; without one, what the whole
-    /// account has spent ("gasto"), every key's decisions. Each bar is what is
-    /// spent, as the others are.
+    /// "Jev · OpenRouter": two counters (`JevCredit.counters`). "gasto" is the
+    /// Keep's alone, what the Keep's key spent, its bar against the key's
+    /// ceiling or the credit bought; "saldo" is what is left of the account's
+    /// credit, with no bar, since the account pays for more than the Keep.
     private func jevBlock(_ jev: JevLine, now: Date) -> some View {
         let stale = jev.problem != nil
             || jev.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
@@ -1261,8 +1259,8 @@ struct UsageFooter: View {
             if let credit = jev.credit {
                 Group {
                     ForEach(credit.counters(in: jev.cambio), id: \.label) { counter in
-                        creditBar(counter.label, spent: counter.spent, figure: counter.figure, says: counter.says,
-                                  help: counter.help, cambio: jev.cambio)
+                        creditBar(counter.label, spent: counter.spent, bar: counter.bar, figure: counter.figure,
+                                  says: counter.says, help: counter.help, cambio: jev.cambio)
                             .keptWhole("jev \(counter.label)")
                     }
                 }
@@ -1278,9 +1276,11 @@ struct UsageFooter: View {
         }
     }
 
-    /// One counter: `spent` is the bar, `figure` the dollars beside it, and
-    /// `says` how the figure reads aloud ("restam", "gastou").
-    private func creditBar(_ label: String, spent: Double, figure: Double, says: String, help: String,
+    /// One counter: `spent` colours the figure and, with `bar`, is the bar
+    /// (the balance has none: the space stays, so the figures line up);
+    /// `figure` the dollars beside it, and `says` how it reads aloud
+    /// ("gastou", "restam").
+    private func creditBar(_ label: String, spent: Double, bar: Bool, figure: Double, says: String, help: String,
                            cambio: JevCambio?) -> some View {
         let level = UsageText.level(spent)
         return HStack(spacing: 6) {
@@ -1290,11 +1290,13 @@ struct UsageFooter: View {
                 .lineLimit(1)
                 .frame(width: 34 * scale, alignment: .leading)
             GeometryReader { space in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(UsageInk.wash(0.12))
-                    Capsule()
-                        .fill(UsageInk.fill(level))
-                        .frame(width: max(2, space.size.width * min(spent, 100) / 100))
+                if bar {
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(UsageInk.wash(0.12))
+                        Capsule()
+                            .fill(UsageInk.fill(level))
+                            .frame(width: max(2, space.size.width * min(spent, 100) / 100))
+                    }
                 }
             }
             .frame(height: 4)
@@ -1354,24 +1356,26 @@ struct UsageFooter: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Every spending here is the Keep's alone (its key's and its book's); the account appears only as a balance.
     private func jevHelp(_ jev: JevLine, now: Date) -> String {
-        var lines = ["Crédito que o Jev gasta no OpenRouter"]
+        var lines = ["Jev no OpenRouter: o gasto é só o do Keep desta máquina; o saldo é o da conta"]
         // In reais, the dollars beside (the OpenRouter's own figure); in dollars only, without a PTAX yet.
         let money = { (usd: Double) in
             jev.cambio.map { "\(UsageText.money(usd, $0)) (\(UsageText.dollars(usd)))" } ?? UsageText.dollars(usd)
         }
         if let credit = jev.credit {
-            lines.append("Pode gastar ainda: \(money(credit.available))")
-            lines.append("Conta: \(money(credit.accountLeft)) de \(money(credit.total))")
-            if let left = credit.keyLeft, let limit = credit.keyLimit {
-                lines.append("Chave: \(money(left)) de \(money(limit))")
-            } else if let used = credit.keyUsed {
-                lines.append("Chave: sem teto, gastou \(money(used))")
+            if let used = credit.keyUsed {
+                let scale = credit.keyLimit.map { " de \(money($0)) do teto da chave" }
+                lines.append("Gasto do Keep: \(money(used))" + (scale ?? " desde que a chave do Keep foi criada"))
             }
-            if let today = credit.usedToday { lines.append("Gasto hoje: \(money(today))") }
-            if let month = credit.usedThisMonth { lines.append("Gasto no mês: \(money(month))") }
+            if let today = credit.usedToday { lines.append("Gasto do Keep hoje: \(money(today))") }
+            if let month = credit.usedThisMonth { lines.append("Gasto do Keep no mês: \(money(month))") }
         }
-        if let spent = jev.spent30d { lines.append("Gasto do Jev no Keep em 30 dias: \(money(spent))") }
+        if let spent = jev.spent30d { lines.append("Gasto do Keep em 30 dias: \(money(spent))") }
+        if let credit = jev.credit {
+            lines.append("Saldo da conta: \(money(credit.accountLeft)) de \(money(credit.total)) comprados")
+            if credit.keyLimit != nil { lines.append("Pode gastar ainda: \(money(credit.available))") }
+        }
         if let pending = jev.pending, pending > 0 {
             lines.append("Inclui \(money(pending)) de decisões desta máquina que o OpenRouter ainda não contou")
         }
