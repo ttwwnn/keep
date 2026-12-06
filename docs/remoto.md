@@ -226,7 +226,7 @@ quando a conexão acaba.
 
 Para alcançar um computador sem mexer no `~/.ssh` de nenhum dos dois (desenho em `docs/tailscale.md`):
 
-1. Lá, no computador a alcançar, com o SSH ligado: `keep host parear --encaminhar`. Mostra o código
+1. Lá, no computador a alcançar, com o SSH ligado e fora de uma aba do Keep: `keep host parear --encaminhar`. Mostra o código
    `keep-parear:1?…`, a impressão digital do computador e a linha pronta para o outro; vale uma vez, por 10 minutos.
 2. Aqui: `keep host adicionar '<código>'` (ou `keep host adicionar -`, com o código na entrada). Mostra a impressão
    digital e pergunta se é a mesma que lá; `--sim` dispensa a pergunta, `--nome` dá outro nome ao host.
@@ -245,6 +245,21 @@ Para alcançar um computador sem mexer no `~/.ssh` de nenhum dos dois (desenho e
 - Provado por `tools/parear-test.sh`, com um sshd de teste neste Mac nos dois papéis. Não provado entre dois
   computadores de verdade, nem pela tailnet. Só no Mac e no Linux: no Windows, `keep host adicionar` diz que ainda
   não (`docs/paridade-windows.md`).
+
+### Parear o celular pela janela
+
+No Mac, clique no botão **Parear o celular**, ao lado do envelope no topo, ou use **File > Parear o celular…**.
+A folha é arrastável e não bloqueia o terminal. Ela mostra o QR, o mesmo código de texto do `keep host parear`, a
+impressão digital do computador e a hora em que vence. Se o Login Remoto não responder, a folha avisa e permite tentar de novo com **Gerar outro**. No celular,
+escaneie o QR ou cole o código e confira a impressão digital antes de confirmar.
+
+O código serve uma vez e vence em dez minutos. Ao parear ou vencer, a folha fecha sozinha. Fechar ou clicar em
+**Gerar outro** invalida o código anterior. O código passa por um pipe privado até a folha, sem entrar no terminal,
+nos logs ou no registro de eventos. O comando recusa pedidos de dentro de uma aba do Keep ou do Claude Code, como
+o cadastro de e-mail. O terminal externo continua aceito no Mac e no Linux.
+
+No Windows, o botão abre uma folha que explica a limitação. A geração e o aceite ainda dependem das permissões
+Unix e de comandos SSH para `sh` (ver [paridade](paridade-windows.md)).
 
 ## TERM e terminfo
 

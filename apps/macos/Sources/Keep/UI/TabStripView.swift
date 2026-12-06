@@ -26,6 +26,7 @@ final class TabStripView: NSView {
     var onPassword: (() -> Void)?
     /// The envelope right of the key: the e-mail accounts the AI sends by.
     var onEmail: (() -> Void)?
+    var onPairing: (() -> Void)?
     /// The row, in the order somebody just put it in.
     var onReorder: (([UInt32]) -> Void)?
     /// A tab's AI moved to another account, from the chevron beside its
@@ -71,7 +72,7 @@ final class TabStripView: NSView {
     /// because the chrome is not going anywhere and this row is.
     private var leadingClearance: CGFloat {
         guard window != nil else { return 0 }
-        let room = (batteryShown ? battery.fittingWidth + Self.keyGap : 0) + (keyShown ? PasswordKey.pairWidth + Self.batteryGap : 0)
+        let room = (batteryShown ? battery.fittingWidth + Self.keyGap : 0) + (keyShown ? PasswordKey.clusterWidth + Self.batteryGap : 0)
         return max(0, Self.chromeWidth + room - convert(NSPoint.zero, to: nil).x)
     }
 
@@ -88,6 +89,7 @@ final class TabStripView: NSView {
     /// in its top row otherwise.
     private let key = PasswordKey()
     private let mail = PasswordKey.mail()
+    private let pairing = PasswordKey.pairing()
     private static let keyGap: CGFloat = 8
     private var keyShown: Bool {
         window != nil && convert(NSPoint.zero, to: nil).x < Self.chromeWidth
@@ -126,6 +128,9 @@ final class TabStripView: NSView {
         mail.isHidden = true
         mail.onPress = { [weak self] in self?.onEmail?() }
         addSubview(mail)
+        pairing.isHidden = true
+        pairing.onPress = { [weak self] in self?.onPairing?() }
+        addSubview(pairing)
 
         let specs: [(symbol: String, label: String, tip: String, action: Selector)] = [
             ("magnifyingglass", "Go To", "Go To… (⌘P)", #selector(goToPressed)),
@@ -365,10 +370,12 @@ final class TabStripView: NSView {
         let keyShown = keyShown
         if key.isHidden == keyShown { key.isHidden = !keyShown }
         if mail.isHidden == keyShown { mail.isHidden = !keyShown }
+        if pairing.isHidden == keyShown { pairing.isHidden = !keyShown }
         if keyShown {
             key.frame = NSRect(
                 x: keyLeft, y: ((height - PasswordKey.side) / 2).rounded(), width: PasswordKey.side, height: PasswordKey.side)
-            mail.frame = key.frame.offsetBy(dx: PasswordKey.side + PasswordKey.pairGap, dy: 0)
+            mail.frame = key.frame.offsetBy(dx: PasswordKey.step, dy: 0)
+            pairing.frame = mail.frame.offsetBy(dx: PasswordKey.step, dy: 0)
         }
         // A circle with a symbol in it, not a bare glyph: it reads as a
         // control, which is what it is. The same across as a tab's capsule is

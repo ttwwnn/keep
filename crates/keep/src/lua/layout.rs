@@ -217,12 +217,12 @@ mod tests {
             Ok(json!({ "ok": true, "aba": proxima.get() }))
         };
         assert_eq!(aplica(&layout, &chamar), Vec::<String>::new());
-        let casa = pasta_de(None).unwrap();
+        let casa = PathBuf::from(pasta_de(None).unwrap());
         let esperado = vec![
-            ("aba.nova", json!({ "workspace": "api", "pasta": format!("{casa}/code/api") })),
+            ("aba.nova", json!({ "workspace": "api", "pasta": casa.join("code/api") })),
             ("aba.renomear", json!({ "workspace": "api", "aba": 11, "nome": "servidor" })),
             ("rodar", json!({ "workspace": "api", "aba": 11, "comando": "npm run dev" })),
-            ("aba.nova", json!({ "workspace": "api", "pasta": "/tmp" })),
+            ("aba.nova", json!({ "workspace": "api", "pasta": casa.join("/tmp") })),
             ("aba.renomear", json!({ "workspace": "api", "aba": 14, "nome": "testes" })),
             ("rodar", json!({ "workspace": "api", "aba": 14, "comando": "npm test" })),
             ("dividir", json!({ "workspace": "api", "aba": 14, "direcao": "direita" })),

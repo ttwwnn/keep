@@ -968,6 +968,12 @@ pub fn destino(host: &str) -> String {
 pub fn host_cli(args: &[String]) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     let pos: Vec<&str> = args.iter().map(String::as_str).filter(|a| *a != "--json").collect();
+    if matches!(pos.as_slice(), ["parear" | "aceitar-aparelho", ..])
+        && ["KEEP_WORKSPACE", "CLAUDECODE"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))
+    {
+        eprintln!("keep: pareie pelo botão Parear o celular ou num terminal fora do Keep, não de uma aba nem de uma IA");
+        return 2;
+    }
     let Some(arquivo) = arquivo_hosts() else {
         eprintln!("keep: sem HOME, não há onde guardar os hosts");
         return 1;

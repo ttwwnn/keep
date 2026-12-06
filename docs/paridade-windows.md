@@ -1376,3 +1376,16 @@ curso e escolhas manuais não são interrompidas pelo ritmo. Sem destino, não h
   O teste visual do rodapé foi preparado, mas não foi executado com a tela bloqueada.
 - [~] Windows: os mesmos controles de ritmo global e por conta no rodapé. A página passou no `tsc` e no vitest,
   e o núcleo compilou para Windows. Não exercitado na WebView2 de um Windows.
+
+## Botão Parear o celular (0.3.166)
+
+No topo da janela, ao lado do envelope, inclusive com a barra lateral recolhida. A folha usa o mesmo componente
+movível e não bloqueante das outras perguntas (ver `docs/remoto.md`).
+
+- [x] Mac: QR, código selecionável, validade, impressão digital e **Gerar outro**. O mesmo núcleo do terminal
+  entrega o código só à folha. Fechar ou renovar retira a chave temporária, e a folha se fecha ao vencer ou parear.
+  O comando recusa pedidos de uma aba ou do Claude Code.
+- [~] Windows: o botão e a folha informativa usam os controles acessíveis do app. Ainda não gera QR nem aceita
+  o pareamento local. A troca de chaves depende da trava e permissões Unix na `authorized_keys`, e o Android
+  chama a ponte do computador por `sh`. A implementação no Windows exige o equivalente com ACLs e comandos
+  próprios do OpenSSH de lá.

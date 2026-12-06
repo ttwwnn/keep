@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C59E084E5B4547F2ACF510EC /* PairingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 723000DA3E464CCD9BF34013 /* PairingSheet.swift */; };
 		01CE98F4FCB7026CF60E0744 /* TerminalPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1621ED87636A9ED661051FFE /* TerminalPrefs.swift */; };
 		064F6B18D47591C6F8B8D9D0 /* DaemonPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C6200092D4D21F2BB040D2A /* DaemonPoller.swift */; };
 		1A4DF695AB0229E7D445A48A /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADD16A5C6AADA495B3C279A /* main.swift */; };
@@ -72,6 +73,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		723000DA3E464CCD9BF34013 /* PairingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingSheet.swift; sourceTree = "<group>"; };
 		02DE3503066299BDBBF6E5E8 /* Zoxide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Zoxide.swift; sourceTree = "<group>"; };
 		B2D0FFEE0000000000000002 /* Worktrees.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Worktrees.swift; sourceTree = "<group>"; };
 		05581E4C489CBFCB9EE0FC63 /* WorkspaceSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSidebar.swift; sourceTree = "<group>"; };
@@ -176,6 +178,7 @@
 				5799BCDBF3E7784CAB5D42F3 /* CopyModeOverlay.swift */,
 				85D263321A3ECCB1E86272B2 /* FloatingPane.swift */,
 				E7A9D4C0B9C371E471E78805 /* LooseSheet.swift */,
+				723000DA3E464CCD9BF34013 /* PairingSheet.swift */,
 				D4F0FFEF0000000000000104 /* ClaudeStatusBar.swift */,
 				C4A7F11E0000000000000004 /* ChatFilesPanel.swift */,
 				3519A6ACCC0D876A65383EF4 /* TabStripView.swift */,
@@ -388,6 +391,7 @@
 				88DA8B674B2F3EE3A9914B54 /* CopyModeOverlay.swift in Sources */,
 				F8D761A2F5B281B507B288F3 /* FloatingPane.swift in Sources */,
 				D6CA21F45A9A84698D88D144 /* LooseSheet.swift in Sources */,
+				C59E084E5B4547F2ACF510EC /* PairingSheet.swift in Sources */,
 				43B96FF24E38E0F3B1F6D06A /* TabEntity.swift in Sources */,
 				F04E07C315EFFF59C98179DA /* Command.swift in Sources */,
 				098967C0315F879B1B52F475 /* FocusHistory.swift in Sources */,

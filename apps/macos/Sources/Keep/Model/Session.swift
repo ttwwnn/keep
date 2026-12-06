@@ -36,6 +36,7 @@ protocol SessionRendering: AnyObject {
         book: AIHelper.EmailBook, note: String?, draft: (AIHelper.EmailDraft, editing: String?)?,
         act: @escaping (EmailAction, @escaping (Result<String, AIHelper.Problem>) -> Void) -> Void,
         then: @escaping (EmailAnswer) -> Void)
+    func askPairing()
     /// Whether a sheet is up on this window: a question nobody asked for just now (a server's password) waits for it.
     var isAsking: Bool { get }
     /// ⇧⌘T with no closed tab left to bring back.
@@ -1308,6 +1309,9 @@ final class Session {
 
         case .askEmail:
             askEmail(from: window)
+
+        case .askPairing:
+            renderer(window)?.askPairing()
 
         case .dismissPickerItem(let id):
             guard let item = views[window]?.picker?.items.first(where: { $0.id == id }),

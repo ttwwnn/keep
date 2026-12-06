@@ -306,10 +306,8 @@ final class BatteryIndicator: NSView {
 final class PasswordKey: NSView {
     /// The toggle's circle across.
     static let side: CGFloat = 26
-    /// Between the key and the envelope.
-    static let pairGap: CGFloat = 6
-    /// The key and the envelope, side by side.
-    static let pairWidth = side * 2 + pairGap
+    static let step = side + 6
+    static let clusterWidth = side + 2 * step
     var onPress: (() -> Void)?
     private let symbol: String
     private let label: String
@@ -332,6 +330,13 @@ final class PasswordKey: NSView {
         PasswordKey(
             symbol: "envelope", label: "E-mail para a IA",
             tip: "Cadastrar uma conta de e-mail para a IA enviar sem pedir a você", identifier: "automation-email")
+    }
+
+    static func pairing() -> PasswordKey {
+        let control = PasswordKey(
+            symbol: "qrcode", label: "Parear o celular", tip: "Parear o celular", identifier: "pair-cellphone")
+        control.button.refusesFirstResponder = false
+        return control
     }
 
     init(symbol: String, label: String, tip: String, identifier: String) {

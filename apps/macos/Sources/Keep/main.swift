@@ -527,6 +527,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return true
     }
 
+    @objc private func pairPhone(_ sender: Any?) { focused?.askPairing() }
+
     private func buildMenu() {
         let main = NSMenu()
 
@@ -559,6 +561,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         commandItems[.newWindow] = newWindowItem
         commandItems[.newWorkspace] = fileMenu.addItem(
             withTitle: "New Workspace…", action: #selector(newWorkspace(_:)), keyEquivalent: "n")
+        fileMenu.addItem(
+            withTitle: "Parear o celular…", action: #selector(pairPhone(_:)), keyEquivalent: "").target = self
         fileMenu.addItem(.separator())
         commandItems[.splitRight] = fileMenu.addItem(
             withTitle: "Split Right", action: #selector(splitRight(_:)), keyEquivalent: "d")
