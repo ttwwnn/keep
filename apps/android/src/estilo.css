@@ -383,6 +383,15 @@ textarea {
   white-space: pre-wrap;
 }
 
+.compor .linhas {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--aviso);
+  color: var(--tinta);
+}
+
 .compor .arquivos {
   list-style: none;
   margin: 0;

@@ -77,9 +77,12 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const [compondo, setCompondo] = useState(false);
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
   // What the bar and the compose box do, given by the terminal once it is up.
-  const acoes = useRef<{ aperta: (t: Tecla) => void; seta: (s: Seta) => void; envia: (texto: string) => void } | null>(
-    null,
-  );
+  const acoes = useRef<{
+    aperta: (t: Tecla) => void;
+    seta: (s: Seta) => void;
+    envia: (texto: string) => void;
+    colagem: () => boolean;
+  } | null>(null);
 
   useEffect(() => {
     const claro = matchMedia("(prefers-color-scheme: light)");
@@ -146,8 +149,9 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
     acoes.current = {
       seta: umaSeta,
-      // The box's text as a paste (the shell runs none of it before the Enter, a program in bracketed paste takes it
-      // as one), then the Enter.
+      // The box's text as a paste, then the Enter. A program in bracketed paste takes it whole; without that mode
+      // each line goes as an Enter of its own, which the box says before it sends (`colagem`).
+      colagem: () => term.modes.bracketedPasteMode,
       envia: (texto) => {
         solta();
         term.paste(texto);
@@ -307,6 +311,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
           chave={`${computador}\n${workspace}\n${aba}`}
           computador={computador}
           nomeDoComputador={nomeDoComputador}
+          colagem={() => acoes.current?.colagem() ?? false}
           envia={(texto) => {
             acoes.current?.envia(texto);
             history.back();

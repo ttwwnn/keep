@@ -311,15 +311,17 @@ async fn envia_arquivo(
     app: AppHandle,
     estado: State<'_, Estado>,
 ) -> Result<String, String> {
-    let conexao = estado.conexao(&id)?;
     let arquivo = PathBuf::from(caminho);
-    // Only a copy the picker made: the page names a file, and none other of the app's is ever sent.
+    // Only a copy the picker made: the page names a file, and none other of the app's is ever sent or deleted.
     let pasta = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("anexos");
     let do_seletor = arquivo.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| Some(p) == pasta.canonicalize().ok());
     if !do_seletor {
         return Err("esse arquivo não veio do seletor".into());
     }
-    let enviado = conexao.envia_arquivo(&nome, &arquivo).await.map_err(|e| e.to_string());
+    let enviado = match estado.conexao(&id) {
+        Ok(conexao) => conexao.envia_arquivo(&nome, &arquivo).await.map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
     let _ = std::fs::remove_file(&arquivo);
     enviado
 }

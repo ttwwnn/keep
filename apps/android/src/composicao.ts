@@ -18,6 +18,12 @@ export function comCaminho(texto: string, inicio: number, fim: number, caminho: 
   return { texto: antes + inserido + depois, cursor: antes.length + inserido.length };
 }
 
+/** Whether Enviar would run the text line by line: the program in the tab takes no paste whole (it did not turn on
+ *  bracketed paste, as sh and dash do not), so each line goes as an Enter of its own and runs at once. */
+export function linhaALinha(texto: string, colagem: boolean): boolean {
+  return !colagem && texto.includes("\n");
+}
+
 /** What the box sends: the text without the blank at its end (the Enter after it is the box's own). */
 export function aEnviar(texto: string): string {
   return texto.replace(/\s+$/, "");

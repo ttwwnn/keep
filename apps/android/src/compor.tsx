@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { enviaArquivo, escolheArquivo } from "./api";
-import { type Arquivo, aEnviar, comCaminho, muda, nomeNoComputador, ouve, rascunho } from "./composicao";
+import { type Arquivo, aEnviar, comCaminho, linhaALinha, muda, nomeNoComputador, ouve, rascunho } from "./composicao";
 
 /** The box's text field over each tab, while the box is open there: where the path of a file that arrives goes. */
 const campos = new Map<string, HTMLTextAreaElement>();
@@ -55,11 +55,15 @@ interface Props {
   chave: string;
   computador: string;
   nomeDoComputador: string;
+  /** Whether the program in the tab takes a paste whole (bracketed paste). */
+  colagem: () => boolean;
   envia: (texto: string) => void;
 }
 
-export function CaixaDeComposicao({ chave, computador, nomeDoComputador, envia }: Props) {
+export function CaixaDeComposicao({ chave, computador, nomeDoComputador, colagem, envia }: Props) {
   const [, redesenha] = useState(0);
+  // Enviar was tapped once over a text that would run line by line: the second tap sends it.
+  const [confirmando, setConfirmando] = useState(false);
   useEffect(() => ouve(chave, () => redesenha((n) => n + 1)), [chave]);
   const { texto, arquivos } = rascunho(chave);
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -86,10 +90,17 @@ export function CaixaDeComposicao({ chave, computador, nomeDoComputador, envia }
         onInput={(e) => {
           const novo = e.currentTarget.value;
           muda(chave, (r) => ({ ...r, texto: novo }));
+          setConfirmando(false);
         }}
         placeholder={`O que mandar para a aba em ${nomeDoComputador}`}
         aria-label="Texto para a aba"
       />
+      {confirmando && (
+        <p class="linhas" role="alert">
+          O programa da aba não recebe colagem: cada linha vai como um Enter e roda na hora. Junte as linhas, ou envie
+          assim mesmo.
+        </p>
+      )}
       {arquivos.length > 0 && (
         <ul class="arquivos" aria-live="polite">
           {arquivos.map((a) => (
@@ -121,11 +132,15 @@ export function CaixaDeComposicao({ chave, computador, nomeDoComputador, envia }
           class="principal"
           disabled={pronto === "" || enviando}
           onClick={() => {
+            if (!confirmando && linhaALinha(pronto, colagem())) {
+              setConfirmando(true);
+              return;
+            }
             envia(pronto);
             muda(chave, () => ({ texto: "", arquivos: [] }));
           }}
         >
-          Enviar
+          {confirmando ? "Enviar assim mesmo" : "Enviar"}
         </button>
         <button onClick={() => history.back()}>Fechar</button>
       </div>

@@ -98,7 +98,9 @@ Rodado no computador que o celular vai alcançar:
   que o app copia vai marcado como sensível, e a prévia do Android não o mostra.
 - **Caixa de composição.** Compor abre sobre a aba uma caixa de texto com o teclado do Android inteiro (sugestões,
   ditado e emoji, que o campo do terminal desliga), para prompts longos. Enviar cola o texto na aba, como uma colagem, e
-  aperta Enter; o branco do fim não vai. O voltar fecha a caixa e devolve o terminal; o que estava escrito fica guardado
+  aperta Enter; o branco do fim não vai. Um programa que não recebe colagem (o `sh`, o `dash`: não ligam o bracketed
+  paste) receberia um texto de várias linhas linha a linha, cada uma rodando na hora: a caixa avisa e só o manda num
+  segundo toque, em Enviar assim mesmo. O voltar fecha a caixa e devolve o terminal; o que estava escrito fica guardado
   por aba enquanto o app está aberto. **Anexar arquivo** abre o seletor do Android (o app não pede para ler o
   armazenamento) e manda o arquivo ao computador da aba como o `keep cp` manda: pela mesma conexão SSH, num canal só
   dele, um fluxo tar que o `tar` de lá desempacota ao lado de onde o arquivo vai e que só é posto no lugar quando chegou
@@ -107,8 +109,8 @@ Rodado no computador que o celular vai alcançar:
   entra no texto, onde estava o cursor; com a caixa fechada no meio do envio, no fim do que ficou escrito. Até 100 MB
   por arquivo. Um envio que passa 60 s sem andar (a rede congelou) é largado, e a conexão com ele: as abas daquele
   computador voltam por uma nova. A cópia que o app faz do arquivo escolhido (o seletor só empresta o documento) é
-  apagada depois do envio, dê certo ou não, e a que sobrar de um app fechado no meio de um envio, quando ele abre de
-  novo.
+  apagada depois do envio, dê certo ou não (também com o computador esquecido no meio, ou com a cópia que falhou), e a
+  que sobrar de um app fechado no meio de um envio, quando ele abre de novo.
 - **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
   `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
   entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
@@ -156,7 +158,8 @@ Rodado no computador que o celular vai alcançar:
   computador sem o Keep; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
   um acima do limite recusado sem deixar nada lá; e o envio parado, largado pelo vigia. Depois, a página: o TypeScript e
   os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas da barra e o que cada uma manda,
-  a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a caixa fechada no meio do envio).
+  a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a caixa fechada no meio do envio, e
+  quando a caixa avisa que o texto iria linha a linha).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
@@ -171,7 +174,8 @@ Rodado no computador que o celular vai alcançar:
     com a aba aberta; e as teclas escritas em "Teclas da barra" são as da aba;
   - a caixa de composição: o teclado do Android escreve nela, o voltar a fecha e devolve o terminal, e o rascunho volta
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
-    que a caixa manda à aba o copia inteiro no computador (comparado byte a byte);
+    que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
+    colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro.
 
   Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se

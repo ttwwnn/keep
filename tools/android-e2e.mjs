@@ -384,6 +384,25 @@ async function pelaPagina() {
     await espera("a caixa fechada", `!${caixa}`);
     await esperaIgual("o arquivo copiado pela aba", `${MARCA}.anexo`, ANEXO_LOCAL);
     passo(`o arquivo escolhido no seletor do Android foi para o computador (${comCaminho.trim().replace(/^cp .*\//, "…/")}), e o cp que a caixa mandou à aba o copiou inteiro`);
+    // A program that takes no paste whole (the Mac's sh, bash 3.2: zsh turns bracketed paste off to run it) gets a
+    // text of many lines line by line, each one run at once: the box says so, and sends it only on a second tap. The
+    // prompt is put together from two pieces, so the command line on the screen does not already show it.
+    await tocaNaTecla("Compor");
+    await escreveNaCaixa("PS1='sem-''colagem$ ' sh");
+    await toca("Enviar");
+    await espera("o sh, que não recebe colagem", naTela("sem-colagem$"));
+    await tocaNaTecla("Compor");
+    await escreveNaCaixa(`echo um>${MARCA}.linhas\necho dois>>${MARCA}.linhas`);
+    await toca("Enviar");
+    await espera("o aviso de que cada linha roda na hora, com a caixa aberta", `!!document.querySelector(".compor .linhas") && !!${caixa}`);
+    await toca("Enviar assim mesmo");
+    await espera("a caixa fechada", `!${caixa}`);
+    await esperaArquivo("as duas linhas rodadas pelo sh", `${MARCA}.linhas`, "um\ndois");
+    await tocaNaTecla("Compor");
+    await escreveNaCaixa("exit");
+    await toca("Enviar");
+    await espera("a caixa fechada", `!${caixa}`);
+    passo("num programa sem colagem (o sh), a caixa avisa que um texto de várias linhas roda linha a linha e só o manda no segundo toque");
 
     console.log("==> voltar e backup");
     await voltar();

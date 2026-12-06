@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aEnviar, comCaminho, nomeNoComputador } from "./composicao";
+import { aEnviar, comCaminho, linhaALinha, nomeNoComputador } from "./composicao";
 
 describe("caixa de composição", () => {
   it("dá ao arquivo no computador a hora do envio antes do nome", () => {
@@ -23,5 +23,13 @@ describe("caixa de composição", () => {
     expect(aEnviar("linha 1\nlinha 2\n\n  ")).toBe("linha 1\nlinha 2");
     expect(aEnviar("  recuo fica")).toBe("  recuo fica");
     expect(aEnviar(" \n ")).toBe("");
+  });
+});
+
+describe("envio linha a linha", () => {
+  it("só avisa quando o programa da aba não recebe colagem e o texto tem mais de uma linha", () => {
+    expect(linhaALinha("echo um\necho dois", false)).toBe(true);
+    expect(linhaALinha("echo um\necho dois", true)).toBe(false);
+    expect(linhaALinha("uma linha só", false)).toBe(false);
   });
 });
