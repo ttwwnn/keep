@@ -302,6 +302,32 @@ textarea {
   background: var(--aviso-fim);
 }
 
+/* A question's options, over the keys bar: one per line, the pointer's first in weight. */
+.pergunta {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 6px 4px 2px;
+  border-top: 2px solid var(--esperando);
+}
+
+.opcao {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  text-align: left;
+  user-select: none;
+}
+
+.opcao.atual {
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--esperando);
+}
+
 /* The keys bar: one row over the keyboard, scrolled sideways when it does not fit. */
 .teclas {
   flex: none;

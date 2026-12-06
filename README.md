@@ -269,6 +269,10 @@ do turno. **Avisos das abas**, na tela inicial, liga as notificações com o app
 ela escreve; tocar abre a aba. Ligados, um aviso fixo mostra que o Keep acompanha as abas, e o celular gasta mais
 bateria; tirar o app dos recentes os desliga até ele abrir de novo.
 
+Uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta) mostra as opções dela como
+botões sobre a barra de teclas: o terminal acima mostra o que ela pede, e o toque escolhe a opção como o teclado
+escolheria.
+
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
 Para um script, ou uma IA em outra aba, ver e dirigir as abas sem abri-las, no estilo do

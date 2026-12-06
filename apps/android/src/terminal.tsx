@@ -9,6 +9,7 @@ import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
+import { type Pergunta, Vista, perguntaNaTela, teclasDaEscolha } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { abreSobreposta, esqueceSobreposta } from "./voltar";
@@ -75,6 +76,8 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
   const [compondo, setCompondo] = useState(false);
+  // A question of the Claude or the Codex at the bottom of the screen: its options as buttons over the bar.
+  const [pergunta, setPergunta] = useState<Pergunta | null>(null);
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
   // What the bar and the compose box do, given by the terminal once it is up.
   const acoes = useRef<{
@@ -82,6 +85,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     seta: (s: Seta) => void;
     envia: (texto: string) => void;
     colagem: () => boolean;
+    escolhe: (n: number) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -121,6 +125,18 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
     term.onWriteParsed(confereSenha);
 
+    // The screen's lines, the live ones at the bottom, also with the history scrolled into view.
+    const linhasDaTela = () => {
+      const b = term.buffer.active;
+      return Array.from({ length: term.rows }, (_, i) => b.getLine(b.baseY + i)?.translateToString(true) ?? "");
+    };
+    const vista = new Vista();
+    const conferePergunta = () => {
+      const p = perguntaNaTela(linhasDaTela());
+      if (vista.muda(p, performance.now())) setPergunta(p);
+    };
+    term.onWriteParsed(conferePergunta);
+
     const tamanho = () => (document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
     const manda = (dados: string) => aberta?.escreve(codificador.encode(dados));
 
@@ -147,7 +163,27 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       manda(seta(s, term.modes.applicationCursorKeysMode, presas.ctrl, presas.alt));
       solta();
     };
+    // An option chosen: the pointer taken to it and Enter, each key on its own a moment after the other, as a person
+    // types them. The question read again first: one gone or changed since the buttons showed, one drawn a moment
+    // ago, or one answered already is not answered (Vista).
+    let escolhendo = false;
+    const escolhe = async (n: number) => {
+      const p = perguntaNaTela(linhasDaTela());
+      if (escolhendo || !p || !vista.responde(p, n, performance.now())) return;
+      escolhendo = true;
+      solta();
+      try {
+        for (const tecla of teclasDaEscolha(p, n, (s) => seta(s, term.modes.applicationCursorKeysMode))) {
+          manda(tecla);
+          await new Promise((ok) => setTimeout(ok, 80));
+        }
+      } finally {
+        escolhendo = false;
+      }
+    };
+
     acoes.current = {
+      escolhe: (n) => void escolhe(n),
       seta: umaSeta,
       // The box's text as a paste, then the Enter. A program in bracketed paste takes it whole; without that mode
       // each line goes as an Enter of its own, which the box says before it sends (`colagem`).
@@ -300,6 +336,23 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     <div class="aba">
       {aviso && <div class={aviso.fim ? "aviso fim" : "aviso"}>{aviso.texto}</div>}
       <div class="terminal" ref={caixa} />
+      {pergunta && (
+        // Each option the question offers: the screen above shows what it asks. A button never takes the focus, so
+        // the keyboard stays up.
+        <div class="pergunta" role="group" aria-label={pergunta.titulo || "Pergunta da aba"} onMouseDown={(e) => e.preventDefault()}>
+          {pergunta.opcoes.map((o, n) => (
+            <button
+              key={n}
+              type="button"
+              tabIndex={-1}
+              class={n === pergunta.ponteiro ? "opcao atual" : "opcao"}
+              onClick={() => acoes.current?.escolhe(n)}
+            >
+              {o.texto}
+            </button>
+          ))}
+        </div>
+      )}
       <BarraDeTeclas
         teclas={teclas}
         mods={mods}

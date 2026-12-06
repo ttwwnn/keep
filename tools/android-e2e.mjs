@@ -89,6 +89,28 @@ async function oAvisoAbreAAba(abriu) {
   passo("tocada, a notificação abriu a aba");
 }
 
+/** A question at the bottom of the tab, drawn as the Claude draws one (the pointer on the first of two numbered
+ *  options, and the hint under them), by a script that then reads the keys as they come, raw, up to Enter (the tty
+ *  makes it a newline), writes what came before it to a file (`^[[B` when the pointer was taken one down), and takes
+ *  the question off the screen, as the Claude does once it is answered: up over its five lines, and cleared. */
+function scriptDaPergunta() {
+  const script = `${MARCA}.pergunta.sh`;
+  writeFileSync(
+    script,
+    [
+      "velho=$(stty -g)",
+      "printf 'Do you want to proceed?\\n\\342\\235\\257 1. Yes\\n  2. No\\n\\nEsc to cancel\\n'",
+      "stty -icanon -echo min 1",
+      "IFS= read -r k",
+      'stty "$velho"',
+      `printf 'escolheu:%s' "$k" | cat -v > ${MARCA}.pergunta`,
+      "printf '\\033[5A\\033[J'",
+      "",
+    ].join("\n"),
+  );
+  return script;
+}
+
 /** The test's tab, as the keep here lists it. */
 function abaDoTeste() {
   return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
@@ -480,6 +502,16 @@ async function pelaPagina() {
     await esperaArquivo("as duas linhas rodadas pelo sh", `${MARCA}.linhas`, "um\ndois");
     passo("no sh, que não recebe colagem, Enviar avisa que um texto de várias linhas roda linha a linha, e só o segundo toque o manda");
 
+    console.log("==> a pergunta da IA");
+    await digita(`bash ${scriptDaPergunta()}`);
+    await espera("as opções da pergunta sobre a barra", `JSON.stringify([...document.querySelectorAll(".pergunta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
+    // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
+    await dorme(1000);
+    await tocaNoElemento(`[...document.querySelectorAll(".pergunta .opcao")].find((b) => b.textContent === "No")`, "a opção No");
+    await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
+    await espera("as opções fora, com a pergunta respondida", `!document.querySelector(".pergunta")`);
+    passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
+
     console.log("==> voltar e backup");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
@@ -693,6 +725,18 @@ async function pelaAcessibilidade() {
   await esperaArquivo("o arquivo escrito pelo que a caixa mandou", MARCA, "composto-42");
   await esperaTela("a caixa fechada", (ns) => !ns.some((n) => n.texto === "Anexar arquivo"));
   passo("Compor abre a caixa, e Enviar manda à aba o que se escreveu nela: a aba escreveu composto-42");
+
+  console.log("==> a pergunta da IA");
+  adb("shell", "input", "text", `'bash%s${scriptDaPergunta()}'`);
+  adb("shell", "input", "keyevent", "66");
+  const no = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === "No");
+  const opcaoNo = await esperaTela("a opção No sobre a barra", (ns) => ns.some((n) => n.texto === "Yes") && no(ns), 30);
+  // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
+  await dorme(1000);
+  tocaEm(opcaoNo);
+  await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
+  await esperaTela("as opções fora, com a pergunta respondida", (ns) => !no(ns));
+  passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
 
   console.log("==> voltar e backup");
   await voltar();

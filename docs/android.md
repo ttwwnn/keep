@@ -143,6 +143,16 @@ Rodado no computador que o celular vai alcançar:
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
   desligar a chave para os dois.
+- **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
+  escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm"
+  embaixo, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em negrito, e
+  uma comprida, que a tela estreita quebrou em duas linhas, inteira. O
+  terminal acima mostra o que a pergunta pede: o botão só poupa o teclado. Tocado, ele leva o ponteiro até a opção,
+  uma seta por vez, e aperta Enter, como uma pessoa faria (com ou sem números nas opções); antes, a pergunta é lida de
+  novo, e uma que mudou ou sumiu desde que os botões apareceram não é respondida; nem uma desenhada há menos de meio
+  segundo (o segundo toque de um toque duplo, que era para a anterior), nem uma já respondida cuja tela ainda não mudou
+  (numa conexão lenta, o segundo toque não manda as teclas de novo). Uma pergunta com saída embaixo dela já foi
+  respondida e não vira botão.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -159,7 +169,8 @@ Rodado no computador que o celular vai alcançar:
    anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho posto no texto) (0.3.156).
 3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
    estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
-   em primeiro plano); tocar abre a aba (3a, 0.3.157). Na 3b, aprovar uma pergunta do Claude por um botão.
+   em primeiro plano); tocar abre a aba (3a, 0.3.157). Na 3b, as opções de uma pergunta do Claude ou do Codex como
+   botões sobre a barra (0.3.159).
 
 ## Compilar e instalar
 
@@ -189,8 +200,12 @@ Rodado no computador que o celular vai alcançar:
   turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
-  caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, e o ponto e a linha de cada aba
-  na lista).
+  caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
+  na lista, e a pergunta no pé da tela: a permissão do Claude, a moldura, a confiança na pasta sem números, o Codex,
+  a opção quebrada na tela estreita, as telas de verdade que o `keep` do computador lê (o pedido com a contagem
+  regressiva, que não muda a pergunta, e a permissão que mostra um arquivo com outro ponteiro), o que não é pergunta,
+  como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida, e as guardas do toque: o toque
+  duplo e a pergunta já respondida).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
@@ -207,6 +222,9 @@ Rodado no computador que o celular vai alcançar:
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
     colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
+  - a pergunta: um script na aba desenha uma como o Claude desenha (duas opções numeradas, o ponteiro na primeira e a
+    dica embaixo) e lê as teclas cruas até o Enter; as opções aparecem como botões, e No manda a seta para baixo e o
+    Enter (`^[[B` no arquivo que o script escreve); respondida, os botões somem;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
     plano de pé; com o app fora da tela, o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
@@ -234,7 +252,10 @@ Lista viva; cada fatia tira daqui o que fez.
   de uma vez (um por toque em Anexar) e receber um arquivo pelo "Compartilhar" de outro app.
 - Escolher o texto com o dedo no próprio terminal (o xterm.js não tem seleção por toque): Copiar abre o texto da aba,
   onde as alças do Android escolhem.
-- **Fatia 3b:** aprovar uma pergunta do Claude por um botão, na notificação ou na lista.
+- Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta
+  aparece inteira com os botões (aprovar sem ver o que se aprova não é oferecido).
+- As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir
+  das telas deles que o `keep` do computador já lê.
 - Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço
   de push de terceiros; com os avisos ligados, o celular gasta mais bateria. O trabalho que um turno deixou rodando
   (agentes, shells) não se distingue do turno em andamento, como no Mac. Visto só no emulador (Android 15): o aviso
