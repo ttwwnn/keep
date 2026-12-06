@@ -1,6 +1,6 @@
 //! The device's side, in Kotlin (gen/android/app/src/main/java/br/ttwwnn/keep/AparelhoPlugin.kt): the key in the
-//! Android Keystore, the camera reading a QR, the screen kept out of screenshots, and the clipboard. Elsewhere none
-//! of it exists, and saying so is all this does there.
+//! Android Keystore, the camera reading a QR, the screen kept out of screenshots, the clipboard and the file picker.
+//! Elsewhere none of it exists, and saying so is all this does there.
 
 use std::sync::Arc;
 
@@ -100,6 +100,20 @@ pub fn copia(app: &AppHandle, texto: String) -> Result<(), String> {
 /// What the clipboard holds, as text.
 pub fn cola(app: &AppHandle) -> Result<String, String> {
     chama::<Texto>(app, "cola", ()).map(|t| t.texto)
+}
+
+/// A file the person chose with Android's picker, copied into the app's cache (`cache/anexos`): the picker's grant
+/// lasts only while the app holds the document, and the copy is what goes to the computer.
+#[derive(Deserialize, Serialize)]
+pub struct Escolhido {
+    pub caminho: String,
+    pub nome: String,
+    pub tamanho: u64,
+}
+
+/// A file chosen with Android's picker; an error when the person went back.
+pub fn escolhe_arquivo(app: &AppHandle) -> Result<Escolhido, String> {
+    chama::<Escolhido>(app, "escolheArquivo", ())
 }
 
 #[derive(Serialize)]

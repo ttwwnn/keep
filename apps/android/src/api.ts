@@ -49,6 +49,18 @@ export const protege = (sim: boolean) => invoke<void>("protege", { sim });
 export const copia = (texto: string) => invoke<void>("copia", { texto });
 export const cola = () => invoke<string>("cola");
 
+/** A file chosen with Android's picker, copied into the app's cache until it is sent. */
+export interface Escolhido {
+  caminho: string;
+  nome: string;
+  tamanho: number;
+}
+/** Android's picker; rejected ("cancelado") when the person goes back. */
+export const escolheArquivo = () => invoke<Escolhido>("escolhe_arquivo");
+/** The chosen file sent to the computer as `keep cp` sends one: its path there. */
+export const enviaArquivo = (id: string, caminho: string, nome: string) =>
+  invoke<string>("envia_arquivo", { id, caminho, nome });
+
 export type EventoAba =
   | { tipo: "anexada"; aba: number }
   | { tipo: "tela"; dados: Uint8Array }

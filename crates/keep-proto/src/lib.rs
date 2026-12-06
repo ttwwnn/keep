@@ -7,6 +7,7 @@
 
 use std::io::{self, IoSlice, Read, Write};
 
+pub mod copia;
 pub mod ground;
 pub mod mark;
 pub mod net;

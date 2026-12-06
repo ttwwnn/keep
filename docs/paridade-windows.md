@@ -1253,3 +1253,20 @@ no `aviso` do rodapé nem a novidade na aba geral (`keep_ia::sincronizar`, `docs
 - [x] Mac e Windows: os dois mostram o `aviso` que o núcleo devolve, sem texto próprio; testado em
   `a_aba_que_segue_a_ordem_so_sai_da_conta_acima_do_teto_para_uma_com_folga` (com sabotagem: o aviso de volta faz o
   teste cair).
+
+## App do Android, fatia 2b: caixa de composição com anexo (0.3.156)
+
+Pedido de 05/12/2026: o resto da fatia 2 de `docs/android.md`, "caixa de composição com anexo via keep cp". Compor, na
+barra, abre uma caixa de texto com o teclado do Android inteiro; Enviar cola o texto na aba e aperta Enter. Anexar
+arquivo escolhe um arquivo no seletor do Android e o manda ao computador da aba como o `keep cp` manda (um fluxo tar
+posto no lugar só quando chega inteiro, em `~/.cache/keep/anexos` ou `$KEEP_ANEXOS`), e o caminho de lá entra no
+texto. Os roteiros do `keep cp` do outro lado saem de `crates/keep/src/remoto.rs` para `keep_proto::copia`, os mesmos
+para o `keep cp` e para o app; o `keep cp` não muda.
+
+- [x] Android: a caixa, o rascunho por aba e o envio de um arquivo do Downloads, no emulador (API 35, arm64-v8a), por
+  `tools/android-e2e.sh` (o arquivo comparado byte a byte no computador) e, no APK assinado, por `--release`; o envio
+  contra um sshd de verdade em `tools/android-test.sh` (com sabotagem: o fluxo cortado ao meio faz o teste cair).
+- [x] Mac e Linux: o `keep cp` com os roteiros no lugar novo, pela suíte do `keep` (`tests/remoto.rs`).
+- [ ] Android num aparelho real: o seletor de arquivos de cada fabricante, o ditado e fotos grandes por dados móveis;
+  ver `docs/android.md`.
+- [x] Windows: nada muda.

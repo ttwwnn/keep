@@ -1,6 +1,6 @@
 [package]
 name = "keep-android-nucleo"
-description = "O núcleo do app do Keep para Android: parear, conectar por SSH ao keep ponte, listar, anexar e reconectar"
+description = "O núcleo do app do Keep para Android: parear, conectar por SSH ao keep ponte, listar, anexar, reconectar e enviar arquivos"
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
@@ -17,7 +17,7 @@ russh = { version = "0.66", default-features = false, features = [
     "kex-ecdh",
     "key-ecdsa",
 ] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "sync", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros", "sync", "io-util", "fs"] }
 
 [dev-dependencies]
 # The tests' stand-in for the Keystore: a P-256 key in memory, signing in DER as the Keystore does.

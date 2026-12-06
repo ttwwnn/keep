@@ -363,3 +363,90 @@ textarea {
 .copia .acoes button {
   flex: 1;
 }
+
+/* The compose box over a tab (compor.tsx): the text takes the room above the keyboard; the files sent, under it. */
+.compor {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--fundo);
+}
+
+.compor textarea {
+  flex: 1;
+  min-height: 0;
+  font: 16px/1.45 system-ui, sans-serif;
+  white-space: pre-wrap;
+}
+
+.compor .linhas {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--aviso);
+  color: var(--tinta);
+}
+
+.compor .arquivos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 30%;
+  overflow: auto;
+}
+
+.compor .arquivos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 10px;
+  background: var(--vidro);
+}
+
+.compor .arquivos .nome {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compor .arquivos .detalhe {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--tinta-calma);
+}
+
+.compor .arquivos .falhou .detalhe {
+  color: var(--erro);
+}
+
+.compor .arquivos .tira {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 20px;
+  background: none;
+}
+
+.compor .acoes {
+  display: flex;
+  gap: 8px;
+}
+
+.compor .acoes button {
+  flex: 1;
+  padding: 0 8px;
+}

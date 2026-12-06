@@ -18,10 +18,11 @@ describe("a barra de teclas", () => {
     ]);
   });
 
-  it("começa com as teclas do pedido, o joystick, colar e copiar", () => {
+  it("começa com a caixa de composição, as teclas do pedido, o joystick, colar e copiar", () => {
     expect(lidas(PADRAO).map((x) => x.rotulo)).toEqual([
-      "Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar",
+      "Compor", "Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar",
     ]);
+    expect(lidas("compor")[0]).toEqual({ tipo: "acao", rotulo: "Compor", acao: "compor" });
   });
 
   it("manda as setas como o terminal pede", () => {

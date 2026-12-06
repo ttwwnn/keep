@@ -41,13 +41,15 @@ IMAGEM=system-images/android-35/default/arm64-v8a
 T=/tmp/keep-e2e.$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 mkdir -m 700 "$T"
 PORT=$((20000 + RANDOM % 20000))
-SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN=""
+SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN="" ANEXO_NOME=""
 
 acabar() {
     [ -n "$PAREAR_PID" ] && kill "$PAREAR_PID" 2>/dev/null || true
     # The app, then the sshd and its sessions, and the daemon last: an app still in a tab reconnects as soon as the
     # daemon goes, and the `keep ponte --subir` of that new session started a daemon again once the folder was gone.
     [ -n "${SERIAL:-}" ] && "$ADB" -s "$SERIAL" shell am force-stop br.ttwwnn.keep >/dev/null 2>&1 || true
+    [ -n "${SERIAL:-}" ] && [ -n "${ANEXO_NOME:-}" ] &&
+        "$ADB" -s "$SERIAL" shell rm -f "/sdcard/Download/$ANEXO_NOME" >/dev/null 2>&1 || true
     if [ -n "$SSHD_PID" ]; then
         pkill -P "$SSHD_PID" 2>/dev/null || true
         kill "$SSHD_PID" 2>/dev/null || true
@@ -141,7 +143,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos
 LogLevel ERROR
 EOF
 /usr/sbin/sshd -f "$T/sshd_config" -E "$T/sshd.log"
@@ -165,6 +167,23 @@ for _ in $(seq 50); do grep -q '^keep-parear:' "$T/parear.log" && break; sleep 0
 CODIGO=$(grep -m1 '^keep-parear:' "$T/parear.log")
 IMPRESSAO=$(ssh-keygen -lf "$T/host.pub" | awk '{print $2}')
 
+# A file of the phone for the compose box to send: in its Downloads, where Android's picker shows it.
+ANEXO_NOME="anexo-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n').bin"
+head -c 300000 /dev/urandom >"$T/anexo.bin"
+# Android mounts the shared storage seconds after the boot says it ended: the push is tried until it takes.
+i=0
+until "$ADB" -s "$SERIAL" push "$T/anexo.bin" "/sdcard/Download/$ANEXO_NOME" >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge 30 ]; then
+        echo "o Downloads do emulador não aceitou o arquivo em 60 s:" >&2
+        "$ADB" -s "$SERIAL" shell ls -ld /sdcard/Download >&2 || true
+        exit 1
+    fi
+    sleep 2
+done
+"$ADB" -s "$SERIAL" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d "file:///sdcard/Download/$ANEXO_NOME" >/dev/null 2>&1 || true
+
 echo "==> o app: $APK"
 "$ADB" -s "$SERIAL" uninstall br.ttwwnn.keep >/dev/null 2>&1 || true
 "$ADB" -s "$SERIAL" install -r "$APK" >/dev/null
@@ -175,7 +194,7 @@ sleep 1
 "$ADB" -s "$SERIAL" shell am start -W -n br.ttwwnn.keep/.MainActivity >/dev/null
 
 ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
-    MARCA="$T/marca" node tools/android-e2e.mjs
+    MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" node tools/android-e2e.mjs
 
 echo "==> o computador depois"
 wait "$PAREAR_PID" || true

@@ -253,10 +253,14 @@ O código vale uma vez, por 10 minutos. Com o Tailscale ligado nos dois, o celul
 rede; sem ele, só na mesma rede local. A aba aberta volta sozinha, com a tela como estava, quando a rede cai ou
 troca (Wi-Fi para dados móveis).
 
-Numa aba, a barra sobre o teclado traz Esc, Tab, Ctrl, Alt, as setas, `|`, `~`, `/`, um joystick de setas, Colar e
-Copiar; as teclas se trocam em **Teclas da barra**, na tela inicial. Dois dedos no terminal mudam o tamanho da letra, e
-o tema segue o claro ou o escuro do Android. No terminal, o teclado do Android não sugere nem compõe palavras: cada
-tecla chega como foi digitada.
+Numa aba, a barra sobre o teclado traz Compor, Esc, Tab, Ctrl, Alt, as setas, `|`, `~`, `/`, um joystick de setas,
+Colar e Copiar; as teclas se trocam em **Teclas da barra**, na tela inicial. Dois dedos no terminal mudam o tamanho da
+letra, e o tema segue o claro ou o escuro do Android. No terminal, o teclado do Android não sugere nem compõe palavras:
+cada tecla chega como foi digitada.
+
+**Compor** abre uma caixa para escrever um prompt longo com o teclado do Android inteiro (sugestões, ditado); Enviar o
+cola na aba e aperta Enter. **Anexar arquivo**, na caixa, manda uma foto ou um arquivo do celular ao computador, como o
+`keep cp` manda (para `~/.cache/keep/anexos`), e põe o caminho de lá no texto.
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 

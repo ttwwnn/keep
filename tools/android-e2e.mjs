@@ -7,9 +7,9 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, MODO = "debug" } = process.env;
+const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
 const adb = (...args) => execFileSync(ADB, ["-s", SERIAL, ...args], { encoding: "utf8" });
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -157,16 +157,24 @@ async function pelaPagina() {
    *  not. A screen opened without one adds a history entry that Chromium lets Android's back skip, and the back
    *  then leaves the app. */
   async function tocaNoElemento(elemento, descricao) {
-    let p = await espera(descricao, meio(elemento));
-    // Only where it stays put: the keyboard closing resizes the page, and a tap aimed before lands on what moved there.
-    for (let i = 0; i < 20; i++) {
+    // The keyboard coming or going resizes the page. A tap aimed before lands on what moved there: only where the
+    // element stays put. One aimed below a page that just shrank, before it laid itself out again, is refused and
+    // reaches nothing ("Position out of bounds"): again, a moment later, for some seconds.
+    for (let tentativa = 1; ; tentativa++) {
+      let p = await espera(descricao, meio(elemento));
+      for (let i = 0; i < 20; i++) {
+        await dorme(250);
+        const q = await espera(descricao, meio(elemento));
+        if (q.x === p.x && q.y === p.y) break;
+        p = q;
+      }
+      const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
+      if (!r.error) return;
+      if (!/out of bounds/i.test(r.error.message) || tentativa === 20) {
+        throw new Error(`o toque em ${descricao} não foi: ${r.error.message}`);
+      }
       await dorme(250);
-      const q = await espera(descricao, meio(elemento));
-      if (q.x === p.x && q.y === p.y) break;
-      p = q;
     }
-    const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
-    if (r.error) throw new Error(`o toque em ${descricao} não foi: ${r.error.message}`);
   }
   const toca = (texto) => tocaNoElemento(botao(texto), `o botão “${texto}”`);
   const tela = () => avalia(`document.querySelector(".xterm-rows")?.innerText ?? ""`);
@@ -264,7 +272,7 @@ async function pelaPagina() {
     const tocaNaTecla = (rotulo) => tocaNoElemento(tecla(rotulo), `a tecla ${rotulo}`);
     const acesa = (rotulo) => espera(`a tecla ${rotulo || "nenhuma"} acesa`, `(document.querySelector(".tecla.ligada")?.textContent ?? "") === ${JSON.stringify(rotulo)}`);
     const naTela = (texto) => `document.querySelector(".xterm-rows").innerText.includes(${JSON.stringify(texto)})`;
-    const padrao = JSON.stringify(["Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar"]);
+    const padrao = JSON.stringify(["Compor", "Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar"]);
     if ((await rotulos()) !== padrao) throw new Error(`a barra não é a do começo: ${await rotulos()}`);
     // cat -v shows what reaches the computer: Alt and Ctrl, lit on the bar, go to the next key from Android's keyboard
     // (which reaches the terminal only if the tap left the focus there), and the arrow as the terminal asks for it.
@@ -350,6 +358,52 @@ async function pelaPagina() {
     } finally {
       adb("shell", "cmd", "uimode", "night", noturno.includes("yes") ? "yes" : noturno.includes("auto") ? "auto" : "no");
     }
+
+    console.log("==> a caixa de composição");
+    const caixa = `document.querySelector(".compor textarea")`;
+    // The text the test needs exact is put in as a paste would put it: Android's keyboard suggests and corrects in
+    // the box, as it should for a prompt, and a path typed through it could come out changed.
+    const escreveNaCaixa = (texto) =>
+      avalia(`(() => {
+        const t = ${caixa};
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, ${JSON.stringify(texto)});
+        t.dispatchEvent(new Event("input", { bubbles: true }));
+        t.setSelectionRange(t.value.length, t.value.length);
+      })()`);
+    await tocaNaTecla("Compor");
+    await espera("a caixa de composição, com o foco nela", `!!${caixa} && document.activeElement === ${caixa}`);
+    for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
+    adb("shell", "input", "text", "k3p");
+    await espera("o que o teclado do Android escreveu na caixa", `/k3p/i.test(${caixa}.value)`);
+    passo("Compor abre a caixa, e o teclado do Android escreve nela");
+    await escreveNaCaixa("rascunho-42");
+    await voltar();
+    await espera("a caixa fechada e o foco de volta no terminal", `!${caixa} && document.activeElement === document.querySelector(".xterm-helper-textarea")`);
+    await tocaNaTecla("Compor");
+    await espera("o rascunho de volta", `${caixa}?.value === "rascunho-42"`);
+    passo("o voltar fecha a caixa e devolve o terminal; aberta de novo, ela tem o que estava escrito");
+    await escreveNaCaixa("cp ");
+    await toca("Anexar arquivo");
+    await escolheNoSeletor(ANEXO_NOME);
+    await espera("o caminho do arquivo enviado no texto", `/^cp \\/.+\\/anexos\\/\\d{8}-\\d{6}-.+ $/.test(${caixa}.value)`, 60);
+    const comCaminho = await avalia(`${caixa}.value`);
+    await escreveNaCaixa(`${comCaminho}${MARCA}.anexo`);
+    await toca("Enviar");
+    await espera("a caixa fechada", `!${caixa}`);
+    await esperaIgual("o arquivo copiado pela aba", `${MARCA}.anexo`, ANEXO_LOCAL);
+    passo(`o arquivo escolhido no seletor do Android foi para o computador (${comCaminho.trim().replace(/^cp .*\//, "…/")}), e o cp que a caixa mandou à aba o copiou inteiro`);
+    // The tab's shell here is the Mac's sh (SHELL=/bin/sh; bash 3.2), which does not turn bracketed paste on: a text
+    // of many lines would go line by line, each one run at once. The box says so, and sends it only on a second tap.
+    await tocaNaTecla("Compor");
+    await escreveNaCaixa(`echo um>${MARCA}.linhas\necho dois>>${MARCA}.linhas`);
+    await toca("Enviar");
+    await espera("o aviso de que cada linha roda na hora, com a caixa aberta", `!!document.querySelector(".compor .linhas") && !!${caixa}`);
+    await dorme(1000);
+    if (existsSync(`${MARCA}.linhas`)) throw new Error("o primeiro toque em Enviar já mandou as linhas");
+    await toca("Enviar assim mesmo");
+    await espera("a caixa fechada", `!${caixa}`);
+    await esperaArquivo("as duas linhas rodadas pelo sh", `${MARCA}.linhas`, "um\ndois");
+    passo("no sh, que não recebe colagem, Enviar avisa que um texto de várias linhas roda linha a linha, e só o segundo toque o manda");
 
     console.log("==> voltar e backup");
     await voltar();
@@ -452,6 +506,33 @@ async function esperaArquivo(descricao, caminho, conteudo, segundos = 20) {
   throw new Error(`${segundos} s sem ${descricao}`);
 }
 
+/** The file at `caminho` is, byte for byte, the one at `original`. */
+async function esperaIgual(descricao, caminho, original, segundos = 30) {
+  const quer = readFileSync(original);
+  const fim = Date.now() + segundos * 1000;
+  while (Date.now() < fim) {
+    try {
+      if (readFileSync(caminho).equals(quer)) return;
+    } catch {}
+    await dorme(300);
+  }
+  throw new Error(`${segundos} s sem ${descricao}`);
+}
+
+/** Android's file picker (DocumentsUI): the file named `nome`, where the picker opened or in Downloads. */
+async function escolheNoSeletor(nome) {
+  const oArquivo = (ns) => ns.find((n) => n.texto === nome);
+  const raizes = (ns) => ns.find((n) => /^(Show roots|Mostrar raízes)$/.test(n.texto));
+  const visto = await esperaTela("o seletor de arquivos do Android", (ns) => oArquivo(ns) ?? raizes(ns), 30);
+  if (visto.texto === nome) {
+    tocaEm(visto);
+    return;
+  }
+  tocaEm(visto);
+  tocaEm(await esperaTela("Downloads entre os lugares do seletor", (ns) => ns.find((n) => /^(Downloads|Transferências)$/.test(n.texto))));
+  tocaEm(await esperaTela(`o arquivo ${nome} em Downloads`, oArquivo, 30));
+}
+
 async function pelaAcessibilidade() {
   console.log("==> parear");
   // The first screen of an app just installed, on an emulator short of memory, can take a minute to be read.
@@ -508,6 +589,17 @@ async function pelaAcessibilidade() {
   await esperaArquivo("o arquivo da barra", MARCA, "barra-x1", 15);
   passo("Ctrl e c pararam o sleep, e a seta da barra editou a linha: a aba escreveu barra-x1");
   passo(`o teclado entrega cada tecla, sem sugestões nem palavras compostas (inputType 0x${semSugestoes()})`);
+
+  console.log("==> a caixa de composição");
+  await tocaNo("Compor");
+  await esperaTela("a caixa de composição", botaoNa("Anexar arquivo"));
+  for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
+  adb("shell", "input", "text", `'echo%scomposto-$((6*7))>${MARCA}'`);
+  await esperaTela("o texto na caixa", (ns) => ns.some((n) => n.classe === "android.widget.EditText" && n.texto.includes(MARCA)));
+  await tocaNo("Enviar");
+  await esperaArquivo("o arquivo escrito pelo que a caixa mandou", MARCA, "composto-42");
+  await esperaTela("a caixa fechada", (ns) => !ns.some((n) => n.texto === "Anexar arquivo"));
+  passo("Compor abre a caixa, e Enviar manda à aba o que se escreveu nela: a aba escreveu composto-42");
 
   console.log("==> voltar e backup");
   await voltar();
