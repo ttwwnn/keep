@@ -1,9 +1,12 @@
 package br.ttwwnn.keep
 
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -12,12 +15,9 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    segueOTema()
     // The page never under the bars nor under the keyboard, on every Android: the terminal shrinks to what shows,
-    // its last line just above the keyboard. Behind the bars, the window's ground (themes.xml), the page's own.
-    WindowCompat.getInsetsController(window, window.decorView).apply {
-      isAppearanceLightStatusBars = false
-      isAppearanceLightNavigationBars = false
-    }
+    // its last line just above the keyboard.
     val conteudo = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(conteudo) { vista, insets ->
       val margem = insets.getInsets(
@@ -25,6 +25,24 @@ class MainActivity : TauriActivity() {
       )
       vista.setPadding(margem.left, margem.top, margem.right, margem.bottom)
       WindowInsetsCompat.CONSUMED
+    }
+  }
+
+  // The phone went light or dark with the app open: the activity takes uiMode changes itself and is not made again
+  // (which would close the tab on the screen), so what is the window's follows here; the page follows by itself.
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    segueOTema()
+  }
+
+  /** Behind the bars, the page's own ground (colors.xml; values-night for the dark one), and their icons dark on the
+   *  light one, light on the dark. */
+  private fun segueOTema() {
+    window.setBackgroundDrawable(ColorDrawable(ContextCompat.getColor(this, R.color.fundo)))
+    val claro = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = claro
+      isAppearanceLightNavigationBars = claro
     }
   }
 

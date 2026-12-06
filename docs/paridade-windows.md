@@ -1137,7 +1137,6 @@ computador que o celular alcança.
 - [x] Android: a fatia 1 no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh`.
 - [ ] Android num aparelho real: ver `docs/android.md`.
 
-<<<<<<< HEAD
 ## Parear dois computadores por código (0.3.147)
 
 Rede e servidores, sétima fatia (`docs/remoto.md`, "Parear dois computadores por código"): `keep host adicionar`, o
@@ -1165,7 +1164,7 @@ assinatura do olhar de 2 s: a skill tirada ou religada num terminal aparece em s
   linha e a assinatura).
 - [~] Windows: a mesma chavinha (`ia.ts`, `UsageFooter.tsx`) e a mesma assinatura (`ia.rs`), testadas pelo vitest e
   pelo `cargo test` do app no Mac; não vistas num Windows de verdade.
-=======
+
 ## Perguntas que se movem e não prendem a janela (0.3.149)
 
 Pedido de 05/12/2026: "os modais do keep deve ser possivel clicar e arrastar para o lado pra eu conseguir ler o que
@@ -1197,4 +1196,15 @@ está o título que o pega de novo.
   a paleta, sim. F6 vai ao cartão aberto, ao campo em que estava, e volta ao terminal. `aria-modal` saiu: o cartão não
   prende mais nada. Testado no vitest (a regra pelos casos comuns, sabotada, a posição guardada e a fila das
   perguntas, sabotada) e no `tsc`; não visto num Windows de verdade, nem o arrasto com o ponteiro no WebView2.
->>>>>>> 73ca142 (wip: perguntas soltas)
+
+## App do Android, fatia 2: uso no celular (0.3.150)
+
+Pedido de 05/12/2026: a fatia 2 de `docs/android.md`, menos a caixa de composição com anexo, que é a 2b. Só no app do
+Android; nada muda no Mac, no Linux nem no Windows.
+
+- [x] Android: a barra de teclas configurável, o joystick, Ctrl e Alt para a tecla seguinte, copiar e colar pela área
+  de transferência do Android, a pinça na fonte, o tema claro e o teclado sem sugestões no terminal, no emulador (API
+  35, arm64-v8a), por `tools/android-e2e.sh`.
+- [ ] Android num aparelho real: os teclados de verdade (o Gboard compõe a palavra antes de entregá-la, e o Ctrl da
+  barra vale para uma tecla só), a pinça com dedos e a prévia da área de transferência escondida; ver
+  `docs/android.md`.

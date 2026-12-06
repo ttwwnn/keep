@@ -7,6 +7,7 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <!-- The page's own ground (estilo.css), behind it from the first frame and behind the bars. -->
-    <color name="fundo">#FF282C34</color>
+    <!-- The page's own ground (estilo.css), behind it from the first frame and behind the bars: light here, dark in
+         values-night, as the phone is. -->
+    <color name="fundo">#FFFFFFFF</color>
 </resources>

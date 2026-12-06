@@ -1,4 +1,5 @@
-/* Dark, the terminal's own ground around everything, ink in three strengths (DESIGN.md). */
+/* The phone's theme: dark, the terminal's own ground around everything, ink in three strengths (DESIGN.md); light,
+   Keep Claro's white ground with black ink at the strengths the other apps use (apps/windows/src/theme.ts). */
 
 :root {
   --fundo: #282c34;
@@ -10,7 +11,26 @@
   --ocupado: oklch(0.82 0.15 85);
   --parado: oklch(0.7 0.05 250);
   --erro: oklch(0.72 0.16 25);
+  --aviso: oklch(0.32 0.05 85 / 0.95);
+  --aviso-fim: oklch(0.3 0.02 250 / 0.95);
   color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --fundo: #ffffff;
+    --tinta: rgb(0 0 0 / 0.92);
+    --tinta-calma: rgb(0 0 0 / 0.75);
+    --tinta-fraca: rgb(0 0 0 / 0.55);
+    --vidro: rgb(0 0 0 / 0.06);
+    --anexado: oklch(0.54 0.14 150);
+    --ocupado: oklch(0.6 0.15 85);
+    --parado: oklch(0.48 0.05 250);
+    --erro: oklch(0.48 0.19 27);
+    --aviso: oklch(0.94 0.06 85 / 0.97);
+    --aviso-fim: oklch(0.94 0.02 250 / 0.97);
+    color-scheme: light;
+  }
 }
 
 * {
@@ -267,10 +287,79 @@ textarea {
   z-index: 10;
   padding: 8px 16px;
   font-size: 14px;
-  background: oklch(0.32 0.05 85 / 0.95);
+  background: var(--aviso);
   color: var(--tinta);
 }
 
 .aviso.fim {
-  background: oklch(0.3 0.02 250 / 0.95);
+  background: var(--aviso-fim);
+}
+
+/* The keys bar: one row over the keyboard, scrolled sideways when it does not fit. */
+.teclas {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  border-top: 1px solid var(--vidro);
+}
+
+.tecla {
+  flex: none;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 15px;
+  user-select: none;
+}
+
+.tecla.ligada {
+  background: var(--tinta);
+  color: var(--fundo);
+}
+
+.joystick {
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  color: var(--tinta-calma);
+  background: var(--vidro);
+  touch-action: none;
+}
+
+/* The tab's text, to choose from with the system's handles. */
+.copia {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--fundo);
+}
+
+.copia p {
+  margin: 0;
+}
+
+.copia textarea {
+  flex: 1;
+  min-height: 0;
+  font-size: 13px;
+  white-space: pre;
+  overflow: auto;
+}
+
+.copia .acoes {
+  display: flex;
+  gap: 8px;
+}
+
+.copia .acoes button {
+  flex: 1;
 }

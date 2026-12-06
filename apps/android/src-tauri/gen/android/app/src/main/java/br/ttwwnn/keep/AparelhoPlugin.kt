@@ -1,8 +1,12 @@
 package br.ttwwnn.keep
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PersistableBundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -37,9 +41,15 @@ class ProtegeArgs {
     var sim: Boolean = false
 }
 
+@InvokeArg
+class TextoArgs {
+    lateinit var texto: String
+}
+
 /**
  * The device's side of the app (src-tauri/src/aparelho.rs): its SSH key in the Android Keystore, the camera reading
- * a pairing QR, and the screen kept out of captures. Nothing here writes a log: no key, no signature, no code.
+ * a pairing QR, the screen kept out of captures, and the clipboard. Nothing here writes a log: no key, no signature,
+ * no code, nothing copied.
  */
 @TauriPlugin
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
@@ -144,6 +154,29 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             invoke.resolve()
+        }
+    }
+
+    /** Text into Android's clipboard, marked sensitive: what a terminal shows can be a secret, and the system's
+     *  preview of what was copied then leaves it out. */
+    @Command
+    fun copia(invoke: Invoke) {
+        val args = invoke.parseArgs(TextoArgs::class.java)
+        activity.runOnUiThread {
+            val clip = ClipData.newPlainText("Keep", args.texto)
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            invoke.resolve()
+        }
+    }
+
+    /** What the clipboard holds, as text; empty when it holds none. Android lets only the app in front read it. */
+    @Command
+    fun cola(invoke: Invoke) {
+        activity.runOnUiThread {
+            val clip = activity.getSystemService(ClipboardManager::class.java).primaryClip
+            val texto = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(activity).toString() else ""
+            invoke.resolve(JSObject().put("texto", texto))
         }
     }
 

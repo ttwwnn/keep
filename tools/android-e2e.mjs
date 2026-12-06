@@ -7,9 +7,9 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
-const { ADB, SERIAL, CODIGO, IMPRESSAO, WORKSPACE, MARCA, MODO = "debug" } = process.env;
+const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
 const adb = (...args) => execFileSync(ADB, ["-s", SERIAL, ...args], { encoding: "utf8" });
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -53,6 +53,27 @@ async function abreEFechaOLeitor(toca) {
   adb("shell", "input", "keyevent", "4");
   await esperaFrente("a volta do leitor", "MainActivity");
   passo("o leitor de QR abre por cima do app e, fechado, devolve a tela do código");
+}
+
+/** Android's back, as a person presses it to leave a screen: with the keyboard on the screen, the first press only
+ *  closes the keyboard, as on any phone. */
+async function voltar() {
+  const tecladoAberto = () => adb("shell", "dumpsys", "input_method").includes("mInputShown=true");
+  if (tecladoAberto()) {
+    adb("shell", "input", "keyevent", "4");
+    for (let i = 0; i < 20 && tecladoAberto(); i++) await dorme(250);
+  }
+  adb("shell", "input", "keyevent", "4");
+}
+
+/** The field Android's keyboard types into, as the system holds it, has to say no suggestions
+ *  (TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0x80000): the keyboard then hands each key as typed, instead of composing words
+ *  that reach the terminal changed. Returns the inputType, in hex. */
+function semSugestoes() {
+  const m = adb("shell", "dumpsys", "input_method").match(/mCurrentEditorInfo:\s*inputType=0x([0-9a-f]+)/);
+  if (!m) throw new Error("o dumpsys input_method não diz o inputType do campo do teclado");
+  if (!(parseInt(m[1], 16) & 0x80000)) throw new Error(`o terminal deixa o teclado sugerir e compor palavras (inputType 0x${m[1]})`);
+  return m[1];
 }
 
 function pacote() {
@@ -108,6 +129,7 @@ async function inspetor() {
 }
 
 async function pelaPagina() {
+  dispensaOSistema();
   const { manda, fecha } = await inspetor();
 
   async function avalia(expressao) {
@@ -129,10 +151,24 @@ async function pelaPagina() {
 
   const botao = (texto) =>
     `[...document.querySelectorAll("button")].find((b) => b.textContent.includes(${JSON.stringify(texto)}) && !b.disabled)`;
-  const toca = async (texto) => {
-    await espera(`o botão “${texto}”`, `!!${botao(texto)}`);
-    await avalia(`${botao(texto)}.click()`);
-  };
+  const meio = (elemento) =>
+    `(() => { const e = ${elemento}; if (!e) return null; e.scrollIntoView({ block: "nearest", inline: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
+  /** A finger's tap, through Android's own touch pipeline: it is the person's gesture, as a click() from here is
+   *  not. A screen opened without one adds a history entry that Chromium lets Android's back skip, and the back
+   *  then leaves the app. */
+  async function tocaNoElemento(elemento, descricao) {
+    let p = await espera(descricao, meio(elemento));
+    // Only where it stays put: the keyboard closing resizes the page, and a tap aimed before lands on what moved there.
+    for (let i = 0; i < 20; i++) {
+      await dorme(250);
+      const q = await espera(descricao, meio(elemento));
+      if (q.x === p.x && q.y === p.y) break;
+      p = q;
+    }
+    const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
+    if (r.error) throw new Error(`o toque em ${descricao} não foi: ${r.error.message}`);
+  }
+  const toca = (texto) => tocaNoElemento(botao(texto), `o botão “${texto}”`);
   const tela = () => avalia(`document.querySelector(".xterm-rows")?.innerText ?? ""`);
   const aviso = () => avalia(`document.querySelector(".aviso")?.innerText ?? ""`);
 
@@ -176,8 +212,11 @@ async function pelaPagina() {
     passo("pareado; a lista mostra o workspace do teste, e a tela volta a sair em captura");
 
     console.log("==> a aba");
-    await avalia(`[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase()).querySelector("button.linha").click()`);
-    await espera("o terminal", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`, 60);
+    const abreAAba = async () => {
+      await tocaNoElemento(`[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())?.querySelector("button.linha")`, "a aba do workspace");
+      await espera("o terminal", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`, 60);
+    };
+    await abreAAba();
     await avalia(anotaAvisos);
     await digita("echo marca-$((40+2))");
     await espera("a saída do comando", `document.querySelector(".xterm-rows").innerText.includes("marca-42")`);
@@ -186,6 +225,7 @@ async function pelaPagina() {
     adb("shell", "input", "keyevent", "66");
     await espera("a saída do teclado do Android", `document.querySelector(".xterm-rows").innerText.includes("adb-25")`);
     passo("o que se digita pelo teclado do Android também: adb-25");
+    passo(`e o teclado entrega cada tecla, sem sugestões nem palavras compostas (inputType 0x${semSugestoes()})`);
 
     console.log("==> senha na tela");
     // The shell there counts what was read: `lido-7` is its answer, not an echo of the keys.
@@ -217,11 +257,123 @@ async function pelaPagina() {
     await espera("a saída depois da volta", `document.querySelector(".xterm-rows").innerText.includes("volta-42")`);
     passo("e o teclado de novo: volta-42");
 
+    console.log("==> a barra de teclas");
+    const tecla = (rotulo) =>
+      `[...document.querySelectorAll(".teclas .tecla")].find((b) => b.textContent === ${JSON.stringify(rotulo)})`;
+    const rotulos = () => avalia(`JSON.stringify([...document.querySelectorAll(".teclas .tecla")].map((b) => b.textContent))`);
+    const tocaNaTecla = (rotulo) => tocaNoElemento(tecla(rotulo), `a tecla ${rotulo}`);
+    const acesa = (rotulo) => espera(`a tecla ${rotulo || "nenhuma"} acesa`, `(document.querySelector(".tecla.ligada")?.textContent ?? "") === ${JSON.stringify(rotulo)}`);
+    const naTela = (texto) => `document.querySelector(".xterm-rows").innerText.includes(${JSON.stringify(texto)})`;
+    const padrao = JSON.stringify(["Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar"]);
+    if ((await rotulos()) !== padrao) throw new Error(`a barra não é a do começo: ${await rotulos()}`);
+    // cat -v shows what reaches the computer: Alt and Ctrl, lit on the bar, go to the next key from Android's keyboard
+    // (which reaches the terminal only if the tap left the focus there), and the arrow as the terminal asks for it.
+    await digita("stty -echo; cat -v; stty echo");
+    await dorme(500);
+    await tocaNaTecla("Alt");
+    await acesa("Alt");
+    adb("shell", "input", "text", "x");
+    await acesa("");
+    await tocaNaTecla("Ctrl");
+    await acesa("Ctrl");
+    adb("shell", "input", "text", "a");
+    await acesa("");
+    await tocaNaTecla("←");
+    await dorme(500);
+    adb("shell", "input", "keyevent", "66");
+    await espera("o que o cat recebeu", naTela("^[x^A^[[D"));
+    passo("Alt e Ctrl da barra valem para a tecla seguinte do teclado do Android, e a seta vai como o terminal pede: ^[x^A^[[D");
+    await tocaNaTecla("Ctrl");
+    await acesa("Ctrl");
+    adb("shell", "input", "text", "d");
+    await acesa("");
+    await digita("echo fim-$((1+1))");
+    await espera("o fim do cat pelo Ctrl-D da barra", naTela("fim-2"));
+    passo("o Ctrl-D da barra fechou o cat, e o foco ficou no terminal o tempo todo");
+
+    console.log("==> o joystick");
+    // A short push to the left, then x and Enter: the arrows put the x one, two or three places before the end of
+    // the line (how many, the emulator's speed decides), never at the end.
+    await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+    await manda("Input.insertText", { text: "echo joy-123" });
+    const j = await espera("o joystick", meio(`document.querySelector(".joystick")`));
+    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: j.x, y: j.y }] });
+    void manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: j.x - 20, y: j.y }] });
+    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await dorme(500);
+    await digita("x");
+    const editada = await espera("a linha editada pelo joystick", `document.querySelector(".xterm-rows").innerText.match(/joy-(12x3|1x23|x123)/)?.[0]`);
+    passo(`o joystick para a esquerda levou o cursor para trás na linha: ${editada}`);
+
+    console.log("==> colar e copiar");
+    await avalia(`window.__TAURI_INTERNALS__.invoke("copia", { texto: "echo cola-$((6*7))" })`);
+    await tocaNaTecla("Colar");
+    await espera("o texto colado na linha", naTela("echo cola-$((6*7))"));
+    adb("shell", "input", "keyevent", "66");
+    await espera("a saída do que foi colado", naTela("cola-42"));
+    passo("Colar pôs na linha o que estava na área de transferência do Android: cola-42");
+    await tocaNaTecla("Copiar");
+    await espera("o texto da aba para copiar", `document.querySelector(".copia textarea")?.value.includes("cola-42")`);
+    await toca("Copiar tudo");
+    await espera("a aba de novo", `!document.querySelector(".copia") && !!document.querySelector(".xterm-rows")`);
+    const copiado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    if (!copiado.includes("fim-2") || !copiado.includes("cola-42")) throw new Error(`Copiar tudo não pôs a aba na área de transferência: ${copiado.slice(-300)}`);
+    passo("Copiar, sem nada escolhido, mostra o texto da aba, e Copiar tudo o pôs na área de transferência");
+    await tocaNaTecla("Copiar");
+    await espera("o texto da aba para copiar", `!!document.querySelector(".copia")`);
+    await voltar();
+    await espera("a aba de novo", `!document.querySelector(".copia") && !!document.querySelector(".xterm-rows")`);
+    passo("o voltar do Android fecha o texto e fica na aba");
+
+    console.log("==> a pinça");
+    const c = await avalia(meio(`document.querySelector(".terminal")`));
+    const dedos = (d) => [{ x: c.x - d, y: c.y, id: 0 }, { x: c.x + d, y: c.y, id: 1 }];
+    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedos(40) });
+    for (const d of [50, 60, 70]) await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedos(d) });
+    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await espera("a fonte nova guardada", `localStorage.getItem("keep.fonte") === "23"`);
+    const fonte = await avalia(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
+    if (fonte !== "23px") throw new Error(`a fonte da aba é ${fonte}, não 23px`);
+    passo("dois dedos se afastando levaram a fonte de 13 a 23 px, e ela fica guardada para as próximas abas");
+
+    console.log("==> o tema");
+    const noturno = adb("shell", "cmd", "uimode", "night").trim();
+    // The terminal's ground is the scrollable element's, which xterm paints with the theme's background.
+    const cores = `JSON.stringify([getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector(".xterm-scrollable-element")).backgroundColor])`;
+    try {
+      adb("shell", "cmd", "uimode", "night", "yes");
+      await espera("o tema escuro", `${cores} === JSON.stringify(["rgb(40, 44, 52)", "rgb(40, 44, 52)"])`);
+      passo("com o Android no escuro, a página e o terminal ficam escuros");
+      adb("shell", "cmd", "uimode", "night", "no");
+      await espera("o tema claro", `${cores} === JSON.stringify(["rgb(255, 255, 255)", "rgb(255, 255, 255)"])`);
+      passo("e no claro, claros, com a aba aberta o tempo todo");
+    } finally {
+      adb("shell", "cmd", "uimode", "night", noturno.includes("yes") ? "yes" : noturno.includes("auto") ? "auto" : "no");
+    }
+
     console.log("==> voltar e backup");
-    adb("shell", "input", "keyevent", "4");
+    await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
     passo("o voltar do Android sai da aba para a lista, sem fechar o app");
     semBackup();
+
+    console.log("==> as teclas da barra");
+    await voltar();
+    await toca("Teclas da barra");
+    await avalia(`(() => {
+      const t = document.querySelector("textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Esc  git F10 Joy");
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await toca("Salvar");
+    await espera("a tela inicial de novo", `!!${botao("Teclas da barra")} && !!document.querySelector(".lista .linha")`);
+    await tocaNoElemento(`document.querySelector(".lista .linha")`, "o computador na tela inicial");
+    await espera("a lista de novo", `!!document.querySelector(".workspace")`);
+    await abreAAba();
+    await espera("a barra escrita", `${JSON.stringify(JSON.stringify(["Esc", "git", "F10", "✥"]))} === JSON.stringify([...document.querySelectorAll(".teclas .tecla")].map((b) => b.textContent))`);
+    passo("a barra da aba é a escrita em Teclas da barra: Esc git F10 ✥");
+    await voltar();
+    await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
   } finally {
     fecha();
   }
@@ -250,14 +402,33 @@ function nos() {
   });
 }
 
+/** The "isn't responding" dialog a slow emulator's System UI puts over everything: its Wait button, if it is up. */
+const esperaOSistema = (ns) =>
+  ns.some((n) => /isn.t responding|não está respondendo/.test(n.texto)) &&
+  ns.find((n) => n.classe.endsWith("Button") && /^(Wait|Aguardar)$/i.test(n.texto));
+
+function dispensaOSistema() {
+  try {
+    const espera = esperaOSistema(nos());
+    if (espera) tocaEm(espera);
+  } catch {}
+}
+
 async function esperaTela(descricao, teste, segundos = 20) {
-  const fim = Date.now() + segundos * 1000;
+  let fim = Date.now() + segundos * 1000;
   let vistos = [];
   while (Date.now() < fim) {
     try {
       vistos = nos();
-      const v = teste(vistos);
-      if (v) return v;
+      // Waited out as a person would, and the time it took is not the app's.
+      const espera = esperaOSistema(vistos);
+      if (espera) {
+        tocaEm(espera);
+        fim = Date.now() + segundos * 1000;
+      } else {
+        const v = teste(vistos);
+        if (v) return v;
+      }
     } catch {}
     await dorme(500);
   }
@@ -283,14 +454,17 @@ async function esperaArquivo(descricao, caminho, conteudo, segundos = 20) {
 
 async function pelaAcessibilidade() {
   console.log("==> parear");
-  await tocaNo("Parear um computador");
+  // The first screen of an app just installed, on an emulator short of memory, can take a minute to be read.
+  tocaEm(await esperaTela("a tela inicial do app", botaoNa("Parear um computador"), 90));
   await esperaProtecao("a tela do código", true);
   passo("a tela do código não sai em captura");
   await abreEFechaOLeitor(tocaNo);
   tocaEm(await esperaTela("o campo do código", (ns) => ns.find((n) => n.classe === "android.widget.EditText")));
   // The code has only letters, digits, `-._~/:@?&=,` and `%` with two hex digits: no `%s`, which `input text`
-  // types as a space.
-  adb("shell", "input", "text", `'${CODIGO}'`);
+  // types as a space. Typed in pieces, and Continuar only once the field holds all of it: a slow emulator's WebView
+  // took the keys of one long `input text` later than it gave them, and the code was read cut.
+  for (const pedaco of CODIGO.match(/.{1,40}/g)) adb("shell", "input", "text", `'${pedaco}'`);
+  await esperaTela("o código inteiro no campo", (ns) => ns.some((n) => n.classe === "android.widget.EditText" && n.texto === CODIGO), 60);
   await tocaNo("Continuar");
   await esperaTela("a impressão digital do computador", (ns) =>
     ns.map((n) => n.texto).join("").replace(/\s+/g, "").includes(IMPRESSAO),
@@ -310,14 +484,33 @@ async function pelaAcessibilidade() {
     (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)) && !ns.some((n) => /^(Abrindo a aba|Sem conexão)/.test(n.texto)),
     60,
   );
-  await dorme(1000);
+  // The page focuses the terminal once the tab is attached, and Android's keyboard comes up for it: on a slow
+  // emulator that takes seconds, and keys typed before go nowhere. It is waited for, not required.
+  for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
+  await dorme(500);
   adb("shell", "input", "text", `'echo%sok-$((6*7))>${MARCA}'`);
   adb("shell", "input", "keyevent", "66");
   await esperaArquivo("o arquivo escrito pela aba", MARCA, "ok-42");
   passo("o que se digita pelo teclado do Android roda lá: a aba escreveu ok-42");
 
+  console.log("==> a barra de teclas");
+  // Ctrl from the bar and c from Android's keyboard stop the sleep at once; the bar's left arrow puts the x before
+  // the 1. Either missing, the file is not what it should be in time.
+  adb("shell", "input", "text", "'sleep%s30'");
+  adb("shell", "input", "keyevent", "66");
+  await dorme(1000);
+  await tocaNo("Ctrl");
+  adb("shell", "input", "text", "c");
+  adb("shell", "input", "text", `'>${MARCA}%secho%sbarra-1'`);
+  await tocaNo("←");
+  adb("shell", "input", "text", "x");
+  adb("shell", "input", "keyevent", "66");
+  await esperaArquivo("o arquivo da barra", MARCA, "barra-x1", 15);
+  passo("Ctrl e c pararam o sleep, e a seta da barra editou a linha: a aba escreveu barra-x1");
+  passo(`o teclado entrega cada tecla, sem sugestões nem palavras compostas (inputType 0x${semSugestoes()})`);
+
   console.log("==> voltar e backup");
-  adb("shell", "input", "keyevent", "4");
+  await voltar();
   await esperaTela("a lista de novo", (ns) => ns.some(ehOWorkspace));
   passo("o voltar do Android sai da aba para a lista, sem fechar o app");
   semBackup();
@@ -326,10 +519,31 @@ async function pelaAcessibilidade() {
   const pid = adb("shell", "pidof", PACOTE).trim();
   const flags = pacote();
   if (flags.includes("DEBUGGABLE")) throw new Error(`o APK é de depuração: ${flags}`);
-  if (adb("shell", "cat", "/proc/net/unix").includes(`webview_devtools_remote_${pid}`)) throw new Error("a WebView abre o inspetor");
-  passo("sem depuração e sem o inspetor da WebView");
+  // Nothing in the APK turns the WebView's inspector on: Wry calls setWebContentsDebuggingEnabled only when built for
+  // debugging, and nothing else in the app calls it.
+  const chamadas = execFileSync("sh", ["-c", 'unzip -p "$1" "lib/*" "classes*.dex" | grep -a -c setWebContentsDebuggingEnabled || true', "sh", APK], { encoding: "utf8" }).trim();
+  if (chamadas !== "0") throw new Error("o APK liga o inspetor da WebView (setWebContentsDebuggingEnabled)");
+  // On a userdebug or eng image, such as the emulator's, the WebView opens every app's inspector and won't close it
+  // (Chromium, SharedStatics.setWebContentsDebuggingEnabled): there the socket says nothing about the APK.
+  if (adb("shell", "getprop", "ro.debuggable").trim() === "1") {
+    passo("sem depuração, e nada no APK liga o inspetor da WebView (nesta imagem userdebug, a WebView o abre para todos)");
+  } else {
+    if (adb("shell", "cat", "/proc/net/unix").includes(`webview_devtools_remote_${pid}`)) throw new Error("a WebView abre o inspetor");
+    passo("sem depuração e sem o inspetor da WebView");
+  }
 }
 
-if (MODO === "release") await pelaAcessibilidade();
-else await pelaPagina();
+try {
+  if (MODO === "release") await pelaAcessibilidade();
+  else await pelaPagina();
+} catch (e) {
+  // What the emulator showed when it failed, for whoever reads the failure (KEEP_E2E_TELA, a PNG's path).
+  if (process.env.KEEP_E2E_TELA) {
+    try {
+      writeFileSync(process.env.KEEP_E2E_TELA, execFileSync(ADB, ["-s", SERIAL, "exec-out", "screencap", "-p"]));
+      console.log(`    a tela na falha: ${process.env.KEEP_E2E_TELA}`);
+    } catch {}
+  }
+  throw e;
+}
 console.log(`OK: o app pelo emulador (${MODO})`);

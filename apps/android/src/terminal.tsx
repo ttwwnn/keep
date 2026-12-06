@@ -1,40 +1,100 @@
-// A tab on the screen: xterm.js fed by the tab's events, what is typed sent to it, and its size the screen's.
+// A tab on the screen: xterm.js fed by the tab's events, what is typed sent to it, and its size the screen's. Over
+// the keyboard, the keys bar (barra.tsx); two fingers on the terminal change its font; the theme is the phone's.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { anexa, protege, type Anexada } from "./api";
+import { anexa, cola, copia, protege, type Anexada } from "./api";
+import { BarraDeTeclas, type Mods } from "./barra";
 import { pedeSenha } from "./senha";
+import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { abreSobreposta, esqueceSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
+
+/** The terminal's colours: the dark one is xterm's own on the app's ground; the light one, Keep Claro's (GitHub
+ *  Light's palette on white, its "yellow" a dark brown to read there), as in apps/windows/src/theme.ts. */
+const ESCURO: ITheme = { background: FUNDO };
+const CLARO: ITheme = {
+  background: "#ffffff",
+  foreground: "#1f2328",
+  cursor: "#1f2328",
+  cursorAccent: "#ffffff",
+  selectionBackground: "#b4d5ff",
+  selectionForeground: "#1f2328",
+  black: "#24292f",
+  red: "#cf222e",
+  green: "#116329",
+  yellow: "#4d2d00",
+  blue: "#0969da",
+  magenta: "#8250df",
+  cyan: "#1b7c83",
+  white: "#6e7781",
+  brightBlack: "#57606a",
+  brightRed: "#a40e26",
+  brightGreen: "#1a7f37",
+  brightYellow: "#633c01",
+  brightBlue: "#218bff",
+  brightMagenta: "#a475f9",
+  brightCyan: "#3192aa",
+  brightWhite: "#8c959f",
+};
 
 interface Props {
   computador: string;
   nomeDoComputador: string;
   workspace: string;
   aba: number;
+  teclas: Tecla[];
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
 type Aviso = { texto: string; fim: boolean } | null;
 
-export function TelaDaAba({ computador, nomeDoComputador, workspace, aba }: Props) {
+/** The terminal's text, history first, a line the screen wrapped joined back to the one it came from. */
+function textoDaTela(term: Terminal): string {
+  const b = term.buffer.active;
+  const linhas: string[] = [];
+  for (let i = 0; i < b.length; i++) {
+    const l = b.getLine(i);
+    if (!l) continue;
+    const t = l.translateToString(!b.getLine(i + 1)?.isWrapped);
+    if (l.isWrapped && linhas.length > 0) linhas[linhas.length - 1] += t;
+    else linhas.push(t);
+  }
+  while (linhas.length > 0 && linhas[linhas.length - 1] === "") linhas.pop();
+  return linhas.join("\n");
+}
+
+export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const [aviso, setAviso] = useState<Aviso>({ texto: `Abrindo a aba em ${nomeDoComputador}…`, fim: false });
+  const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
+  const [copiando, setCopiando] = useState<string | null>(null);
+  const areaDeCopia = useRef<HTMLTextAreaElement>(null);
+  // What the bar does, given by the terminal once it is up.
+  const acoes = useRef<{ aperta: (t: Tecla) => void; seta: (s: Seta) => void } | null>(null);
 
   useEffect(() => {
+    const claro = matchMedia("(prefers-color-scheme: light)");
     const term = new Terminal({
       fontFamily: "monospace",
-      fontSize: 13,
+      fontSize: Number(localStorage.getItem(FONTE)) || 13,
       cursorBlink: true,
       scrollback: 10000,
-      theme: { background: FUNDO },
+      theme: claro.matches ? CLARO : ESCURO,
     });
     const ajuste = new FitAddon();
     term.loadAddon(ajuste);
     term.open(caixa.current!);
+    // The keyboard hands each key as typed: no suggestions over the terminal and no word composed before it reaches
+    // the shell (Chromium tells Android TYPE_TEXT_FLAG_NO_SUGGESTIONS for autocomplete="off", which xterm.js does not
+    // set). Composed words came back changed, a letter of an earlier word put into the next.
+    term.textarea?.setAttribute("autocomplete", "off");
     ajuste.fit();
+    const mudouOTema = () => (term.options.theme = claro.matches ? CLARO : ESCURO);
+    claro.addEventListener("change", mudouOTema);
 
     let aberta: Anexada | null = null;
     let fechada = false;
@@ -54,9 +114,65 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba }: Prop
     term.onWriteParsed(confereSenha);
 
     const tamanho = () => (document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
-    const manda = (dados: Uint8Array) => aberta?.escreve(dados);
-    term.onData((d) => manda(codificador.encode(d)));
-    term.onBinary((d) => manda(Uint8Array.from(d, (c) => c.charCodeAt(0) & 0xff)));
+    const manda = (dados: string) => aberta?.escreve(codificador.encode(dados));
+
+    // Ctrl and Alt of the bar go to the next key, from the bar or typed; what xterm sends by itself (a sequence, a
+    // paste) goes as it is and leaves them lit.
+    let presas: Mods = { ctrl: false, alt: false };
+    const prende = (m: Mods) => {
+      presas = m;
+      setMods(m);
+    };
+    const solta = () => {
+      if (presas.ctrl || presas.alt) prende({ ctrl: false, alt: false });
+    };
+    term.onData((d) => {
+      if ((presas.ctrl || presas.alt) && [...d].length === 1) {
+        d = comModificadores(d, presas.ctrl, presas.alt);
+        solta();
+      }
+      manda(d);
+    });
+    term.onBinary((d) => aberta?.escreve(Uint8Array.from(d, (c) => c.charCodeAt(0) & 0xff)));
+
+    const umaSeta = (s: Seta) => {
+      manda(seta(s, term.modes.applicationCursorKeysMode, presas.ctrl, presas.alt));
+      solta();
+    };
+    acoes.current = {
+      seta: umaSeta,
+      aperta: (t) => {
+        switch (t.tipo) {
+          case "mod":
+            prende({ ...presas, [t.mod]: !presas[t.mod] });
+            break;
+          case "texto":
+            manda(comModificadores(t.dados, presas.ctrl, presas.alt));
+            solta();
+            break;
+          case "seta":
+            umaSeta(t.seta);
+            break;
+          case "acao":
+            if (t.acao === "colar") {
+              // What is pasted goes as it is: a Ctrl or Alt lit before it is let go.
+              solta();
+              void cola().then((texto) => texto && term.paste(texto), avisaPorUmTempo);
+            } else if (term.hasSelection()) {
+              void copia(term.getSelection()).then(() => term.clearSelection(), avisaPorUmTempo);
+            } else {
+              abreSobreposta(() => {
+                setCopiando(null);
+                term.focus();
+              });
+              setCopiando(textoDaTela(term));
+            }
+            break;
+          case "joystick":
+            break;
+        }
+      },
+    };
 
     const [cols, rows] = tamanho();
     void anexa(computador, workspace, aba, cols, rows, (e) => {
@@ -98,11 +214,45 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba }: Prop
     const observador = new ResizeObserver(reajusta);
     observador.observe(caixa.current!);
     document.addEventListener("visibilitychange", reajusta);
+
+    // Two fingers: the font follows them, from 8 to 32 px, and is kept for the next tab. Caught before xterm, which
+    // would scroll with them.
+    let pinca: { distancia: number; fonte: number } | null = null;
+    const distancia = (e: TouchEvent) =>
+      Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const comeca = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
+      e.stopPropagation();
+    };
+    const move = (e: TouchEvent) => {
+      if (!pinca || e.touches.length !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const fonte = fontePincada(pinca.fonte, pinca.distancia, distancia(e));
+      if (fonte !== term.options.fontSize) {
+        term.options.fontSize = fonte;
+        reajusta();
+      }
+    };
+    const termina = (e: TouchEvent) => {
+      if (!pinca || e.touches.length >= 2) return;
+      pinca = null;
+      localStorage.setItem(FONTE, String(term.options.fontSize));
+    };
+    const el = caixa.current!;
+    el.addEventListener("touchstart", comeca, { capture: true, passive: true });
+    el.addEventListener("touchmove", move, { capture: true, passive: false });
+    el.addEventListener("touchend", termina, { capture: true });
+    el.addEventListener("touchcancel", termina, { capture: true });
     term.focus();
 
     return () => {
       fechada = true;
+      acoes.current = null;
+      esqueceSobreposta();
       observador.disconnect();
+      claro.removeEventListener("change", mudouOTema);
       document.removeEventListener("visibilitychange", reajusta);
       aberta?.fecha();
       term.dispose();
@@ -110,10 +260,41 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba }: Prop
     };
   }, [computador, workspace, aba]);
 
+  // The text to copy opens at its end, where the screen was.
+  useEffect(() => {
+    const t = areaDeCopia.current;
+    if (copiando !== null && t) t.scrollTop = t.scrollHeight;
+  }, [copiando]);
+
+  /** A paste or a copy that did not go, said over the terminal for a moment. */
+  function avisaPorUmTempo(e: unknown) {
+    const texto = String(e);
+    setAviso({ texto, fim: false });
+    setTimeout(() => setAviso((a) => (a?.texto === texto ? null : a)), 3000);
+  }
+
   return (
     <div class="aba">
       {aviso && <div class={aviso.fim ? "aviso fim" : "aviso"}>{aviso.texto}</div>}
       <div class="terminal" ref={caixa} />
+      <BarraDeTeclas
+        teclas={teclas}
+        mods={mods}
+        aperta={(t) => acoes.current?.aperta(t)}
+        seta={(s) => acoes.current?.seta(s)}
+      />
+      {copiando !== null && (
+        <div class="copia">
+          <p class="detalhe">Toque e segure para escolher o que copiar, ou copie tudo.</p>
+          <textarea readOnly value={copiando} ref={areaDeCopia} />
+          <div class="acoes">
+            <button class="principal" onClick={() => void copia(copiando).then(() => history.back(), avisaPorUmTempo)}>
+              Copiar tudo
+            </button>
+            <button onClick={() => history.back()}>Fechar</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -29,8 +29,9 @@ Kotlin (b):
   app do Android tem a própria página (lista de computadores, workspaces e abas, terminal) e um núcleo sem Tauri
   (`apps/android/src-tauri/nucleo`: parear, conectar, listar, anexar, reconectar), testado no Mac contra um sshd de
   verdade.
-- **O risco que fica:** o teclado do Android numa WebView (a composição do Gboard) sobre o xterm.js. A barra de teclas
-  e a caixa de composição da fatia 2 cobrem o que o teclado virtual não manda bem.
+- **O risco que fica:** o teclado do Android numa WebView (a composição do Gboard) sobre o xterm.js. Desde a 0.3.150 o
+  campo do terminal pede ao teclado que não sugira nem componha palavras; a barra de teclas e a caixa de composição da
+  fatia 2 cobrem o que o teclado virtual não manda bem.
 
 ## Segurança
 
@@ -84,6 +85,24 @@ Rodado no computador que o celular vai alcançar:
   1 s a 10 s entre as tentativas, e pede a mesma aba com o último tamanho. O keepd responde a todo anexo com a tela e
   o histórico, e o terminal do app é refeito a partir deles. As teclas digitadas durante a queda não vão a lugar
   nenhum, como no cliente `keep`; uma faixa sobre o terminal diz que a conexão caiu e por quê.
+- **Barra de teclas.** Sobre o teclado, numa aba, uma linha de teclas que rola para o lado: de começo `Esc Tab Ctrl
+  Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial (nomes: Esc, Tab, Ctrl, Alt,
+  as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai como está escrito). Uma tecla da
+  barra não tira o foco do terminal, e o teclado do Android fica aberto. Ctrl e Alt ficam acesos até a tecla
+  seguinte, da barra ou do teclado: Ctrl faz da letra o caractere de controle, Alt põe um ESC antes. As setas vão como
+  o terminal pede (`ESC [` ou, no modo de aplicação, `ESC O`; com Ctrl ou Alt, `ESC [1;m`). O joystick manda setas
+  enquanto o dedo fica longe do meio dele, mais rápido quanto mais longe.
+- **Copiar e colar.** Colar põe na aba o que está na área de transferência do Android (como uma colagem, que o shell
+  não roda antes do Enter). Copiar, com algo escolhido no terminal, copia isso; sem nada, mostra o texto da aba (o
+  histórico inteiro) para escolher com as alças do Android, ou copiar tudo; o voltar fecha esse texto e fica na aba. O
+  que o app copia vai marcado como sensível, e a prévia do Android não o mostra.
+- **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
+  `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
+  entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
+  palavra anterior entrou na seguinte.
+- **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para as próximas abas. O tema segue o
+  do Android, na hora, com a aba aberta: escuro, o de sempre; claro, o Keep Claro dos outros apps (fundo branco e a
+  paleta do GitHub Light). A janela, antes de a página aparecer, já tem o fundo do tema.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar; sem Tauri, testado no
@@ -94,9 +113,9 @@ Rodado no computador que o celular vai alcançar:
 
 1. **Parear e conectar**: `keep host parear` e `aceitar-aparelho`; o app lê o QR, guarda a chave no Keystore e confere
    a do host; lista workspaces e abas; abre uma aba com a tela viva, o teclado e a reconexão.
-2. **Uso no celular**: barra de teclas configurável (Esc, Tab, Ctrl, Alt, setas, |, ~, /), joystick de setas, caixa de
-   composição para prompts longos com anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho digitado na
-   aba), copiar e colar, zoom por pinça, tema claro e escuro.
+2. **Uso no celular**: barra de teclas configurável (Esc, Tab, Ctrl, Alt, setas, |, ~, /), joystick de setas, copiar
+   e colar, zoom por pinça, tema claro e escuro (0.3.150). Depois, a 2b: a caixa de composição para prompts longos com
+   anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho digitado na aba).
 3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
    estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
    em primeiro plano, sem consulta agressiva); tocar abre a aba; aprovar uma pergunta do Claude por um botão.
@@ -122,24 +141,40 @@ Rodado no computador que o celular vai alcançar:
   rodando lá; a rede cortada e a rede congelada (com a troca de rede avisada), e a aba de volta com a tela; a chave do
   computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
   computador sem o Keep. Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de
-  pedido de senha).
-- `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa: o código do `keep host parear`
-  colado, a impressão digital conferida na tela, a lista, a aba com o teclado da página e o do Android (o app aberto
-  em modo de toque: a primeira tecla física tira o Android dele, e o foco fica no terminal, não vai para a seta de
-  voltar, que o espaço seguinte apertaria), a proteção de tela ligada no código e no pedido de senha (e desligada depois), o Wi-Fi desligado e o modo avião, com a aba de
-  volta e a tela como era, o voltar do Android e o backup desligado; o leitor de QR abre e fecha sem erro. Usa um AVD
-  próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se recusa a
-  criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Com `--release`, o mesmo para o APK assinado, que não tem inspetor: a tela é lida
-  pela acessibilidade do Android, o que se digita na aba aparece num arquivo que ela escreve no computador, e o teste
-  confere que o APK não é de depuração nem abre o inspetor da WebView.
+  pedido de senha, as teclas da barra e o que cada uma manda, a fonte da pinça).
+- `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
+  - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
+  - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
+    Android dele, e o foco fica no terminal, não vai para a seta de voltar, que o espaço seguinte apertaria), e o
+    campo do terminal sem sugestões do teclado (o `inputType` que o `dumpsys input_method` mostra);
+  - a proteção de tela ligada no código e no pedido de senha, e desligada depois;
+  - o Wi-Fi desligado e o modo avião, com a aba de volta e a tela como era;
+  - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo
+    que o `cat -v` lá recebe (`^[x^A^[[D`); o Ctrl-D da barra fecha o `cat`; o joystick para a esquerda leva o
+    cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da
+    aba e Copiar tudo o copia, e o voltar fecha esse texto; dois dedos mudam a fonte; o tema troca com o do Android,
+    com a aba aberta; e as teclas escritas em "Teclas da barra" são as da aba;
+  - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro.
+
+  Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e
+  se recusa a criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Num Mac
+  sem memória folgada, o System UI do emulador às vezes para de responder: o teste toca em "Wait", como uma pessoa
+  faria, e digita o código em pedaços, esperando o campo tê-lo inteiro. Com `KEEP_E2E_TELA=<arquivo.png>`, guarda a
+  tela do emulador quando cai. Com `--release`, o mesmo caminho para o APK assinado, que não tem inspetor: a tela é
+  lida pela acessibilidade do Android; o que se digita na aba, e o Ctrl e a seta da barra, aparecem num arquivo que
+  ela escreve no computador; e o teste confere que o APK não é de depuração e que nada nele liga o inspetor da WebView
+  (`setWebContentsDebuggingEnabled`, que o Wry só chama compilado para depuração). Numa imagem de usuário, confere
+  também que o inspetor não abre; numa userdebug, como a do emulador, a WebView o abre para todo app, e isso não diz
+  nada do APK.
 
 ## O que o app ainda não faz
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- **Fatia 2:** barra de teclas (Esc, Tab, Ctrl, Alt, setas, |, ~, /), joystick, caixa de composição com anexo,
-  copiar e colar além do que o teclado do Android faz, zoom por pinça e tema claro. Hoje o terminal recebe o que o
-  teclado do Android manda, e só.
+- **Fatia 2b:** a caixa de composição para prompts longos, com anexo (foto ou arquivo enviado como o `keep cp` envia,
+  e o caminho digitado na aba).
+- Escolher o texto com o dedo no próprio terminal (o xterm.js não tem seleção por toque): Copiar abre o texto da aba,
+  onde as alças do Android escolhem.
 - **Fatia 3:** o estado das abas além de ocupada e terminada (Claude e Codex trabalhando ou esperando, `keep estado`),
   notificações, o serviço em primeiro plano e o botão de aprovar. Hoje o app só fala com o computador enquanto está
   aberto.
