@@ -202,7 +202,14 @@ pub fn abrir(p: &Pedido) -> Result<(String, u32, String), String> {
         Some(c) => {
             let conta = if p.para.is_none() && c.engine == Motor::Claude { keep_ia::abas::SEGUIR_ORDEM.into() } else { c.order_key.clone() };
             let ia = Ia { agente: c.engine.programa().into(), conta, parametros: args, ..Ia::default() };
-            crate::restaurar::subida_na_conta(&ws, tab, &ia, Some(c), None, "subida de aba nova (keep nova)")?
+            crate::restaurar::subida_na_conta(&ws, tab, &ia, Some(c), None, "subida de aba nova (keep nova)").inspect_err(|_| {
+                // Não deixar uma aba vazia se o preparo falhou. Só a que acabamos de criar, antes de digitar algo.
+                if daemon::listar().is_ok_and(|r| {
+                    r.exato && r.daemon == lista.daemon && r.aba(&ws, tab).is_some_and(|a| !a.info.busy)
+                }) {
+                    let _ = daemon::fecha_aba(&ws, tab);
+                }
+            })?
         }
         None => Subida { programa: "claude".into(), args, ..Subida::default() },
     };

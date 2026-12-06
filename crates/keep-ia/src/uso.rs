@@ -1086,6 +1086,8 @@ pub(crate) mod testes {
         fila[2].reading.as_mut().unwrap().windows[0].percent = 5.0;
         fila[2].measured_at = Some(t - MEDIDA_VALE - 1.0);
         assert_eq!(destino(&fila), None, "a leitura velha não dá folga");
+        fila[2].account.weekly_pace = Some(0.0);
+        assert_eq!(destino(&fila), None, "zero tira a reserva, não a exigência de folga medida");
         fila[2].measured_at = Some(t - MEDIDA_VALE);
         fila[2].reading = None;
         assert_eq!(destino(&fila), None, "sem leitura, também não");

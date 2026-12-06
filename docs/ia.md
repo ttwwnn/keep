@@ -194,7 +194,8 @@ reserva é 10 pontos. A conta que gastou 88% ainda pode ser usada, mas, a 90%, n
   global fica numa linha `ritmo=0.5` e o individual na linha da conta, por exemplo
   `claude:reserva teto7d=80 ritmo=0.25`. No CLI, `keep ia ordem` mostra `ritmo` e `ritmos`.
   `keep ia ordem ritmo 0,5` grava o global e `keep ia ordem ritmo 0,25 claude:reserva` grava o individual.
-  Use `0` para desligar a reserva no escopo escolhido ou `padrao` para restaurar o padrão global ou a herança.
+  Use `0` para desligar só a reserva no escopo escolhido ou `padrao` para restaurar o padrão global ou a herança.
+  A leitura recente continua necessária para a escolha automática.
 
 ### Gerente externo
 

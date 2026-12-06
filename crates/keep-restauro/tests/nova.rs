@@ -139,4 +139,13 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
     let manual = Pedido { para: Some("claude:reserva".into()), ..p };
     let (_, tab_manual, _) = nova::abrir(&manual).unwrap();
     assert!(tela_tem("W", tab_manual, "FALSO claude"), "a escolha explícita vale mesmo dentro da reserva");
+
+    keep_ia::remote_control::mudar("claude:reserva", true).unwrap();
+    let antes = daemon::listar().unwrap().abas.len();
+    let invalida = Pedido {
+        conteudo: Conteudo::Argumentos(vec!["--settings".into(), raiz.join("inexistente.json").to_string_lossy().into_owned()]),
+        ..manual
+    };
+    assert!(nova::abrir(&invalida).unwrap_err().contains("--settings"));
+    assert_eq!(daemon::listar().unwrap().abas.len(), antes, "uma subida recusada não deixa a aba que acabou de criar");
 }
