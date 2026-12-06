@@ -9,6 +9,7 @@ import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
+import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { abreSobreposta, esqueceSobreposta } from "./voltar";
@@ -75,6 +76,8 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
   const [compondo, setCompondo] = useState(false);
+  // A question of the Claude or the Codex at the bottom of the screen: its options as buttons over the bar.
+  const [pergunta, setPergunta] = useState<Pergunta | null>(null);
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
   // What the bar and the compose box do, given by the terminal once it is up.
   const acoes = useRef<{
@@ -82,6 +85,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     seta: (s: Seta) => void;
     envia: (texto: string) => void;
     colagem: () => boolean;
+    escolhe: (n: number) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -121,8 +125,38 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
     term.onWriteParsed(confereSenha);
 
+    // The question read on the screen (its live lines, also with the history scrolled into view) and in the history
+    // just over it: the same however tall the screen is.
+    const lePergunta = () => {
+      const b = term.buffer.active;
+      const linha = (y: number) => b.getLine(y)?.translateToString(true) ?? "";
+      const de = Math.max(0, b.baseY - ALCANCE);
+      const historia = Array.from({ length: b.baseY - de }, (_, i) => linha(de + i));
+      return perguntaNaTela(Array.from({ length: term.rows }, (_, i) => linha(b.baseY + i)), historia);
+    };
+    const vista = new Vista();
+    // The buttons follow the pointer too, which does not make the question another one.
+    let mostrada = "";
+    const conferePergunta = () => {
+      const p = lePergunta();
+      vista.muda(p, performance.now());
+      const texto = JSON.stringify(p);
+      if (texto !== mostrada) {
+        mostrada = texto;
+        setPergunta(p);
+      }
+    };
+    term.onWriteParsed(conferePergunta);
+    // A screen of another width wraps the lines again, and nothing is written to it: read again.
+    term.onResize(conferePergunta);
+
     const tamanho = () => (document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
-    const manda = (dados: string) => aberta?.escreve(codificador.encode(dados));
+    // False with no tab to write to yet.
+    const manda = (dados: string) => {
+      if (!aberta) return false;
+      aberta.escreve(codificador.encode(dados));
+      return true;
+    };
 
     // Ctrl and Alt of the bar go to the next key, from the bar or typed; what xterm sends by itself (a sequence, a
     // paste) goes as it is and leaves them lit.
@@ -147,7 +181,24 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       manda(seta(s, term.modes.applicationCursorKeysMode, presas.ctrl, presas.alt));
       solta();
     };
+    // An option chosen. The question read again first: one gone or changed since the buttons showed, one drawn a
+    // moment ago, or one answered already is not answered (Vista). Then the pointer taken to it one arrow at a time,
+    // each after the screen shows the one before, and Enter with the pointer on it (escolhe).
+    let escolhendo = false;
+    const escolheOpcao = async (n: number) => {
+      const p = lePergunta();
+      if (escolhendo || !p || !vista.responde(p, n, performance.now())) return;
+      escolhendo = true;
+      solta();
+      try {
+        if (await escolhe(p, n, lePergunta, manda, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
+      } finally {
+        escolhendo = false;
+      }
+    };
+
     acoes.current = {
+      escolhe: (n) => void escolheOpcao(n),
       seta: umaSeta,
       // The box's text as a paste, then the Enter. A program in bracketed paste takes it whole; without that mode
       // each line goes as an Enter of its own, which the box says before it sends (`colagem`).
@@ -201,8 +252,10 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     void anexa(computador, workspace, aba, cols, rows, (e) => {
       switch (e.tipo) {
         case "tela":
-          // The whole screen, history first: what was here goes, so nothing is there twice.
+          // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
+          // one: an Enter sent before the drop may not have got there.
           term.reset();
+          vista.esquece();
           term.write(e.dados);
           setAviso(null);
           break;
@@ -300,6 +353,23 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     <div class="aba">
       {aviso && <div class={aviso.fim ? "aviso fim" : "aviso"}>{aviso.texto}</div>}
       <div class="terminal" ref={caixa} />
+      {pergunta && (
+        // Each option the question offers: the screen above shows what it asks. A button never takes the focus, so
+        // the keyboard stays up.
+        <div class="pergunta" role="group" aria-label={pergunta.titulo || "Pergunta da aba"} onMouseDown={(e) => e.preventDefault()}>
+          {pergunta.opcoes.map((o, n) => (
+            <button
+              key={n}
+              type="button"
+              tabIndex={-1}
+              class={n === pergunta.ponteiro ? "opcao atual" : "opcao"}
+              onClick={() => acoes.current?.escolhe(n)}
+            >
+              {o.texto}
+            </button>
+          ))}
+        </div>
+      )}
       <BarraDeTeclas
         teclas={teclas}
         mods={mods}

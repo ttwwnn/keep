@@ -143,6 +143,32 @@ Rodado no computador que o celular vai alcançar:
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
   desligar a chave para os dois.
+- **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
+  escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm" na
+  última linha da tela, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em
+  negrito e contornada, e uma comprida, que a tela estreita quebrou em duas linhas, inteira. Sem números, as opções
+  são as linhas alinhadas à do ponteiro: um título colado nelas ou a moldura em volta não vira botão. O terminal
+  acima mostra o que a pergunta pede: o botão só poupa o teclado.
+  - Tocado, ele faz o que uma pessoa faria com as teclas, olhando a tela: leva o ponteiro até a opção, uma seta por
+    vez, cada uma depois que a tela mostra a anterior, e só aperta Enter com o ponteiro na opção. Uma linha lida como
+    opção sem ser uma (uma opção sem número que a tela quebrou) nunca recebe o Enter, nem a opção ao lado dela; uma
+    seta que a tela não mostra em 2 s (a conexão caiu) para a escolha sem Enter.
+  - Antes, a pergunta é lida de novo, e não é respondida a que mudou ou sumiu desde que os botões apareceram, a
+    desenhada há menos de meio segundo (o segundo toque de um toque duplo, que era para a anterior), nem a já
+    respondida cuja tela ainda não mudou (numa conexão lenta, o segundo toque não manda as teclas de novo). A aba
+    anexada de novo depois de uma queda mostra a pergunta como nova: um Enter que se perdeu na queda não prende os
+    botões.
+  - Uma pergunta com qualquer linha embaixo da dica já foi respondida e não vira botão: a saída que veio depois, ou o
+    prompt do shell sob uma pergunta que o Claude deixou na tela ao sair (um Enter ali rodaria a linha do shell).
+  - A pergunta é a mesma enquanto o título, as opções e as letras acima do título até a régua do diálogo (o comando
+    ou o arquivo pedido, e a descrição) não mudam: uma igual para outro comando, logo depois, é outra pergunta, também
+    com a mesma descrição, e a escolha que estava no meio para sem Enter. A contagem regressiva do Claude sobre a
+    pergunta não a muda, nem quebrada em outra palavra na tela estreita, nem a conversa que segue acima da régua. O
+    ponteiro movido, pela pessoa ou pelas setas, é a mesma pergunta: o toque logo depois vale, e a respondida fica.
+  - A pergunta é lida na tela e no histórico logo acima dela: os botões, ao aparecer, encolhem o terminal (e o
+    teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
+    título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
+    que ficou no fim do histórico.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -159,7 +185,8 @@ Rodado no computador que o celular vai alcançar:
    anexo (foto ou arquivo enviado como o `keep cp` envia, e o caminho posto no texto) (0.3.156).
 3. **Estado e avisos**: o estado de cada aba na lista (Claude ou Codex trabalhando, esperando você, concluído; `keep
    estado`) e a notificação do Android quando uma aba termina ou espera por você, com o app em segundo plano (serviço
-   em primeiro plano); tocar abre a aba (3a, 0.3.157). Na 3b, aprovar uma pergunta do Claude por um botão.
+   em primeiro plano); tocar abre a aba (3a, 0.3.157). Na 3b, as opções de uma pergunta do Claude ou do Codex como
+   botões sobre a barra (0.3.159).
 
 ## Compilar e instalar
 
@@ -189,8 +216,19 @@ Rodado no computador que o celular vai alcançar:
   turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
-  caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, e o ponto e a linha de cada aba
-  na lista).
+  caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
+  na lista, e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
+  histórico) e nenhuma numa tela em branco, as letras acima do título (o comando acima de uma descrição comprida e da
+  contagem, e nada acima da régua do diálogo), a moldura, a confiança na pasta sem números (também
+  com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
+  as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
+  permissão que mostra um arquivo com outro ponteiro, com a contagem quebrada em outra palavra e duas permissões iguais
+  para dois comandos) e os diálogos do Codex que o app do computador já lê; o que não
+  é pergunta, como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida (também com só o
+  prompt do shell embaixo); as guardas do toque (o toque
+  duplo, a pergunta já respondida, o ponteiro movido, que não a muda, e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
+  a seta que a tela não mostra, a pergunta que muda ou some (também para uma igual, de outro comando), a tela apagada
+  no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
@@ -207,6 +245,13 @@ Rodado no computador que o celular vai alcançar:
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
     colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
+  - a pergunta: um script na aba desenha uma como o Claude desenha (duas opções numeradas, o ponteiro na primeira e a
+    dica embaixo), sob uma tela cheia de linhas diferentes cujo topo sobe para o histórico quando os botões
+    aparecem (o comando dele digitado de novo, sobre a linha apagada com Ctrl-U, enquanto não começa: logo depois da
+    caixa de composição, o teclado do Android recomeça com o terminal e pode perder o que se digita), lê as teclas
+    cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
+    aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
+    que o script escreve); respondida, os botões somem;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
     plano de pé; com o app fora da tela, o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
@@ -234,7 +279,10 @@ Lista viva; cada fatia tira daqui o que fez.
   de uma vez (um por toque em Anexar) e receber um arquivo pelo "Compartilhar" de outro app.
 - Escolher o texto com o dedo no próprio terminal (o xterm.js não tem seleção por toque): Copiar abre o texto da aba,
   onde as alças do Android escolhem.
-- **Fatia 3b:** aprovar uma pergunta do Claude por um botão, na notificação ou na lista.
+- Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta
+  aparece inteira com os botões (aprovar sem ver o que se aprova não é oferecido).
+- As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir
+  das telas deles que o `keep` do computador já lê.
 - Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço
   de push de terceiros; com os avisos ligados, o celular gasta mais bateria. O trabalho que um turno deixou rodando
   (agentes, shells) não se distingue do turno em andamento, como no Mac. Visto só no emulador (Android 15): o aviso

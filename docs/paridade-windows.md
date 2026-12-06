@@ -1310,3 +1310,22 @@ do Claude no armazém da aba, a restauração e o acordar, a sincronização (`d
   `keep ia confinar` do `ai.ps1` (`rodar::conta_desligada`), e o `ai.ps1` não sobe o Claude quando o `preparar` diz
   `desligada`. O `ai.ps1` foi testado com um `pwsh` de verdade e o núcleo de mentira; o `keep ia confinar` do Windows só
   foi compilado (`cargo check --target x86_64-pc-windows-msvc`), não rodou num Windows.
+
+## App do Android, fatia 3b: as opções de uma pergunta da IA como botões (0.3.159)
+
+Pedido de 05/12/2026: o "botão de aprovar" da fatia 3 de `docs/android.md`. Uma pergunta do Claude ou do Codex no pé
+da aba (as opções numa lista, uma sob o ponteiro, e a dica embaixo, como o `keep` do computador lê) mostra as opções
+como botões sobre a barra de teclas; o toque leva o ponteiro até a opção, uma seta por vez, cada uma depois que a tela
+mostra a anterior, e só aperta Enter com o ponteiro na opção. Só na aba aberta, onde o terminal mostra o que se
+aprova: a notificação abre a aba e não aprova nada sozinha.
+
+- [x] Android: no emulador (API 35, arm64-v8a), por `tools/android-e2e.sh` e, no APK assinado, por `--release`: uma
+  pergunta desenhada como a do Claude por um script na aba, sob uma tela cheia cujo topo sobe para o histórico quando
+  os botões aparecem, que a desenha de novo a cada seta, os botões Yes e No sobre a barra, e No, tocado, mandando a
+  seta para baixo e, com o ponteiro em No, o Enter (`^[[B`), com os botões fora
+  depois; a leitura da pergunta (as telas de verdade que o `keep` do computador lê, a opção quebrada na tela estreita
+  e o que não é pergunta), as guardas do toque (o toque duplo, a pergunta já respondida e a aba anexada de novo) e a
+  escolha pela tela (o Enter só com o ponteiro na opção) em testes de unidade da página, com sabotagem de cada regra:
+  o teste dela cai.
+- [ ] Android num aparelho real, e com o Claude e o Codex de verdade numa aba; ver `docs/android.md`.
+- [x] Mac e Windows: nada muda.

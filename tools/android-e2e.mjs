@@ -89,6 +89,65 @@ async function oAvisoAbreAAba(abriu) {
   passo("tocada, a notificação abriu a aba");
 }
 
+/** A question at the bottom of the tab, drawn as the Claude draws one (the pointer on the first of two numbered
+ *  options, and the hint under them), under a screen full of lines unlike each other, as a conversation: the buttons,
+ *  shown, make the terminal shorter, and its top scrolls into the history with nothing written. By a script that
+ *  reads the keys as they come, raw, up to Enter (the tty makes
+ *  it a newline), and draws the question again at each arrow with the pointer moved, erased and drawn in one write,
+ *  as the Claude does. Then it writes what came before the Enter to a file (`^[[B` when the pointer was taken one
+ *  down), and takes the question off the screen, as the Claude does once it is answered: up over its five lines, and
+ *  cleared. */
+function scriptDaPergunta() {
+  const script = `${MARCA}.pergunta.sh`;
+  writeFileSync(
+    script,
+    [
+      `: > ${MARCA}.pergunta.iniciou`,
+      "velho=$(stty -g)",
+      "esc=$(printf '\\033')",
+      "p=1",
+      "desenha() {",
+      "  if [ $p = 1 ]; then a='❯'; b=' '; else a=' '; b='❯'; fi",
+      `  printf '%sDo you want to proceed?\\n%s 1. Yes\\n%s 2. No\\n\\nEsc to cancel\\n' "$1" "$a" "$b"`,
+      "}",
+      "printf '%s\\n' alfa bravo charlie delta echo foxtrot golf hotel india juliett kilo lima mike november oscar papa \\",
+      "    quebec romeo sierra tango uniform victor whiskey xray yankee zulu",
+      "desenha ''",
+      "stty -icanon -echo min 1",
+      "recebido=",
+      'while IFS= read -r -n 1 k && [ -n "$k" ]; do',
+      '  recebido="$recebido$k"',
+      "  case $recebido in",
+      `    *"$esc[B") p=2; desenha "$esc[5A$esc[J" ;;`,
+      `    *"$esc[A") p=1; desenha "$esc[5A$esc[J" ;;`,
+      "  esac",
+      "done",
+      'stty "$velho"',
+      `printf 'escolheu:%s' "$recebido" | cat -v > ${MARCA}.pergunta`,
+      "printf '\\033[5A\\033[J'",
+      "",
+    ].join("\n"),
+  );
+  return script;
+}
+
+/** The question's script run in the tab, typed with Android's keyboard as a person types. Right after the
+ *  composition box closes, the keyboard starts over with the terminal and can drop what is typed, also part of it
+ *  ("bash /", and no Enter): typed again, over the line erased with Ctrl-U, while the script does not start. */
+async function rodaAPergunta() {
+  const script = scriptDaPergunta();
+  const iniciou = `${MARCA}.pergunta.iniciou`;
+  for (let vez = 1; !existsSync(iniciou); vez++) {
+    if (vez > 3) throw new Error("o script da pergunta não começou, digitado três vezes");
+    if (vez > 1) console.log(`    o comando da pergunta não chegou inteiro à aba: digitado de novo (${vez}ª vez)`);
+    adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_U");
+    await dorme(300);
+    adb("shell", "input", "text", `'bash%s${script}'`);
+    adb("shell", "input", "keyevent", "66");
+    for (let i = 0; i < 40 && !existsSync(iniciou); i++) await dorme(250);
+  }
+}
+
 /** The test's tab, as the keep here lists it. */
 function abaDoTeste() {
   return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
@@ -480,6 +539,22 @@ async function pelaPagina() {
     await esperaArquivo("as duas linhas rodadas pelo sh", `${MARCA}.linhas`, "um\ndois");
     passo("no sh, que não recebe colagem, Enviar avisa que um texto de várias linhas roda linha a linha, e só o segundo toque o manda");
 
+    console.log("==> a pergunta da IA");
+    // Typed with Android's keyboard (the inspector's text, right after the box, can come while the keyboard starts
+    // over with the terminal, and go nowhere), once the box closed handed the terminal the focus back and the
+    // keyboard is up for it.
+    await espera("o foco de volta no terminal depois de Enviar", `!${caixa} && document.activeElement === document.querySelector(".xterm-helper-textarea")`);
+    for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
+    await dorme(500);
+    await rodaAPergunta();
+    await espera("as opções da pergunta sobre a barra", `JSON.stringify([...document.querySelectorAll(".pergunta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
+    // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
+    await dorme(1000);
+    await tocaNoElemento(`[...document.querySelectorAll(".pergunta .opcao")].find((b) => b.textContent === "No")`, "a opção No");
+    await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
+    await espera("as opções fora, com a pergunta respondida", `!document.querySelector(".pergunta")`);
+    passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
+
     console.log("==> voltar e backup");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
@@ -693,6 +768,17 @@ async function pelaAcessibilidade() {
   await esperaArquivo("o arquivo escrito pelo que a caixa mandou", MARCA, "composto-42");
   await esperaTela("a caixa fechada", (ns) => !ns.some((n) => n.texto === "Anexar arquivo"));
   passo("Compor abre a caixa, e Enviar manda à aba o que se escreveu nela: a aba escreveu composto-42");
+
+  console.log("==> a pergunta da IA");
+  await rodaAPergunta();
+  const no = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === "No");
+  const opcaoNo = await esperaTela("a opção No sobre a barra", (ns) => ns.some((n) => n.texto === "Yes") && no(ns), 30);
+  // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
+  await dorme(1000);
+  tocaEm(opcaoNo);
+  await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
+  await esperaTela("as opções fora, com a pergunta respondida", (ns) => !no(ns));
+  passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
 
   console.log("==> voltar e backup");
   await voltar();

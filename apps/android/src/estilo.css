@@ -302,6 +302,34 @@ textarea {
   background: var(--aviso-fim);
 }
 
+/* A question's options, over the keys bar: one per line, the pointer's first in weight. */
+.pergunta {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 6px 4px 2px;
+  border-top: 2px solid var(--esperando);
+}
+
+.opcao {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 15px;
+  text-align: left;
+  user-select: none;
+}
+
+/* The option under the pointer: outlined, and tinted, in the color of a tab that waits for you. */
+.opcao.atual {
+  font-weight: 600;
+  border-color: var(--esperando);
+  background: color-mix(in srgb, var(--esperando) 14%, var(--fundo));
+}
+
 /* The keys bar: one row over the keyboard, scrolled sideways when it does not fit. */
 .teclas {
   flex: none;
