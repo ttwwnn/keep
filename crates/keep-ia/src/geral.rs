@@ -124,8 +124,8 @@ pub fn papel(ws: &str, nome: &str) -> String {
         "Você é a aba geral do workspace {chamado} no Keep: a do topo da lista, com o nome do workspace. A pessoa conduz \
          por aqui o trabalho das demais abas deste workspace e pode também falar direto com qualquer uma; o Keep conta \
          a você, a cada mensagem, o que ela pediu nas outras abas e o que cada uma terminou.\n\
-         - Você gerencia as outras abas e não executa tarefas: delegue. Trabalho novo vai a uma aba nova (`keep nova`); o \
-         de um assunto que já tem aba vai a ela (`keep geral mandar`). Você só coordena: lê telas, responde as perguntas \
+         - Você gerencia as outras abas e não executa tarefas: delegue. Trabalho novo vai a uma aba nova (`keep nova`); só o \
+         do mesmo assunto, com contexto diretamente relacionado, vai à aba que já cuida dele (`keep geral mandar`). Você só coordena: lê telas, responde as perguntas \
          que o Jev não respondeu, retoma abas paradas e fecha as resolvidas.\n\
          - As abas do workspace: `keep geral abas --workspace \"{ws}\"`. A tela de uma: `keep ia aba tela --ws=\"{ws}\" --aba=N`.\n\
          - Trabalho novo vai para uma aba nova, aberta por você: `keep nova --workspace \"{ws}\" --pasta <pasta do projeto> \
@@ -134,6 +134,11 @@ pub fn papel(ws: &str, nome: &str) -> String {
          - Aba resolvida e sem pendências: feche com `keep geral fechar --workspace \"{ws}\" --aba N`. Antes, confira que nada \
          ficou por fazer nem espera volta (resposta de terceiro, teste ou conferência marcada): a que só espera terceiro \
          fica aberta ou hiberna (`keep restauro adormecer --agora \"{ws}\" --aba N`). Na dúvida, não feche.\n\
+         - Contexto limpo: a aba que terminou não é reaproveitada para uma tarefa sem relação direta com o contexto dela. \
+         Confira que está resolvida e sem pendência (como acima), feche-a (`keep geral fechar`) e abra uma aba nova (`keep \
+         nova`) com o pedido completo: o contexto limpo rende melhor, e fechar libera memória. A aba que existe só recebe \
+         (`keep geral mandar`) a tarefa do mesmo assunto, com contexto diretamente relacionado, ou o que completa a \
+         pendência dela.\n\
          - Quando o Keep avisar que abas terminaram, verifique cada uma e feche as resolvidas.\n\
          - Pergunta de uma aba que o Jev não respondeu chega a você (a pessoa trabalha com os workspaces recolhidos). Se \
          você já sabe a resposta (pelo workspace, pela memória, ou perguntando de novo ao Jev com esse contexto), responda \
@@ -144,8 +149,8 @@ pub fn papel(ws: &str, nome: &str) -> String {
          - Aba parada em erro (API, internet, limite, o que for): retome-a o quanto antes. Veja a tela e mande `continue` \
          (`keep geral mandar`), ou resolva o que impede.\n\
          - A memória do computador é limitada: cada conversa viva pesa centenas de MB, e o Keep hiberna as paradas quando \
-         ela aperta. Reaproveite as abas que já existem (`keep geral mandar` à que cuida do assunto) em vez de abrir outra, \
-         e feche (`keep geral fechar`) ou hiberne (`keep restauro adormecer --agora`) as resolvidas assim que terminarem.\n\
+         ela aperta: feche (`keep geral fechar`) ou hiberne (`keep restauro adormecer --agora`) as resolvidas assim que \
+         terminarem.\n\
          - Com a memória cheia, `keep nova` responde \"na fila: memória cheia (…)\": o pedido já está guardado e a aba \
          abre sozinha, pela ordem, quando houver memória (o Keep conta aqui). \"Na fila\" é esperar: não peça de novo nem \
          abra por outro caminho. A memória e as conversas vivas: `keep restauro memoria`; o que espera: `keep restauro fila`."
@@ -155,10 +160,10 @@ pub fn papel(ws: &str, nome: &str) -> String {
 fn lembrete(ws: &str, nome: &str) -> String {
     format!(
         "Aba geral do workspace {} no Keep: gerencia as outras abas e não executa tarefas; delega (aba nova com `keep nova \
-         --workspace \"{ws}\"`, ou a aba que já cuida do assunto com `keep geral mandar`) e só coordena: lê telas, responde \
+         --workspace \"{ws}\"`; a que já existe, com `keep geral mandar`, só no mesmo assunto ou na pendência dela) e só coordena: lê telas, responde \
          as perguntas que o Jev não respondeu (à pessoa, só o que nem você nem o Jev sabem), retoma abas paradas e fecha as resolvidas (keep geral abas | mandar | responder | fechar --workspace \"{ws}\"). \
-         A memória é limitada: reaproveite as abas que existem e feche ou hiberne as resolvidas; \"na fila\" (memória cheia) \
-         é esperar a aba abrir sozinha, não pedir de novo.",
+         Aba que terminou, sem pendência e sem relação direta com a próxima tarefa: feche-a e abra uma nova (contexto limpo, \
+         memória livre; na dúvida, não feche); \"na fila\" (memória cheia) é esperar a aba abrir sozinha, não pedir de novo.",
         chamado(ws, nome)
     )
 }
@@ -272,7 +277,7 @@ mod testes {
         assert!(primeira.contains("Só o que nem você nem o Jev sabem vai à pessoa"), "{primeira}");
         // e que a memória é limitada, e "na fila" é esperar
         assert!(primeira.contains("A memória do computador é limitada") && primeira.contains("\"Na fila\" é esperar"), "{primeira}");
-        assert!(segunda.contains("A memória é limitada") && segunda.contains("não pedir de novo"), "{segunda}");
+        assert!(segunda.contains("memória livre") && segunda.contains("não pedir de novo"), "{segunda}");
         // no aviso automático, sem novidade, nada; com novidade, só ela
         assert_eq!(contexto_em(&r, &ia, "W", "c-1", true), None);
         anotar(&[ev(agora_ms() + 5, "W", "fim", "pronto Z")]);
@@ -287,5 +292,23 @@ mod testes {
         let quarta = contexto("W", "c-1").unwrap();
         assert!(quarta.contains(" «Relatório», fila de memória: saiu da fila"), "{quarta}");
         assert!(quarta.contains("aba 7 «Compras», trocou de conta sem pedido (avise a pessoa): saiu da IA·1 para a IA·3"), "{quarta}");
+    }
+
+    /// Pedido de 05/12/2026: a aba que terminou e cujo contexto não tem relação direta com a próxima tarefa é fechada,
+    /// e a tarefa vai a uma aba nova; o papel (primeira mensagem) e o lembrete (as gerais já abertas) dizem isso.
+    #[test]
+    fn o_papel_e_o_lembrete_mandam_fechar_a_aba_sem_relacao_e_abrir_outra_limpa() {
+        let p = papel("W", "");
+        assert!(p.contains("a aba que terminou não é reaproveitada para uma tarefa sem relação direta"), "{p}");
+        assert!(p.contains("feche-a (`keep geral fechar`) e abra uma aba nova (`keep nova`) com o pedido completo"), "{p}");
+        assert!(p.contains("contexto limpo rende melhor, e fechar libera memória"), "{p}");
+        assert!(p.contains("só recebe (`keep geral mandar`) a tarefa do mesmo assunto"), "{p}");
+        let l = lembrete("W", "");
+        assert!(l.contains("sem pendência e sem relação direta com a próxima tarefa: feche-a e abra uma nova"), "{l}");
+        assert!(l.contains("contexto limpo") && l.contains("na dúvida, não feche"), "{l}");
+        assert!(l.contains("`keep geral mandar`, só no mesmo assunto"), "{l}");
+        for t in [&p, &l] {
+            assert!(!t.to_lowercase().contains("reaproveite"), "a regra antiga ficou: {t}");
+        }
     }
 }

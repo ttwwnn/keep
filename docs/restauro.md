@@ -481,6 +481,9 @@ arquivos e o que o gancho entrega).
   dela, parada e vazia, com a pessoa há 20 s sem teclado nem mouse, "[Keep] Terminaram e esperam sua conferência: aba N «nome»…" (adormecida, ela é acordada
   antes). A aba geral confere e fecha a que ficou sem pendências; a que só espera terceiro fica ou hiberna. As abas
   que já existiam quando a aba geral chegou só entram nas novidades.
+- **Contexto limpo** (pedido de 05/12/2026): a aba que terminou não recebe a tarefa seguinte quando o contexto dela não
+  tem relação direta com essa tarefa; a aba geral a fecha (resolvida e sem pendência) e abre uma nova com o pedido
+  completo. A regra mora no papel e no lembrete da aba geral (`keep_ia::geral`).
 - **Perguntas pela aba geral**: a aba que espera a pessoa (uma pergunta, uma permissão: a sessão do Claude diz
   `waiting`) tem a pergunta da tela levada às novidades e avisada à aba geral na hora, uma vez por pedido (a contagem
   regressiva do Claude Code não conta como pergunta nova); ela a repete à pessoa, que

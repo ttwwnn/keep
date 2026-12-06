@@ -1233,3 +1233,12 @@ para o app e o sshd antes do keepd).
 - [x] Mac e Linux: `crates/keepd/tests/socket.rs` sobe o binário com o socket duas pastas abaixo de uma que não
   existe (com sabotagem: a umask 0177 de volta faz o teste cair).
 - [x] Windows: nada muda; o keepd de lá atende num pipe nomeado, sem pasta.
+
+## Contexto limpo nas abas gerais (0.3.153)
+
+Pedido de 05/12/2026: a aba que terminou e cujo contexto não tem relação direta com a próxima tarefa não é
+reaproveitada; a aba geral confere que está resolvida e sem pendência, fecha-a e abre uma nova com o pedido completo.
+Só o papel e o lembrete da aba geral mudam (`keep_ia::geral`, `docs/restauro.md`).
+
+- [x] Mac e Windows: o texto é do núcleo e chega pelo mesmo gancho nos dois; testado em `cargo test -p keep-ia --lib
+  geral` (com sabotagem: a frase antiga de volta faz o teste cair).
