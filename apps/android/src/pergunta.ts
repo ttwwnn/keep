@@ -11,6 +11,10 @@ export interface Opcao {
 export interface Pergunta {
   /** The line over the options ("Do you want to proceed?"), when there is one. */
   titulo: string;
+  /** The letters over the title (the command or the file asked about), the last CONTEXTO of them: two questions alike
+   *  for two commands are two questions. Only the letters, in one line: a countdown over the question, a spinner's
+   *  frames, or the countdown's line wrapped at another word on a narrow screen do not make it another one. */
+  contexto: string;
   opcoes: Opcao[];
   /** Which option the pointer is on. */
   ponteiro: number;
@@ -20,6 +24,8 @@ const PONTEIROS = ["❯", "›", "»"];
 const DICAS = ["esc to cancel", "enter to confirm", "enter continue", "esc back", "enter to submit", "enter submit"];
 /** How far up from the last line a question is looked for: a dialog sits at the bottom of the screen. */
 const ALCANCE = 24;
+/** How many letters over the title tell a question from another alike. */
+const CONTEXTO = 160;
 
 /** Whether a line is the question's hint ("Esc to cancel", "Enter to confirm · Esc to cancel"). */
 const ehDica = (l: string) => DICAS.some((d) => l.toLowerCase().includes(d));
@@ -91,7 +97,17 @@ export function perguntaNaTela(linhas: string[]): Pergunta | null {
   let t = inicio - 1;
   while (t >= 0 && baixo[t].trim() === "") t--;
   const titulo = t >= 0 && !PONTEIROS.some((p) => baixo[t].trimStart().startsWith(p)) ? baixo[t].trim() : "";
-  return { titulo, opcoes: opcoes.map((o) => ({ texto: o.texto })), ponteiro: opcoes.findIndex((o) => o.ponteiro) };
+  let contexto = "";
+  for (let c = titulo ? t - 1 : t; c >= 0 && contexto.length < CONTEXTO; c--) {
+    const letras = baixo[c].replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
+    if (letras) contexto = contexto ? `${letras} ${contexto}` : letras;
+  }
+  return {
+    titulo,
+    contexto: contexto.slice(-CONTEXTO),
+    opcoes: opcoes.map((o) => ({ texto: o.texto })),
+    ponteiro: opcoes.findIndex((o) => o.ponteiro),
+  };
 }
 
 /** How long a question is on the screen before a tap answers it: the second tap of a double tap, meant for the
@@ -143,11 +159,11 @@ const INTERVALO = 50;
 
 /** Chooses option `n` of `p`, the question the buttons show, as a person would with the keys: one arrow at a time
  *  toward it, each only after the screen shows the one before (the pointer moved), and Enter only with the pointer on
- *  it, as the screen shows it. A question that changed or went, a key with no tab to go to (`manda` false), or a
- *  pointer that does not get there gets no Enter: a line read as an option that is not one (an option without a
- *  number that wrapped) is never chosen, nor is the option next to it. True when the Enter went. Each key goes on its
- *  own: a program reading the keys as they come (Ink, in the Claude) may take two arrows in one read as one unknown
- *  key. */
+ *  it, as the screen shows it. A question that changed or went (also for one alike, for another command), a key with
+ *  no tab to go to (`manda` false), or a pointer that does not get there gets no Enter: a line read as an option that
+ *  is not one (an option without a number that wrapped) is never chosen, nor is the option next to it. True when the
+ *  Enter went. Each key goes on its own: a program reading the keys as they come (Ink, in the Claude) may take two
+ *  arrows in one read as one unknown key. */
 export async function escolhe(
   p: Pergunta,
   n: number,
@@ -157,7 +173,7 @@ export async function escolhe(
   espera: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
 ): Promise<boolean> {
   const mesma = (q: Pergunta | null): q is Pergunta =>
-    q !== null && q.titulo === p.titulo && JSON.stringify(q.opcoes) === JSON.stringify(p.opcoes);
+    q !== null && q.titulo === p.titulo && q.contexto === p.contexto && JSON.stringify(q.opcoes) === JSON.stringify(p.opcoes);
   let q: Pergunta | null = p;
   // At most an arrow for each option and the Enter: a pointer that never gets there does not go on forever.
   for (let passo = 0; passo <= p.opcoes.length; passo++) {

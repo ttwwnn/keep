@@ -160,6 +160,9 @@ Rodado no computador que o celular vai alcançar:
     botões.
   - Uma pergunta com qualquer linha embaixo da dica já foi respondida e não vira botão: a saída que veio depois, ou o
     prompt do shell sob uma pergunta que o Claude deixou na tela ao sair (um Enter ali rodaria a linha do shell).
+  - A pergunta é a mesma enquanto o título, as opções e as letras acima do título (o comando ou o arquivo pedido) não
+    mudam: uma igual para outro comando, logo depois, é outra pergunta, e a escolha que estava no meio para sem Enter.
+    A contagem regressiva do Claude sobre a pergunta não a muda, nem quebrada em outra palavra na tela estreita.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -211,12 +214,13 @@ Rodado no computador que o celular vai alcançar:
   na lista, e a pergunta no pé da tela: a permissão do Claude, a moldura, a confiança na pasta sem números (também
   com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
   as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
-  permissão que mostra um arquivo com outro ponteiro) e os diálogos do Codex que o app do computador já lê; o que não
+  permissão que mostra um arquivo com outro ponteiro, com a contagem quebrada em outra palavra e duas permissões iguais
+  para dois comandos) e os diálogos do Codex que o app do computador já lê; o que não
   é pergunta, como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida (também com só o
   prompt do shell embaixo); as guardas do toque (o toque
   duplo, a pergunta já respondida e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
-  a seta que a tela não mostra, a pergunta que muda ou some, a tela apagada no meio do desenho, e a linha lida como
-  opção sem ser uma, também com o ponteiro que dá a volta).
+  a seta que a tela não mostra, a pergunta que muda ou some (também para uma igual, de outro comando), a tela apagada
+  no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o

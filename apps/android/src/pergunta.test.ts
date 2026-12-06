@@ -25,7 +25,7 @@ describe("a pergunta no pé da tela", () => {
         "",
       ].join("\n"),
     );
-    expect(perguntaNaTela(tela)).toEqual({
+    expect(perguntaNaTela(tela)).toMatchObject({
       titulo: "Do you want to proceed?",
       opcoes: [
         { texto: "Yes" },
@@ -51,7 +51,7 @@ describe("a pergunta no pé da tela", () => {
     const confianca = linhas(
       " Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel",
     );
-    expect(perguntaNaTela(confianca)).toEqual({
+    expect(perguntaNaTela(confianca)).toMatchObject({
       titulo: "Quick safety check: Is this a project you created or one you trust?",
       opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }],
       ponteiro: 0,
@@ -86,17 +86,30 @@ describe("a pergunta no pé da tela", () => {
         `│ rm a\n⚠ Claude Code will automatically block this request in ${falta}, to avoid holding up an unattended session\nDo you want to proceed?\n❯ 1. Yes\n2. No\nEsc to cancel · Tab to amend`,
       );
     const p = perguntaNaTela(pedido("1:53"));
-    expect(p).toEqual({ titulo: "Do you want to proceed?", opcoes: [{ texto: "Yes" }, { texto: "No" }], ponteiro: 0 });
+    expect(p).toMatchObject({ titulo: "Do you want to proceed?", opcoes: [{ texto: "Yes" }, { texto: "No" }], ponteiro: 0 });
     const v = new Vista();
     expect(v.muda(p, 0)).toBe(true);
     for (const falta of ["1:38", "0:54", "0:08", "0:00"]) expect(v.muda(perguntaNaTela(pedido(falta)), 1000)).toBe(false);
+    // On a narrow tab the countdown's line wraps, at another word as the time gets shorter: the same question.
+    const estreita = (aviso: string) => linhas(`│ rm a\n${aviso}\nDo you want to proceed?\n❯ 1. Yes\n2. No\nEsc to cancel · Tab to amend`);
+    const larga = perguntaNaTela(estreita("⚠ Claude Code will automatically block this request in 10:00, to avoid\nholding up an unattended session"));
+    const curta = perguntaNaTela(estreita("⚠ Claude Code will automatically block this request in 9:59, to avoid holding\nup an unattended session"));
+    expect(curta).toEqual(larga);
+    // Two permissions alike for two commands, one right after the other: two questions. Answered the first, the
+    // second takes a tap after its moment.
+    const outroComando = perguntaNaTela(linhas(pedido("1:53").join("\n").replace("rm a", "rm b")));
+    expect(outroComando).toMatchObject({ titulo: p?.titulo, opcoes: p?.opcoes, ponteiro: 0 });
+    expect(outroComando?.contexto).not.toBe(p?.contexto);
+    v.respondeu();
+    expect(v.muda(outroComando, 2000)).toBe(true);
+    expect(v.responde(outroComando!, 0, 2000 + RECENTE)).toBe(true);
     // A permission to create a file that has the trust question's lines in it (crates/keep-ia/src/confiar.rs): two
     // pointers on the screen, and the question is the permission's.
     const regua = "─".repeat(40);
     const permissao = linhas(
       `${regua}\n Create file x.txt\n Quick safety check: Is this a project you created or one you trust?\n ❯ Yes, I trust this folder\n   No, exit\n Do you want to create x.txt?\n ❯ 1. Yes\n   2. No\n\n Enter to confirm · Esc to cancel\n`,
     );
-    expect(perguntaNaTela(permissao)).toEqual({
+    expect(perguntaNaTela(permissao)).toMatchObject({
       titulo: "Do you want to create x.txt?",
       opcoes: [{ texto: "Yes" }, { texto: "No" }],
       ponteiro: 0,
@@ -107,13 +120,13 @@ describe("a pergunta no pé da tela", () => {
     const colado = linhas(
       " Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel",
     );
-    expect(perguntaNaTela(colado)).toEqual({
+    expect(perguntaNaTela(colado)).toMatchObject({
       titulo: "Quick safety check: Is this a project you created or one you trust?",
       opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }],
       ponteiro: 0,
     });
     const moldura = linhas("╭──────────────╮\n│ Pick one:    │\n│ ❯ Red        │\n│   Blue       │\n╰──────────────╯\nEnter to confirm");
-    expect(perguntaNaTela(moldura)).toEqual({ titulo: "Pick one:", opcoes: [{ texto: "Red" }, { texto: "Blue" }], ponteiro: 0 });
+    expect(perguntaNaTela(moldura)).toMatchObject({ titulo: "Pick one:", opcoes: [{ texto: "Red" }, { texto: "Blue" }], ponteiro: 0 });
   });
 
   it("a dica de duas linhas", () => {
@@ -128,7 +141,7 @@ describe("a pergunta no pé da tela", () => {
     );
     expect(perguntaNaTela(tela)).toMatchObject({ ponteiro: 0, opcoes: [{ texto: "Yes, proceed (y)" }, {}, {}] });
     // The Codex's dialogs that the computer's app already reads (apps/windows/src/claude.test.ts).
-    expect(perguntaNaTela(linhas("Would you like to run this command?\n› 1. Yes\n  2. No\nenter continue · esc back"))).toEqual({
+    expect(perguntaNaTela(linhas("Would you like to run this command?\n› 1. Yes\n  2. No\nenter continue · esc back"))).toMatchObject({
       titulo: "Would you like to run this command?",
       opcoes: [{ texto: "Yes" }, { texto: "No" }],
       ponteiro: 0,
@@ -155,7 +168,7 @@ describe("a pergunta no pé da tela", () => {
 });
 
 describe("o toque que responde", () => {
-  const q = { titulo: "Do you want to proceed?", opcoes: [{ texto: "Yes" }, { texto: "No" }], ponteiro: 0 };
+  const q = { titulo: "Do you want to proceed?", contexto: "", opcoes: [{ texto: "Yes" }, { texto: "No" }], ponteiro: 0 };
   const outra = { ...q, titulo: "Do you want to create x.txt?" };
 
   it("só a pergunta que os botões mostram, há um momento na tela, e uma vez só depois do Enter", () => {
@@ -202,7 +215,7 @@ describe("o toque que responde", () => {
 });
 
 describe("a escolha pela tela", () => {
-  const p = { titulo: "t", opcoes: [{ texto: "a" }, { texto: "b" }, { texto: "c" }], ponteiro: 0 };
+  const p = { titulo: "t", contexto: "", opcoes: [{ texto: "a" }, { texto: "b" }, { texto: "c" }], ponteiro: 0 };
   const ja = () => Promise.resolve();
   /** A screen that moves the pointer as the arrows come, as the Claude does, up to `ultima` (the last option there
    *  really is), and around to the other end with `volta`; `anda` false, a connection that lost them; `pisca`, erased
@@ -276,13 +289,23 @@ describe("a escolha pela tela", () => {
     };
     expect(await escolhe(p, 2, mudou.ve, manda, normal, ja)).toBe(false);
     expect(mudou.teclas).toEqual(["\x1b[B"]);
+    // One alike, for another command, in its place after the first arrow (the first one ended by its countdown): the
+    // pointer that moved is that one's, and it gets no Enter.
+    const parecida = tela(p);
+    const mandaEParece = (t: string) => {
+      parecida.manda(t);
+      parecida.troca({ ...p, contexto: "rm b", ponteiro: 1 });
+      return true;
+    };
+    expect(await escolhe(p, 1, parecida.ve, mandaEParece, normal, ja)).toBe(false);
+    expect(parecida.teclas).toEqual(["\x1b[B"]);
     // No tab to write to: not even the Enter of an option the pointer is on.
     const semAba = tela(p);
     expect(await escolhe(p, 1, semAba.ve, () => false, normal, ja)).toBe(false);
     expect(await escolhe(p, 0, semAba.ve, () => false, normal, ja)).toBe(false);
     // A line read as an option that is not one (an option without a number that wrapped): the pointer never gets
     // there, and nothing is chosen, nor the option next to it.
-    const quebrada = { titulo: "t", opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust" }, { texto: "this folder" }], ponteiro: 0 };
+    const quebrada = { titulo: "t", contexto: "", opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust" }, { texto: "this folder" }], ponteiro: 0 };
     const naTela = tela(quebrada, { ultima: 1 });
     expect(await escolhe(quebrada, 2, naTela.ve, naTela.manda, normal, ja)).toBe(false);
     expect(naTela.teclas).not.toContain("\r");
