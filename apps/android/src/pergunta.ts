@@ -85,10 +85,11 @@ export function perguntaNaTela(linhas: string[]): Pergunta | null {
  *  question before, does not answer the one drawn right after it. */
 export const RECENTE = 500;
 
-/** The question the buttons show: when it was drawn, and whether a tap answered it already (its keys sent, the screen
- *  not changed since). */
+/** The question the buttons show: when it was drawn, and whether a tap answered it already (its Enter sent, the
+ *  screen not changed since). */
 export class Vista {
-  private texto = "null";
+  // Never a question's text ("null" or "{…}"): the next screen read is a new question, also with none on it.
+  private texto = "";
   private desde = 0;
   private respondida = false;
 
@@ -102,21 +103,63 @@ export class Vista {
     return true;
   }
 
+  /** The screen drawn again from the start (the tab attached again, after a drop): what is on it next is new, and an
+   *  Enter that may have got lost does not hold the buttons. */
+  esquece(): void {
+    this.texto = "";
+  }
+
   /** Whether a tap on option `n` answers `p`, the question on the screen now: the one the buttons show, there for a
-   *  moment, and not answered yet. If it does, it is answered from then on, until the screen changes. */
+   *  moment, and not answered yet. */
   responde(p: Pergunta, n: number, agora: number): boolean {
     if (JSON.stringify(p) !== this.texto || this.respondida || n < 0 || n >= p.opcoes.length) return false;
-    if (agora - this.desde < RECENTE) return false;
+    return agora - this.desde >= RECENTE;
+  }
+
+  /** The Enter went: the question on the screen is answered, until the screen changes (a slow connection, where a
+   *  second tap would send the keys again). */
+  respondeu(): void {
     this.respondida = true;
-    return true;
   }
 }
 
-/** The keys that choose option `n`: the pointer taken to it, one arrow at a time, then Enter. Each item goes on its
- *  own, a moment after the other: a program reading the keys as they come (Ink, in the Claude) may take two arrows
- *  in one read as one unknown key. */
-export function teclasDaEscolha(p: Pergunta, n: number, seta: (s: "A" | "B") => string): string[] {
-  const passos = n - p.ponteiro;
-  const setas = Array.from({ length: Math.abs(passos) }, () => seta(passos > 0 ? "B" : "A"));
-  return [...setas, "\r"];
+/** How long the screen has to show an arrow (the pointer moved) before the choosing stops, and how often it is read
+ *  meanwhile. */
+const PRAZO = 2000;
+const INTERVALO = 50;
+
+/** Chooses option `n` of `p`, the question the buttons show, as a person would with the keys: one arrow at a time
+ *  toward it, each only after the screen shows the one before (the pointer moved), and Enter only with the pointer on
+ *  it, as the screen shows it. A question that changed or went, a key with no tab to go to (`manda` false), or a
+ *  pointer that does not get there gets no Enter: a line read as an option that is not one (an option without a
+ *  number that wrapped) is never chosen, nor is the option next to it. True when the Enter went. Each key goes on its
+ *  own: a program reading the keys as they come (Ink, in the Claude) may take two arrows in one read as one unknown
+ *  key. */
+export async function escolhe(
+  p: Pergunta,
+  n: number,
+  tela: () => Pergunta | null,
+  manda: (tecla: string) => boolean,
+  seta: (s: "A" | "B") => string,
+  espera: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
+): Promise<boolean> {
+  const mesma = (q: Pergunta | null): q is Pergunta =>
+    q !== null && q.titulo === p.titulo && JSON.stringify(q.opcoes) === JSON.stringify(p.opcoes);
+  let q: Pergunta | null = p;
+  // At most an arrow for each option and the Enter: a pointer that never gets there does not go on forever.
+  for (let passo = 0; passo <= p.opcoes.length; passo++) {
+    if (!mesma(q)) return false;
+    if (q.ponteiro === n) return manda("\r");
+    const antes = q.ponteiro;
+    if (!manda(seta(n > antes ? "B" : "A"))) return false;
+    for (let vez = 0; vez < PRAZO / INTERVALO; vez++) {
+      await espera(INTERVALO);
+      q = tela();
+      // Mid-drawing (erased, not yet drawn again), the screen may show no question for a moment: only a question on
+      // it says where the pointer went.
+      if (q !== null && (!mesma(q) || q.ponteiro !== antes)) break;
+    }
+    if (q === null || (mesma(q) && q.ponteiro === antes)) return false;
+  }
+  return false;
 }

@@ -9,7 +9,7 @@ import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
-import { type Pergunta, Vista, perguntaNaTela, teclasDaEscolha } from "./pergunta";
+import { type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { abreSobreposta, esqueceSobreposta } from "./voltar";
@@ -138,7 +138,12 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     term.onWriteParsed(conferePergunta);
 
     const tamanho = () => (document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
-    const manda = (dados: string) => aberta?.escreve(codificador.encode(dados));
+    // False with no tab to write to yet.
+    const manda = (dados: string) => {
+      if (!aberta) return false;
+      aberta.escreve(codificador.encode(dados));
+      return true;
+    };
 
     // Ctrl and Alt of the bar go to the next key, from the bar or typed; what xterm sends by itself (a sequence, a
     // paste) goes as it is and leaves them lit.
@@ -163,27 +168,25 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
       manda(seta(s, term.modes.applicationCursorKeysMode, presas.ctrl, presas.alt));
       solta();
     };
-    // An option chosen: the pointer taken to it and Enter, each key on its own a moment after the other, as a person
-    // types them. The question read again first: one gone or changed since the buttons showed, one drawn a moment
-    // ago, or one answered already is not answered (Vista).
+    // An option chosen. The question read again first: one gone or changed since the buttons showed, one drawn a
+    // moment ago, or one answered already is not answered (Vista). Then the pointer taken to it one arrow at a time,
+    // each after the screen shows the one before, and Enter with the pointer on it (escolhe).
     let escolhendo = false;
-    const escolhe = async (n: number) => {
+    const escolheOpcao = async (n: number) => {
       const p = perguntaNaTela(linhasDaTela());
       if (escolhendo || !p || !vista.responde(p, n, performance.now())) return;
       escolhendo = true;
       solta();
       try {
-        for (const tecla of teclasDaEscolha(p, n, (s) => seta(s, term.modes.applicationCursorKeysMode))) {
-          manda(tecla);
-          await new Promise((ok) => setTimeout(ok, 80));
-        }
+        const tela = () => perguntaNaTela(linhasDaTela());
+        if (await escolhe(p, n, tela, manda, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
       } finally {
         escolhendo = false;
       }
     };
 
     acoes.current = {
-      escolhe: (n) => void escolhe(n),
+      escolhe: (n) => void escolheOpcao(n),
       seta: umaSeta,
       // The box's text as a paste, then the Enter. A program in bracketed paste takes it whole; without that mode
       // each line goes as an Enter of its own, which the box says before it sends (`colagem`).
@@ -237,8 +240,10 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     void anexa(computador, workspace, aba, cols, rows, (e) => {
       switch (e.tipo) {
         case "tela":
-          // The whole screen, history first: what was here goes, so nothing is there twice.
+          // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
+          // one: an Enter sent before the drop may not have got there.
           term.reset();
+          vista.esquece();
           term.write(e.dados);
           setAviso(null);
           break;

@@ -90,20 +90,35 @@ async function oAvisoAbreAAba(abriu) {
 }
 
 /** A question at the bottom of the tab, drawn as the Claude draws one (the pointer on the first of two numbered
- *  options, and the hint under them), by a script that then reads the keys as they come, raw, up to Enter (the tty
- *  makes it a newline), writes what came before it to a file (`^[[B` when the pointer was taken one down), and takes
- *  the question off the screen, as the Claude does once it is answered: up over its five lines, and cleared. */
+ *  options, and the hint under them), by a script that reads the keys as they come, raw, up to Enter (the tty makes
+ *  it a newline), and draws the question again at each arrow with the pointer moved, erased and drawn in one write,
+ *  as the Claude does. Then it writes what came before the Enter to a file (`^[[B` when the pointer was taken one
+ *  down), and takes the question off the screen, as the Claude does once it is answered: up over its five lines, and
+ *  cleared. */
 function scriptDaPergunta() {
   const script = `${MARCA}.pergunta.sh`;
   writeFileSync(
     script,
     [
       "velho=$(stty -g)",
-      "printf 'Do you want to proceed?\\n\\342\\235\\257 1. Yes\\n  2. No\\n\\nEsc to cancel\\n'",
+      "esc=$(printf '\\033')",
+      "p=1",
+      "desenha() {",
+      "  if [ $p = 1 ]; then a='❯'; b=' '; else a=' '; b='❯'; fi",
+      `  printf '%sDo you want to proceed?\\n%s 1. Yes\\n%s 2. No\\n\\nEsc to cancel\\n' "$1" "$a" "$b"`,
+      "}",
+      "desenha ''",
       "stty -icanon -echo min 1",
-      "IFS= read -r k",
+      "recebido=",
+      'while IFS= read -r -n 1 k && [ -n "$k" ]; do',
+      '  recebido="$recebido$k"',
+      "  case $recebido in",
+      `    *"$esc[B") p=2; desenha "$esc[5A$esc[J" ;;`,
+      `    *"$esc[A") p=1; desenha "$esc[5A$esc[J" ;;`,
+      "  esac",
+      "done",
       'stty "$velho"',
-      `printf 'escolheu:%s' "$k" | cat -v > ${MARCA}.pergunta`,
+      `printf 'escolheu:%s' "$recebido" | cat -v > ${MARCA}.pergunta`,
       "printf '\\033[5A\\033[J'",
       "",
     ].join("\n"),

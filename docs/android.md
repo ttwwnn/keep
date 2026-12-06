@@ -146,13 +146,18 @@ Rodado no computador que o celular vai alcançar:
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
   escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm"
   embaixo, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em negrito, e
-  uma comprida, que a tela estreita quebrou em duas linhas, inteira. O
-  terminal acima mostra o que a pergunta pede: o botão só poupa o teclado. Tocado, ele leva o ponteiro até a opção,
-  uma seta por vez, e aperta Enter, como uma pessoa faria (com ou sem números nas opções); antes, a pergunta é lida de
-  novo, e uma que mudou ou sumiu desde que os botões apareceram não é respondida; nem uma desenhada há menos de meio
-  segundo (o segundo toque de um toque duplo, que era para a anterior), nem uma já respondida cuja tela ainda não mudou
-  (numa conexão lenta, o segundo toque não manda as teclas de novo). Uma pergunta com saída embaixo dela já foi
-  respondida e não vira botão.
+  uma comprida, que a tela estreita quebrou em duas linhas, inteira. O terminal acima mostra o que a pergunta pede: o
+  botão só poupa o teclado.
+  - Tocado, ele faz o que uma pessoa faria com as teclas, olhando a tela: leva o ponteiro até a opção, uma seta por
+    vez, cada uma depois que a tela mostra a anterior, e só aperta Enter com o ponteiro na opção. Uma linha lida como
+    opção sem ser uma (uma opção sem número que a tela quebrou) nunca recebe o Enter, nem a opção ao lado dela; uma
+    seta que a tela não mostra em 2 s (a conexão caiu) para a escolha sem Enter.
+  - Antes, a pergunta é lida de novo, e não é respondida a que mudou ou sumiu desde que os botões apareceram, a
+    desenhada há menos de meio segundo (o segundo toque de um toque duplo, que era para a anterior), nem a já
+    respondida cuja tela ainda não mudou (numa conexão lenta, o segundo toque não manda as teclas de novo). A aba
+    anexada de novo depois de uma queda mostra a pergunta como nova: um Enter que se perdeu na queda não prende os
+    botões.
+  - Uma pergunta com saída embaixo dela já foi respondida e não vira botão.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
@@ -204,8 +209,10 @@ Rodado no computador que o celular vai alcançar:
   na lista, e a pergunta no pé da tela: a permissão do Claude, a moldura, a confiança na pasta sem números, o Codex,
   a opção quebrada na tela estreita, as telas de verdade que o `keep` do computador lê (o pedido com a contagem
   regressiva, que não muda a pergunta, e a permissão que mostra um arquivo com outro ponteiro), o que não é pergunta,
-  como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida, e as guardas do toque: o toque
-  duplo e a pergunta já respondida).
+  como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida, as guardas do toque (o toque
+  duplo, a pergunta já respondida e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
+  a seta que a tela não mostra, a pergunta que muda ou some, a tela apagada no meio do desenho, e a linha lida como
+  opção sem ser uma, também com o ponteiro que dá a volta).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
@@ -223,8 +230,9 @@ Rodado no computador que o celular vai alcançar:
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
     colagem, Enviar mostra o aviso e as duas linhas só rodam no segundo toque;
   - a pergunta: um script na aba desenha uma como o Claude desenha (duas opções numeradas, o ponteiro na primeira e a
-    dica embaixo) e lê as teclas cruas até o Enter; as opções aparecem como botões, e No manda a seta para baixo e o
-    Enter (`^[[B` no arquivo que o script escreve); respondida, os botões somem;
+    dica embaixo), lê as teclas cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
+    aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
+    que o script escreve); respondida, os botões somem;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
     plano de pé; com o app fora da tela, o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
