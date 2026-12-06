@@ -205,6 +205,13 @@ muda("o login do Codex") {
     try! fm.createDirectory(at: casa.appendingPathComponent(".codex"), withIntermediateDirectories: true)
     try! "{}".write(to: casa.appendingPathComponent(".codex/auth.json"), atomically: true, encoding: .utf8)
 }
+for ia in [".claude", ".codex"] {
+    let skill = casa.appendingPathComponent("\(ia)/skills/verification-before-completion")
+    muda("a skill de verificação final em \(ia)") {
+        try! fm.createDirectory(at: skill, withIntermediateDirectories: true)
+        try! "teste".write(to: skill.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    }
+}
 muda("a leitura do Jev, gravada pelo núcleo") {
     try! fm.createDirectory(at: casa.appendingPathComponent(".keep-ia-estado"), withIntermediateDirectories: true)
     try! "{}".write(to: casa.appendingPathComponent(".keep-ia-estado/jev.json"), atomically: true, encoding: .utf8)
