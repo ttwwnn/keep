@@ -93,6 +93,13 @@ pub mod executar;
 #[cfg(windows)]
 mod sistema;
 
+/// Se este processo roda preso (o token restrito de `executar`), como o `keep` que a IA presa chama. Preso, o
+/// Windows não deixa ler nem gravar no Gerenciador de Credenciais (conferido no CI).
+#[cfg(windows)]
+pub fn preso() -> bool {
+    sistema::token_do_processo().is_ok_and(|token| sistema::e_restrito(&token))
+}
+
 /// Onde a função `claude` do PowerShell se encaixa: o `keep ia confinar --`
 /// é transparente (sem pasta para o workspace, roda o programa como sempre),
 /// então a função pode passar por ele sempre que `KEEP_WORKSPACE` existe.
