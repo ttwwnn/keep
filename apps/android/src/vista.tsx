@@ -186,10 +186,14 @@ export function VistaDaAba(p: Props) {
     alvo.addEventListener("pointercancel", solta);
   };
 
+  // A pane put away that takes the keyboard (from the palette, the focus history, a line found) is drawn over the
+  // tab as a floating one while it has it, here only: put away it stays, for the computer.
+  const guardadoComFoco = desenho.guardados.find((a) => a.id === p.focado);
+  const porCima = guardadoComFoco ? [...desenho.flutuantes, guardadoComFoco] : desenho.flutuantes;
   return (
     <div class="vista-da-aba larga" ref={area}>
       {no(desenho.arvore)}
-      {desenho.flutuantes.map((a) => {
+      {porCima.map((a) => {
         const [x, y, w, h] = movendo?.id === a.id ? movendo.quadro : a.flutua!.quadro;
         const pc = (v: number) => `${v / 100}%`;
         return (

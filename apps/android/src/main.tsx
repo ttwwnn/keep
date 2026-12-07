@@ -540,6 +540,11 @@ function DoComputador({
   };
   // A line found by the search in all tabs, to show once its tab is on the screen.
   const [revelar, setRevelar] = useState<{ workspace: string; aba: number; linha: Revelar } | null>(null);
+  // One that its pane never showed (the tab ended, the attach failed) goes when the screen goes elsewhere: it is not
+  // shown later, when that tab is opened for something else.
+  useEffect(() => {
+    if (revelar && (ativa?.workspace !== revelar.workspace || ativa.aba.id !== revelar.aba)) setRevelar(null);
+  }, [ativa?.workspace, ativa?.aba.id]);
   const [esquecendo, setEsquecendo] = useState(false);
   const chaveRecolhidos = `keep.workspaces.recolhidos.${computador.id}`;
   const [recolhidos, setRecolhidos] = useState<Set<string>>(() => {
