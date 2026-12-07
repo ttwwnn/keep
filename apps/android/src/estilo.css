@@ -143,7 +143,7 @@ main {
 
 .app.android[data-sidebar="navigation"] .main,
 .app.android[data-sidebar="closed"] .sidebar,
-.app.android:has(.compor, .copia) .abre-gaveta {
+.app.android:has(.compor, .copia) :is(.abre-gaveta, .acoes-da-aba) {
   display: none;
 }
 
@@ -221,6 +221,51 @@ button.perigo {
 
 .lista li.painel {
   padding-left: 24px;
+}
+
+/* A row and, at its end, the button of its actions (trabalho.tsx): the row opens the tab, the button the sheet. */
+.linha-com-acoes {
+  display: flex;
+  align-items: center;
+}
+
+.linha-com-acoes .linha {
+  flex: 1;
+  min-width: 0;
+}
+
+.mais {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: none;
+  color: var(--tinta-calma);
+}
+
+.barra .mais {
+  margin-inline-start: auto;
+}
+
+.barra .mais + .painel-abas {
+  margin-inline-start: 0;
+}
+
+.linha .flutua {
+  margin-inline-end: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--tinta-fraca);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.pe-da-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
 }
 
 .linha {
@@ -399,6 +444,20 @@ code {
   gap: 6px;
   color: var(--tinta-calma);
   font-size: 14px;
+}
+
+input {
+  font: 16px/var(--entrelinha-texto) var(--fonte-texto);
+  color: var(--tinta);
+  background: var(--vidro);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  min-height: 48px;
+  padding: 0 12px;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--erro);
 }
 
 textarea {
@@ -676,4 +735,122 @@ textarea {
   .chave .trilho::after {
     transition: none;
   }
+}
+
+/* The sheet of a tab's, a pane's or a workspace's actions (trabalho.tsx): from the bottom, over everything, its
+   scrim closing it as the back does; one column of actions, each a whole row to touch. */
+.folha-fundo {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgb(0 0 0 / 0.4);
+}
+
+.folha {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 41;
+  max-height: 85%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: var(--fundo);
+  box-shadow: 0 -1px 0 var(--vidro), 0 -12px 32px rgb(0 0 0 / 0.35);
+}
+
+.folha h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.folha p {
+  margin: 0;
+}
+
+.acoes-da-folha {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acoes-da-folha button {
+  width: 100%;
+  text-align: left;
+  background: none;
+}
+
+.acoes-da-folha button:focus-visible,
+.folha button:focus-visible,
+.mais:focus-visible {
+  outline: 2px solid var(--tinta);
+  outline-offset: -2px;
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+button.perigo-cheio {
+  background: var(--erro);
+  color: var(--fundo);
+}
+
+.fechar-folha {
+  margin-top: 4px;
+}
+
+/* Which side a pane goes, beside another: two choices, one lit. */
+.segmentos {
+  display: flex;
+  gap: 4px;
+}
+
+.segmentos button {
+  flex: 1;
+}
+
+.segmentos button.ligado {
+  background: var(--tinta);
+  color: var(--fundo);
+}
+
+/* A close, and the way back for a minute; or why nothing came back. */
+.lembrete {
+  position: absolute;
+  inset: auto 12px calc(12px + env(safe-area-inset-bottom)) 12px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 12px;
+  background: var(--aviso-fim);
+  font-size: 14px;
+}
+
+.lembrete span {
+  flex: 1;
+}
+
+.lembrete button {
+  flex: none;
+  font-weight: 600;
+}
+
+.lembrete .dispensa {
+  min-width: 44px;
+  padding: 0;
+  font-size: 20px;
+  font-weight: 400;
+  background: none;
 }

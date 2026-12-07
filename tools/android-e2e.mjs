@@ -7,7 +7,7 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
@@ -428,7 +428,9 @@ async function pelaPagina() {
     }
     const arquivo = `${MARCA}.grade-${sufixo}`;
     await digita(`stty size > ${arquivo}`);
-    for (let n = 0; n < 30 && !existsSync(arquivo); n++) await dorme(100);
+    // The shell makes the file before stty writes in it: read once it says something.
+    const escrito = () => existsSync(arquivo) && readFileSync(arquivo, "utf8").trim() !== "";
+    for (let n = 0; n < 30 && !escrito(); n++) await dorme(100);
     const [linhas, colunas] = readFileSync(arquivo, "utf8").trim().split(/\s+/).map(Number);
     if (linhas !== m.linhas || Math.abs(colunas * m.celula - m.largura) > 2 ||
         m.hArea - linhas * m.h < -1 || m.hArea - linhas * m.h > m.h + 2 ||
@@ -737,6 +739,141 @@ async function pelaPagina() {
     await esperaArquivo("o que a pergunta recebeu", `${MARCA}.pergunta`, "escolheu:^[[B");
     await espera("as opções fora, com a pergunta respondida", `!document.querySelector(".pergunta")`);
     passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
+
+    console.log("==> trabalho nas abas");
+    // What the sheet does is done there: each step is read back from the computer's own `keep ls --json`.
+    const doHost = () => JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" }));
+    async function esperaNoHost(descricao, teste, segundos = 20) {
+      const fim = Date.now() + segundos * 1000;
+      let lida;
+      while (Date.now() < fim) {
+        lida = doHost();
+        const achado = teste(lida);
+        if (achado) return achado;
+        await dorme(300);
+      }
+      const resumo = lida?.abas?.map((a) => [a.workspace, a.aba, a.nome, a.painelDe, a.flutua?.modo ?? null]);
+      throw new Error(`${segundos} s sem ${descricao} no computador: ${JSON.stringify(resumo)}`);
+    }
+    const naFolha = (texto) => tocaNoElemento(
+      `[...document.querySelectorAll(".folha button")].find((b) => b.textContent.trim() === ${JSON.stringify(texto)} && !b.disabled)`,
+      `“${texto}” na folha`);
+    async function preenche(indice, texto) {
+      await espera("o campo da folha", `document.querySelectorAll(".folha input").length > ${indice}`);
+      await avalia(`(() => {
+        const i = document.querySelectorAll(".folha input")[${indice}];
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
+        i.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`);
+    }
+    const acoesDaAba = () => tocaNoElemento(`document.querySelector('button[aria-label="Ações desta aba"]')`, "as ações da aba na tela");
+    const semFolha = `!document.querySelector(".folha")`;
+    const naAba = `${semFolha} && !!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`;
+    const secao = (nome) =>
+      `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText === ${JSON.stringify(nome)})`;
+    const acoesDoWorkspace = (nome) =>
+      tocaNoElemento(`${secao(nome)}?.querySelector('button[aria-label^="Ações do workspace"]')`, `as ações do workspace ${nome}`);
+    const comCelular = (workspace, aba) => (l) => l.abas.find((a) => a.workspace === workspace && a.aba === aba && a.clientes > 0);
+    const primeira = doHost().abas.find((a) => a.workspace === WORKSPACE && a.clientes > 0 && String(a.aba) !== idGeral);
+    if (!primeira) throw new Error("o computador não vê o celular na aba aberta");
+
+    await acoesDaAba();
+    await naFolha("Dividir à direita");
+    const painel = await esperaNoHost("o painel novo",
+      (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.painelDe === primeira.aba));
+    await espera("o painel novo na tela", naAba, 30);
+    await esperaNoHost("o celular no painel novo", comCelular(WORKSPACE, painel.aba));
+    passo(`Dividir à direita, na folha da aba, fez o painel ${painel.aba} lá e o abriu aqui`);
+
+    await acoesDaAba();
+    await naFolha("Renomear");
+    await preenche(0, "painel-e2e");
+    await naFolha("Salvar");
+    await esperaNoHost("o nome dado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === primeira.aba && a.nome === "painel-e2e"));
+    await espera("o nome no título", `${semFolha} && document.querySelector(".main .barra h1")?.innerText === "painel-e2e"`);
+    passo("Renomear, no painel, deu o nome à aba dele lá, e o título mostra");
+
+    for (const [acao, modo] of [["Flutuar sobre a aba", "mostrado"], ["Guardar numa cápsula", "guardado"], ["Voltar à divisão", null]]) {
+      await acoesDaAba();
+      await naFolha(acao);
+      await esperaNoHost(`o painel ${modo ?? "de volta à divisão"}`, (l) => {
+        const a = l.abas.find((x) => x.workspace === WORKSPACE && x.aba === painel.aba);
+        return a && (a.flutua?.modo ?? null) === modo;
+      });
+      await espera("a folha fechada", semFolha);
+    }
+    passo("o painel flutua, se guarda numa cápsula e volta à divisão, pelo keepd de lá");
+
+    const outro = `${WORKSPACE}-b`;
+    await acoesDaAba();
+    await naFolha("Mover para outro workspace…");
+    await preenche(0, outro);
+    await naFolha("Mover para o novo");
+    const movido = await esperaNoHost("o painel no workspace novo", (l) => l.abas.find((a) => a.workspace === outro));
+    await espera("a tela seguindo o painel", `${naAba} && document.querySelector(".main .barra p")?.innerText.startsWith(${JSON.stringify(outro + " · ")})`, 30);
+    await esperaNoHost("o celular anexado lá", comCelular(outro, movido.aba));
+    passo(`Mover levou o painel a ${outro} (a aba ${movido.aba} de lá), e a tela foi junto`);
+
+    await voltar();
+    await espera("a lista", `!document.querySelector(".xterm-rows") && !!${secao(outro)}`);
+    await acoesDoWorkspace(outro);
+    await naFolha("Renomear");
+    await preenche(0, "Projeto E2E");
+    await naFolha("Salvar");
+    await esperaNoHost("o nome do workspace", (l) => l.workspaces?.find((w) => w.workspace === outro && w.nome === "Projeto E2E"));
+    await espera("o nome dado na lista", `${semFolha} && !!${secao("Projeto E2E")}`);
+    passo("Renomear o workspace pôs o nome no app de lá, e a lista mostra");
+
+    await acoesDoWorkspace("Projeto E2E");
+    await naFolha("Fechar o workspace…");
+    await naFolha("Fechar o workspace");
+    await esperaNoHost("o workspace fechado", (l) => !l.abas.some((a) => a.workspace === outro));
+    await espera("o lembrete com Reabrir", `document.querySelector(".lembrete")?.innerText.includes("Workspace fechado.") && !${secao("Projeto E2E")}`);
+    await tocaNoElemento(`document.querySelector(".lembrete button")`, "Reabrir");
+    await esperaNoHost("o workspace de volta, com a aba de mesmo número", comCelular(outro, movido.aba), 30);
+    await espera("a aba reaberta na tela", naAba, 30);
+    passo("Fechar o workspace o tira de lá, e Reabrir o traz de volta, com a aba na tela");
+
+    await acoesDaAba();
+    await naFolha("Fechar…");
+    await naFolha("Fechar a aba");
+    await esperaNoHost("a aba fechada", (l) => !l.abas.some((a) => a.workspace === outro));
+    await espera("a lista sem o workspace dela", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace") && !${secao("Projeto E2E")}`);
+    passo("Fechar a aba na tela a tira de lá e volta à lista");
+
+    const terceiro = `${WORKSPACE}-c`;
+    const pasta = realpathSync(dirname(MARCA));
+    await toca("Novo workspace");
+    await preenche(0, terceiro);
+    await preenche(1, pasta);
+    await naFolha("Criar");
+    const criada = await esperaNoHost("o workspace novo", (l) => l.abas.find((a) => a.workspace === terceiro));
+    await espera("a aba do workspace novo na tela", naAba, 30);
+    await esperaNoHost("a aba nova na pasta dada", (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === criada.aba && a.pasta === pasta));
+    await voltar();
+    await espera("a lista com o workspace novo", `!document.querySelector(".xterm-rows") && !!${secao(terceiro)}`);
+    await acoesDoWorkspace(terceiro);
+    await naFolha("Nova aba");
+    await esperaNoHost("a segunda aba, na pasta da primeira",
+      (l) => l.abas.filter((a) => a.workspace === terceiro && a.pasta === pasta).length === 2);
+    await espera("a aba nova na tela", naAba, 30);
+    await voltar();
+    await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!${secao(terceiro)}`);
+    passo(`Novo workspace fez ${terceiro} lá, na pasta dada, e Nova aba, a segunda, na pasta da primeira`);
+
+    const ordemNaTela = `JSON.stringify([...document.querySelectorAll(".workspace h2 .nome")].map((n) => n.innerText))`;
+    const ordemAntes = JSON.parse(await avalia(ordemNaTela));
+    const em = ordemAntes.indexOf(terceiro);
+    if (em < 1) throw new Error(`o workspace novo não está depois de outro na lista: ${JSON.stringify(ordemAntes)}`);
+    const ordemDepois = [...ordemAntes];
+    [ordemDepois[em - 1], ordemDepois[em]] = [ordemDepois[em], ordemDepois[em - 1]];
+    await acoesDoWorkspace(terceiro);
+    await naFolha("Subir na lista");
+    await espera("o workspace uma posição acima", `${semFolha} && ${ordemNaTela} === ${JSON.stringify(JSON.stringify(ordemDepois))}`);
+    passo("Subir na lista põe o workspace acima do vizinho, neste celular");
+
+    await abreAAba();
 
     console.log("==> voltar e backup");
     await voltar();

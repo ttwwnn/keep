@@ -84,5 +84,6 @@ export function abaDoAviso(id: number, nome: string): Aba {
     estado_texto: "",
     ia: null,
     clientes: 0,
+    flutua: null,
   };
 }

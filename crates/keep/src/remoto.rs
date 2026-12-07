@@ -270,6 +270,7 @@ const DESDE: &[(&str, (u32, u32, u32))] = &[
     ("aba", (0, 3, 132)),
     ("api", (0, 3, 132)),
     ("estado", (0, 3, 133)),
+    ("workspace", (0, 3, 188)),
 ];
 
 /// `keep <args>` run on `host`, its output on this one's and `entrada`, when given, on its standard input: its exit
@@ -1781,7 +1782,7 @@ mod testes {
         assert_eq!(versao_dita(&format!("keep {}\n", keep_proto::VERSION)), versao(keep_proto::VERSION));
         assert_eq!(versao_dita("keep\n"), None);
         // Each command a keep of before it would read as a workspace's name has the version that brought it.
-        for comando in ["rodar", "dividir", "quem", "aba", "api", "estado"] {
+        for comando in ["rodar", "dividir", "quem", "aba", "api", "estado", "workspace"] {
             let desde = DESDE.iter().find(|(c, _)| *c == comando).map(|(_, v)| *v);
             assert!(desde.is_some_and(|v| (0, 0, 1) < v && Some(v) <= versao(keep_proto::VERSION)), "{comando}");
         }

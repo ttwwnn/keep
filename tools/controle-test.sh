@@ -233,9 +233,23 @@ check "out of the list at once" "None|None" "$(of d 1 aba)|$(of d "$P2" aba)"
 "$KEEP" aba fechar e "$M" >/dev/null
 check "and a tab of its own" "None" "$(of e "$M" aba)"
 
+say "workspace renomear"
+"$KEEP" new r >/dev/null
+ws_nome() { field "$("$KEEP" ls --json)" "([w['nome'] for w in j['workspaces'] if w['workspace']=='$1'] or ['ausente'])[0]"; }
+check "every workspace listed, none named yet" "None" "$(ws_nome r)"
+"$KEEP" workspace renomear r Projeto R >/dev/null
+check "named in the app" "Projeto R" "$(ws_nome r)"
+check "which finds it" 0 "$(code "$KEEP" ver "Projeto R" 1)"
+check "and the daemon's name stays" "r" "$(field "$("$KEEP" workspace renomear "Projeto R" Outro --json)" "j['workspace']")"
+"$KEEP" workspace renomear r r >/dev/null
+check "its own name takes the given one off" "None" "$(ws_nome r)"
+check "a workspace nobody has: 3" 3 "$(code "$KEEP" workspace renomear nenhum x)"
+check "a name with a line break: 2" 2 "$(code "$KEEP" workspace renomear r "$(printf 'a\nb')")"
+check "no verb: 2" 2 "$(code "$KEEP" workspace)"
+
 say "api"
 out=$("$KEEP" api listar --json)
-check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','estado','quem'}")"
+check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','workspace.renomear','estado','quem'}")"
 check "descrever: the input's schema" "True" "$(field "$("$KEEP" api descrever rodar --json)" "j['entrada']['required'] == ['workspace','aba','comando']")"
 out=$("$KEEP" api descrever nada --json); status=$?
 check "a method nobody has: 2" "metodo|2" "$(field "$out" "j['erro']")|$status"

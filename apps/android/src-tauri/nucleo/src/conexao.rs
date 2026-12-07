@@ -271,15 +271,23 @@ impl Conexao {
 
     /// The workspaces there and their tabs, with the daemon's pid and start.
     pub async fn lista(&self) -> Result<(DaemonInfo, Vec<WorkspaceInfo>), Erro> {
+        match self.pede(&ClientMsg::List5).await? {
+            ServerMsg::Workspaces5(info, workspaces) => Ok((info, workspaces)),
+            _ => Err(Erro::Outro(format!("o Keep de {} respondeu outra coisa à lista: atualize-o", self.0.computador.nome))),
+        }
+    }
+
+    /// One message to the daemon there, on a bridge of its own (the daemon takes one question per connection), and
+    /// its answer; an error it gave is an `Erro::Keepd`. Never starts the daemon there.
+    pub async fn pede(&self, msg: &ClientMsg) -> Result<ServerMsg, Erro> {
         let nome = &self.0.computador.nome;
         let Ponte { mut leitor, escrita, sessao } = self.ponte(false).await?;
-        envia(&escrita, &ClientMsg::List5).await?;
+        envia(&escrita, msg).await?;
         let resposta = tokio::time::timeout(ESPERA_PONTE, leitor.quadro()).await;
         let _ = escrita.close().await;
         match resposta {
-            Ok(Ok(Some(ServerMsg::Workspaces5(info, workspaces)))) => Ok((info, workspaces)),
             Ok(Ok(Some(ServerMsg::Error(e)))) => Err(Erro::Keepd(e)),
-            Ok(Ok(Some(_))) => Err(Erro::Outro(format!("o Keep de {nome} respondeu outra coisa à lista: atualize-o"))),
+            Ok(Ok(Some(r))) => Ok(r),
             Ok(Ok(None)) => Err(leitor.explica(nome)),
             Ok(Err(e)) => Err(e),
             Err(_) => {
