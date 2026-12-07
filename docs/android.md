@@ -372,6 +372,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Gerar outro retira o anterior antes de pedir o novo, e fechar a folha (ou perder a conexão) o retira lá. Quando o
    outro aparelho o usa, a folha diz "Pareado" e a lista já traz o aparelho novo. Os testes leem a chave de host do
    sshd de teste por `KEEP_CHAVE_DO_HOST`, como o `authorized_keys` por `KEEP_AUTHORIZED_KEYS`.
+13. **Rodapé, parte 1** (0.3.197): sob a lista do computador, o **rodapé** como o dos apps do computador: a memória
+   RAM em uso lá (`keep restauro memoria`: o usado de quanto, âmbar de 75%, vermelho de 90%, e o aperto que o núcleo
+   vê) e o **consumo de IA** de cada conta (`keep ia uso --cache`: IA·N, o plano, as janelas de 5 horas e da semana com
+   o quanto e quando reiniciam, desligada, no limite). Só leitura, relido a cada 30 s com a lista na tela; o celular
+   nunca pede uma medição nova. As regras de dizer o uso são as do Windows, agora em `packages/ui/usage.ts`.
 
 ## Compilar e instalar
 

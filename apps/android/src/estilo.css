@@ -1337,3 +1337,96 @@ button.parear-outro {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* The computer's footer (rodape.tsx): its memory and the AI accounts' usage, quiet like the computer's own; amber
+   from 75%, red from 90%. */
+.rodape {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 16px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--vidro);
+  font-size: 13px;
+}
+
+.rodape .memoria,
+.rodape .conta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.rodape .contas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rodape .conta .nome,
+.rodape .memoria .nome {
+  flex-basis: 100%;
+}
+
+.rodape .conta.desligada {
+  color: var(--tinta-fraca);
+}
+
+.rodape .janela {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-basis: 100%;
+}
+
+.rodape .janela .rotulo {
+  min-width: 2.5em;
+}
+
+.barra-de-uso {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--vidro);
+  overflow: hidden;
+}
+
+.rodape .memoria .barra-de-uso {
+  flex: 1 1 50%;
+}
+
+.barra-de-uso > span {
+  display: block;
+  height: 100%;
+  background: var(--tinta-calma);
+}
+
+.barra-de-uso.attention > span {
+  background: var(--ocupado);
+}
+
+.barra-de-uso.critical > span {
+  background: var(--erro);
+}
+
+.rodape .pct.attention {
+  color: var(--ocupado);
+}
+
+.rodape .pct.critical {
+  color: var(--erro);
+}
+
+.rodape .pct {
+  min-width: 3em;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.rodape .aperto {
+  flex-basis: 100%;
+}

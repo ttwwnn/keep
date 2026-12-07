@@ -1628,3 +1628,15 @@ núcleo comum só ganhou `KEEP_CHAVE_DO_HOST`, a chave de host do sshd de teste,
   ele, e um código largado sai do `authorized_keys`.
 - [ ] Windows: o app do Windows não gera o QR (o Windows não é pareado pelo celular; ver acima). Nada muda.
 - [x] Mac: nada muda (a folha "Parear o celular" já faz isso).
+
+## Rodapé do computador no celular (0.3.197)
+
+Fatia D, parte 1, do plano do Android: a memória RAM do host e o consumo de IA das contas, só leitura, sob a lista do
+computador. O que dizia o uso no Windows (os tipos das contas, `percentText`, `untilText`, `level`, `numberedName`)
+mudou para `packages/ui/usage.ts`, que o `ia.ts` do Windows reexporta; o medidor de RAM do Windows usa o mesmo
+`gigabytes`.
+
+- [x] Núcleo comum: nada muda (`keep restauro memoria` e `keep ia uso --cache` já respondiam em JSON).
+- [x] Windows: os mesmos textos e limites; `npx vitest run` e `tsc` passam com o módulo compartilhado.
+- [x] Mac: nada muda.
+
