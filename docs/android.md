@@ -137,6 +137,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   1 s a 10 s entre as tentativas, e pede a mesma aba com o último tamanho. O keepd responde a todo anexo com a tela e
   o histórico, e o terminal do app é refeito a partir deles. As teclas digitadas durante a queda não vão a lugar
   nenhum, como no cliente `keep`; uma faixa sobre o terminal diz que a conexão caiu e por quê.
+- **Rolagem do histórico.** Um dedo para cima ou para baixo no terminal rola o histórico, acompanhando o dedo pixel a
+  pixel entre as linhas; solto com velocidade, o histórico segue deslizando e para sozinho em cerca de um segundo, como
+  uma lista do Android, e assenta na linha mais próxima. Um toque durante o deslize o para. Num programa de tela cheia,
+  o dedo vira a roda do mouse, como antes.
 - **Barra de teclas.** Sobre o teclado, numa aba, uma linha de teclas que rola para o lado: de começo `Compor Esc Tab
   Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial (nomes: Compor, Esc, Tab,
   Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai como está escrito). Uma

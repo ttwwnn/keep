@@ -28,6 +28,11 @@ import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
 
+/** How much of its speed the history keeps each millisecond it slides on after the finger: about a second to stop. */
+const ATRITO = 0.997;
+/** The fastest it slides on, in px/ms: a flick as fast as a phone's list goes. */
+const VELOCIDADE_MAX = 8;
+
 /** The terminal's colours: the dark one is xterm's own on the app's ground; the light one, Keep Claro's (GitHub
  *  Light's palette on white, its "yellow" a dark brown to read there), as in apps/windows/src/theme.ts. */
 const ESCURO: ITheme = { background: FUNDO };
@@ -500,12 +505,67 @@ export function TelaDaAba({
     // would scroll with them.
     let pinca: { distancia: number; fonte: number } | null = null;
     // One finger up or down rolls the history: xterm.js 6 does not roll on touch. A line per line's height the finger
-    // went; in a full-screen program (no history there), as a wheel, which xterm hands it as it would a mouse's.
-    let dedo: { y: number; rolando: boolean; resto: number } | null = null;
+    // went, and on after it leaves, slowing down as a native list does; in a full-screen program (no history there),
+    // as a wheel, which xterm hands it as it would a mouse's.
+    let dedo: { y: number; rolando: boolean; v: number; t: number } | null = null;
+    // The line's height, measured once a gesture (a layout read at every move made each one wait for the last frame),
+    // and the part of a line the finger went that has not rolled one yet.
+    let linha = 16;
+    let resto = 0;
+    let inercia = 0;
+    const paraAInercia = () => {
+      if (!inercia) return;
+      cancelAnimationFrame(inercia);
+      inercia = 0;
+      assenta();
+    };
+    // The part line shown as the rows moved by it, so the history follows the finger pixel by pixel between lines.
+    const mostraResto = () => {
+      const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      if (tela) tela.style.transform = resto ? `translateY(${-resto}px)` : "";
+    };
+    const rolaPx = (px: number) => {
+      const { viewportY, baseY } = term.buffer.active;
+      const andou = resto + px;
+      let linhas = Math.trunc(andou / linha);
+      resto = andou - linhas * linha;
+      // At an end there is nothing past it to show, not even part of a line.
+      if (andou < 0 && viewportY + linhas <= 0) [linhas, resto] = [-viewportY, 0];
+      if (andou > 0 && viewportY + linhas >= baseY) [linhas, resto] = [baseY - viewportY, 0];
+      if (linhas) term.scrollLines(linhas);
+      mostraResto();
+    };
+    /** Stopped: the history settles on the nearer line. */
+    const assenta = () => {
+      if (Math.abs(resto) >= linha / 2) term.scrollLines(Math.sign(resto));
+      resto = 0;
+      mostraResto();
+    };
+    /** The history sliding on from `v` px/ms, slower each frame, until it stops or reaches an end. */
+    const desliza = (v: number) => {
+      let antes = performance.now();
+      const quadro = (agora: number) => {
+        // Real time, so the slide goes as far on a slow screen as on a fast one.
+        const dt = agora - antes;
+        antes = agora;
+        rolaPx(v * dt);
+        v *= Math.pow(ATRITO, dt);
+        const { viewportY, baseY } = term.buffer.active;
+        const parou = Math.abs(v) < 0.02 || (v < 0 && viewportY <= 0) || (v > 0 && viewportY >= baseY);
+        inercia = parou ? 0 : requestAnimationFrame(quadro);
+        if (parou) assenta();
+      };
+      inercia = requestAnimationFrame(quadro);
+    };
     const distancia = (e: TouchEvent) =>
       Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     const comeca = (e: TouchEvent) => {
-      dedo = e.touches.length === 1 ? { y: e.touches[0].clientY, rolando: false, resto: 0 } : null;
+      paraAInercia();
+      dedo = e.touches.length === 1 ? { y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp } : null;
+      if (dedo) {
+        linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
+        resto = 0;
+      }
       if (e.touches.length !== 2) return;
       pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
       e.stopPropagation();
@@ -522,11 +582,10 @@ export function TelaDaAba({
           term.element?.dispatchEvent(new WheelEvent("wheel", { deltaY: dy, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
           return;
         }
-        const linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
-        const andou = dedo.resto + dy;
-        const linhas = Math.trunc(andou / linha);
-        dedo = { y: clientY, rolando: true, resto: andou - linhas * linha };
-        if (linhas) term.scrollLines(linhas);
+        // The finger's speed, smoothed over the last moves: what the history slides on with when it leaves.
+        const v = dy / Math.max(1, e.timeStamp - dedo.t);
+        dedo = { y: clientY, rolando: true, v: dedo.rolando ? 0.7 * v + 0.3 * dedo.v : v, t: e.timeStamp };
+        rolaPx(dy);
         return;
       }
       if (!pinca || e.touches.length !== 2) return;
@@ -539,6 +598,11 @@ export function TelaDaAba({
       }
     };
     const termina = (e: TouchEvent) => {
+      if (dedo?.rolando && e.touches.length === 0 && term.buffer.active.type === "normal") {
+        if (Math.abs(dedo.v) > 0.2) desliza(Math.max(-VELOCIDADE_MAX, Math.min(VELOCIDADE_MAX, dedo.v)));
+        else assenta();
+      }
+      if (e.touches.length === 0) dedo = null;
       if (!pinca || e.touches.length >= 2) return;
       pinca = null;
       localStorage.setItem(FONTE, String(term.options.fontSize));
@@ -551,6 +615,7 @@ export function TelaDaAba({
     if (mostrando.current && comFoco.current) term.focus();
 
     return () => {
+      paraAInercia();
       fechada = true;
       terminal.current = null;
       acoes.current = null;
