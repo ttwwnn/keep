@@ -85,6 +85,8 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
           onInput={(e) => {
             setTexto((e.target as HTMLInputElement).value);
             setEm(0);
+            // In the same frame as the key: an Enter right after it finds nothing of the text before.
+            if (modo === "busca") setAchados(null);
           }}
           onKeyDown={teclas}
         />

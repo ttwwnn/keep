@@ -624,6 +624,8 @@ function DoComputador({
     await fechaSobrepostaAgora();
     switch (r.tipo) {
       case "abrir":
+        // The list first: a screen for a pane it does not know yet would be drawn alone, then again whole.
+        await recarrega.current();
         abre(r.workspace, abaDoAviso(r.aba, r.nome));
         break;
       case "fechou":
@@ -708,11 +710,13 @@ function DoComputador({
         case "dividir-direita":
         case "dividir-abaixo": {
           const r = await api.divide(computador.id, naTela.workspace, naTela.aba, c === "dividir-direita" ? "direita" : "abaixo");
+          await recarrega.current();
           abre(naTela.workspace, abaDoAviso(r.aba, ""));
           break;
         }
         case "nova-aba": {
           const r = await api.novaAba(computador.id, naTela.workspace, pastaDaNova(doWorkspace?.abas ?? [], naTela.aba));
+          await recarrega.current();
           abre(r.workspace, abaDoAviso(r.aba, ""));
           break;
         }
@@ -738,8 +742,8 @@ function DoComputador({
       case "pasta":
         try {
           const r = await api.novaAba(computador.id, e.workspace, e.pasta);
+          await recarrega.current();
           abre(r.workspace, abaDoAviso(r.aba, ""));
-          void recarrega.current();
         } catch (erro) {
           setLembrete(novoLembrete(String(erro), false));
         }
