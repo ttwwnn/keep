@@ -90,6 +90,12 @@ describe("as ações", () => {
     expect(acoesDaAba(abas[2], abas, [1, 2, 3])).not.toContain("descer");
   });
 
+  test("onde roda um Claude ou um Codex, os arquivos da conversa vêm primeiro", () => {
+    const comIa = aba(1, null, { ia: "trabalhando" });
+    expect(acoesDaAba(comIa, [comIa], [1])[0]).toBe("arquivos");
+    expect(acoesDaAba(aba(2), [aba(2)], [2])).not.toContain("arquivos");
+  });
+
   test("uma aba que acabou só se fecha", () => {
     expect(acoesDaAba(aba(1, null, { acabou: true }), [aba(1, null, { acabou: true })], [1])).toEqual(["fechar"]);
   });

@@ -827,9 +827,11 @@ button.perigo-cheio {
 }
 
 /* A close, and the way back for a minute; or why nothing came back. */
+/* Above the keys bar (40 px keys, their padding and border): over it, it took the taps meant for the keys under it,
+   for the minute a closed tab can come back. */
 .lembrete {
   position: absolute;
-  inset: auto 12px calc(12px + env(safe-area-inset-bottom)) 12px;
+  inset: auto 12px calc(64px + env(safe-area-inset-bottom)) 12px;
   z-index: 35;
   display: flex;
   align-items: center;
@@ -1115,4 +1117,85 @@ button.perigo-cheio {
   color: inherit;
   background: color-mix(in srgb, var(--ocupado) 45%, transparent);
   border-radius: 3px;
+}
+
+/* Copy mode (packages/ui/copyModeView.ts): over the grid and never in the finger's way, the selection and the
+   mode's cursor in the ink of the ground; what the mode says in the pane's top right corner. */
+.copy-mode-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.copy-mode-selection {
+  position: absolute;
+  background: color-mix(in srgb, var(--tinta) 26%, transparent);
+}
+
+.copy-mode-cursor {
+  position: absolute;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--tinta) 35%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--tinta) 90%, transparent);
+}
+
+.copy-mode-indicator {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 9;
+  max-width: calc(100% - 16px);
+  padding: 1px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  border: 1px solid var(--tinta-fraca);
+  border-radius: 9px;
+  background: var(--fundo);
+  color: var(--tinta-calma);
+  font-size: 11px;
+}
+
+/* Copy mode's keys, in the keys bar's place: the mode's state first, then its keys. */
+.teclas-da-copia .estado-da-copia {
+  flex: none;
+  align-self: center;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--tinta-calma);
+}
+
+/* The files of a conversation (folhaDeArquivos.tsx): a list per kind, each file its name over its size and date. */
+.arquivos-da-conversa h3 {
+  margin: 8px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tinta-calma);
+}
+
+.acoes-da-folha button.arquivo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-block: 6px;
+}
+
+.arquivo .nome,
+.arquivo .detalhe {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.acoes-do-pe {
+  display: flex;
+  gap: 8px;
+}
+
+.acoes-do-pe button {
+  flex: 1;
 }

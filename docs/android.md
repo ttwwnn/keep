@@ -272,6 +272,18 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   Windows, contada a partir da linha mais nova: `packages/ui/hits.ts` e `reveal.ts`). **Buscar neste painel** (também
   a tecla "Buscar" da barra) põe uma barra de busca sobre o painel com o teclado: o que se digita é marcado na tela e
   no histórico, ↓ e Enter vão ao seguinte, ↑ ao anterior, e o voltar a fecha.
+- **Modo de cópia por toque.** "Modo de cópia" na paleta, ou a tecla "Seleção" da barra: o modo de cópia do
+  computador (o do vim, `packages/ui/copyMode.ts`, provado pelos casos comuns com o Mac) sobre o painel com o teclado,
+  com um cursor e a seleção desenhados por cima do terminal. O dedo no terminal põe o cursor na célula que tocou; no
+  lugar da barra de teclas, as teclas do modo: as setas, palavra seguinte e anterior, começo e fim da linha, uma tela
+  acima e abaixo, Seleção, Linhas e Bloco, Copiar (o trecho vai para a área de transferência do Android, marcado como
+  sensível) e Sair. Um teclado ligado ao celular usa as teclas do vim direto. Nenhuma tecla chega ao programa da aba
+  enquanto o modo está ligado, e o voltar do Android sai dele.
+- **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code:
+  o `keep` de lá lê a transcrição da conversa (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
+  agora no núcleo: `crates/keep-conversa`) e diz os arquivos que a conversa fez para a pessoa, os que a pessoa mandou
+  e os Downloads do computador, com o tamanho e a data. Tocado, um arquivo oferece pôr o caminho dele na aba (como
+  soltar o arquivo no terminal do computador; entre aspas quando o shell leria algo nele) ou copiá-lo.
 - **Voltar e avançar** (na paleta): pelos lugares em que o teclado esteve, abas e painéis, como num navegador e como
   o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que
   fechou é pulado. O voltar do Android segue sendo o das telas.
@@ -329,6 +341,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    lado de cada painel (`direcao`). E a paleta, a busca neste painel e em todas as abas, e o voltar e avançar pelo
    histórico de foco (acima, "Paleta e busca"). Ficam para a parte 3: o modo de cópia por toque e os arquivos da
    conversa.
+8. **Trabalho nas abas, parte 3** (0.3.192): o modo de cópia por toque e os arquivos da conversa (acima). O modo de
+   cópia do app do Windows (o modelo e a vista) foi para `packages/ui`, e o leitor dos arquivos da conversa, do app do
+   Windows para o núcleo (`crates/keep-conversa`), usado pelo Windows e por `keep aba arquivos`. A fatia B termina
+   aqui; o que ficou de fora está na matriz e abaixo.
 
 ## Compilar e instalar
 
@@ -438,8 +454,11 @@ Lista viva; cada fatia tira daqui o que fez.
   de uma vez (um por toque em Anexar) e receber um arquivo pelo "Compartilhar" de outro app.
 - Guardar no disco o que se mudou no último segundo antes de tirar o app dos recentes (a chave dos avisos, as teclas
   da barra, a fonte da pinça): o processo acaba com a atividade, e o Chromium grava o `localStorage` em lotes.
-- Escolher o texto com o dedo no próprio terminal (o xterm.js não tem seleção por toque): Copiar abre o texto da aba,
-  onde as alças do Android escolhem.
+- Arrastar o dedo para escolher o trecho no terminal: o modo de cópia põe o cursor onde o dedo toca e escolhe com as
+  teclas dele, e Copiar, sem nada escolhido, abre o texto da aba para as alças do Android.
+- Os arquivos da conversa do Codex (os do Claude Code vêm): o nome da conversa do Codex sai da linha de status dele, na
+  tela, que o app do computador lê; o `keep aba arquivos` ainda não a lê. Abrir ou compartilhar no celular um arquivo
+  da conversa (baixá-lo do computador) é da fatia C.
 - Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta
   aparece inteira com os botões (aprovar sem ver o que se aprova não é oferecido).
 - As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir

@@ -279,7 +279,8 @@ minuto) e subir ou descer na lista. **Novo workspace** e **Reabrir a aba fechada
 com painéis mostra, no celular, uma faixa deles sobre o terminal; com largura (tablet, celular deitado), a divisão
 inteira, com o painel flutuante por cima e os guardados em cápsulas. A lupa no topo abre a paleta: comandos, as abas
 e as pastas do computador, **Buscar neste painel** e **Buscar em todas as abas** (a linha achada abre a aba rolada até
-ela), e voltar e avançar pelos lugares em que o teclado esteve.
+ela), **Modo de cópia** (o dedo põe o cursor, as teclas do modo escolhem e copiam), **Arquivos da conversa** (os que o
+Claude Code fez e os que você mandou, com o caminho na aba) e voltar e avançar pelos lugares em que o teclado esteve.
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
@@ -306,6 +307,7 @@ keep aba mover W A --para W2            # a aba (ou o painel, com os seus) para 
 keep aba mover W A --junto B [--abaixo] # o painel para junto de outro (--solta: aba só dele)
 keep aba fechar W A                     # como o app fecha: reabre-se em 1 minuto (⇧⌘T)
 keep workspace renomear W NOME          # o nome que os apps mostram (vazio: volta o dele)
+keep aba arquivos W A                   # os arquivos da conversa do Claude Code da aba
 keep quem                               # versão, daemon, socket, usuário, computador, e a aba
                                         # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]

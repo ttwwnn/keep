@@ -144,7 +144,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache
 LogLevel ERROR
 EOF
 /usr/sbin/sshd -f "$T/sshd_config" -E "$T/sshd.log"

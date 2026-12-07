@@ -248,9 +248,14 @@ check "a workspace nobody has: 3" 3 "$(code "$KEEP" workspace renomear nenhum x)
 check "a name with a line break: 2" 2 "$(code "$KEEP" workspace renomear r "$(printf 'a\nb')")"
 check "no verb: 2" 2 "$(code "$KEEP" workspace)"
 
+say "aba arquivos"
+out=$("$KEEP" aba arquivos r 1 --json); status=$?
+check "a tab with no Claude conversation: none, and nothing listed" "0|None|0|0" "$status|$(field "$out" "j['conversa']")|$(field "$out" "len(j['feitos'])")|$(field "$out" "len(j['enviados'])")"
+check "a tab nobody has: 3" 3 "$(code "$KEEP" aba arquivos r 99)"
+
 say "api"
 out=$("$KEEP" api listar --json)
-check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','workspace.renomear','estado','quem'}")"
+check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','aba.arquivos','workspace.renomear','estado','quem'}")"
 check "descrever: the input's schema" "True" "$(field "$("$KEEP" api descrever rodar --json)" "j['entrada']['required'] == ['workspace','aba','comando']")"
 out=$("$KEEP" api descrever nada --json); status=$?
 check "a method nobody has: 2" "metodo|2" "$(field "$out" "j['erro']")|$status"

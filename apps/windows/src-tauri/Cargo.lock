@@ -2042,10 +2042,10 @@ dependencies = [
 
 [[package]]
 name = "keep-app"
-version = "0.3.191"
+version = "0.3.192"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "keep-conversa",
  "keep-proto",
  "serde",
  "serde_json",
@@ -2060,6 +2060,15 @@ dependencies = [
  "tauri-plugin-window-state",
  "windows",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "keep-conversa"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

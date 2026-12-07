@@ -87,6 +87,7 @@ export type AcaoDaAba =
   | "mover"
   | "subir"
   | "descer"
+  | "arquivos"
   | "fechar";
 
 /** What can be done to `aba` among the live tabs and panes of its workspace (`doWorkspace`), shown in `raizes`
@@ -95,6 +96,8 @@ export function acoesDaAba(aba: Aba, doWorkspace: Aba[], raizes: number[]): Acao
   if (aba.acabou) return ["fechar"];
   const vivas = doWorkspace.filter((a) => !a.acabou);
   const acoes: AcaoDaAba[] = ["renomear", "dividir-direita", "dividir-abaixo"];
+  // The files of its conversation, where a Claude Code or a Codex runs.
+  if (aba.ia !== null) acoes.unshift("arquivos");
   const minha = raiz(vivas, aba.id);
   // The daemon floats no pane that is the last one left in its split.
   const naDivisao = vivas.filter((a) => raiz(vivas, a.id) === minha && a.flutua === null);

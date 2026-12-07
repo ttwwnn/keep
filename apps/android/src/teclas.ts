@@ -9,7 +9,7 @@ export type Tecla =
   | { tipo: "seta"; rotulo: string; seta: Seta }
   | { tipo: "mod"; rotulo: string; mod: "ctrl" | "alt" }
   | { tipo: "joystick"; rotulo: string }
-  | { tipo: "acao"; rotulo: string; acao: "colar" | "copiar" | "compor" | "buscar" };
+  | { tipo: "acao"; rotulo: string; acao: "colar" | "copiar" | "compor" | "buscar" | "selecao" };
 
 /** The bar a phone starts with. */
 export const PADRAO = "Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar";
@@ -40,6 +40,9 @@ const NOMEADAS: Record<string, Tecla> = {
   copiar: { tipo: "acao", rotulo: "Copiar", acao: "copiar" },
   compor: { tipo: "acao", rotulo: "Compor", acao: "compor" },
   buscar: { tipo: "acao", rotulo: "Buscar", acao: "buscar" },
+  // Copy mode: the cursor and the selection by touch and by the mode's own keys.
+  selecao: { tipo: "acao", rotulo: "Seleção", acao: "selecao" },
+  "seleção": { tipo: "acao", rotulo: "Seleção", acao: "selecao" },
 };
 
 /** The bar from what the person wrote: names (any case) for the keys above, anything else typed as it is. */

@@ -16,6 +16,7 @@ anyhow = "1.0.104"
 base64 = "0.22"
 crossterm = "0.29.0"
 keep-ia = { version = "0.0.1", path = "../keep-ia" }
+keep-conversa = { version = "0.0.1", path = "../keep-conversa" }
 keep-proto = { version = "0.0.1", path = "../keep-proto" }
 keep-restauro = { version = "0.0.1", path = "../keep-restauro" }
 # The person's config.lua (src/lua.rs, docs/lua.md): Lua 5.4 built from its sources, with nothing installed.

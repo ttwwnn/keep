@@ -183,6 +183,15 @@ fn statusline_do_processo(pid: u32) -> Option<serde_json::Value> {
     serde_json::from_slice(&std::fs::read(&arquivo).ok()?).ok()
 }
 
+/// A conversa do Claude `pid` na aba dele: a transcrição e o id, como a statusLine da aba os diz. Sem statusLine (o
+/// Claude ainda não respondeu, ou é anterior a ela), nenhuma.
+pub fn conversa_do_claude(pid: u32) -> Option<(String, String)> {
+    let e = statusline_do_processo(pid)?;
+    let transcricao = e.get("transcript_path")?.as_str()?.to_string();
+    let sessao = e.get("session_id")?.as_str()?.to_string();
+    Some((transcricao, sessao))
+}
+
 /// Se a conversa do Claude `pid` está no Fable, pelo modelo da statusLine dela. Sem statusLine, não.
 pub fn no_fable(pid: u32) -> bool {
     statusline_do_processo(pid)

@@ -7,6 +7,16 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchDecorationOptions, type ISearchOptions } from "@xterm/addon-search";
 import { showLine } from "@keep/ui/reveal";
+import { keysOf } from "@keep/ui/copyMode";
+import {
+  copyModeKey,
+  copyModeStatus,
+  endCopyMode,
+  inCopyMode,
+  pressCopyKey,
+  startCopyMode,
+  type TermView,
+} from "@keep/ui/copyModeView";
 import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
@@ -73,6 +83,31 @@ export interface Revelar {
 
 /** The event that opens the search bar of the pane with the keyboard (the palette's "Buscar neste painel"). */
 export const BUSCAR_NO_PAINEL = "keep-buscar-no-painel";
+/** The event that puts the pane with the keyboard in copy mode (the palette's "Modo de cópia"). */
+export const MODO_DE_COPIA = "keep-modo-de-copia";
+/** The event that types a text into the pane with the keyboard, as a paste (a file's path from the conversation's
+ *  files): its `detail` is the text. */
+export const POR_NA_ABA = "keep-por-na-aba";
+
+/** The keys of copy mode on a phone, over the keyboard's place: what each shows, the vim keys it presses
+ *  (`keysOf`), and what a screen reader says. A finger on the terminal puts the cursor there. */
+const TECLAS_DA_COPIA: [string, string, string][] = [
+  ["←", "h", "Esquerda"],
+  ["↓", "j", "Abaixo"],
+  ["↑", "k", "Acima"],
+  ["→", "l", "Direita"],
+  ["w", "w", "Palavra seguinte"],
+  ["b", "b", "Palavra anterior"],
+  ["0", "0", "Começo da linha"],
+  ["$", "$", "Fim da linha"],
+  ["⇞", "<C-b>", "Uma tela acima"],
+  ["⇟", "<C-f>", "Uma tela abaixo"],
+  ["Seleção", "v", "Selecionar por caractere"],
+  ["Linhas", "V", "Selecionar por linha"],
+  ["Bloco", "<C-v>", "Selecionar em bloco"],
+  ["Copiar", "y", "Copiar a seleção e sair"],
+  ["Sair", "<Esc>", "Sair do modo de cópia"],
+];
 
 interface Props {
   computador: string;
@@ -130,6 +165,9 @@ export function TelaDaAba({
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
   const [compondo, setCompondo] = useState(false);
+  // Copy mode (packages/ui/copyModeView.ts): what it says of itself while on; its keys in the bar's place.
+  const [estadoDaCopia, setEstadoDaCopia] = useState<string | null>(null);
+  const vistaDaCopia = useRef<TermView | null>(null);
   // The search bar over the terminal: what is looked for, and whether it was found.
   const [busca, setBusca] = useState<{ texto: string; achou: boolean | null } | null>(null);
   // The request to show a line, and the one already shown: each request once, however often the screen comes.
@@ -191,7 +229,6 @@ export function TelaDaAba({
     term.textarea?.setAttribute("autocomplete", "off");
     ajuste.fit();
     const mudouOTema = () => (term.options.theme = claro.matches ? CLARO : ESCURO);
-    // "Buscar neste painel", from the palette: the bar opens over the pane with the keyboard.
     // What this pane opened over itself, forgotten when it goes (and only that: another pane may have one open).
     let sobreposta: (() => void) | null = null;
     const sobrepoe = (fecha: () => void) => {
@@ -199,6 +236,7 @@ export function TelaDaAba({
       sobreposta = fecha;
       return true;
     };
+    // "Buscar neste painel", from the palette: the bar opens over the pane with the keyboard.
     const abreABusca = () => {
       if (!comFoco.current || !mostrando.current) return;
       solta();
@@ -211,6 +249,38 @@ export function TelaDaAba({
       if (abriu) setBusca({ texto: "", achou: null });
     };
     window.addEventListener(BUSCAR_NO_PAINEL, abreABusca);
+    // Copy mode: back leaves it, as y and Esc do; a key of a keyboard plugged in is the mode's while it is on.
+    const naCopia: TermView = { term, element: caixa.current! };
+    vistaDaCopia.current = naCopia;
+    term.attachCustomKeyEventHandler((ev) => !(inCopyMode(naCopia) && copyModeKey(naCopia, ev)));
+    const abreACopia = () => {
+      if (!comFoco.current || !mostrando.current || inCopyMode(naCopia)) return;
+      solta();
+      let saiu = false;
+      const abriu = sobrepoe(() => {
+        saiu = true;
+        endCopyMode(naCopia);
+      });
+      if (!abriu) return;
+      startCopyMode(naCopia, {
+        copy: (texto) => copia(texto).catch(avisaPorUmTempo),
+        touch: true,
+        ended: () => {
+          setEstadoDaCopia(null);
+          // Left by its own keys (y, Esc): the back it put in the history goes too.
+          if (!saiu) history.back();
+        },
+      });
+      setEstadoDaCopia(copyModeStatus(naCopia));
+    };
+    window.addEventListener(MODO_DE_COPIA, abreACopia);
+    const poe = (e: Event) => {
+      const texto = (e as CustomEvent<string>).detail;
+      if (!comFoco.current || !mostrando.current || typeof texto !== "string") return;
+      term.paste(texto);
+      term.focus();
+    };
+    window.addEventListener(POR_NA_ABA, poe);
     claro.addEventListener("change", mudouOTema);
 
     let aberta: Anexada | null = null;
@@ -274,6 +344,8 @@ export function TelaDaAba({
       if (presas.ctrl || presas.alt) prende({ ctrl: false, alt: false });
     };
     term.onData((d) => {
+      // In copy mode nothing typed reaches the program (the phone's keyboard hands text, not keys).
+      if (vistaDaCopia.current && inCopyMode(vistaDaCopia.current)) return;
       if ((presas.ctrl || presas.alt) && [...d].length === 1) {
         d = comModificadores(d, presas.ctrl, presas.alt);
         solta();
@@ -334,6 +406,8 @@ export function TelaDaAba({
           case "acao":
             if (t.acao === "buscar") {
               abreABusca();
+            } else if (t.acao === "selecao") {
+              abreACopia();
             } else if (t.acao === "compor") {
               solta();
               const abriu = sobrepoe(() => {
@@ -485,6 +559,10 @@ export function TelaDaAba({
       observador.disconnect();
       claro.removeEventListener("change", mudouOTema);
       window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);
+      window.removeEventListener(MODO_DE_COPIA, abreACopia);
+      window.removeEventListener(POR_NA_ABA, poe);
+      if (inCopyMode(naCopia)) endCopyMode(naCopia);
+      vistaDaCopia.current = null;
       document.removeEventListener("visibilitychange", reajusta);
       aberta?.fecha();
       term.dispose();
@@ -501,11 +579,12 @@ export function TelaDaAba({
   }, [revelar?.id]);
 
   // The keyboard goes with the focus, from one pane of the tab to another; what was open over a pane that lost it
-  // (the search bar, the compose box, the text to copy) closes as back would close it, its history entry too, so
-  // that no later back puts the keyboard here behind the pane that has it.
+  // (the search bar, the compose box, the text to copy, the copy mode) closes as back would close it, its history
+  // entry too, so that no later back puts the keyboard here behind the pane that has it.
   useEffect(() => {
     if (focado && mostrando.current) terminal.current?.focus();
-    if (!focado && temSobreposta() && (busca !== null || compondo || copiando !== null)) history.back();
+    const temAlgoAberto = busca !== null || compondo || copiando !== null || estadoDaCopia !== null;
+    if (!focado && temSobreposta() && temAlgoAberto) history.back();
   }, [focado]);
 
   // The search bar's field takes the keyboard as it opens (the autofocus attribute works once a page, not each time).
@@ -588,7 +667,25 @@ export function TelaDaAba({
           ))}
         </div>
       )}
-      {focado && (
+      {focado && estadoDaCopia !== null && (
+        // Copy mode's keys, where the keys bar is: the vim keys the mode reads, as buttons.
+        <div class="teclas teclas-da-copia" role="toolbar" aria-label={`Modo de cópia: ${estadoDaCopia}`}
+          onMouseDown={(e) => e.preventDefault()}>
+          <span class="estado-da-copia" role="status">{estadoDaCopia}</span>
+          {TECLAS_DA_COPIA.map(([rotulo, teclas, nome]) => (
+            <button key={rotulo} type="button" class="tecla" tabIndex={-1} aria-label={nome}
+              onClick={() => {
+                const v = vistaDaCopia.current;
+                if (!v) return;
+                for (const k of keysOf(teclas)) pressCopyKey(v, k);
+                if (inCopyMode(v)) setEstadoDaCopia(copyModeStatus(v));
+              }}>
+              {rotulo}
+            </button>
+          ))}
+        </div>
+      )}
+      {focado && estadoDaCopia === null && (
         <BarraDeTeclas
           teclas={teclas}
           mods={mods}

@@ -5,7 +5,8 @@
 //! sidebar, tab strip, terminals — is in `../src`.
 
 mod atalhos;
-mod chat_files;
+// The files of a conversation: the core's (crates/keep-conversa), shared with `keep api chamar arquivos`.
+use keep_conversa as chat_files;
 mod claude_settings;
 mod clipboard;
 mod confinement;

@@ -82,6 +82,21 @@ fn codigo() -> Value {
     ou_nada("integer", "O código de saída do comando, quando o shell o anuncia (o zsh de uma aba o faz sozinho; bash, fish e o PowerShell, não); null quando não se sabe.")
 }
 
+/// A file of a conversation (`aba.arquivos`).
+fn arquivo_da_conversa() -> Value {
+    objeto(
+        json!({
+            "caminho": texto("Onde está, neste computador."),
+            "nome": texto("O nome, sem a extensão."),
+            "tipo": texto("A extensão, em minúsculas; vazia sem uma."),
+            "modificadoMs": inteiro("Quando mudou por último, em milissegundos unix."),
+            "tamanho": inteiro("Quantos bytes tem (0 numa pasta)."),
+            "pasta": { "type": "boolean", "description": "Uma pasta (os Downloads as têm)." },
+        }),
+        &["caminho", "nome", "tipo", "modificadoMs", "tamanho", "pasta"],
+    )
+}
+
 /// A tab of `keep ls --json`.
 fn aba_da_lista() -> Value {
     objeto(
@@ -493,6 +508,55 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             texto: nada,
         },
         Metodo {
+            nome: "aba.arquivos",
+            resumo: "Os arquivos da conversa do Claude Code numa aba: os que a pessoa mandou, os que a conversa fez para ela, e os Downloads deste computador.",
+            linha: "keep aba arquivos W A",
+            posicoes: &["workspace", "aba"],
+            entrada: objeto(json!({ "workspace": ws(), "aba": alvo_aba(ABA) }), &["workspace", "aba"]),
+            saida: objeto(
+                json!({
+                    "ok": sim(),
+                    "workspace": texto("O workspace."),
+                    "aba": inteiro("A aba ou o painel."),
+                    "conversa": {
+                        "type": ["object", "null"],
+                        "description": "A conversa do Claude Code na aba (a transcrição e o id); null sem uma.",
+                        "properties": { "transcricao": { "type": "string" }, "sessao": { "type": "string" } },
+                        "required": ["transcricao", "sessao"],
+                        "additionalProperties": false,
+                    },
+                    "enviados": { "type": "array", "items": arquivo_da_conversa(), "description": "Os que a pessoa mandou à conversa (colados, soltos, nomeados), o mais novo primeiro." },
+                    "feitos": { "type": "array", "items": arquivo_da_conversa(), "description": "Os que a conversa fez e mostrou à pessoa, o mais novo primeiro." },
+                    "downloads": { "type": "array", "items": arquivo_da_conversa(), "description": "A pasta Downloads deste computador, a mais nova primeiro." },
+                    "downloadsNegado": { "type": "boolean", "description": "A pasta Downloads existe, mas não deu para lê-la (não é o mesmo que vazia)." },
+                }),
+                &["ok", "workspace", "aba", "conversa", "enviados", "feitos", "downloads", "downloadsNegado"],
+            ),
+            pedido: json!({ "workspace": "keep", "aba": 2 }),
+            resposta: json!({
+                "ok": true, "workspace": "keep", "aba": 2,
+                "conversa": { "transcricao": "/Users/ana/.claude/projects/-Users-ana-keep/5c2f.jsonl", "sessao": "5c2f" },
+                "enviados": [],
+                "feitos": [{ "caminho": "/Users/ana/keep/relatorio.pdf", "nome": "relatorio", "tipo": "pdf", "modificadoMs": 1796400000000u64, "tamanho": 48213, "pasta": false }],
+                "downloads": [],
+                "downloadsNegado": false,
+            }),
+            notas: &[
+                "Lido na transcrição, neste computador, a cada pedido: as regras são as do painel de arquivos dos apps (o leitor é o mesmo).",
+                "Uma aba sem conversa do Claude Code (outro programa, um Claude que ainda não respondeu) diz `conversa` null, com as listas vazias. A conversa do Codex ainda não é lida aqui.",
+            ],
+            faz: controle::arquivos,
+            texto: |v| {
+                let mut s = String::new();
+                for lista in ["feitos", "enviados"] {
+                    for a in v[lista].as_array().into_iter().flatten() {
+                        s += &format!("{}\n", a["caminho"].as_str().unwrap_or_default());
+                    }
+                }
+                s
+            },
+        },
+        Metodo {
             nome: "estado",
             resumo: "Rodado dentro de uma aba: diz o que ela está fazendo, mostrado na aba e na barra lateral. Com workspace e aba, o de outra.",
             linha: "keep estado TEXTO... [--nivel parado|trabalhando|bloqueado|concluido] [--workspace W --aba A] | keep estado --limpar",
@@ -845,13 +909,13 @@ pub fn cli(nome: &str, args: &[String]) -> i32 {
     controle::conclui(json, r, m.texto)
 }
 
-/// `keep aba nova|renomear|mover|fechar …`.
+/// `keep aba nova|renomear|mover|fechar|arquivos …`.
 pub fn aba(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
-        Some(sub @ ("nova" | "renomear" | "mover" | "fechar")) => cli(&format!("aba.{sub}"), &args[1..]),
+        Some(sub @ ("nova" | "renomear" | "mover" | "fechar" | "arquivos")) => cli(&format!("aba.{sub}"), &args[1..]),
         _ => {
             let json = quer_json(args);
-            controle::conclui(json, Err(falha(USO, "uso", "uso: keep aba nova|renomear|mover|fechar … (keep help)")), nada)
+            controle::conclui(json, Err(falha(USO, "uso", "uso: keep aba nova|renomear|mover|fechar|arquivos … (keep help)")), nada)
         }
     }
 }

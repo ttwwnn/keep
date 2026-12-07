@@ -1,0 +1,117 @@
+// The files of the Claude Code conversation in a tab (docs/android.md, "Arquivos da conversa"): read on the computer
+// by its own Keep (`keep aba arquivos`, the reader of the computer's apps' panel), the ones the conversation made for
+// the person first, then the ones the person sent it, then the computer's Downloads. A file's path goes into the tab,
+// as a drop of it on the computer's terminal does, or onto the phone's clipboard.
+
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import * as api from "./api";
+import type { ArquivoDaConversa, ArquivosDaConversa } from "./api";
+import { nomeInteiro, quandoMudou, tamanhoLegivel } from "./arquivos";
+
+/** How many of the computer's Downloads are listed: the newest. */
+const DOWNLOADS_MAX = 20;
+
+export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, nomeDaAba, poeNaAba, copiou, fecha }: {
+  computador: string;
+  nomeDoComputador: string;
+  workspace: string;
+  aba: number;
+  nomeDaAba: string;
+  /** The path into the tab on the screen, as typed (the sheet closes first). */
+  poeNaAba: (caminho: string) => void;
+  copiou: (texto: string) => void;
+  fecha: () => void;
+}) {
+  const [lidos, setLidos] = useState<ArquivosDaConversa | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [escolhido, setEscolhido] = useState<ArquivoDaConversa | null>(null);
+  const folha = useRef<HTMLElement>(null);
+  const le = () => {
+    setErro(null);
+    api.arquivos(computador, workspace, aba).then(setLidos, (e) => setErro(String(e)));
+  };
+  useEffect(le, [computador, workspace, aba]);
+  useLayoutEffect(() => {
+    folha.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [escolhido, lidos === null]);
+
+  const agora = new Date();
+  const lista = (titulo: string, itens: ArquivoDaConversa[], vazio: string) => (
+    <section class="arquivos-da-conversa" aria-label={titulo}>
+      <h3>{titulo}</h3>
+      {itens.length === 0 ? (
+        <p class="detalhe">{vazio}</p>
+      ) : (
+        <ul class="acoes-da-folha">
+          {itens.map((a) => (
+            <li key={a.caminho}>
+              <button class="arquivo" onClick={() => setEscolhido(a)}>
+                <span class="nome">{nomeInteiro(a)}</span>
+                <span class="detalhe">
+                  {a.pasta ? "pasta" : tamanhoLegivel(a.tamanho)} · {quandoMudou(a.modificadoMs, agora)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+
+  return (
+    <>
+      <div class="folha-fundo" aria-hidden="true" onClick={fecha} />
+      <section class="folha" ref={folha} role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
+        <h2 id="folha-titulo">{escolhido ? nomeInteiro(escolhido) : "Arquivos da conversa"}</h2>
+        <p class="detalhe">
+          {escolhido ? escolhido.caminho : `${nomeDaAba} em ${nomeDoComputador}`}
+        </p>
+        {erro && (
+          <p class="erro" role="alert">
+            {erro}
+          </p>
+        )}
+        {escolhido ? (
+          <ul class="acoes-da-folha">
+            <li>
+              <button onClick={() => poeNaAba(escolhido.caminho)}>Pôr o caminho na aba</button>
+            </li>
+            <li>
+              <button onClick={() => void api.copia(escolhido.caminho).then(() => copiou("Caminho copiado."), (e) => setErro(String(e)))}>
+                Copiar o caminho
+              </button>
+            </li>
+          </ul>
+        ) : lidos === null ? (
+          !erro && <p class="detalhe" role="status">Lendo a conversa em {nomeDoComputador}…</p>
+        ) : lidos.conversa === null ? (
+          <p class="detalhe" role="status">
+            Esta aba não tem conversa do Claude Code, ou ele ainda não respondeu nela.
+          </p>
+        ) : (
+          <>
+            {lista("Feitos pela conversa", lidos.feitos, "Nada ainda.")}
+            {lista("Enviados à conversa", lidos.enviados, "Nada ainda.")}
+            {lista(
+              `Downloads de ${nomeDoComputador}`,
+              lidos.downloads.slice(0, DOWNLOADS_MAX),
+              lidos.downloadsNegado ? "O computador não deixou ler a pasta." : "Vazia.",
+            )}
+          </>
+        )}
+        {escolhido ? (
+          <button class="fechar-folha" onClick={() => setEscolhido(null)}>
+            Voltar
+          </button>
+        ) : (
+          <div class="acoes-do-pe">
+            <button onClick={le}>Atualizar</button>
+            <button class="fechar-folha" onClick={fecha}>
+              Fechar
+            </button>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}

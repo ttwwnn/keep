@@ -9,7 +9,9 @@
     "./panes": "./panes.ts",
     "./focusHistory": "./focusHistory.ts",
     "./hits": "./hits.ts",
-    "./reveal": "./reveal.ts"
+    "./reveal": "./reveal.ts",
+    "./copyMode": "./copyMode.ts",
+    "./copyModeView": "./copyModeView.ts"
   },
   "peerDependencies": {
     "preact": "^11.0.0"

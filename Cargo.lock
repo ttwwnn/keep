@@ -620,6 +620,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "crossterm",
+ "keep-conversa",
  "keep-ia",
  "keep-proto",
  "keep-restauro",
@@ -630,6 +631,15 @@ dependencies = [
  "qrcode",
  "serde_json",
  "windows-sys",
+]
+
+[[package]]
+name = "keep-conversa"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
