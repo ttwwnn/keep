@@ -521,6 +521,13 @@ function DoComputador({
   // The sheet of a tab's, a pane's or a workspace's actions, over everything; back closes it.
   const [folha, setFolha] = useState<Pedido | null>(null);
   const deOnde = useRef<HTMLElement | null>(null);
+  // The keyboard back where it was when a sheet or the palette closes, unless what came next took it (the search bar
+  // a command of the palette opened).
+  const devolveOFoco = () =>
+    requestAnimationFrame(() => {
+      const agora = document.activeElement;
+      if ((!agora || agora === document.body) && deOnde.current?.isConnected) deOnde.current.focus();
+    });
   // What is open over the pane (its search bar, the compose box) closes first, as back closes it: the header's
   // buttons stay in reach with it open.
   const abreFolha = (p: Pedido): void => {
@@ -528,7 +535,7 @@ function DoComputador({
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
       setFolha(null);
-      requestAnimationFrame(() => deOnde.current?.isConnected && deOnde.current.focus());
+      devolveOFoco();
     });
     setFolha(p);
   };
@@ -540,7 +547,7 @@ function DoComputador({
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
       setPaleta(null);
-      requestAnimationFrame(() => deOnde.current?.isConnected && deOnde.current.focus());
+      devolveOFoco();
     });
     setPaleta(modo);
   };

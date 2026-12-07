@@ -2,7 +2,7 @@
 // the keyboard, the keys bar (barra.tsx), whose Compor opens the compose box (compor.tsx); two fingers on the
 // terminal change its font; the theme is the phone's.
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchDecorationOptions, type ISearchOptions } from "@xterm/addon-search";
@@ -480,6 +480,13 @@ export function TelaDaAba({
     if (!focado && temSobreposta() && (busca !== null || compondo || copiando !== null)) history.back();
   }, [focado]);
 
+  // The search bar's field takes the keyboard as it opens (the autofocus attribute works once a page, not each time).
+  const campoDaBusca = useRef<HTMLInputElement>(null);
+  const comBusca = focado && busca !== null;
+  useLayoutEffect(() => {
+    if (comBusca) campoDaBusca.current?.focus();
+  }, [comBusca]);
+
   // The text to copy opens at its end, where the screen was.
   useEffect(() => {
     const t = areaDeCopia.current;
@@ -507,10 +514,10 @@ export function TelaDaAba({
           }}
         >
           <input
+            ref={campoDaBusca}
             value={busca.texto}
             aria-label="Buscar neste painel"
             placeholder="Buscar neste painel"
-            autoFocus
             autocomplete="off"
             autocapitalize="off"
             spellcheck={false}

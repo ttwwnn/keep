@@ -1018,6 +1018,11 @@ async function pelaPagina() {
     await digitaNaPaleta("buscar neste");
     await naPaleta("Buscar neste painel");
     await espera("a barra de busca sobre o painel", `!document.querySelector(".paleta") && !!document.querySelector(".busca-no-painel input")`);
+    // Its field has the keyboard, and keeps it once the palette gave the focus back (a frame later).
+    await dorme(300);
+    if (!(await avalia(`document.activeElement === document.querySelector(".busca-no-painel input")`))) {
+      throw new Error(`o campo da busca no painel sem o teclado: ${await avalia("document.activeElement?.outerHTML.slice(0, 120)")}`);
+    }
     const buscaNoPainel = (texto) => avalia(`(() => {
       const i = document.querySelector(".busca-no-painel input");
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
@@ -1030,7 +1035,7 @@ async function pelaPagina() {
     await espera("nada achado", `document.querySelector(".busca-no-painel [role=status]")?.innerText === "nada"`);
     await voltar();
     await espera("a barra fechada, a aba de volta", `!document.querySelector(".busca-no-painel") && ${naAba}`);
-    passo("Buscar neste painel marca o trecho no histórico do painel, diz quando não acha, e o voltar a fecha");
+    passo("Buscar neste painel abre o campo com o teclado, marca o trecho no histórico do painel, diz quando não acha, e o voltar a fecha");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
 
