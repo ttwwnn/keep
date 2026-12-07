@@ -34,10 +34,9 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
   useEffect(() => {
     if (modo !== "busca") return;
     setErro(null);
-    if (!texto.trim()) {
-      setAchados(null);
-      return;
-    }
+    // What came for the text before is not this text's: nothing to choose until the computer answers.
+    setAchados(null);
+    if (!texto.trim()) return;
     let vivo = true;
     const t = window.setTimeout(() => {
       api.busca(computador, texto).then(
@@ -91,6 +90,9 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
         />
         {erro && <p class="erro" role="alert">{erro}</p>}
         {modo === "busca" && achados?.length === 0 && <p class="detalhe" role="status">Nada em nenhuma aba.</p>}
+        {modo === "busca" && achados === null && texto.trim() && !erro && (
+          <p class="detalhe" role="status">Buscando em todas as abas…</p>
+        )}
         <ul class="paleta-lista" id="paleta-lista" role="listbox">
           {lista.map((item, n) => (
             <li key={chave(item, n)} id={`paleta-${n}`} role="option" aria-selected={n === atual}>

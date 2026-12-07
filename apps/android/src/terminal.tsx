@@ -14,7 +14,7 @@ import { CaixaDeComposicao } from "./compor";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
-import { abreSobreposta, esqueceSobreposta } from "./voltar";
+import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
 
@@ -198,7 +198,8 @@ export function TelaDaAba({
       abreSobreposta(() => {
         setBusca(null);
         acoes.current?.largaBusca();
-        term.focus();
+        // The keyboard back here only if this pane still has it (another one may have taken it meanwhile).
+        if (comFoco.current) term.focus();
       });
       setBusca({ texto: "", achou: null });
     };
@@ -330,7 +331,7 @@ export function TelaDaAba({
               solta();
               abreSobreposta(() => {
                 setCompondo(false);
-                term.focus();
+                if (comFoco.current) term.focus();
               });
               setCompondo(true);
             } else if (t.acao === "colar") {
@@ -342,7 +343,7 @@ export function TelaDaAba({
             } else {
               abreSobreposta(() => {
                 setCopiando(null);
-                term.focus();
+                if (comFoco.current) term.focus();
               });
               setCopiando(textoDaTela(term));
             }
@@ -464,9 +465,12 @@ export function TelaDaAba({
     revelou?.(revelar.id);
   }, [revelar?.id]);
 
-  // The keyboard goes with the focus, from one pane of the tab to another.
+  // The keyboard goes with the focus, from one pane of the tab to another; what was open over a pane that lost it
+  // (the search bar, the compose box, the text to copy) closes as back would close it, its history entry too, so
+  // that no later back puts the keyboard here behind the pane that has it.
   useEffect(() => {
     if (focado && mostrando.current) terminal.current?.focus();
+    if (!focado && temSobreposta() && (busca !== null || compondo || copiando !== null)) history.back();
   }, [focado]);
 
   // The text to copy opens at its end, where the screen was.
