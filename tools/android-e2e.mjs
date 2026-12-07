@@ -7,7 +7,8 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
@@ -173,6 +174,24 @@ async function rodaAPergunta() {
 /** The test's tab, as the keep here lists it. */
 function abaDoTeste() {
   return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
+}
+
+/** The same registration the host's coordinator writes, without launching an AI in the test's host. */
+function criaGeral() {
+  const pasta = process.env.KEEP_RESTAURO_ESTADO;
+  execFileSync(KEEP, ["aba", "nova", WORKSPACE, "--pasta", dirname(MARCA), "--nome", "Geral de teste"]);
+  const l = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" }));
+  const geral = l.abas.find((a) => a.workspace === WORKSPACE && a.nome === "Geral de teste");
+  mkdirSync(pasta, { recursive: true });
+  writeFileSync(join(pasta, "geral.json"), JSON.stringify({
+    keepd: { pid: l.daemon.pid, inicio_ms: l.daemon.inicioMs },
+    abas: [{ workspace: WORKSPACE, aba: geral.aba }],
+  }));
+  const declaradas = JSON.parse(execFileSync(KEEP, ["geral"], { encoding: "utf8" })).abas;
+  if (!declaradas.some((a) => a.workspace === WORKSPACE && a.aba === geral.aba)) {
+    throw new Error("o host não reconheceu a aba geral do teste");
+  }
+  return String(geral.aba);
 }
 
 /** Taken out of the recents, as a person swipes it away (the removal of the task that the recents screen asks of
@@ -385,6 +404,40 @@ async function pelaPagina() {
     }
   }
 
+  async function confereGrade(sufixo) {
+    const medida = await avalia(`(() => {
+      const t = document.querySelector(".xterm-rows");
+      const linha = t.firstElementChild;
+      const css = getComputedStyle(t);
+      const c = document.createElement("canvas").getContext("2d");
+      c.font = css.fontSize + " " + css.fontFamily;
+      const glifo = c.measureText("W");
+      const base = document.querySelector(".xterm-char-measure-element")?.offsetHeight ??
+        glifo.fontBoundingBoxAscent + glifo.fontBoundingBoxDescent;
+      const area = document.querySelector(".terminal");
+      const h = linha.getBoundingClientRect().height;
+      return { fonte: css.fontFamily, titulo: getComputedStyle(document.querySelector(".linha .nome")).fontFamily,
+        carregada: [...document.fonts].some((f) => f.family.includes("Cascadia Mono") && f.status === "loaded"),
+        base, h, largura: linha.getBoundingClientRect().width, celula: glifo.width,
+        wArea: area.clientWidth - 8, hArea: area.clientHeight, linhas: t.children.length,
+        fixa: Math.abs(c.measureText("i").width - glifo.width) < 0.01 };
+    })()`);
+    const m = medida;
+    if (m.fonte !== m.titulo || !m.carregada || !m.fixa || m.h / m.base < 1.28 || m.h / m.base > 1.48) {
+      throw new Error("fonte ou entrelinha do terminal: " + JSON.stringify(m));
+    }
+    const arquivo = `${MARCA}.grade-${sufixo}`;
+    await digita(`stty size > ${arquivo}`);
+    for (let n = 0; n < 30 && !existsSync(arquivo); n++) await dorme(100);
+    const [linhas, colunas] = readFileSync(arquivo, "utf8").trim().split(/\s+/).map(Number);
+    if (linhas !== m.linhas || Math.abs(colunas * m.celula - m.largura) > 2 ||
+        m.hArea - linhas * m.h < -1 || m.hArea - linhas * m.h > m.h + 2 ||
+        m.wArea - m.largura < -1 || m.wArea - m.largura > m.celula + 24) {
+      throw new Error(`grade da sessão ${linhas}×${colunas} fora da área: ` + JSON.stringify(m));
+    }
+    return { linhas, colunas };
+  }
+
   // The drops and the comebacks, as the bar over the terminal said them: noted by the page as they happen.
   const anotaAvisos = `
     window.__avisos = [];
@@ -415,16 +468,37 @@ async function pelaPagina() {
     await esperaProtecao("a lista", false);
     passo("pareado; a lista mostra o workspace do teste, e a tela volta a sair em captura");
 
+    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText === ${JSON.stringify(WORKSPACE)})`;
+    const geral = `${workspace}?.querySelector(".geral-workspace")`;
+    const idGeral = criaGeral();
+    await espera("o cabeçalho como aba geral, sem uma cópia na lista",
+      `${geral} && !${workspace}.querySelector(".lista").innerText.includes("Geral de teste") &&
+        ${workspace}.querySelectorAll(".lista li").length === 2`);
+    for (const [nivel, rotulo] of [["trabalhando", "trabalhando"], ["bloqueado", "espera você"], ["concluido", "terminou"]]) {
+      execFileSync(KEEP, ["estado", "estado do roteiro", "--nivel", nivel, "--workspace", WORKSPACE, "--aba", idGeral]);
+      await espera(`a geral marcada como ${rotulo}`,
+        `${geral}?.querySelector(".estado-geral")?.innerText === ${JSON.stringify(rotulo)}`);
+    }
+    await tocaNoElemento(geral, "abrir a aba geral pelo título do workspace");
+    await espera("a geral anexada", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`);
+    await digita(`printf geral > ${MARCA}.geral`);
+    await esperaArquivo("o comando na aba geral", `${MARCA}.geral`, "geral");
+    const anexada = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find(
+      (a) => a.workspace === WORKSPACE && a.aba === Number(idGeral));
+    if (!anexada?.clientes) throw new Error("o título não anexou à aba geral indicada por keep geral");
+    await voltar();
+    await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+    passo("o título da aba geral é a única linha de cabeçalho, mostra os três estados e abre a sessão certa");
+
     console.log("==> a aba");
     const abreAAba = async () => {
-      await tocaNoElemento(`[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())?.querySelector("button.linha")`, "a aba do workspace");
+      await tocaNoElemento(`${workspace}?.querySelector("button.linha")`, "a aba do workspace");
       await espera("o terminal", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`, 60);
     };
     await abreAAba();
     const terminal = `document.querySelector(".xterm-rows")`;
     const listaVisivel = `document.querySelector('[aria-label="Workspaces"]').getBoundingClientRect().width > 0`;
-    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())`;
-    const dobra = `${workspace}?.querySelector("h2 button")`;
+    const dobra = `${workspace}?.querySelector("button[aria-expanded]")`;
     await avalia(`window.terminalAntesDaGaveta = ${terminal}; true`);
     await espera("terminal em largura inteira, sem barra lateral", `!(${listaVisivel})`);
     await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "mostrar o painel de abas");
@@ -456,7 +530,7 @@ async function pelaPagina() {
     passo("ao alargar a tela, a barra lateral se firma ao lado do mesmo terminal");
 
     await tocaNoElemento(`document.querySelector('button[aria-label="Mostrar o painel de abas"]')`, "mostrar as outras abas");
-    const outra = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2").innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())?.querySelectorAll("button.linha")[1]`;
+    const outra = `${workspace}?.querySelectorAll("button.linha")[1]`;
     await tocaNoElemento(outra, "a segunda aba do workspace");
     await espera("a segunda aba aberta", `${terminal} && ${terminal} !== window.terminalAntesDaGaveta && !document.querySelector(".aviso")`);
     await voltar();
@@ -572,6 +646,7 @@ async function pelaPagina() {
     passo("o voltar do Android fecha o texto e fica na aba");
 
     console.log("==> a pinça");
+    const antesDaPinca = await confereGrade("antes");
     const c = await avalia(meio(`document.querySelector(".terminal")`));
     const dedos = (d) => [{ x: c.x - d, y: c.y, id: 0 }, { x: c.x + d, y: c.y, id: 1 }];
     await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedos(40) });
@@ -580,6 +655,10 @@ async function pelaPagina() {
     await espera("a fonte nova guardada", `localStorage.getItem("keep.fonte") === "23"`);
     const fonte = await avalia(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
     if (fonte !== "23px") throw new Error(`a fonte da aba é ${fonte}, não 23px`);
+    const depoisDaPinca = await confereGrade("depois");
+    if (depoisDaPinca.linhas >= antesDaPinca.linhas || depoisDaPinca.colunas >= antesDaPinca.colunas) {
+      throw new Error("a pinça não reduziu a grade do PTY");
+    }
     passo("dois dedos se afastando levaram a fonte de 13 a 23 px, e ela fica guardada para as próximas abas");
 
     console.log("==> o tema");
@@ -945,6 +1024,31 @@ async function pelaAcessibilidade() {
 
   console.log("==> a fonte do Android");
   await aFonteMuda(() => esperaTela("a lista depois da fonte", (ns) => ns.some(ehOWorkspace)));
+
+  console.log("==> a aba geral no APK assinado");
+  const idGeral = criaGeral();
+  // Blocked ends with the command that said it (keepd's STATE_QUIET_MS): said by one that keeps running, as a script.
+  execFileSync(KEEP, ["enviar", WORKSPACE, idGeral, "--texto",
+    `${KEEP} estado "estado do roteiro" --nivel bloqueado --workspace ${WORKSPACE} --aba ${idGeral} && sleep 900`,
+    "--tecla", "enter"]);
+  const geral = (ns) => ns.find((n) => n.ativo && n.classe.endsWith("Button") &&
+    n.texto.toLowerCase().startsWith(WORKSPACE.toLowerCase()) && n.texto.includes("espera você"));
+  const semDuplicata = (ns) => geral(ns) && abaVisivel(ns) && !ns.some((n) => n.texto.includes("Geral de teste"));
+  await esperaTela("o cabeçalho com a espera da geral, sem a duplicata", semDuplicata, 45);
+  await tocaNo("Recolher as abas de " + WORKSPACE);
+  await esperaTela("só o cabeçalho, ainda marcando a espera", (ns) => geral(ns) && !abaVisivel(ns));
+  await tocaNo("Mostrar as abas de " + WORKSPACE);
+  await esperaTela("a aba secundária de volta", semDuplicata);
+  await tocaParado("o título que abre a aba geral", geral);
+  await esperaTela("a aba geral anexada", (ns) => botaoNa("Mostrar o painel de abas")(ns) &&
+    !ns.some((n) => /^(Abrindo a aba|Sem conexão)/.test(n.texto)));
+  const anexadas = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas;
+  if (!anexadas.some((a) => a.workspace === WORKSPACE && a.aba === Number(idGeral) && a.clientes)) {
+    throw new Error("o cabeçalho não abriu a aba geral indicada pelo host");
+  }
+  await voltar();
+  await esperaTela("a lista depois da geral", semDuplicata);
+  passo("cabeçalho e seta são ações separadas e o Keep abriu a aba geral do servidor");
 
   console.log("==> os avisos das abas");
   const chave = (ns) => ns.find((n) => n.ativo && n.texto.includes("Avisos das abas") && !n.texto.includes("ligados"));

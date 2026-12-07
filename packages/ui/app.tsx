@@ -63,3 +63,25 @@ export function SidebarIcon() {
     </svg>
   );
 }
+
+export function SidebarDisclosure(props: {
+  class: string;
+  expanded: boolean;
+  controls?: string;
+  label: string;
+  current?: boolean;
+  onToggle: () => void;
+  children?: ComponentChildren;
+}) {
+  return (
+    <button type="button" class={props.class} title={props.label} aria-label={props.label}
+      aria-expanded={props.expanded} aria-controls={props.controls} aria-current={props.current ? "true" : undefined}
+      onClick={(e) => { e.stopPropagation(); props.onToggle(); }}>
+      {props.children}
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none"
+        stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m4 2.5 3.5 3.5L4 9.5" />
+      </svg>
+    </button>
+  );
+}

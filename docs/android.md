@@ -181,11 +181,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
   a tela apagada, o Android para o app e nada é perguntado. A cada 15 s o app pede o `keep ls --json` de cada
   computador pareado (cada um no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
-  outros) e tira dele as novidades com as regras do app do Mac (`TabEvent`): "Terminou o turno." (a IA
-  estava trabalhando e parou), "Espera você." (apareceu uma pergunta, ou a aba disse `bloqueado`), "O comando
-  terminou." (um comando na frente do shell rodou 30 s ou mais, numa aba sem IA) e "Concluído." (`keep estado --nivel
-  concluido`). A primeira olhada não avisa nada (o que já era assim não é novidade); a mesma novidade da mesma aba não
-  se repete em 20 s (a tela lida no meio de um redesenho); a aba na tela, com o app na frente, não avisa. Uma
+  outros) e consulta `keep geral` para identificar a aba principal. Só dois gatilhos enviam avisos de abas:
+  - **Espera você.** Pergunta ou autorização do Claude ou do Codex, ou pendência declarada com
+    `keep estado --nivel bloqueado`, quando só a pessoa pode dar a resposta, permissão ou ação.
+  - **O workspace terminou.** A aba geral confirma `keep estado --nivel concluido`, e nenhuma outra aba do
+    workspace trabalha ou espera ação. O anfitrião inclui essa instrução no contexto da conversa da aba geral.
+
+  Turno ou comando encerrado em aba comum, progresso, erro rotineiro e troca de estado sem ação não geram aviso.
+  Ociosidade da aba geral sozinha não é confirmação de sucesso. A notificação fixa do serviço não é aviso de aba.
+  A primeira olhada não avisa nada. A mesma novidade da mesma aba não se repete em 20 s, e a aba na tela,
+  com o app na frente, não avisa. Uma
   notificação por aba, trocada pela seguinte; tocada, abre a aba (com o app aberto, por cima do que estiver na tela, e
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
@@ -249,6 +254,20 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Enquanto ela cobre o terminal, a sessão fica anexada, mas o celular não vota no tamanho da aba. Ao alargar a
    tela, a barra fica ao lado do terminal. Pareamento, atalhos da barra, composição e avisos continuam na casca
    Android.
+5. **Aba geral e leitura no celular** (0.3.185). O cabeçalho abre a aba principal indicada por `keep geral`,
+   sem repeti-la na lista. A seta recolhe só as outras abas, sem mudar a sessão selecionada. O cabeçalho mostra
+   o estado da geral. Se ela concluiu o turno, mas outra aba ainda trabalha ou espera alguém, o cabeçalho não
+   sinaliza que o workspace terminou. Se o anfitrião não indicar uma aba geral válida, o título continua
+   recolhendo a lista e todas as abas permanecem acessíveis.
+
+   No macOS o cabeçalho usa a fonte do Ghostty e os títulos comuns usam a fonte de interface do sistema.
+   O Windows usa Segoe UI nos títulos comuns e Cascadia Mono como primeira opção do cabeçalho e do terminal.
+   No Android, a **Cascadia Mono** do cabeçalho, dos títulos, da lista, das folhas e do xterm é a mesma fonte
+   embarcada, sem consulta à rede. A [distribuição oficial 2407.24](https://github.com/microsoft/cascadia-code/releases/tag/v2407.24)
+   é acompanhada no APK pela [licença SIL OFL 1.1](../apps/android/public/fontes/OFL-Cascadia.txt).
+   O fator de altura das linhas é **1,38** no xterm e **1,45** no restante da interface. O xterm mede a fonte
+   carregada antes de abrir a sessão. A pinça altera o tamanho da fonte, e o ajuste da grade envia ao PTY as
+   novas linhas e colunas, descontado o espaço da barra de rolagem.
 
 ## Compilar e instalar
 

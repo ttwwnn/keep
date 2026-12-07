@@ -117,6 +117,13 @@ fn chamado(ws: &str, nome: &str) -> String {
     if nome.is_empty() || nome == ws { format!("«{ws}»") } else { format!("«{nome}» (no Keep, \"{ws}\")") }
 }
 
+const ESTADO_DA_GERAL: &str = concat!(
+    "Ao iniciar trabalho, diga «keep estado \"Em andamento\" --nivel trabalhando». ",
+    "Só depois de verificar que todo o pedido terminou e que nenhuma aba trabalha ou espera ação, diga ",
+    "«keep estado \"Workspace concluído\" --nivel concluido». ",
+    "Um erro, uma espera ou o fim de uma aba isolada não conclui o workspace.",
+);
+
 /// O papel da aba geral, na primeira mensagem da conversa.
 pub fn papel(ws: &str, nome: &str) -> String {
     let chamado = chamado(ws, nome);
@@ -139,7 +146,7 @@ pub fn papel(ws: &str, nome: &str) -> String {
          nova`) com o pedido completo: o contexto limpo rende melhor, e fechar libera memória. A aba que existe só recebe \
          (`keep geral mandar`) a tarefa do mesmo assunto, com contexto diretamente relacionado, ou o que completa a \
          pendência dela.\n\
-         - Quando o Keep avisar que abas terminaram, verifique cada uma e feche as resolvidas.\n\
+         - Quando o Keep avisar que abas terminaram, verifique cada uma e feche as resolvidas. {ESTADO_DA_GERAL}\n\
          - Pergunta de uma aba que o Jev não respondeu chega a você (a pessoa trabalha com os workspaces recolhidos). Se \
          você já sabe a resposta (pelo workspace, pela memória, ou perguntando de novo ao Jev com esse contexto), responda \
          você mesma na aba, sem levar à pessoa: `keep geral responder --workspace \"{ws}\" --aba N --opcao K` (o número da \
@@ -163,7 +170,8 @@ fn lembrete(ws: &str, nome: &str) -> String {
          --workspace \"{ws}\"`; a que já existe, com `keep geral mandar`, só no mesmo assunto ou na pendência dela) e só coordena: lê telas, responde \
          as perguntas que o Jev não respondeu (à pessoa, só o que nem você nem o Jev sabem), retoma abas paradas e fecha as resolvidas (keep geral abas | mandar | responder | fechar --workspace \"{ws}\"). \
          Aba que terminou, sem pendência e sem relação direta com a próxima tarefa: feche-a e abra uma nova (contexto limpo, \
-         memória livre; na dúvida, não feche); \"na fila\" (memória cheia) é esperar a aba abrir sozinha, não pedir de novo.",
+         memória livre; na dúvida, não feche); \"na fila\" (memória cheia) é esperar a aba abrir sozinha, não pedir de novo. \
+         {ESTADO_DA_GERAL}",
         chamado(ws, nome)
     )
 }
@@ -205,7 +213,7 @@ fn arquivo_lido(estado: &Path, sessao: &str) -> Option<PathBuf> {
 }
 
 /// O que a aba geral do workspace `ws` recebe na mensagem da conversa `sessao`; `None` em qualquer outra aba. Num aviso
-/// automático (tarefa em segundo plano, mensagem de outra sessão) vão só as novidades, sem o lembrete.
+/// automático (tarefa em segundo plano, mensagem de outra sessão) vão as novidades sem o lembrete longo.
 pub fn contexto(ws: &str, sessao: &str, automatico: bool) -> Option<String> {
     contexto_em(&caminhos::restauro(), &caminhos::estado(), ws, sessao, automatico)
 }
@@ -228,7 +236,10 @@ fn contexto_em(pasta: &Path, estado: &Path, ws: &str, sessao: &str, automatico: 
         Some(_) if automatico => None,
         Some(_) => Some(lembrete(ws, &g.nome)),
     };
-    let novas = (!novas.is_empty()).then(|| format!("Nas outras abas, desde a sua última mensagem:\n{}", novidades(&novas)));
+    let novas = (!novas.is_empty()).then(|| {
+        let novas = format!("Nas outras abas, desde a sua última mensagem:\n{}", novidades(&novas));
+        if automatico && lido.is_some() { format!("{novas}\n{ESTADO_DA_GERAL}") } else { novas }
+    });
     let partes: Vec<String> = [papel, novas].into_iter().flatten().collect();
     (!partes.is_empty()).then(|| partes.join("\n"))
 }
@@ -262,6 +273,7 @@ mod testes {
 
         let primeira = contexto("W", "c-1").unwrap();
         assert!(primeira.starts_with("Você é a aba geral do workspace «W»"), "{primeira}");
+        assert!(primeira.contains("--nivel concluido") && primeira.contains("--nivel trabalhando"));
         assert!(primeira.contains("não executa tarefas: delegue"), "{primeira}");
         assert!(primeira.contains("aba 7 «Compras», a pessoa pediu: faça X"), "{primeira}");
         assert!(primeira.contains("aba 7 «Compras», terminou: feito"), "{primeira}");
@@ -270,6 +282,7 @@ mod testes {
         // a seguinte: o lembrete, sem repetir o que já foi
         let segunda = contexto("W", "c-1").unwrap();
         assert!(segunda.starts_with("Aba geral do workspace «W»") && !segunda.contains("faça X"), "{segunda}");
+        assert!(segunda.contains("--nivel concluido"));
         // as gerais já abertas só recebem o lembrete: ele também diz que ela delega e só coordena
         assert!(segunda.contains("não executa tarefas; delega") && segunda.contains("só coordena"), "{segunda}");
         // as perguntas que o Jev não respondeu: a geral responde; à pessoa, só o que nenhum dos dois sabe
@@ -278,11 +291,12 @@ mod testes {
         // e que a memória é limitada, e "na fila" é esperar
         assert!(primeira.contains("A memória do computador é limitada") && primeira.contains("\"Na fila\" é esperar"), "{primeira}");
         assert!(segunda.contains("memória livre") && segunda.contains("não pedir de novo"), "{segunda}");
-        // no aviso automático, sem novidade, nada; com novidade, só ela
+        // no aviso automático, sem novidade, nada; com novidade, a regra de conclusão acompanha o relato.
         assert_eq!(contexto_em(&r, &ia, "W", "c-1", true), None);
         anotar(&[ev(agora_ms() + 5, "W", "fim", "pronto Z")]);
         let automatica = contexto_em(&r, &ia, "W", "c-1", true).unwrap();
         assert!(automatica.starts_with("Nas outras abas") && automatica.contains("pronto Z"), "{automatica}");
+        assert!(automatica.contains("--nivel concluido"));
         anotar(&[ev(agora_ms() + 10, "W", "pedido", "agora Y")]);
         let terceira = contexto("W", "c-1").unwrap();
         assert!(terceira.contains("agora Y") && !terceira.contains("faça X"), "{terceira}");

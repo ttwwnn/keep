@@ -10,6 +10,10 @@ de posição sem reiniciar a aba. Recolher ou expandir um workspace é uma prefe
 para cada computador e workspace. A faixa de abas completa, a árvore de painéis e os controles do Windows entram
 nas fatias de cada superfície. Dividir as fatias sempre que necessário para que nenhuma capacidade fique sem destino.
 
+Desde a 0.3.185, a aba geral identificada pelo anfitrião é o próprio cabeçalho, com estado e abertura pelo título.
+A seta controla apenas a lista de outras abas. Títulos, terminal e folhas Android usam Cascadia Mono embarcada.
+O valor da entrelinha e os critérios de ajuste da grade estão em [Android](android.md#fatias).
+
 ## Inventário do front-end Windows
 
 Caminhos relativos a `apps/windows/src`. A coluna de entrega separa o que já existe do que falta ligar à interface
@@ -42,7 +46,7 @@ versionados de `apps/macos` na linha de recursos e build.
 
 | Tela ou fluxo | Referência | Android |
 | --- | --- | --- |
-| Janela principal, tela cheia, abas e barra lateral | `main.swift`, `KeepWindow`, `MainWindowController`, `TabStripView`, `SidebarHost`, `WorkspaceSidebar`, `SidebarStateStore` | **A** layout adaptativo, navegação e recolhimento persistente. **B** ações, indicadores de atividade nas áreas recolhidas, aba geral, ordem e remoção da vista sem encerrar a sessão. |
+| Janela principal, tela cheia, abas e barra lateral | `main.swift`, `KeepWindow`, `MainWindowController`, `TabStripView`, `SidebarHost`, `WorkspaceSidebar`, `SidebarStateStore` | **A** layout adaptativo, navegação, recolhimento persistente e cabeçalho que abre a aba geral. **B** ações, indicadores agregados de atividade nas áreas recolhidas, ordem e remoção da vista sem encerrar a sessão. |
 | Terminal, divisões e flutuantes | `TabContentContainer`, `SurfaceView`, `FloatingPane`, `PaneLayout`, `Session`, `DaemonPoller`, `Snapshots`, `TabEntity`, `WorkspaceEntity` | **Já** terminal, reconexão e tamanho 0×0 fora de vista. **B** divisão, foco, redimensionar, flutuar e restaurar, com estado remoto sincronizado. |
 | Seletor, paleta e busca | `PickerView`, `PickerActions`, `Command`, `FocusHistory`, `Zoxide` | **B** busca, pastas recentes do host e ações por toque ou teclado. |
 | Seleção, copiar/colar e histórico | `CopyModeOverlay`, `CopyMode`, `CutSelection`, `TerminalText`, `SurfaceView` | **Já** copiar pelo histórico, colar e compor. **B** seleção na superfície, mover cursor e copiar trecho, corte no prompt e aviso de paste. |

@@ -6,7 +6,7 @@
 // still says how many of its tabs wait on you.
 
 import { effect, signal } from "@preact/signals";
-import { SidebarFrame } from "@keep/ui/app";
+import { SidebarDisclosure, SidebarFrame } from "@keep/ui/app";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SPLIT_DOWN, SPLIT_RIGHT } from "../api";
 import { endedADrag } from "../drag";
@@ -395,17 +395,12 @@ function WorkspaceGroup(props: { name: string }) {
           <icon.Plus />
         </button>
         {listed.length > 0 ? (
-          <button
+          <SidebarDisclosure
             class={`hdr-btn fold ${folded ? "" : "open"}`}
-            title={folded ? "Mostrar as abas" : "Recolher as abas"}
-            aria-label={folded ? "Mostrar as abas" : "Recolher as abas"}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleFolded(name);
-            }}
-          >
-            <icon.ChevronRight />
-          </button>
+            label={folded ? "Mostrar as abas" : "Recolher as abas"}
+            expanded={!folded}
+            onToggle={() => toggleFolded(name)}
+          />
         ) : (
           <span class="hdr-gap" />
         )}

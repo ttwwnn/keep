@@ -90,7 +90,7 @@ impl Servidor {
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
-             KEEP_ANEXOS={d}/anexos\nLogLevel ERROR\n",
+             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro\nLogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
         );
@@ -121,6 +121,10 @@ impl Servidor {
             .env("SHELL", "/bin/sh")
             .env("HISTFILE", self.dir.join("historico"))
             .env("XDG_CONFIG_HOME", self.dir.join("config"))
+            .env("KEEP_RESTAURO_ESTADO", self.dir.join("restauro"))
+            // A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
+            .env_remove("KEEP_WORKSPACE")
+            .env_remove("CLAUDECODE")
             .stdin(Stdio::null());
         cmd
     }
@@ -517,7 +521,9 @@ async fn o_vigia_le_as_abas_de_la() {
     assert!(!vista.acabou() && vista.ia.is_none() && vista.estado_da_aba.is_none(), "{vista:?}");
     let mut vigia = Vigia::default();
     let agora = Instant::now();
-    assert!(vigia.olha(&abas, agora, None).is_empty());
+    let gerais = conexao.gerais().await;
+    assert!(gerais.is_empty());
+    assert!(vigia.olha(&abas, &gerais, agora, None).is_empty());
 
     let aba_texto = aba.to_string();
     let feito = servidor
@@ -529,10 +535,36 @@ async fn o_vigia_le_as_abas_de_la() {
     let vista = abas.iter().find(|a| a.workspace == workspace && a.aba == aba).unwrap();
     let dito = vista.estado_da_aba.as_ref().map(|d| (d.nivel.as_str(), d.texto.as_str()));
     assert_eq!(dito, Some(("concluido", "pronto")));
-    let avisos = vigia.olha(&abas, agora + Duration::from_secs(10), None);
+    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(10), None).is_empty());
+
+    let feito = servidor
+        .keep(&["estado", "autorizar", "--nivel", "bloqueado", "--workspace", &workspace, "--aba", &aba_texto])
+        .output()
+        .unwrap();
+    assert!(feito.status.success());
+    let abas = conexao.abas().await.expect("a lista depois do pedido de ação");
+    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(25), None);
     assert_eq!(avisos.iter().map(|a| (a.workspace.as_str(), a.aba, a.novidade)).collect::<Vec<_>>(), [(
         workspace.as_str(),
         aba,
-        Novidade::Concluido
+        Novidade::EsperaVoce
     )]);
+
+    let lista = servidor.keep(&["ls", "--json"]).output().unwrap();
+    let lista: serde_json::Value = serde_json::from_slice(&lista.stdout).unwrap();
+    let restauro = servidor.dir.join("restauro");
+    std::fs::create_dir_all(&restauro).unwrap();
+    std::fs::write(restauro.join("geral.json"), serde_json::json!({
+        "keepd": { "pid": lista["daemon"]["pid"], "inicio_ms": lista["daemon"]["inicioMs"] },
+        "abas": [{ "workspace": &workspace, "aba": aba }],
+    }).to_string()).unwrap();
+    let gerais = conexao.gerais().await;
+    assert_eq!(gerais.get(&workspace), Some(&aba));
+    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(40), None).is_empty());
+    assert!(servidor
+        .keep(&["estado", "workspace pronto", "--nivel", "concluido", "--workspace", &workspace, "--aba", &aba_texto])
+        .output().unwrap().status.success());
+    let abas = conexao.abas().await.expect("a lista após a conclusão da aba geral");
+    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(55), None);
+    assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::WorkspaceConcluido)]);
 }
