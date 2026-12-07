@@ -122,6 +122,9 @@ impl Servidor {
             .env("HISTFILE", self.dir.join("historico"))
             .env("XDG_CONFIG_HOME", self.dir.join("config"))
             .env("KEEP_RESTAURO_ESTADO", self.dir.join("restauro"))
+            // A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
+            .env_remove("KEEP_WORKSPACE")
+            .env_remove("CLAUDECODE")
             .stdin(Stdio::null());
         cmd
     }
