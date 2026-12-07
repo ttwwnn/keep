@@ -1009,3 +1009,22 @@ async fn o_rodape_de_la() {
     assert!(uso["linhas"].is_array(), "{uso}");
     assert!(conexao.pergunta(&pede(&["ia", "uso", "--json"]), None).await.is_err(), "a new measure was asked from the phone");
 }
+
+/// The footer's switches from the phone, in the test's AI home: the skills and the Jev's credit as last measured are
+/// read, and an account the order does not know is refused there in the core's words (the shapes go through).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn os_interruptores_do_rodape_de_la() {
+    let servidor = Servidor::novo("int");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let pede = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let automacao = conexao.pergunta(&pede(&["ia", "automacao", "--json"]), None).await.expect("as skills de lá");
+    assert_eq!(automacao["ok"], true, "{automacao}");
+    let jev = conexao.pergunta(&pede(&["ia", "jev", "--cache", "--json"]), None).await.expect("o Jev de lá");
+    assert_eq!(jev["ok"], true, "{jev}");
+    let recusa = conexao.pergunta(&pede(&["ia", "ordem", "desligar", "claude:nenhuma", "--json"]), None).await.expect("a resposta de lá");
+    assert_ne!(recusa["ok"], true, "{recusa}");
+    assert!(conexao.pergunta(&pede(&["ia", "ordem", "desligar", "claude:a b", "--json"]), None).await.is_err());
+}

@@ -135,6 +135,267 @@ export type Level = "normal" | "attention" | "critical";
 /** The usage panel's thresholds: attention from 75, critical from 90. */
 export const level = (percent: number): Level => (percent >= 90 ? "critical" : percent >= 75 ? "attention" : "normal");
 
+/** A reading older than this, or none, is shown faded. */
+export const STALE_AFTER_S = 15 * 60;
+
+// ------------------------------------------------------------------ the Jev's credit
+
+/**
+ * What OpenRouter says of the credit the Jev spends, in dollars (`keep ia
+ * jev`): what the account bought and spent, and the ceiling and spending of
+ * the Keep's own key (the Jev's, which only the Keep of this machine uses) —
+ * no ceiling means it spends from the whole credit. The macOS app's
+ * `JevCredit`, with its rules.
+ */
+export interface JevCredit {
+  total: number;
+  used: number;
+  keyLimit: number | null;
+  keyUsed: number | null;
+  usedToday: number | null;
+  usedThisMonth: number | null;
+}
+
+/**
+ * The Jev's line of the footer: the last credit that came back, and why the
+ * latest attempt did not, when it did not. `credit` already counts `pending`:
+ * what this machine's decisions spent that OpenRouter had not counted when it
+ * was measured, from the book the Jev's skill keeps.
+ */
+export interface JevLine {
+  credit: JevCredit | null;
+  measuredAt: number | null;
+  problem: string | null;
+  pending: number | null;
+  /** What the Jev spends on OpenRouter through Keep on this machine in 30 days, as the core measures it. */
+  spent30d: number | null;
+  /** The exchange to show the dollars above in reais; null before the first PTAX (they stay in dollars). */
+  cambio: Cambio | null;
+}
+
+/**
+ * The exchange the core sends with the Jev's credit (`keep ia jev`, pedido de 27/11/2026): the PTAX of `data` (the
+ * Banco Central's selling rate at the close), the bank's spread and the IOF, and what a dollar costs in reais with
+ * them, `fator` — the macOS app's `JevCambio`.
+ */
+export interface Cambio {
+  data: string;
+  ptax: number;
+  spread: number;
+  iof: number;
+  fator: number;
+}
+
+/** `value` written the Brazilian way, with `places` decimals: "1.234,56". */
+export function decimal(value: number, places: number): string {
+  const [whole, fraction] = Math.max(0, value).toFixed(places).split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return fraction ? `${grouped},${fraction}` : grouped;
+}
+
+/**
+ * "R$ 1.234,56": an OpenRouter figure, which comes in dollars, in reais by the day's `cambio` — always two places, a
+ * dot between thousands; in dollars while there is no PTAX yet. The macOS app's `UsageText.money`.
+ */
+export function money(usd: number, cambio: Cambio | null): string {
+  if (!cambio) return dollars(usd);
+  const v = Math.max(0, usd) * cambio.fator;
+  if (v > 0 && v < 0.01) return "< R$ 0,01";
+  return `R$ ${decimal(v, 2)}`;
+}
+
+/** "PTAX de venda de 26/11/2026: R$ 5,2351 · spread 2% · IOF 3,5% · R$ 5,5266 por dólar". */
+export function cambioHelp(c: Cambio): string {
+  const pct = (v: number) => `${decimal(v * 100, Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? 0 : 1)}%`;
+  const dia = c.data.split("-").reverse().join("/");
+  return `PTAX de venda de ${dia}: R$ ${decimal(c.ptax, 4)} · spread ${pct(c.spread)} · IOF ${pct(c.iof)} · R$ ${decimal(c.fator, 4)} por dólar`;
+}
+
+/** Where the OpenRouter account buys credit. */
+export const OPENROUTER_CREDITS_URL = "https://openrouter.ai/settings/credits";
+
+export const accountLeft = (c: JevCredit) => Math.max(0, c.total - c.used);
+export const keyLeft = (c: JevCredit) => (c.keyLimit === null ? null : Math.max(0, c.keyLimit - (c.keyUsed ?? 0)));
+/** What the Jev can still spend: the smaller of the account's credit and its key's ceiling. */
+export const available = (c: JevCredit) => {
+  const key = keyLeft(c);
+  return key === null ? accountLeft(c) : Math.min(key, accountLeft(c));
+};
+const share = (part: number, whole: number) => (whole > 0 ? Math.min(100, (part / whole) * 100) : 100);
+/** How near the Jev is to stopping, from 0 to 100: the more spent of the account's credit and the key's ceiling. */
+export const nearStop = (c: JevCredit) =>
+  Math.max(share(c.used, c.total), c.keyLimit === null ? 0 : c.keyLimit > 0 ? share(c.keyUsed ?? 0, c.keyLimit) : 100);
+/** "US$ 9,98": two places, a comma, and "< US$ 0,01" for what rounds to nothing. */
+export function dollars(value: number): string {
+  const v = Math.max(0, value);
+  if (v > 0 && v < 0.01) return "< US$ 0,01";
+  return `US$ ${v.toFixed(2).replace(".", ",")}`;
+}
+const usdText = dollars;
+
+export function jevSpendingFraction(line: JevLine): number | null {
+  const limit = line.credit && (line.credit.keyLimit ?? line.credit.total);
+  return line.spent30d !== null && limit !== null && limit > 0 ? Math.min(1, Math.max(0, line.spent30d / limit)) : null;
+}
+
+export function jevSpendingText(line: JevLine): string | null {
+  return line.spent30d === null ? null : `Gasto em 30 dias: ${money(line.spent30d, line.cambio)}`;
+}
+
+/** The line under the Jev: what went wrong, or that it is measuring, and how old. */
+export function jevNote(line: JevLine, nowMs: number): string | null {
+  const parts: string[] = [];
+  if (line.problem) parts.push(line.problem);
+  else if (!line.credit) parts.push("medindo…");
+  if (line.measuredAt !== null && nowMs / 1000 - line.measuredAt > STALE_AFTER_S) {
+    parts.push(`medido ${agoText(line.measuredAt * 1000, nowMs)}`);
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** The Jev's tooltip: every spending in it is the Keep's alone (its key's and its book's); the account is a balance. */
+export function jevHelp(line: JevLine, nowMs: number): string {
+  const lines = ["Jev no OpenRouter: o gasto é só o do Keep desta máquina; o saldo é o da conta"];
+  const c = line.credit;
+  // In reais, the dollars beside (the OpenRouter's own figure); in dollars only, without a PTAX yet.
+  const cambio = line.cambio;
+  const dollars = (usd: number) => (cambio ? `${money(usd, cambio)} (${usdText(usd)})` : usdText(usd));
+  if (c) {
+    if (c.keyUsed !== null) {
+      lines.push(
+        `Gasto do Keep: ${dollars(c.keyUsed)}` +
+          (c.keyLimit !== null ? ` de ${dollars(c.keyLimit)} do teto da chave` : " desde que a chave do Keep foi criada"),
+      );
+    }
+    if (c.usedToday !== null) lines.push(`Gasto do Keep hoje: ${dollars(c.usedToday)}`);
+    if (c.usedThisMonth !== null) lines.push(`Gasto do Keep no mês: ${dollars(c.usedThisMonth)}`);
+  }
+  if (line.spent30d !== null) lines.push(`Gasto do Keep em 30 dias: ${dollars(line.spent30d)}`);
+  if (c) {
+    lines.push(`Saldo da conta: ${dollars(accountLeft(c))} de ${dollars(c.total)} comprados`);
+    if (c.keyLimit !== null) lines.push(`Pode gastar ainda: ${dollars(available(c))}`);
+  }
+  if (line.pending !== null && line.pending > 0) {
+    lines.push(`Inclui ${dollars(line.pending)} de decisões desta máquina que o OpenRouter ainda não contou`);
+  }
+  lines.push(cambio ? cambioHelp(cambio) : "Sem a PTAX ainda: valores em dólares até a primeira cotação");
+  if (line.measuredAt !== null) lines.push(`Medido ${agoText(line.measuredAt * 1000, nowMs)}`);
+  return lines.join("\n");
+}
+
+/** The Jev as the core answered (`"jev": null` = no key here), or as stored: what does not read is no Jev. */
+export function readJev(value: unknown): JevLine | null {
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as Record<string, unknown>;
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  const c = v.credit as Record<string, unknown> | null | undefined;
+  const credit =
+    c && typeof c === "object" && num(c.total) !== null && num(c.used) !== null
+      ? {
+          total: num(c.total) as number,
+          used: num(c.used) as number,
+          keyLimit: num(c.keyLimit),
+          keyUsed: num(c.keyUsed),
+          usedToday: num(c.usedToday),
+          usedThisMonth: num(c.usedThisMonth),
+        }
+      : null;
+  const problem = typeof v.problem === "string" ? v.problem : null;
+  if (!credit && !problem) return null;
+  const k = v.cambio as Record<string, unknown> | null | undefined;
+  const cambio =
+    k && typeof k === "object" && typeof k.data === "string" && num(k.ptax) !== null && num(k.fator) !== null
+      ? { data: k.data, ptax: num(k.ptax) as number, spread: num(k.spread) ?? 0, iof: num(k.iof) ?? 0, fator: num(k.fator) as number }
+      : null;
+  return { credit, measuredAt: num(v.measuredAt), problem, pending: num(v.pending), spent30d: num(v.spent30d), cambio };
+}
+
+// ------------------------------------------------------------------ the switches
+
+/**
+ * The footer's switches, as `keep ia automacao` answers: the Jev, which
+ * decides each message's model, effort and whether it takes the Ponytail's
+ * rules; the plugins in Claude and Codex (the Ponytail and the Impeccable);
+ * and the skills the core writes into both (the PR-Agent, which reviews a PR
+ * through `claude -p`; the Segurança and the Engenharia). Null is not
+ * installed on this machine, and the footer shows no switch for it. The macOS
+ * app's `Automation`; each key is the core's name for it.
+ */
+export interface Automation {
+  jev: boolean | null;
+  ponytail: boolean | null;
+  "pr-agent": boolean | null;
+  impeccable: boolean | null;
+  seguranca: boolean | null;
+  engenharia: boolean | null;
+}
+export type AutomationSwitch = keyof Automation;
+
+/** How the footer names each switch, in the footer's order. */
+export const AUTOMATION_TITLES: Record<AutomationSwitch, string> = {
+  jev: "Jev",
+  ponytail: "Ponytail",
+  "pr-agent": "PR Agent",
+  impeccable: "Impeccable",
+  seguranca: "Segurança",
+  engenharia: "Engenharia",
+};
+
+export const SKILL_SWITCHES = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter((key) => key !== "jev");
+
+/** How a sentence names each switch: "o Jev", "a Segurança". */
+export function automationNamed(which: AutomationSwitch): string {
+  return (which === "seguranca" || which === "engenharia" ? "a " : "o ") + AUTOMATION_TITLES[which];
+}
+
+export function readAutomation(answer: unknown): Automation | null {
+  if (typeof answer !== "object" || answer === null) return null;
+  const a = answer as Record<string, unknown>;
+  if (a.ok !== true) return null;
+  const state = (key: string): boolean | null => {
+    const item = a[key] as Record<string, unknown> | undefined;
+    if (typeof item !== "object" || item === null || item.instalado !== true) return null;
+    return item.ligado === true;
+  };
+  const keys = Object.keys(AUTOMATION_TITLES) as AutomationSwitch[];
+  return Object.fromEntries(keys.map((k) => [k, state(k)])) as unknown as Automation;
+}
+
+/**
+ * One of Claude's models, on or off in the footer (`keep ia modelos`, pedido de 02/12/2026): its family, as the core
+ * and Claude Code's `availableModels` name it, and the name the footer shows. Off, neither the bar's menu, nor Claude
+ * Code's `/model`, nor the Jev chooses it. The macOS app's `ModelSwitch`.
+ */
+export interface ModelSwitch {
+  family: string;
+  name: string;
+  on: boolean;
+}
+
+/** The core's `modelos`, in its order; null when it has none (Claude Code never ran here). */
+export function readModels(value: unknown): ModelSwitch[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.flatMap((item: unknown) => {
+    if (typeof item !== "object" || item === null) return [];
+    const m = item as Record<string, unknown>;
+    if (typeof m.familia !== "string" || typeof m.nome !== "string") return [];
+    return [{ family: m.familia, name: m.nome, on: m.ligado !== false }];
+  });
+}
+
+/** The family of a model's id or name (`claude-opus-5-5[1m]`, `Opus 5.5` → `opus`), as the core reads it. */
+export function modelFamily(model: string): string | null {
+  const lowered = model.toLowerCase();
+  return ["fable", "opus", "sonnet", "haiku"].find((f) => lowered.includes(f)) ?? null;
+}
+
+/** Whether the switches let a conversation use `model`: yes without them, or for a model of no family they know. */
+export function modelAllowed(model: string, switches: readonly ModelSwitch[] | null): boolean {
+  const family = modelFamily(model);
+  const item = family === null ? undefined : switches?.find((s) => s.family === family);
+  return item === undefined || item.on;
+}
+
 /** The lines of `keep ia uso --json`, in the order's order; none from a refusal. */
 export function usageLines(answer: CoreAnswer): UsageLine[] {
   if (answer.ok !== true || !Array.isArray(answer.linhas)) return [];

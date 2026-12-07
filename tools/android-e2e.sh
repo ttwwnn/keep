@@ -126,6 +126,11 @@ for _ in $(seq 180); do
 done
 "$ADB" -s "$SERIAL" shell svc wifi enable >/dev/null 2>&1 || true
 "$ADB" -s "$SERIAL" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
+# The network up before pairing: a fresh emulator, or one an earlier run left in airplane mode, takes a moment.
+for _ in $(seq 60); do
+    "$ADB" -s "$SERIAL" shell ping -c 1 -W 1 10.0.2.2 >/dev/null 2>&1 && break
+    sleep 1
+done
 echo "    $SERIAL"
 
 echo "==> o computador: sshd de teste em 127.0.0.1:$PORT"

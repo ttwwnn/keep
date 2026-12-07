@@ -37,9 +37,33 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         // The computer's footer: the accounts' usage as last measured (never a new measure from here) and its memory.
         ("ia", "uso") if args.len() == 4 && p(2) == "--cache" && p(3) == "--json" => 15,
         ("restauro", "memoria") if args.len() == 2 && p(2) == "" => 10,
+        // And its switches: an account (or its Fable) on or off, one place up or down in the order, a skill on or off,
+        // and the Jev's credit as last measured, each in the one shape the computer's footer asks it.
+        ("ia", "ordem" | "automacao" | "jev") if do_rodape(args) => 20,
         _ => return None,
     };
     Some(Duration::from_secs(segundos))
+}
+
+/// The skills the footer turns on and off, by the core's names (`keep ia automacao`).
+const AUTOMACOES: [&str; 6] = ["jev", "ponytail", "pr-agent", "impeccable", "seguranca", "engenharia"];
+
+/// An account's key in the order: `claude:` or `gpt:` and a name without spaces, slashes or colons.
+fn chave_de_conta(k: &str) -> bool {
+    let nome = k.strip_prefix("claude:").or_else(|| k.strip_prefix("gpt:")).unwrap_or("");
+    !nome.is_empty() && !nome.chars().any(|c| c.is_whitespace() || c == '/' || c == ':' || c.is_control())
+}
+
+/// One of the footer's switches, in the shape the computer's footer asks it, and nothing else.
+fn do_rodape(args: &[String]) -> bool {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["ia", "ordem", "ligar" | "desligar", k, "--json"] | ["ia", "ordem", "ligar" | "desligar", k, "--fable", "--json"] => chave_de_conta(k),
+        ["ia", "ordem", "mover", k, "cima" | "baixo", "--por=setas", "--json"] => chave_de_conta(k),
+        ["ia", "automacao", "--json"] | ["ia", "jev", "--cache", "--json"] => true,
+        ["ia", "automacao", nome, "ligar" | "desligar", "--json"] => AUTOMACOES.contains(nome),
+        _ => false,
+    }
 }
 
 impl Conexao {
@@ -105,7 +129,33 @@ mod tests {
             assert!(prazo(&palavras(leitura), false).is_some(), "{leitura}");
             assert!(prazo(&palavras(leitura), true).is_none(), "{leitura}");
         }
-        for fora in ["ia uso --json", "ia uso --cache --json --medir", "ia ordem desligar claude:x --json", "restauro", "restauro adormecer", "restauro memoria --x"] {
+        for fora in ["ia uso --json", "ia uso --cache --json --medir", "restauro", "restauro adormecer", "restauro memoria --x"] {
+            assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
+        }
+        // The footer's switches, each in its one shape.
+        for chave in [
+            "ia ordem desligar claude:conta --json",
+            "ia ordem ligar gpt:principal --fable --json",
+            "ia ordem mover claude:conta baixo --por=setas --json",
+            "ia automacao --json",
+            "ia automacao pr-agent desligar --json",
+            "ia jev --cache --json",
+        ] {
+            assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
+            assert!(prazo(&palavras(chave), true).is_none(), "{chave}");
+        }
+        for fora in [
+            "ia ordem desligar outra:conta --json",
+            "ia ordem desligar claude: --json",
+            "ia ordem desligar claude:a/b --json",
+            "ia ordem mover claude:conta baixo --json",
+            "ia ordem tempo-1pct 200 --json",
+            "ia automacao rm-rf ligar --json",
+            "ia automacao jev --json",
+            "ia jev desconectar --json",
+            "ia jev --json",
+            "ia jev --agora --json",
+        ] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }
         for fora in ["ia senha usar --nome=x -- sh", "ia email enviar --para=a@b", "ia contas excluir", "host parear", "host senha x y", "ls"] {

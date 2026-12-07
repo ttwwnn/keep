@@ -377,6 +377,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    vê) e o **consumo de IA** de cada conta (`keep ia uso --cache`: IA·N, o plano, as janelas de 5 horas e da semana com
    o quanto e quando reiniciam, desligada, no limite). Só leitura, relido a cada 30 s com a lista na tela; o celular
    nunca pede uma medição nova. As regras de dizer o uso são as do Windows, agora em `packages/ui/usage.ts`.
+14. **Rodapé, parte 2** (0.3.198): os **interruptores** do rodapé, como os do computador. Cada conta se liga e desliga
+   (`keep ia ordem ligar|desligar`), a do Claude também no Fable (`--fable`), e sobe ou desce na ordem (`keep ia ordem
+   mover`); as skills (Jev, Ponytail, PR Agent, Impeccable, Segurança, Engenharia, as instaladas lá) se ligam e
+   desligam (`keep ia automacao`); e o saldo do Jev aparece como lá foi medido (`keep ia jev --cache`). O núcleo do app
+   só deixa passar essas formas, com a chave da conta e o nome da skill conferidos; o que o computador recusa, o rodapé
+   diz.
 
 ## Compilar e instalar
 
