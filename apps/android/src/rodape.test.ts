@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { memoryOf, usageLines } from "@keep/ui/usage";
-import { notaDaConta, rotuloDaJanela } from "./rodape";
+import { ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
 
@@ -31,4 +31,21 @@ test("a janela diz quanto e quando reinicia; a conta diz por que não roda", () 
   expect(notaDaConta(linha({ problem: "login vencido" }))).toBe("login vencido");
   expect(notaDaConta(linha({ reading: { windows: [], limitReached: true } }))).toBe("no limite");
   expect(notaDaConta(linha({}))).toBeNull();
+});
+
+test("os interruptores pedem a forma única que o núcleo do app deixa passar (nucleo/src/ia.rs)", () => {
+  expect(pedeLigar("claude:conta", false)).toEqual(["ia", "ordem", "desligar", "claude:conta", "--json"]);
+  expect(pedeLigar("claude:conta", true, true)).toEqual(["ia", "ordem", "ligar", "claude:conta", "--fable", "--json"]);
+  expect(pedeMover("gpt:principal", -1)).toEqual(["ia", "ordem", "mover", "gpt:principal", "cima", "--por=setas", "--json"]);
+  expect(pedeMover("gpt:principal", 1)[4]).toBe("baixo");
+  expect(pedeAutomacao("pr-agent", false)).toEqual(["ia", "automacao", "pr-agent", "desligar", "--json"]);
+});
+
+test("a conta ligada: o juízo do núcleo vale antes da chavinha", () => {
+  const l = (desligada: boolean | undefined, off: boolean | undefined) =>
+    ({ account: { off }, desligada }) as unknown as Parameters<typeof ligada>[0];
+  expect(ligada(l(undefined, undefined))).toBe(true);
+  expect(ligada(l(undefined, true))).toBe(false);
+  expect(ligada(l(true, false))).toBe(false);
+  expect(ligada(l(false, true))).toBe(true);
 });

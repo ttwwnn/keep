@@ -1640,3 +1640,14 @@ mudou para `packages/ui/usage.ts`, que o `ia.ts` do Windows reexporta; o medidor
 - [x] Windows: os mesmos textos e limites; `npx vitest run` e `tsc` passam com o módulo compartilhado.
 - [x] Mac: nada muda.
 
+## Interruptores do rodapé no celular (0.3.198)
+
+Fatia D, parte 2, do plano do Android: ligar e desligar cada conta (e o Fable dela), subir e descer na ordem, ligar e
+desligar as skills e ver o saldo do Jev, no rodapé do computador no celular. A leitura do Jev, dos interruptores e dos
+modelos (`readJev`, `readAutomation`, `readModels` e o que dizem o saldo) mudou do `ia.ts` do Windows para
+`packages/ui/usage.ts`, que o Windows reexporta.
+
+- [x] Núcleo comum: nada muda (os comandos já existiam e respondem em JSON).
+- [x] Windows: os mesmos textos e regras; `npx vitest run` e `tsc` passam com o módulo compartilhado.
+- [x] Mac: nada muda.
+

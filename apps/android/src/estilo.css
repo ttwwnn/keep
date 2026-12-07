@@ -1430,3 +1430,29 @@ button.parear-outro {
 .rodape .aperto {
   flex-basis: 100%;
 }
+
+/* The footer's switches (rodape.tsx): an account's beside its name, the skills' in a row of their own. */
+.rodape .acoes-da-conta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  flex-basis: 100%;
+}
+
+.rodape .acoes-da-conta .chave,
+.rodape .skills .chave {
+  min-height: 44px;
+  gap: 8px;
+}
+
+.rodape .mover {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.rodape .skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
