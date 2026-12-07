@@ -472,13 +472,14 @@ function Juntar({ alvos, fazendo, confirma }: {
 
 /** For a minute after a close, the way back: Reabrir brings the tabs closed last there back where they were.
  *  Without it (`reabrir` false), a word about what did not come back, for a few seconds. */
-export function Reabrir({ texto, reabrir, reabre, some }: {
+export function Reabrir({ texto, reabrir, ocupado, reabre, some }: {
   texto: string;
   reabrir: boolean;
+  /** A Reopen on its way, from here or from the list's foot. */
+  ocupado: boolean;
   reabre: () => Promise<void>;
   some: () => void;
 }) {
-  const [fazendo, setFazendo] = useState(false);
   // A new one comes with a new key (main.tsx, Lembrete): its own minute.
   useEffect(() => {
     // The daemon holds closed tabs for a minute (CLOSED_HOLD): past it there is nothing to bring back.
@@ -489,14 +490,7 @@ export function Reabrir({ texto, reabrir, reabre, some }: {
     <div class="lembrete" role="status">
       <span>{texto}</span>
       {reabrir && (
-        <button
-          disabled={fazendo}
-          onClick={async () => {
-            setFazendo(true);
-            await reabre();
-            setFazendo(false);
-          }}
-        >
+        <button disabled={ocupado} onClick={() => void reabre()}>
           Reabrir
         </button>
       )}

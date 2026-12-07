@@ -12,6 +12,7 @@ import {
   ordemLida,
   pastaDaNova,
   raiz,
+  umDeCadaVez,
 } from "./operacoes";
 
 const aba = (id: number, painel_de: number | null = null, mais: Partial<Aba> = {}): Aba => ({
@@ -126,4 +127,20 @@ test("a aba nova começa na pasta da aba na tela, senão na da primeira que diz 
   expect(pastaDaNova(abas, 3)).toBe("/p/um");
   expect(pastaDaNova(abas, null)).toBe("/p/um");
   expect(pastaDaNova([aba(4)], null)).toBeUndefined();
+});
+
+test("o segundo toque, antes de o computador responder ao primeiro, não manda outro pedido", async () => {
+  let pedidos = 0;
+  let responde = () => {};
+  const reabre = umDeCadaVez(() => {
+    pedidos++;
+    return new Promise<void>((ok) => (responde = ok));
+  });
+  const primeiro = reabre();
+  void reabre();
+  expect(pedidos).toBe(1);
+  responde();
+  await primeiro;
+  void reabre();
+  expect(pedidos).toBe(2);
 });

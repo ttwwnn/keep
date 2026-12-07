@@ -160,3 +160,18 @@ export function ordemLida(texto: string | null, inicio: number): Ordem {
     return { workspaces: [], inicio, abas: {} };
   }
 }
+
+/** `f`, one call at a time: a call while the last has not answered does nothing, as a double tap on a slow network
+ *  must send one request, not two (a second Reopen brings back an older close, one the person did not ask for). */
+export function umDeCadaVez<A extends unknown[]>(f: (...a: A) => Promise<void>): (...a: A) => Promise<void> {
+  let ocupado = false;
+  return async (...a: A) => {
+    if (ocupado) return;
+    ocupado = true;
+    try {
+      await f(...a);
+    } finally {
+      ocupado = false;
+    }
+  };
+}

@@ -2,13 +2,13 @@
 // notifications of what happens in the tabs.
 
 import { render, type ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Frame, SidebarDisclosure, SidebarFrame, SidebarIcon } from "@keep/ui/app";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, abasDoWorkspace, detalhe, estadoDaGeral, ponto } from "./estado";
-import { type Ordem, emArvore, naOrdem, ordemLida } from "./operacoes";
+import { type Ordem, emArvore, naOrdem, ordemLida, umDeCadaVez } from "./operacoes";
 import { TelaDaAba } from "./terminal";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
@@ -564,8 +564,14 @@ function DoComputador({
     }
     void recarrega.current();
   };
-  // The tabs closed last there, back where they were, and on the screen.
-  const reabre = async () => {
+  // The tabs closed last there, back where they were, and on the screen. One request at a time: the buttons are off
+  // until the computer answers.
+  const [reabrindo, setReabrindo] = useState(false);
+  // Made once, it opens the tab by the way to open one that stands when it answers, not the one of when it was made.
+  const abreAgora = useRef(abre);
+  abreAgora.current = abre;
+  const reabre = useMemo(() => umDeCadaVez(async () => {
+    setReabrindo(true);
     try {
       const volta = await api.reabre(computador.id);
       if (!volta) {
@@ -574,11 +580,13 @@ function DoComputador({
       }
       setLembrete(null);
       await recarrega.current();
-      abre(volta.workspace, abaDoAviso(volta.abas[0], ""));
+      abreAgora.current(volta.workspace, abaDoAviso(volta.abas[0], ""));
     } catch (e) {
       setLembrete(novoLembrete(String(e), false));
+    } finally {
+      setReabrindo(false);
     }
-  };
+  }), [computador.id]);
   const esquece = async () => {
     if (!esquecendo) return setEsquecendo(true);
     try {
@@ -685,7 +693,7 @@ function DoComputador({
           <button onClick={() => abreFolha({ tipo: "novo-workspace" })} aria-haspopup="dialog">
             Novo workspace
           </button>
-          <button onClick={() => void reabre()}>Reabrir a aba fechada</button>
+          <button disabled={reabrindo} onClick={() => void reabre()}>Reabrir a aba fechada</button>
         </div>
       )}
       {!ativa && (
@@ -762,6 +770,7 @@ function DoComputador({
               key={lembrete.id}
               texto={lembrete.texto}
               reabrir={lembrete.reabrir}
+              ocupado={reabrindo}
               reabre={reabre}
               some={() => setLembrete(null)}
             />
