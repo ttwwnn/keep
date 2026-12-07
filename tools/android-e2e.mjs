@@ -430,7 +430,7 @@ async function pelaPagina() {
     await digita(`stty size > ${arquivo}`);
     // The shell makes the file before stty writes in it: read once it says something.
     const escrito = () => existsSync(arquivo) && readFileSync(arquivo, "utf8").trim() !== "";
-    for (let n = 0; n < 30 && !escrito(); n++) await dorme(100);
+    for (let n = 0; n < 100 && !escrito(); n++) await dorme(100);
     const [linhas, colunas] = readFileSync(arquivo, "utf8").trim().split(/\s+/).map(Number);
     if (linhas !== m.linhas || Math.abs(colunas * m.celula - m.largura) > 2 ||
         m.hArea - linhas * m.h < -1 || m.hArea - linhas * m.h > m.h + 2 ||
@@ -572,8 +572,8 @@ async function pelaPagina() {
     passo(`sem rede nenhuma: ${await aviso()}`);
     adb("shell", "cmd", "connectivity", "airplane-mode", "disable");
     await espera("a volta da rede", `!document.querySelector(".aviso")`, 90);
-    const depois = await tela();
-    if (!depois.includes("marca-42") || !depois.includes("adb-25")) throw new Error(`a tela não voltou como era: ${depois}`);
+    // The screen comes with the attach made again, a moment after the notice goes.
+    await espera("a tela como era", `["marca-42", "adb-25"].every((t) => document.querySelector(".xterm-rows").innerText.includes(t))`, 30);
     passo("de volta, com a tela como era");
     await digita("echo volta-$((6*7))");
     await espera("a saída depois da volta", `document.querySelector(".xterm-rows").innerText.includes("volta-42")`);
@@ -646,6 +646,53 @@ async function pelaPagina() {
     await voltar();
     await espera("a aba de novo", `!document.querySelector(".copia") && !!document.querySelector(".xterm-rows")`);
     passo("o voltar do Android fecha o texto e fica na aba");
+
+    console.log("==> rolar o histórico");
+    // One finger down the terminal brings back what went past the top of the screen: during a long output and after.
+    const linhasNaTela = () => avalia(`document.querySelector(".xterm-rows").innerText`);
+    const numeros = async (marca) => [...(await linhasNaTela()).matchAll(new RegExp(`${marca}-(\\d+)`, "g"))].map((m) => Number(m[1]));
+    const rolaComODedo = async (vezes) => {
+      const c = await avalia(meio(`document.querySelector(".terminal")`));
+      for (let v = 0; v < vezes; v++) {
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y - 150, id: 0 }] });
+        for (let d = 20; d <= 300; d += 20) {
+          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: c.x, y: c.y - 150 + d, id: 0 }] });
+        }
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      }
+    };
+    await digita("for i in $(seq 1 300); do echo correndo-$i; sleep 0.04; done; echo fim-da-corrida");
+    await espera("a saída correndo", `/correndo-(4|5|6)\\d/.test(document.querySelector(".xterm-rows").innerText)`);
+    await rolaComODedo(2);
+    const durante = await numeros("correndo");
+    await dorme(1500);
+    const depoisDeUmTempo = await numeros("correndo");
+    if (!durante.length || Math.min(...durante) > 20 || Math.max(...depoisDeUmTempo) !== Math.max(...durante)) {
+      throw new Error(`o dedo não rolou o histórico durante a saída: ${JSON.stringify({ durante, depoisDeUmTempo })}`);
+    }
+    // Typed while it runs, it goes once it ends; typing brings the screen back to the end.
+    await digita("echo depois-da-corrida");
+    await espera("a saída no fim e a tela de volta ao fim", `document.querySelector(".xterm-rows").innerText.includes("depois-da-corrida")`, 40);
+    await rolaComODedo(3);
+    const passada = await numeros("correndo");
+    if (!passada.length || Math.max(...passada) > 270) throw new Error(`o dedo não rolou o histórico depois da saída: ${JSON.stringify(passada)}`);
+    // The screen sent whole again (the attach made again here, as when the computer could not keep up with this
+    // device): the same lines stay on it.
+    await avalia("window.__avisos = []");
+    adb("shell", "svc", "wifi", "disable");
+    try {
+      await espera("a aba de volta depois do Wi-Fi", `window.__avisos.some((a) => a.startsWith("Sem conexão")) && !document.querySelector(".aviso")`, 60);
+      await espera("a tela inteira escrita de novo", `/correndo-\\d/.test(document.querySelector(".xterm-rows").innerText)`, 10).catch(() => {});
+      const deNovo = await numeros("correndo");
+      if (!deNovo.length || Math.max(...deNovo) > 270) throw new Error(`a tela inteira de novo levou a aba ao fim: ${JSON.stringify(deNovo)}`);
+    } finally {
+      adb("shell", "svc", "wifi", "enable");
+    }
+    await avalia("window.__avisos = []");
+    await espera("a aba de volta com o Wi-Fi", `window.__avisos.some((a) => a.startsWith("Sem conexão")) && !document.querySelector(".aviso")`, 60).catch(() => {});
+    await espera("sem aviso", `!document.querySelector(".aviso")`, 60);
+    passo(`um dedo para baixo traz de volta o que passou do alto da tela, com a saída correndo (correndo-${Math.min(...durante)}) e depois dela (correndo-${Math.min(...passada)}), e a tela inteira mandada de novo fica onde estava`);
+    await digita("clear");
 
     console.log("==> a pinça");
     const antesDaPinca = await confereGrade("antes");

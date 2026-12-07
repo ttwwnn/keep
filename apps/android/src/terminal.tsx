@@ -367,6 +367,10 @@ export function TelaDaAba({
         case "tela": {
           // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
           // one: an Enter sent before the drop may not have got there.
+          // Rolled up by the person: the same line once the screen is written again. The whole screen comes again
+          // too when the computer could not keep up with this device, in the middle of a long answer.
+          const b = term.buffer.active;
+          const lida = b.type === "normal" && b.viewportY < b.baseY ? b.viewportY : null;
           term.reset();
           vista.esquece();
           // A line to go to, once: on the screen as soon as the history is written.
@@ -377,6 +381,8 @@ export function TelaDaAba({
             if (ir) {
               mostraLinha(term, ir);
               avisaRevelou.current?.(ir.id);
+            } else if (lida !== null) {
+              term.scrollToLine(Math.min(lida, term.buffer.active.baseY));
             }
           });
           setAviso(null);
@@ -419,14 +425,36 @@ export function TelaDaAba({
     // Two fingers: the font follows them, from 8 to 32 px, and is kept for the next tab. Caught before xterm, which
     // would scroll with them.
     let pinca: { distancia: number; fonte: number } | null = null;
+    // One finger up or down rolls the history: xterm.js 6 does not roll on touch. A line per line's height the finger
+    // went; in a full-screen program (no history there), as a wheel, which xterm hands it as it would a mouse's.
+    let dedo: { y: number; rolando: boolean; resto: number } | null = null;
     const distancia = (e: TouchEvent) =>
       Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     const comeca = (e: TouchEvent) => {
+      dedo = e.touches.length === 1 ? { y: e.touches[0].clientY, rolando: false, resto: 0 } : null;
       if (e.touches.length !== 2) return;
       pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
       e.stopPropagation();
     };
     const move = (e: TouchEvent) => {
+      if (dedo && e.touches.length === 1) {
+        const { clientX, clientY } = e.touches[0];
+        const dy = dedo.y - clientY;
+        // A touch that hardly moves stays a tap.
+        if (!dedo.rolando && Math.abs(dy) < 8) return;
+        e.preventDefault();
+        if (term.buffer.active.type !== "normal") {
+          dedo = { ...dedo, y: clientY, rolando: true };
+          term.element?.dispatchEvent(new WheelEvent("wheel", { deltaY: dy, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
+          return;
+        }
+        const linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
+        const andou = dedo.resto + dy;
+        const linhas = Math.trunc(andou / linha);
+        dedo = { y: clientY, rolando: true, resto: andou - linhas * linha };
+        if (linhas) term.scrollLines(linhas);
+        return;
+      }
       if (!pinca || e.touches.length !== 2) return;
       e.preventDefault();
       e.stopPropagation();
