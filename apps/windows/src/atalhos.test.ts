@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import data from "./atalhos.cases.json";
+import data from "@keep/ui/atalhos.cases.json";
 import { DEFAULT_KEYS, chordFor, editFile, keyCaps, keyOfEvent, planKey, readFile, readKey, refusal, resolve } from "./atalhos";
 import { COMMANDS } from "./commands";
 import { COMMAND_OF, shortcut, type KeyLike } from "./keys";

@@ -397,6 +397,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    do catálogo dos computadores (os temas do Ghostty, os mesmos do app do Windows, agora em `packages/ui/themes`),
    com busca por palavras sem caixa nem acento, ou fica o claro ou o escuro do celular; o tamanho do texto muda por
    A−, A+ e Padrão, além da pinça. A escolha fica no celular e chega na hora aos terminais abertos.
+17. **Personalização, parte 2** (0.3.205): um **teclado físico** ligado ao celular usa as teclas padrão do app do
+   Windows para os comandos que a paleta do celular tem (dividir, flutuar, guardar, modo de cópia, voltar e avançar,
+   nova aba, novo workspace, reabrir, Aparência, texto maior e menor), lidas da mesma tabela que o Mac, o núcleo e o
+   Windows seguem (`packages/ui/atalhos.cases.json`); Ctrl+Shift+Alt+P abre a paleta e F2 renomeia. E o rodapé diz o
+   que há de errado no `config.lua` do computador, nas palavras do `keep lua conferir`.
 
 ## Compilar e instalar
 

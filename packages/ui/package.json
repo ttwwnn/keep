@@ -17,7 +17,8 @@
     "./email": "./email.ts",
     "./usage": "./usage.ts",
     "./themes/ghostty": "./themes/ghostty.ts",
-    "./themes/catalog.json": "./themes/catalog.json"
+    "./themes/catalog.json": "./themes/catalog.json",
+    "./atalhos.cases.json": "./atalhos.cases.json"
   },
   "peerDependencies": {
     "preact": "^11.0.0"

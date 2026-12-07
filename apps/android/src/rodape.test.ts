@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { memoryOf, usageLines } from "@keep/ui/usage";
-import { ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, rotuloDaJanela } from "./rodape";
+import { ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
 
@@ -48,4 +48,10 @@ test("a conta ligada: o juízo do núcleo vale antes da chavinha", () => {
   expect(ligada(l(undefined, true))).toBe(false);
   expect(ligada(l(true, false))).toBe(false);
   expect(ligada(l(false, true))).toBe(true);
+});
+
+test("os problemas do config.lua só quando ele existe", () => {
+  expect(problemasDoLua({ existe: true, problemas: ["linha 3: keep.ao recebe uma função", 7] })).toEqual(["linha 3: keep.ao recebe uma função"]);
+  expect(problemasDoLua({ existe: false, problemas: ["x"] })).toEqual([]);
+  expect(problemasDoLua({ ok: false })).toEqual([]);
 });

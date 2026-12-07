@@ -23,6 +23,7 @@ import { aspasDoShell } from "./arquivos";
 import { abaDesenhada } from "./paineis";
 import { pastaDaNova } from "./operacoes";
 import { Rodape } from "./rodape";
+import { atalhoDe } from "./atalhos";
 import { FONTE_MAX, FONTE_MIN, GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { FONTE_PADRAO, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDosTemas, temaEscolhido } from "./aparencia";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
@@ -895,6 +896,24 @@ function DoComputador({
       setLembrete(novoLembrete(String(e), false));
     }
   };
+  // A keyboard plugged into the phone: its keys before the terminal's (atalhos.ts). The float's key floats the pane,
+  // or puts a floating one back in the split, as on the computer.
+  const peloTeclado = useRef<(e: KeyboardEvent) => void>(() => {});
+  peloTeclado.current = (e: KeyboardEvent) => {
+    const a = atalhoDe(e);
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (a === "paleta") return abrePaleta("tudo");
+    if (a === "fonte-maior" || a === "fonte-menor") return void mudaFonte(a === "fonte-maior" ? 1 : -1);
+    const flutuando = ativa && workspaces?.find((w) => w.nome === ativa.workspace)?.abas.find((x) => x.id === ativa.aba.id)?.flutua;
+    void doComando(a === "flutuar" && flutuando ? "voltar-a-divisao" : a);
+  };
+  useEffect(() => {
+    const aperta = (e: KeyboardEvent) => peloTeclado.current(e);
+    window.addEventListener("keydown", aperta, true);
+    return () => window.removeEventListener("keydown", aperta, true);
+  }, []);
   const escolheNaPaleta = async (e: Escolha) => {
     // A command that opens the search in all tabs keeps the palette, in its other mode.
     if (e.tipo === "comando" && e.comando === "buscar-em-todas") return setPaleta("busca");

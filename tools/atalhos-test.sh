@@ -4,7 +4,7 @@
 # may not be, how it is drawn, reading and writing atalhos.json
 # (apps/macos/Sources/Keep/Model/Shortcuts.swift), and the window's focus
 # history (Model/FocusHistory.swift), through the cases the Windows app and
-# the core run too (apps/windows/src/atalhos.cases.json and
+# the core run too (packages/ui/atalhos.cases.json and
 # focusHistory.cases.json); and the cursor's effects (Model/CursorEffect.swift),
 # each compiled the way libghostty compiles a custom shader: behind the prefix
 # read out of vendor/'s libghostty, by glslangValidator (brew install glslang).
@@ -19,7 +19,7 @@ WORK=$(mktemp -d /tmp/keep-atalhos-XXXXXX)
 trap 'rm -rf "$WORK"' EXIT
 MODEL=apps/macos/Sources/Keep/Model
 SOURCES=("$MODEL/Command.swift" "$MODEL/Shortcuts.swift" "$MODEL/FocusHistory.swift" "$MODEL/CursorEffect.swift")
-CASES=(apps/windows/src/atalhos.cases.json apps/windows/src/focusHistory.cases.json)
+CASES=(packages/ui/atalhos.cases.json apps/windows/src/focusHistory.cases.json)
 LIBGHOSTTY=vendor/GhosttyKit.xcframework/macos-arm64/libghostty-internal.a
 
 build() {  # build <source>... (the model, whole)

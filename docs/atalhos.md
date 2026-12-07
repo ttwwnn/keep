@@ -60,7 +60,7 @@ fica sem tecla (`""` no arquivo); Esc desiste.
 
 ## Os comandos
 
-A lista completa, com a tecla padrão de cada um em cada sistema, está em `apps/windows/src/atalhos.cases.json`
+A lista completa, com a tecla padrão de cada um em cada sistema, está em `packages/ui/atalhos.cases.json`
 (`comandos`), junto dos casos de leitura, das recusas e de como cada tecla é desenhada. Os três leitores (o app do Mac,
 o do Windows e o `keep lua conferir`) rodam esses casos nos testes.
 

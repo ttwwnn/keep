@@ -46,6 +46,11 @@ export function notaDaConta(linha: UsageLine): string | null {
   return null;
 }
 
+/** What `keep lua conferir --json` finds wrong with the computer's config.lua: nothing when there is none. */
+export function problemasDoLua(r: Record<string, unknown>): string[] {
+  return r.existe === true && Array.isArray(r.problemas) ? r.problemas.filter((p): p is string => typeof p === "string") : [];
+}
+
 /** An account (or its Fable) on or off, as the computer's footer asks it. */
 export const pedeLigar = (chave: string, ligar: boolean, fable = false) =>
   ["ia", "ordem", ligar ? "ligar" : "desligar", chave, ...(fable ? ["--fable"] : []), "--json"];
@@ -90,6 +95,7 @@ export function Rodape({ computador }: { computador: string }) {
   const [linhas, setLinhas] = useState<UsageLine[] | null>(null);
   const [automacao, setAutomacao] = useState<Automation | null>(null);
   const [jev, setJev] = useState<JevLine | null>(null);
+  const [lua, setLua] = useState<string[]>([]);
   const [agora, setAgora] = useState(Date.now());
   const [fazendo, setFazendo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -103,6 +109,7 @@ export function Rodape({ computador }: { computador: string }) {
       void api.ia(computador, ["ia", "uso", "--cache", "--json"]).then((r) => vivo && setLinhas(usageLines(r)), () => vivo && setLinhas(null));
       void api.ia(computador, ["ia", "automacao", "--json"]).then((r) => vivo && setAutomacao(readAutomation(r)), () => {});
       void api.ia(computador, ["ia", "jev", "--cache", "--json"]).then((r) => vivo && setJev(readJev(r.jev)), () => {});
+      void api.ia(computador, ["lua", "conferir", "--json"]).then((r) => vivo && setLua(problemasDoLua(r)), () => {});
     };
     le();
     const relogio = setInterval(le, RELEITURA_MS);
@@ -133,9 +140,21 @@ export function Rodape({ computador }: { computador: string }) {
   const skills = automacao
     ? (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter((k) => automacao[k] !== null)
     : [];
-  if (!memoria && !linhas?.length && !skills.length) return null;
+  if (!memoria && !linhas?.length && !skills.length && !lua.length) return null;
   return (
     <footer class="rodape" aria-label="Rodapé do computador">
+      {lua.length > 0 && (
+        <div class="erro" role="alert">
+          <p>
+            O config.lua do computador tem {lua.length === 1 ? "um problema" : `${lua.length} problemas`} (keep lua conferir):
+          </p>
+          <ul>
+            {lua.slice(0, 5).map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {memoria && (
         <div class="memoria">
           <span class="nome">Memória RAM</span>
