@@ -262,6 +262,14 @@ async fn chama(id: String, metodo: String, entrada: serde_json::Value, estado: S
     conexao.chama(&metodo, &entrada).await.map_err(|e| e.to_string())
 }
 
+/// A question to the core there about the AI (`keep ia senha|email …`, one of the nucleo's `ia::prazo`), `entrada`
+/// on its standard input (a password, only when keeping one): its JSON answer, with `_saida`.
+#[tauri::command]
+async fn ia(id: String, args: Vec<String>, entrada: Option<String>, estado: State<'_, Estado>) -> Result<serde_json::Value, String> {
+    let conexao = estado.conexao(&id)?;
+    conexao.pergunta(&args, entrada.map(String::into_bytes)).await.map_err(|e| e.to_string())
+}
+
 /// A line of a tab there with what was searched in it.
 #[derive(Serialize)]
 struct AchadoJs {
@@ -617,6 +625,7 @@ pub fn run() {
             rede_mudou,
             escaneia,
             protege,
+            ia,
             copia,
             cola,
             escolhe_arquivo,

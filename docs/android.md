@@ -345,6 +345,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    cópia do app do Windows (o modelo e a vista) foi para `packages/ui`, e o leitor dos arquivos da conversa, do app do
    Windows para o núcleo (`crates/keep-conversa`), usado pelo Windows e por `keep aba arquivos`. A fatia B termina
    aqui; o que ficou de fora está na matriz e abaixo.
+9. **Folhas, parte 1** (0.3.193): **Senhas para a IA** e **E-mail para a IA**, pela paleta, as do computador. O app
+   pergunta ao `keep ia senha|email` de lá pela mesma conexão, como os apps do computador perguntam ao deles: uma
+   pergunta de uma lista curta (listar, guardar, apagar; e, no e-mail, ligar, desligar, padrão e testar), as palavras
+   entre aspas, e a senha só pela entrada padrão, nunca numa palavra; o que a IA faz com elas (`senha usar`,
+   `email enviar`) o celular não pede. Apagar pede confirmação, e a tela fica fora das capturas enquanto a folha está
+   aberta (a proteção agora é contada: a folha, o código de parear e o pedido de senha de uma aba não a desligam um
+   pelo outro). A lógica das duas folhas do app do Windows foi para `packages/ui` (`passwords.ts`, `email.ts`, e a
+   resposta do núcleo em `core.ts`).
 
 ## Compilar e instalar
 

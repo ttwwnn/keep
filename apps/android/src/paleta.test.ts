@@ -15,7 +15,7 @@ const ws = (nome: string, abasDele: Aba[], mais: Partial<Workspace> = {}): Works
 describe("os comandos", () => {
   test("os da aba só com uma na tela, e o do flutuante pelo lugar do painel", () => {
     const sem = comandos(null, false, false, false).map((i) => i.tipo === "comando" && i.comando);
-    expect(sem).toEqual(["buscar-em-todas", "reabrir", "novo-workspace", "teclas"]);
+    expect(sem).toEqual(["buscar-em-todas", "reabrir", "novo-workspace", "senhas", "email", "teclas"]);
     const na = comandos(aba(1), true, true, false).map((i) => i.tipo === "comando" && i.comando);
     expect(na).toContain("flutuar");
     expect(na).toContain("voltar");

@@ -4,6 +4,7 @@
 // side serialises them. Nothing here keeps state; see model.ts for that.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { CoreAnswer } from "@keep/ui/core";
 import type { GlassBlur } from "./glass";
 import type { Look, LuaEstado } from "./luaConfig";
 import type { HostPasswordAsk } from "./passwords";
@@ -232,14 +233,7 @@ export interface IaInfo {
 }
 
 /** What the core printed for one question, with its exit code in `_saida`. */
-export interface CoreAnswer {
-  versao: number;
-  ok?: boolean;
-  motivo?: string;
-  detalhe?: string;
-  _saida: number;
-  [field: string]: unknown;
-}
+export type { CoreAnswer };
 
 export const iaInfo = () => invoke<IaInfo>("ia_info");
 /** One question to the core: `["ia", "uso", "--json"]`, `["worktrees", "listar", …]`. */

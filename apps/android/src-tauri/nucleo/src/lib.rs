@@ -10,6 +10,7 @@
 pub mod assinatura;
 mod conexao;
 mod envio;
+mod ia;
 mod trabalho;
 mod vigia;
 
