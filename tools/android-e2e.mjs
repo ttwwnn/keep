@@ -894,7 +894,7 @@ async function pelaPagina() {
       // Two drags of its bar, the second before the list says where the first let it go: it goes on from there, and
       // the computer keeps where the second left it.
       const doPainel = (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba);
-      const deInicio = doPainel(doHost()).flutua.quadro;
+      const deInicio = doPainel(doHost()).flutua;
       const largura = await avalia(`document.querySelector(".paineis").getBoundingClientRect().width`);
       const pegada = await avalia(meio(`${sobre}?.querySelector(".barra-do-flutuante .nome")`));
       const arrasta = async (x, y, dx) => {
@@ -906,10 +906,10 @@ async function pelaPagina() {
       };
       await arrasta(pegada.x, pegada.y, 40);
       await arrasta(pegada.x + 40, pegada.y, 40);
-      const esperado = deInicio[0] + (80 / largura) * 10_000;
+      const esperado = deInicio.x + (80 / largura) * 10_000;
       await esperaNoHost("o flutuante 80 px adiante, pelos dois arrastos", (l) => {
-        const q = doPainel(l)?.flutua?.quadro;
-        return q && Math.abs(q[0] - esperado) < 120 && Math.abs(q[1] - deInicio[1]) <= 2;
+        const f = doPainel(l)?.flutua;
+        return f && Math.abs(f.x - esperado) < 120 && Math.abs(f.y - deInicio.y) <= 2;
       }, 30);
       await tocaNoElemento(`${sobre}?.querySelector('button[aria-label="Guardar numa cápsula"]')`, "guardar o flutuante");
       await esperaNoHost("o painel guardado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && a.flutua?.modo === "guardado"));
