@@ -192,10 +192,16 @@ export function TelaDaAba({
     ajuste.fit();
     const mudouOTema = () => (term.options.theme = claro.matches ? CLARO : ESCURO);
     // "Buscar neste painel", from the palette: the bar opens over the pane with the keyboard.
+    // What this pane opened over itself, forgotten when it goes (and only that: another pane may have one open).
+    let sobreposta: (() => void) | null = null;
+    const sobrepoe = (fecha: () => void) => {
+      sobreposta = fecha;
+      abreSobreposta(fecha);
+    };
     const abreABusca = () => {
       if (!comFoco.current || !mostrando.current) return;
       solta();
-      abreSobreposta(() => {
+      sobrepoe(() => {
         setBusca(null);
         acoes.current?.largaBusca();
         // The keyboard back here only if this pane still has it (another one may have taken it meanwhile).
@@ -329,7 +335,7 @@ export function TelaDaAba({
               abreABusca();
             } else if (t.acao === "compor") {
               solta();
-              abreSobreposta(() => {
+              sobrepoe(() => {
                 setCompondo(false);
                 if (comFoco.current) term.focus();
               });
@@ -341,7 +347,7 @@ export function TelaDaAba({
             } else if (term.hasSelection()) {
               void copia(term.getSelection()).then(() => term.clearSelection(), avisaPorUmTempo);
             } else {
-              abreSobreposta(() => {
+              sobrepoe(() => {
                 setCopiando(null);
                 if (comFoco.current) term.focus();
               });
@@ -446,7 +452,7 @@ export function TelaDaAba({
       terminal.current = null;
       acoes.current = null;
       mudouVisibilidade.current = null;
-      esqueceSobreposta();
+      esqueceSobreposta(sobreposta);
       observador.disconnect();
       claro.removeEventListener("change", mudouOTema);
       window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);

@@ -1,6 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { sidebarMode } from "@keep/ui/layout";
-import { quantasSaem, voltaPilha } from "./voltar";
+import { abreSobreposta, esqueceSobreposta, fechaSobreposta, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
 
 test("mostra a lista em tela estreita enquanto nenhuma aba estiver aberta", () => {
   expect(sidebarMode(true, false, false)).toBe("navigation");
@@ -32,4 +32,19 @@ test("a aba fechada leva junto as telas dela do topo, gaveta incluída, nunca a 
   // A notification opened another tab over it: the one on top is not of it, and nothing goes.
   expect(quantasSaem(["inicio", "lista", "aba A", "aba B"], dela)).toBe(0);
   expect(quantasSaem(["aba A"], dela)).toBe(0);
+});
+
+test("o painel que some esquece só o que ele abriu: o voltar ainda fecha o que o outro painel abriu", () => {
+  vi.stubGlobal("history", { pushState() {} });
+  let fechou = false;
+  abreSobreposta(() => (fechou = true));
+  esqueceSobreposta(null);
+  esqueceSobreposta(() => {});
+  expect(fechaSobreposta()).toBe(true);
+  expect(fechou).toBe(true);
+  const dele = () => {};
+  abreSobreposta(dele);
+  esqueceSobreposta(dele);
+  expect(temSobreposta()).toBe(false);
+  vi.unstubAllGlobals();
 });
