@@ -1284,3 +1284,10 @@ button.perigo-cheio {
 .linha-de-campos input {
   width: 100%;
 }
+
+/* A device's key fingerprint, under its name (folhaDeAparelhos.tsx). */
+.guardada .impressao {
+  flex-basis: 100%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

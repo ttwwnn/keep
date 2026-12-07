@@ -23,6 +23,7 @@ export type Comando =
   | "avancar"
   | "senhas"
   | "email"
+  | "aparelhos"
   | "teclas";
 
 export type Item =
@@ -49,6 +50,7 @@ const ROTULOS: Record<Comando, string> = {
   avancar: "Avançar ao lugar seguinte",
   senhas: "Senhas para a IA",
   email: "E-mail para a IA",
+  aparelhos: "Aparelhos e servidores",
   teclas: "Teclas da barra",
 };
 
@@ -67,7 +69,7 @@ export function comandos(naTela: Aba | null, podeFlutuar: boolean, voltar: boole
   ids.push("buscar-em-todas", "reabrir", "novo-workspace");
   if (voltar) ids.push("voltar");
   if (avancar) ids.push("avancar");
-  ids.push("senhas", "email", "teclas");
+  ids.push("senhas", "email", "aparelhos", "teclas");
   return ids.map((comando) => ({ tipo: "comando", comando, rotulo: ROTULOS[comando] }));
 }
 

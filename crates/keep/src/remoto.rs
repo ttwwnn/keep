@@ -1027,7 +1027,11 @@ pub fn host_cli(args: &[String]) -> i32 {
             }
             let feito = grava(&lista);
             if feito == 0 {
-                println!("{nome} → {destino}{}", if windows { " (Windows)" } else { "" });
+                if json {
+                    println!("{}", json!({ "ok": true }));
+                } else {
+                    println!("{nome} → {destino}{}", if windows { " (Windows)" } else { "" });
+                }
             }
             feito
         }
@@ -1043,7 +1047,11 @@ pub fn host_cli(args: &[String]) -> i32 {
             if let Some(pasta) = pasta_ssh() {
                 let _ = lembra_chave_do_host(&pasta.join("known_hosts"), &apelido(nome), None);
             }
-            grava(&lista)
+            let feito = grava(&lista);
+            if feito == 0 && json {
+                println!("{}", json!({ "ok": true }));
+            }
+            feito
         }
         ["senha", nome, qual] => {
             let mut lista = hosts_em(&arquivo);
@@ -1087,6 +1095,11 @@ pub fn host_cli(args: &[String]) -> i32 {
         ["parear", ..] => crate::parear::parear(args),
         #[cfg(unix)]
         ["aceitar-aparelho", ..] => crate::parear::aceitar_aparelho(args),
+        // The devices paired here, and one of them let go (by its key's fingerprint).
+        #[cfg(unix)]
+        ["aparelhos"] => crate::parear::aparelhos(json),
+        #[cfg(unix)]
+        ["revogar", impressao] => crate::parear::revogar(impressao, json),
         // This computer paired with another by the code `parear` shows there.
         #[cfg(unix)]
         ["adicionar", ..] => crate::adicionar::adicionar(args),
@@ -1096,7 +1109,7 @@ pub fn host_cli(args: &[String]) -> i32 {
             2
         }
         #[cfg(windows)]
-        ["parear" | "aceitar-aparelho", ..] => {
+        ["parear" | "aceitar-aparelho" | "aparelhos" | "revogar", ..] => {
             eprintln!("keep: o celular pareia com um Mac ou um Linux, não com o Windows (docs/android.md)");
             2
         }
@@ -1108,7 +1121,8 @@ pub fn host_cli(args: &[String]) -> i32 {
                 "uso: keep host [ls] [--json] | keep host add <nome> <user@host> [--windows] | keep host rm <nome> |\n     \
                  keep host senha <nome> <nome da senha>|--nenhuma | keep host testar <nome> [--json] |\n     \
                  keep host instalar <host> [--de PASTA] | keep host parear [--porta N] [--endereco A]... [--encaminhar] |\n     \
-                 keep host adicionar '<código>'|- [--nome N] [--sim]"
+                 keep host adicionar '<código>'|- [--nome N] [--sim] | keep host aparelhos [--json] |\n     \
+                 keep host revogar <impressão> [--json]"
             );
             2
         }

@@ -140,7 +140,7 @@ fn faz_parear(
     chave_do_host: Option<PathBuf>,
 ) -> Result<(), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("sem HOME")?;
-    let chaves = chaves.unwrap_or_else(|| home.join(".ssh").join("authorized_keys"));
+    let chaves = chaves.or_else(arquivo_de_chaves).ok_or("sem HOME")?;
     if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], porta).into(), Duration::from_secs(2)).is_err() {
         if cfg!(target_os = "macos") && pela_janela {
             return Err("O Acesso Remoto (Login Remoto) pode estar desligado. Ative-o em Ajustes do Sistema > Geral > Compartilhamento e clique em Gerar outro.".into());
@@ -338,6 +338,89 @@ fn aceita(nonce: &str, pasta: &Path, chaves: &Path, encaminhar: bool, entrada: &
     std::fs::write(pasta.join("aceito"), format!("{comentario} ({impressao})\n"))
         .map_err(|e| format!("a chave entrou, mas não consegui avisar o keep host parear ({e})"))?;
     Ok(impressao)
+}
+
+/// The `authorized_keys` the pairing writes and the devices are read from: `KEEP_AUTHORIZED_KEYS` (the tests' sshd,
+/// whose file is another), else the person's.
+fn arquivo_de_chaves() -> Option<PathBuf> {
+    std::env::var_os("KEEP_AUTHORIZED_KEYS")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ssh").join("authorized_keys")))
+}
+
+/// A device paired with this computer: the name it gave, its key's fingerprint, and the end of its line in
+/// `authorized_keys` (its key and that name), which no other line has.
+#[derive(Debug, PartialEq)]
+struct Aparelho {
+    nome: String,
+    impressao: String,
+    fim_da_linha: String,
+}
+
+/// The devices among the lines of an `authorized_keys`: the ones the pairing wrote, known by their `keep-aparelho:`
+/// comment. Any other line is the person's, and stays out.
+fn aparelhos_em(texto: &str) -> Vec<Aparelho> {
+    texto
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim_end();
+            let em = l.find(" keep-aparelho:")?;
+            let antes: Vec<&str> = l[..em].split_whitespace().collect();
+            let [.., tipo, base64] = antes.as_slice() else { return None };
+            let comentario = &l[em + 1..];
+            let (blob, _) = le_linha_de_chave(&format!("{tipo} {base64} {comentario}")).ok()?;
+            Some(Aparelho {
+                nome: comentario["keep-aparelho:".len()..].to_string(),
+                impressao: impressao_digital(&blob),
+                fim_da_linha: format!("{base64} {comentario}"),
+            })
+        })
+        .collect()
+}
+
+/// `keep host aparelhos`: the devices paired with this computer, by name and fingerprint.
+pub fn aparelhos(json: bool) -> i32 {
+    let Some(arquivo) = arquivo_de_chaves() else {
+        eprintln!("keep: sem HOME");
+        return 1;
+    };
+    let lista = aparelhos_em(&std::fs::read_to_string(&arquivo).unwrap_or_default());
+    if json {
+        let itens: Vec<serde_json::Value> =
+            lista.iter().map(|a| serde_json::json!({ "nome": a.nome, "impressao": a.impressao })).collect();
+        println!("{}", serde_json::json!({ "ok": true, "aparelhos": itens }));
+    } else if lista.is_empty() {
+        println!("nenhum aparelho pareado (keep host parear)");
+    }
+    for a in lista.iter().filter(|_| !json) {
+        println!("{:<24} {}", a.nome, a.impressao);
+    }
+    0
+}
+
+/// `keep host revogar <impressão>`: the device with that key's fingerprint loses its line in `authorized_keys`, and
+/// with it the way in; another device of the same name keeps its own.
+pub fn revogar(impressao: &str, json: bool) -> i32 {
+    let Some(arquivo) = arquivo_de_chaves() else {
+        eprintln!("keep: sem HOME");
+        return 1;
+    };
+    let lista = aparelhos_em(&std::fs::read_to_string(&arquivo).unwrap_or_default());
+    let Some(alvo) = lista.iter().find(|a| a.impressao == impressao) else {
+        eprintln!("keep: nenhum aparelho pareado com a chave {impressao}");
+        return 3;
+    };
+    if let Err(e) = edita_chaves(&arquivo, Some(&alvo.fim_da_linha), None) {
+        eprintln!("keep: não consegui gravar {} ({e})", arquivo.display());
+        return 1;
+    }
+    if json {
+        println!("{}", serde_json::json!({ "ok": true, "nome": alvo.nome }));
+    } else {
+        println!("{} não entra mais aqui", alvo.nome);
+    }
+    0
 }
 
 /// The one-use key's line: it runs `aceitar-aparelho` and nothing else (`restrict`: no terminal, no forwarding), and
@@ -586,6 +669,28 @@ fn qr(texto: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn os_aparelhos_sao_as_linhas_do_pareamento_e_revogar_tira_so_a_chave_dada() {
+        let pasta = std::env::temp_dir().join(format!("keep-aparelhos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        let arquivo = pasta.join("authorized_keys");
+        // Two devices of the same name, one with forwarding, and a key of the person's.
+        let um = linha_de_chave(&[0, 0, 0, 11, b's', b's', b'h', b'-', b'e', b'd', b'2', b'5', b'5', b'1', b'9', 0, 0, 0, 32, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "keep-aparelho:Pixel").unwrap();
+        let dois = linha_de_chave(&[0, 0, 0, 11, b's', b's', b'h', b'-', b'e', b'd', b'2', b'5', b'5', b'1', b'9', 0, 0, 0, 32, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], "keep-aparelho:Pixel").unwrap();
+        let texto = format!("ssh-ed25519 AAAAC3Nza minha\nrestrict {um}\nrestrict,port-forwarding {dois}\n");
+        std::fs::write(&arquivo, &texto).unwrap();
+        let lidos = aparelhos_em(&texto);
+        assert_eq!(lidos.iter().map(|a| a.nome.as_str()).collect::<Vec<_>>(), ["Pixel", "Pixel"]);
+        assert_ne!(lidos[0].impressao, lidos[1].impressao);
+        assert!(lidos.iter().all(|a| a.impressao.starts_with("SHA256:")));
+        edita_chaves(&arquivo, Some(&lidos[0].fim_da_linha), None).unwrap();
+        let depois = std::fs::read_to_string(&arquivo).unwrap();
+        assert_eq!(depois, format!("ssh-ed25519 AAAAC3Nza minha\nrestrict,port-forwarding {dois}\n"));
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
     use super::*;
 
     #[test]
