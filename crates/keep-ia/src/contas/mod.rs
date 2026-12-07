@@ -788,6 +788,20 @@ fn identidade(c: &Conta) -> Vec<String> {
     v
 }
 
+/// Os lugares dos logins de uma conta do Claude (o global, a pasta, o slot do kit), que a lista guarda para a conta
+/// antiga que ninguém identificava quando ela começou.
+fn lugares(c: &Conta) -> Vec<String> {
+    c.armazens
+        .iter()
+        .filter_map(|a| match a {
+            Armazem::Global => Some("armazem:global".to_string()),
+            Armazem::Fixa { pasta } => Some(format!("armazem:{}", pasta.display())),
+            Armazem::Cofre { arquivo } => Some(format!("armazem:{}", arquivo.display())),
+            Armazem::Codex { .. } => None,
+        })
+        .collect()
+}
+
 /// A trava das listas das chavinhas e das contas conhecidas: a marca de uma conta nova e um clique numa chavinha, ao
 /// mesmo tempo, não apagam um ao outro.
 fn trava_das_chavinhas() -> Option<std::fs::File> {
@@ -809,11 +823,15 @@ fn trava_das_chavinhas() -> Option<std::fs::File> {
 /// sendo o Fable ligado). Sem o arquivo, as contas daqui entram nele como antigas, sem marca; uma sem dono sabido adia
 /// esse começo enquanto ainda puder ser identificada (numa leitura que não perguntou à rede, viva, com um token que ainda
 /// vale, ou ilegível com o Chaveiro trancado), para não ficar de fora e parecer nova quando o dono aparecer. A que
-/// ninguém identifica mais (parada de token vencido, ou ilegível com o Chaveiro aberto) fica de fora: nada espera para
-/// sempre.
+/// ninguém identifica mais (parada de token vencido, ou ilegível com o Chaveiro aberto) não segura o começo: fica
+/// conhecida pelo lugar do login (`lugares`), e quem aparecer ali com dono sabido é ela, antiga. Na dúvida, não mexe.
 fn estreias(contas: &mut [Conta], perguntar: bool) {
     let claude: Vec<usize> = (0..contas.len()).filter(|&i| contas[i].engine == Motor::Claude).collect();
-    let falta = |c: &Conta, k: &BTreeSet<String>| identidade(c).iter().any(|x| !k.contains(x));
+    // Com dono sabido, falta gravar a identidade que a lista não tem, ou tirar dela o lugar que ninguém mais precisa lembrar.
+    let falta = |c: &Conta, k: &BTreeSet<String>| {
+        let id = identidade(c);
+        id.iter().any(|x| !k.contains(x)) || !id.is_empty() && lugares(c).iter().any(|l| k.contains(l))
+    };
     let agora = donos::agora_ms();
     let identificavel = |c: &Conta| {
         c.roda
@@ -835,8 +853,16 @@ fn estreias(contas: &mut [Conta], perguntar: bool) {
     let mut novas = Vec::new();
     for &i in &claude {
         let id = identidade(&contas[i]);
-        if antes.as_ref().is_some_and(|k| !id.is_empty() && !id.iter().any(|x| k.contains(x))) {
-            novas.push(i);
+        let onde = lugares(&contas[i]);
+        match &antes {
+            None if id.is_empty() => todas.extend(onde.iter().cloned()),
+            Some(k) if !id.is_empty() && !id.iter().chain(&onde).any(|x| k.contains(x)) => novas.push(i),
+            _ => {}
+        }
+        if !id.is_empty() {
+            for l in &onde {
+                todas.remove(l);
+            }
         }
         todas.extend(id);
     }

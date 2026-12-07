@@ -132,7 +132,10 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   aqui entram nele como antigas, sem marca; uma sem dono sabido adia esse começo enquanto ainda puder ser identificada
   (numa leitura que não perguntou o dono à rede, viva, com um token que ainda vale, ou ilegível com o Chaveiro
   trancado), para não ficar de fora e parecer nova quando o dono aparecer; a que ninguém identifica mais (parada de
-  token vencido, ou ilegível com o Chaveiro aberto) fica de fora, e nada espera para sempre. Conta sem dono sabido não é marcada: espera ser identificada. O mesmo
+  token vencido, ou ilegível com o Chaveiro aberto) não segura o começo, e nada espera para sempre: ela fica conhecida
+  pelo lugar do login (o global, a pasta fixa, o slot do kit), e a conta que aparecer ali com dono sabido é ela,
+  antiga (a renovação ou o login de novo não a marcam). Na dúvida o Keep não mexe: um login de outra conta nesse
+  mesmo lugar, antes de ela ser identificada, também passa por antiga. Conta sem dono sabido não é marcada: espera ser identificada. O mesmo
   e-mail é a mesma conta, como no login (`login_claude`). As conhecidas são gravadas antes da marca, para uma falha
   entre as duas nunca desligar de novo o Fable que a pessoa ligou. A fila (`.ordem`) não guarda a marca: editá-la, restaurá-la de uma cópia ou pôr
   nela a chave de uma conta não muda o Fable de nenhuma. O GPT não tem Fable: nada muda nele. Teste: `cargo test -p

@@ -645,16 +645,24 @@ fn a_conta_parada_sem_dono_sabido_adia_a_lista_ate_uma_leitura_que_pergunte() {
 fn a_conta_parada_que_a_rede_ainda_pode_identificar_adia_a_lista() {
     let c = casa("estreia-parada-rede");
     // O servidor de perfil não sabe de quem é D: para o Keep, é o mesmo que a rede falhar só nessa pergunta.
-    perfis(&[("F", "u-2", "bia@y.com")]);
+    perfis(&[("F", "u-2", "bia@y.com"), ("D2", "u-4", "dani@w.com"), ("E", "u-5", "eva@v.com")]);
     c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
     c.global("D", "");
     let _ = listar(true);
     assert_eq!(conhecidas(), None, "parada, mas com o token valendo: o dono ainda pode aparecer");
-    // Vencido o token, ninguém a identifica mais: a lista começa sem ela.
+    // Vencido o token, ninguém a identifica mais: a lista começa, e ela fica conhecida pelo lugar do login.
     c.global_ate("D", "", donos::agora_ms() - 60_000);
     let _ = listar(true);
-    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com"])));
-    assert!(desligadas(true).is_empty());
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "armazem:global"])));
+    // O login de novo ali (renovado, com dono sabido) é ela: antiga, e o lugar não precisa mais ser lembrado.
+    c.global("D2", "r");
+    let _ = listar(true);
+    assert!(desligadas(true).is_empty(), "a conta antiga renovada não perde o Fable");
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "u-4", "dani@w.com"])));
+    // Depois disso, uma conta que entra no global é nova.
+    c.global("E", "r");
+    let eva = listar(true).into_iter().find(|c| c.key == "u-5").expect("a conta nova no global");
+    assert!(eva.fable_off, "{:?}", desligadas(true));
 }
 
 #[test]
@@ -685,8 +693,9 @@ fn sem_token_a_conta_sem_dono_so_adia_a_lista_com_o_chaveiro_trancado() {
         sec(&["delete-keychain", caminho]);
         assert_eq!(conhecidas(), None, "o Chaveiro trancado passa: a lista espera");
     }
-    // Com ele aberto, o que não se lê não passa: a lista começa sem a conta, em vez de esperar para sempre.
+    // Com ele aberto, o que não se lê não passa: a lista começa (ela, conhecida pelo lugar), em vez de esperar sempre.
     let _ = listar(true);
-    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com"])));
+    let slot = format!("armazem:{}", crate::caminhos::contas().join("velho.json").display());
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", slot.as_str()])));
     assert!(desligadas(true).is_empty());
 }
