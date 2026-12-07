@@ -254,7 +254,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Enquanto ela cobre o terminal, a sessão fica anexada, mas o celular não vota no tamanho da aba. Ao alargar a
    tela, a barra fica ao lado do terminal. Pareamento, atalhos da barra, composição e avisos continuam na casca
    Android.
-5. **Aba geral e leitura no celular** (0.3.180). O cabeçalho abre a aba principal indicada por `keep geral`,
+5. **Aba geral e leitura no celular** (0.3.185). O cabeçalho abre a aba principal indicada por `keep geral`,
    sem repeti-la na lista. A seta recolhe só as outras abas, sem mudar a sessão selecionada. O cabeçalho mostra
    o estado da geral. Se ela concluiu o turno, mas outra aba ainda trabalha ou espera alguém, o cabeçalho não
    sinaliza que o workspace terminou. Se o anfitrião não indicar uma aba geral válida, o título continua

@@ -10,7 +10,7 @@ de posição sem reiniciar a aba. Recolher ou expandir um workspace é uma prefe
 para cada computador e workspace. A faixa de abas completa, a árvore de painéis e os controles do Windows entram
 nas fatias de cada superfície. Dividir as fatias sempre que necessário para que nenhuma capacidade fique sem destino.
 
-Desde a 0.3.180, a aba geral identificada pelo anfitrião é o próprio cabeçalho, com estado e abertura pelo título.
+Desde a 0.3.185, a aba geral identificada pelo anfitrião é o próprio cabeçalho, com estado e abertura pelo título.
 A seta controla apenas a lista de outras abas. Títulos, terminal e folhas Android usam Cascadia Mono embarcada.
 O valor da entrelinha e os critérios de ajuste da grade estão em [Android](android.md#fatias).
 
