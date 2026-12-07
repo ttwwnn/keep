@@ -205,17 +205,27 @@ export function VistaDaAba(p: Props) {
             style={{ left: pc(x), top: pc(y), width: pc(w), height: pc(h) }}
             onPointerDown={() => a.id !== p.focado && p.foca(a.id)}
           >
-            <div class="barra-do-flutuante" onPointerDown={pega(a, "move")}>
+            {/* One put away, drawn here while it has the keyboard, is not moved nor sized: that would show it on the
+                computer too. Its button shows it there; the other puts it back in the split. */}
+            <div class="barra-do-flutuante" onPointerDown={a.flutua?.modo === "guardado" ? undefined : pega(a, "move")}>
               <span class="nome">{p.rotulo(a)}</span>
-              <button aria-label="Guardar numa cápsula" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "guardado")}>
-                –
-              </button>
+              {a.flutua?.modo === "guardado" ? (
+                <button aria-label="Mostrar sobre a aba" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "mostrado")}>
+                  ↥
+                </button>
+              ) : (
+                <button aria-label="Guardar numa cápsula" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "guardado")}>
+                  –
+                </button>
+              )}
               <button aria-label="Voltar à divisão" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "nao")}>
                 ▣
               </button>
             </div>
             {painel(a.id)}
-            <div class="canto-do-flutuante" aria-hidden="true" onPointerDown={pega(a, "tamanho")} />
+            {a.flutua?.modo !== "guardado" && (
+              <div class="canto-do-flutuante" aria-hidden="true" onPointerDown={pega(a, "tamanho")} />
+            )}
           </section>
         );
       })}
