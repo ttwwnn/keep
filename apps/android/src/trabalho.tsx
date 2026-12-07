@@ -479,11 +479,12 @@ export function Reabrir({ texto, reabrir, reabre, some }: {
   some: () => void;
 }) {
   const [fazendo, setFazendo] = useState(false);
+  // A new one comes with a new key (main.tsx, Lembrete): its own minute.
   useEffect(() => {
     // The daemon holds closed tabs for a minute (CLOSED_HOLD): past it there is nothing to bring back.
     const t = window.setTimeout(some, reabrir ? 60_000 : 6_000);
     return () => clearTimeout(t);
-  }, [texto, reabrir]);
+  }, []);
   return (
     <div class="lembrete" role="status">
       <span>{texto}</span>

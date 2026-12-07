@@ -421,8 +421,11 @@ function MaisIcon() {
   );
 }
 
-/** What the list says for a moment at its foot: a close, with the way back, or why nothing came back. */
-type Lembrete = { texto: string; reabrir: boolean };
+/** What the list says for a moment at its foot: a close, with the way back, or why nothing came back. Each one is
+ *  new (`id`), and starts its own minute: two closes in a row, the second one's. */
+type Lembrete = { texto: string; reabrir: boolean; id: number };
+let lembretes = 0;
+const novoLembrete = (texto: string, reabrir: boolean): Lembrete => ({ texto, reabrir, id: ++lembretes });
 
 function DoComputador({
   computador,
@@ -553,7 +556,7 @@ function DoComputador({
         break;
       case "fechou":
         sai(r.workspace, r.abas);
-        setLembrete({ texto: r.texto, reabrir: true });
+        setLembrete(novoLembrete(r.texto, true));
         break;
       case "moveu":
         segue(r.de, r.para);
@@ -566,14 +569,14 @@ function DoComputador({
     try {
       const volta = await api.reabre(computador.id);
       if (!volta) {
-        setLembrete({ texto: "Nenhuma aba fechada para reabrir: passado um minuto, o computador as encerra.", reabrir: false });
+        setLembrete(novoLembrete("Nenhuma aba fechada para reabrir: passado um minuto, o computador as encerra.", false));
         return;
       }
       setLembrete(null);
       await recarrega.current();
       abre(volta.workspace, abaDoAviso(volta.abas[0], ""));
     } catch (e) {
-      setLembrete({ texto: String(e), reabrir: false });
+      setLembrete(novoLembrete(String(e), false));
     }
   };
   const esquece = async () => {
@@ -756,6 +759,7 @@ function DoComputador({
           )}
           {lembrete && (
             <Reabrir
+              key={lembrete.id}
               texto={lembrete.texto}
               reabrir={lembrete.reabrir}
               reabre={reabre}
