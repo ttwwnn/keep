@@ -1661,3 +1661,13 @@ de ações da aba no celular. A ordem (`FOLLOW_ORDER`, `keyOf`, `accountKeys`, `
 - [x] Windows: as mesmas regras; `npx vitest run` e `tsc` passam com o módulo compartilhado.
 - [x] Mac: nada muda.
 
+## Aparência no celular (0.3.204)
+
+Fatia E, parte 1, do plano do Android: a tela Aparência com o tema do terminal do catálogo e o tamanho do texto. O
+catálogo dos temas (`themes/catalog.json` e o leitor `themes/ghostty.ts`) mudou de `apps/windows/src` para
+`packages/ui/themes`, e o tema que o xterm.js veste (`xtermColors`) saiu da paleta do Windows para lá.
+
+- [x] Núcleo comum: nada muda.
+- [x] Windows: o mesmo catálogo e as mesmas cores; `npx vitest run` e `tsc` passam.
+- [x] Mac: nada muda (o Mac lê os temas do Ghostty).
+

@@ -393,6 +393,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    também adormece e acorda (`keep restauro adormecer --agora`, `acordar`) pelas regras do computador, que diz por que
    não adormeceu (sem Claude na aba, trabalhando). O núcleo do app só deixa passar essas formas, com o workspace, o
    número da aba e a chave da conta conferidos.
+16. **Personalização, parte 1** (0.3.204): a tela **Aparência** (na tela inicial e na paleta). O tema do terminal sai
+   do catálogo dos computadores (os temas do Ghostty, os mesmos do app do Windows, agora em `packages/ui/themes`),
+   com busca por palavras sem caixa nem acento, ou fica o claro ou o escuro do celular; o tamanho do texto muda por
+   A−, A+ e Padrão, além da pinça. A escolha fica no celular e chega na hora aos terminais abertos.
 
 ## Compilar e instalar
 

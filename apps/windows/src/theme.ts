@@ -1,3 +1,4 @@
+import { xtermColors } from "@keep/ui/themes/ghostty";
 import { signal } from "@preact/signals";
 // Keep's two themes, as the terminal and as the chrome around it.
 //
@@ -147,11 +148,6 @@ const KEEP_CLARO: Palette = around({
   brightWhite: "#8c959f",
 });
 
-const ANSI_NAMES = [
-  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
-] as const;
-
 const worn = new WeakMap<ThemeColors, Palette>();
 
 /**
@@ -162,17 +158,7 @@ const worn = new WeakMap<ThemeColors, Palette>();
 export function paletteOf(colors: ThemeColors): Palette {
   const known = worn.get(colors);
   if (known) return known;
-  const terminal = {
-    background: colors.background,
-    foreground: colors.foreground,
-    cursor: colors.cursor ?? colors.foreground,
-    cursorAccent: colors.cursorText ?? colors.background,
-    // A theme that names no selection gets the cells swapped, as Ghostty draws one.
-    selectionBackground: colors.selectionBackground ?? colors.foreground,
-    selectionForeground: colors.selectionForeground ?? (colors.selectionBackground ? undefined : colors.background),
-    ...Object.fromEntries(ANSI_NAMES.map((name, slot) => [name, colors.ansi[slot]])),
-  };
-  const palette = around(terminal);
+  const palette = around(xtermColors(colors));
   worn.set(colors, palette);
   return palette;
 }

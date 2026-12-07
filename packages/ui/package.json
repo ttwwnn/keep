@@ -15,7 +15,9 @@
     "./core": "./core.ts",
     "./passwords": "./passwords.ts",
     "./email": "./email.ts",
-    "./usage": "./usage.ts"
+    "./usage": "./usage.ts",
+    "./themes/ghostty": "./themes/ghostty.ts",
+    "./themes/catalog.json": "./themes/catalog.json"
   },
   "peerDependencies": {
     "preact": "^11.0.0"

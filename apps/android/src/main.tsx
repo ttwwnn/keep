@@ -23,7 +23,8 @@ import { aspasDoShell } from "./arquivos";
 import { abaDesenhada } from "./paineis";
 import { pastaDaNova } from "./operacoes";
 import { Rodape } from "./rodape";
-import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
+import { FONTE_MAX, FONTE_MIN, GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
+import { FONTE_PADRAO, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDosTemas, temaEscolhido } from "./aparencia";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
 import "./estilo.css";
@@ -34,7 +35,8 @@ type Tela =
   | { qual: "confere"; texto: string; codigo: Codigo }
   | { qual: "computador"; computador: Computador }
   | { qual: "aba"; computador: Computador; workspace: string; aba: Aba; gaveta?: true }
-  | { qual: "teclas" };
+  | { qual: "teclas" }
+  | { qual: "aparencia" };
 
 // The phone's network changed (Wi-Fi to mobile data, or back): the open tabs reconnect at once, rather than when
 // the old connection's keepalive gives up.
@@ -176,10 +178,13 @@ function App() {
           abre={(c) => vai({ qual: "computador", computador: c })}
           parear={() => vai({ qual: "parear" })}
           teclas={() => vai({ qual: "teclas" })}
+          aparencia={() => vai({ qual: "aparencia" })}
         />
       );
     case "teclas":
       return <Teclas volta={volta} />;
+    case "aparencia":
+      return <Aparencia volta={volta} />;
     case "parear":
       return <Parear volta={volta} confere={(texto, codigo) => troca({ qual: "confere", texto, codigo })} />;
     case "confere":
@@ -202,6 +207,7 @@ function App() {
           sai={(workspace, abas) => sai(tela.computador.id, workspace, abas)}
           foca={(painel) => foca(tela.computador.id, painel)}
           teclas={() => vai({ qual: "teclas" })}
+          aparencia={() => vai({ qual: "aparencia" })}
           recentes={recentes.filter((r) => r.startsWith(`${tela.computador.id}\u001f`)).map((r) => r.slice(tela.computador.id.length + 1))}
           historia={{
             pode: (por, vivo) => historico.current.can(por, aqui, vivo),
@@ -260,7 +266,12 @@ function Recebidos() {
   );
 }
 
-function Inicio({ abre, parear, teclas }: { abre: (c: Computador) => void; parear: () => void; teclas: () => void }) {
+function Inicio({ abre, parear, teclas, aparencia }: {
+  abre: (c: Computador) => void;
+  parear: () => void;
+  teclas: () => void;
+  aparencia: () => void;
+}) {
   const [lista, setLista] = useState<Computador[] | null>(null);
   useEffect(() => {
     void api.computadores().then(setLista);
@@ -291,6 +302,7 @@ function Inicio({ abre, parear, teclas }: { abre: (c: Computador) => void; parea
           Parear um computador
         </button>
         <button onClick={teclas}>Teclas da barra</button>
+        <button onClick={aparencia}>Aparência</button>
         <Avisos />
       </main>
     </div>
@@ -368,6 +380,67 @@ function Teclas({ volta }: { volta: () => void }) {
           Salvar
         </button>
         <button onClick={() => setTexto(PADRAO)}>Voltar ao padrão</button>
+      </main>
+    </div>
+  );
+}
+
+/** The terminals' theme (the computers' catalogue, or the phone's light or dark) and the font's size, here. */
+function Aparencia({ volta }: { volta: () => void }) {
+  const [nomes, setNomes] = useState<string[] | null>(null);
+  const [busca, setBusca] = useState("");
+  const [tema, setTema] = useState(temaEscolhido());
+  const [fonte, setFonte] = useState(fonteAtual());
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    void nomesDosTemas().then(setNomes, (e) => setErro(`Não li o catálogo de temas: ${String(e)}`));
+  }, []);
+  const escolhe = (nome: string) => {
+    escolheTema(nome);
+    setTema(nome);
+  };
+  const achados = nomes ? filtraTemas(nomes, busca).slice(0, 200) : [];
+  return (
+    <div class="tela">
+      <Barra volta={volta} titulo="Aparência" />
+      <main>
+        <h2>Tamanho do texto</h2>
+        <p class="detalhe" role="status">
+          {fonte} px{fonte === FONTE_PADRAO ? " (o padrão)" : ""}. A pinça no terminal também muda.
+        </p>
+        <span class="botoes">
+          <button aria-label="Diminuir o texto" disabled={fonte <= FONTE_MIN} onClick={() => setFonte(mudaFonte(-1))}>
+            A−
+          </button>
+          <button aria-label="Aumentar o texto" disabled={fonte >= FONTE_MAX} onClick={() => setFonte(mudaFonte(1))}>
+            A+
+          </button>
+          <button disabled={fonte === FONTE_PADRAO} onClick={() => setFonte(mudaFonte(0))}>
+            Padrão
+          </button>
+        </span>
+        <h2>Tema do terminal</h2>
+        <p class="detalhe" role="status">
+          {tema ? `Em uso: ${tema}.` : "Em uso: o claro ou o escuro do celular."}
+        </p>
+        {tema && <button onClick={() => escolhe("")}>Usar o claro ou o escuro do celular</button>}
+        <label class="campo">
+          Buscar um tema
+          <input value={busca} onInput={(e) => setBusca((e.target as HTMLInputElement).value)} autocomplete="off"
+            autocapitalize="off" spellcheck={false} enterkeyhint="search" />
+        </label>
+        {erro && <p class="erro" role="alert">{erro}</p>}
+        {nomes === null && !erro && <p class="detalhe">Lendo o catálogo…</p>}
+        <ul class="lista temas" aria-label="Temas">
+          {achados.map((n) => (
+            <li key={n}>
+              <button class="linha" aria-current={n === tema ? "true" : undefined} onClick={() => escolhe(n)}>
+                <span class="nome">{n}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {nomes && achados.length === 200 && <p class="detalhe">Mostrando os 200 primeiros; busque para achar outros.</p>}
       </main>
     </div>
   );
@@ -519,6 +592,7 @@ function DoComputador({
   foca,
   segue,
   teclas,
+  aparencia,
   recentes,
   historia,
   gaveta,
@@ -531,6 +605,7 @@ function DoComputador({
   foca: (painel: number) => void;
   segue: (de: { workspace: string; aba: number }, para: { workspace: string; aba: number }) => void;
   teclas: () => void;
+  aparencia: () => void;
   /** The tabs gone to last on this computer, "workspace␟aba". */
   recentes: string[];
   /** Back and forth through where the keyboard has been: places are "computer␟workspace␟aba". */
@@ -784,6 +859,8 @@ function DoComputador({
           return abreFolha({ tipo: "novo-workspace" });
         case "teclas":
           return teclas();
+        case "aparencia":
+          return aparencia();
         case "voltar":
         case "avancar":
           return vaiAoLugar(historia.passo(c === "voltar" ? -1 : 1, vivo));
