@@ -53,6 +53,8 @@ export function VistaDaAba(p: Props) {
   // A floating pane's frame while a finger moves or sizes it, until the list says the one the daemon kept.
   const [movendo, setMovendo] = useState<{ id: number; quadro: [number, number, number, number] } | null>(null);
   const area = useRef<HTMLDivElement>(null);
+  // Which drag of a floating pane is the last: the end of an earlier one does not take the frame of the one after.
+  const arrastos = useRef(0);
   const desenho = p.doWorkspace ? abaDesenhada(p.doWorkspace, p.focado) : null;
   const varios = !!desenho && desenho.todos.length >= 2;
   const largo = varios && p.largo;
@@ -130,12 +132,16 @@ export function VistaDaAba(p: Props) {
     const alvo = e.currentTarget as HTMLElement;
     alvo.setPointerCapture(e.pointerId);
     e.preventDefault();
-    const [x, y, w, h] = a.flutua.quadro;
+    // From the frame drawn: the one of a drag let go a moment ago, while the list has not said the kept one yet.
+    const [x, y, w, h] = movendo?.id === a.id ? movendo.quadro : a.flutua.quadro;
     const inicio = { x: (x / 10_000) * tab.width, y: (y / 10_000) * tab.height, w: (w / 10_000) * tab.width, h: (h / 10_000) * tab.height };
     const de = { x: e.clientX, y: e.clientY };
-    let quadro = a.flutua.quadro;
+    let quadro: [number, number, number, number] = [x, y, w, h];
     let moveu = false;
+    // Counted once it moves: a touch that does not move leaves the frame of the drag before it to its own end.
+    let meu = 0;
     const move = (m: PointerEvent) => {
+      if (!moveu) meu = ++arrastos.current;
       moveu = true;
       const dx = m.clientX - de.x;
       const dy = m.clientY - de.y;
@@ -150,7 +156,9 @@ export function VistaDaAba(p: Props) {
       alvo.removeEventListener("pointercancel", solta);
       // A touch that did not move asks nothing; one that did keeps its frame drawn until the list says the kept one.
       if (!moveu) return;
-      void depois(api.flutua(p.computador, p.workspace, a.id, "mostrado", quadro)).finally(() => setMovendo(null));
+      void depois(api.flutua(p.computador, p.workspace, a.id, "mostrado", quadro)).finally(() => {
+        if (arrastos.current === meu) setMovendo(null);
+      });
     };
     alvo.addEventListener("pointermove", move);
     alvo.addEventListener("pointerup", solta);
