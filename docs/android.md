@@ -323,7 +323,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    `keep` ganhou `keep workspace renomear` e os nomes dos workspaces no `keep ls --json`. Ficam para as próximas partes
    da fatia B: os painéis desenhados lado a lado e por cima da aba, a busca, a paleta, o histórico de foco, o modo de
    cópia por toque e os arquivos da conversa.
-7. **Trabalho nas abas, parte 2** (0.3.189): os painéis da aba desenhados como no computador (acima, "Os painéis
+7. **Trabalho nas abas, parte 2** (0.3.191): os painéis da aba desenhados como no computador (acima, "Os painéis
    da aba"): a faixa de painéis no celular, a divisão inteira na largura, o flutuante por cima e a cápsula ao pé. A
    árvore de painéis do app do Windows foi para `packages/ui/panes.ts`, usada pelos dois. O `keep ls --json` diz o
    lado de cada painel (`direcao`). E a paleta, a busca neste painel e em todas as abas, e o voltar e avançar pelo

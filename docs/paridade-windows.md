@@ -1549,7 +1549,7 @@ pela API do `keep` de lá e por mensagens do protocolo. No núcleo, `keep worksp
 - [x] Mac e Windows: os dois apps releem o `names.json` e mostram o nome dado; nada muda neles. Não rodei os testes de
   interface para esta mudança.
 
-## Painéis, paleta e busca no celular, e o lado de cada painel no `keep ls --json` (0.3.189)
+## Painéis, paleta e busca no celular, e o lado de cada painel no `keep ls --json` (0.3.191)
 
 Fatia B, parte 2, do plano do Android: a aba aberta no celular mostra os painéis como o computador os desenha, e a
 paleta acha comandos, abas e pastas, busca neste painel e em todas as abas, e volta e avança pelo histórico de foco. A
