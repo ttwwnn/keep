@@ -838,11 +838,16 @@ async function pelaPagina() {
     await abreABuscaNoPainel();
     const deNovo = await avalia("history.length");
     if (deNovo !== comABarra) throw new Error(`a barra fechada pela faixa deixou ${deNovo - comABarra} entrada(s) no histórico`);
+    // The magnifier with the bar open: the bar closes, its entry too, and the palette opens in its place.
+    await abrePaleta();
+    await espera("a paleta aberta no lugar da barra", `!!document.querySelector(".paleta input") && !document.querySelector(".busca-no-painel")`);
+    const comAPaleta = await avalia("history.length");
+    if (comAPaleta !== comABarra) throw new Error(`a lupa com a barra aberta deixou ${comAPaleta - comABarra} entrada(s) no histórico`);
     await voltar();
-    await espera("a barra fechada pelo voltar, na mesma aba", `!document.querySelector(".busca-no-painel") && ${naAba}`);
+    await espera("a paleta fechada pelo voltar, na mesma aba", `!document.querySelector(".paleta") && ${naAba}`);
     await tocaNoElemento(`${faixa}[1]`, "o segundo painel na faixa");
     await esperaNoHost("o celular de volta ao painel novo", comCelular(WORKSPACE, painel.aba), 30);
-    passo("a faixa sobre o terminal mostra os painéis da aba, e o toque passa o teclado de um para o outro, fechando a barra de busca do que o tinha");
+    passo("a faixa sobre o terminal mostra os painéis da aba, e o toque passa o teclado de um para o outro, fechando a barra de busca do que o tinha; a lupa também a fecha");
 
     // Wide, the split side by side, each pane its own terminal there at once; a floating one over it, and put away,
     // a capsule at its foot. The phone turned on its side (914 px across, the width the wide layout takes), as a

@@ -521,8 +521,10 @@ function DoComputador({
   // The sheet of a tab's, a pane's or a workspace's actions, over everything; back closes it.
   const [folha, setFolha] = useState<Pedido | null>(null);
   const deOnde = useRef<HTMLElement | null>(null);
-  const abreFolha = (p: Pedido) => {
-    if (temSobreposta()) return;
+  // What is open over the pane (its search bar, the compose box) closes first, as back closes it: the header's
+  // buttons stay in reach with it open.
+  const abreFolha = (p: Pedido): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreFolha(p));
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
       setFolha(null);
@@ -533,8 +535,8 @@ function DoComputador({
   const [lembrete, setLembrete] = useState<Lembrete | null>(null);
   // The palette, over everything: its list, or the search in all tabs; back closes it.
   const [paleta, setPaleta] = useState<"tudo" | "busca" | null>(null);
-  const abrePaleta = (modo: "tudo" | "busca") => {
-    if (temSobreposta()) return;
+  const abrePaleta = (modo: "tudo" | "busca"): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abrePaleta(modo));
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
       setPaleta(null);
@@ -921,7 +923,8 @@ function DoComputador({
       // alone and then again with its panes, its terminal attached twice.
       terminal={ativa ? (workspaces === null && erro === null ? <p class="vazio" role="status">Abrindo a aba…</p> : (
         <VistaDaAba
-          // One view per tab: another pane of it taking the keyboard keeps every terminal of it as it is.
+          // One view per tab: another pane of it taking the keyboard keeps the view, and wide, every terminal of it
+          // as it is (on a phone, only the pane with the keyboard has one).
           key={JSON.stringify([ativa.workspace, doAtivo ? raiz(doAtivo.abas.filter((a) => !a.acabou), ativa.aba.id) : ativa.aba.id])}
           computador={computador.id}
           nomeDoComputador={computador.nome}
@@ -930,6 +933,7 @@ function DoComputador({
           focado={ativa.aba.id}
           foca={foca}
           mudou={() => recarrega.current()}
+          avisa={(texto) => setLembrete(novoLembrete(texto, false))}
           teclas={lidas(guardadas())}
           visivel={!sobreposta}
           largo={!compacto}

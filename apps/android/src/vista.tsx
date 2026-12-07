@@ -24,6 +24,8 @@ interface Props {
   foca: (painel: number) => void;
   /** What a change made here asks of the list: to be read again; resolved once it was. */
   mudou: () => Promise<void> | void;
+  /** A change made here that did not go (the computer refused it, or did not answer), said where the palette's are. */
+  avisa: (texto: string) => void;
   teclas: Tecla[];
   visivel: boolean;
   /** Room for the split side by side. */
@@ -83,8 +85,17 @@ export function VistaDaAba(p: Props) {
     />
   );
 
+  /** The list read again whatever came of a change, and a change that did not go said. */
+  const depois = (feita: Promise<unknown>) =>
+    feita.then(
+      () => p.mudou(),
+      (e) => {
+        p.avisa(String(e));
+        return p.mudou();
+      },
+    );
   const flutua = (a: Aba, modo: api.Flutua["modo"] | "nao", quadro = a.flutua?.quadro) =>
-    void api.flutua(p.computador, p.workspace, a.id, modo, quadro).then(p.mudou, p.mudou);
+    void depois(api.flutua(p.computador, p.workspace, a.id, modo, quadro));
 
   /** A finger on a divider: the share follows it, held to what each side needs. */
   const arrasta = (d: Divisoria) => (e: PointerEvent) => {
@@ -139,10 +150,7 @@ export function VistaDaAba(p: Props) {
       alvo.removeEventListener("pointercancel", solta);
       // A touch that did not move asks nothing; one that did keeps its frame drawn until the list says the kept one.
       if (!moveu) return;
-      void api
-        .flutua(p.computador, p.workspace, a.id, "mostrado", quadro)
-        .then(() => p.mudou(), () => p.mudou())
-        .finally(() => setMovendo(null));
+      void depois(api.flutua(p.computador, p.workspace, a.id, "mostrado", quadro)).finally(() => setMovendo(null));
     };
     alvo.addEventListener("pointermove", move);
     alvo.addEventListener("pointerup", solta);
