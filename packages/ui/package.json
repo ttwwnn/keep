@@ -11,7 +11,10 @@
     "./hits": "./hits.ts",
     "./reveal": "./reveal.ts",
     "./copyMode": "./copyMode.ts",
-    "./copyModeView": "./copyModeView.ts"
+    "./copyModeView": "./copyModeView.ts",
+    "./core": "./core.ts",
+    "./passwords": "./passwords.ts",
+    "./email": "./email.ts"
   },
   "peerDependencies": {
     "preact": "^11.0.0"

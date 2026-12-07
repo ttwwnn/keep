@@ -144,9 +144,29 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security
 LogLevel ERROR
 EOF
+# The AI's home and Keychain there, the test's (the passwords and e-mail sheets): `keep ia` refuses the real
+# Keychain in a home of a test's, and this `security` keeps one file per item.
+mkdir -p "$T/ia" "$T/chaveiro"
+cat >"$T/security" <<SH
+#!/bin/sh
+OP="\$1"; S=; X=
+if [ "\$OP" = -i ]; then
+    IFS= read -r L; OP=\${L%% *}
+    S=\$(printf %s "\$L" | sed -n 's/.* -s "\\([^"]*\\)".*/\\1/p')
+    X=\$(printf %s "\$L" | sed -n 's/.* -X "\\([0-9a-fA-F]*\\)".*/\\1/p')
+else
+    while [ \$# -gt 0 ]; do case "\$1" in -s) shift; S="\$1";; -X) shift; X="\$1";; esac; shift; done
+fi
+F="$T/chaveiro/\$S"
+if [ "\$OP" = add-generic-password ]; then printf %s "\$X" | xxd -r -p > "\$F"; exit 0; fi
+[ -f "\$F" ] || exit 44
+[ "\$OP" = delete-generic-password ] && { rm -f "\$F"; exit 0; }
+cat "\$F"
+SH
+chmod +x "$T/security"
 /usr/sbin/sshd -f "$T/sshd_config" -E "$T/sshd.log"
 for _ in $(seq 50); do [ -s "$T/sshd.pid" ] && break; sleep 0.1; done
 SSHD_PID=$(cat "$T/sshd.pid")
@@ -157,7 +177,8 @@ VISTO=$(ssh -F /dev/null -i "$T/portao" -o IdentitiesOnly=yes -o BatchMode=yes -
 : >"$T/authorized_keys"
 
 export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T/historico" \
-    XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro" KEEP_STATE_DIR="$T/estado"
+    XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro" KEEP_STATE_DIR="$T/estado" \
+    KEEP_IA_HOME="$T/ia" KEEP_IA_SECURITY="$T/security"
 # A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
 unset KEEP_WORKSPACE CLAUDECODE
 WORKSPACE="e2e-$RANDOM$RANDOM"

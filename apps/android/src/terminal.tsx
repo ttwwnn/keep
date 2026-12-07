@@ -295,7 +295,7 @@ export function TelaDaAba({
       const pede = pedeSenha(linha);
       if (pede !== protegida) {
         protegida = pede;
-        void protege(pede).catch(() => {});
+        void protege(term, pede).catch(() => {});
       }
     };
     term.onWriteParsed(confereSenha);
@@ -566,7 +566,7 @@ export function TelaDaAba({
       document.removeEventListener("visibilitychange", reajusta);
       aberta?.fecha();
       term.dispose();
-      if (protegida) void protege(false).catch(() => {});
+      if (protegida) void protege(term, false).catch(() => {});
     };
   }, [computador, workspace, aba, tipografia]);
   useEffect(() => mudouVisibilidade.current?.(), [visivel]);

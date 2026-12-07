@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { decodifica } from "./api";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { decodifica, protege } from "./api";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined), Channel: class {} }));
 
 describe("decodifica", () => {
   it("lê cada tipo de mensagem de uma aba, em qualquer forma que o canal entregue", () => {
@@ -18,5 +21,20 @@ describe("decodifica", () => {
     expect(decodifica([])).toBeNull();
     expect(decodifica([9, 1])).toBeNull();
     expect(decodifica([1, 0, 0])).toBeNull();
+  });
+});
+
+describe("protege", () => {
+  it("a tela fica fora das capturas enquanto alguma parte a pede, e só sai quando a última larga", async () => {
+    const pedidos = vi.mocked(invoke);
+    pedidos.mockClear();
+    const codigo = {};
+    const folha = {};
+    await protege(codigo, true);
+    await protege(folha, true);
+    await protege(codigo, false);
+    expect(pedidos.mock.calls).toEqual([["protege", { sim: true }]]);
+    await protege(folha, false);
+    expect(pedidos.mock.calls).toEqual([["protege", { sim: true }], ["protege", { sim: false }]]);
   });
 });

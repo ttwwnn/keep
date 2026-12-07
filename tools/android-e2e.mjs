@@ -1180,6 +1180,65 @@ async function pelaPagina() {
     await espera("o caminho na aba", `${semFolha} && document.querySelector(".xterm-rows").innerText.includes("relatorio-e2e.pdf")`);
     execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--tecla", "ctrl-c"]);
     passo("Arquivos da conversa lê a transcrição do Claude da aba no computador, e o caminho do arquivo vai para a aba");
+
+    console.log("==> senhas e e-mail da IA");
+    // The computer's own, asked of its `keep ia` (a home and a Keychain of the test's there): what the sheet keeps is
+    // what the core there lists, the password never in a word, and the screen out of captures while the sheet is open.
+    const daIa = (...args) => JSON.parse(execFileSync(KEEP, ["ia", ...args, "--json"], { encoding: "utf8" }));
+    const noCampo = (rotulo, texto) => avalia(`(() => {
+      const l = [...document.querySelectorAll(".folha label.campo")].find((c) => c.firstChild?.textContent?.trim() === ${JSON.stringify(rotulo)});
+      const i = l?.querySelector("input");
+      if (!i) return false;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
+      i.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`).then((ok) => { if (!ok) throw new Error(`sem o campo “${rotulo}” na folha`); });
+    await abrePaleta();
+    await digitaNaPaleta("senhas");
+    await naPaleta("Senhas para a IA");
+    await espera("a folha das senhas, lida lá", `!!document.querySelector(".senhas-da-ia") && !document.querySelector(".senhas-da-ia .erro") && ![...document.querySelectorAll(".senhas-da-ia p")].some((p) => p.innerText === "Lendo…")`);
+    await esperaProtecao("a folha das senhas aberta", true);
+    await noCampo("De que é esta senha", "servidor de testes");
+    await noCampo("Senha", "segredo-e2e-7q");
+    await naFolha("Guardar");
+    await espera("a senha guardada na lista", `[...document.querySelectorAll(".senhas-da-ia .guardada .nome")].some((n) => n.innerText === "servidor de testes")`, 30);
+    const senhasLa = daIa("senha", "listar");
+    if (!senhasLa.senhas?.some((x) => x.nome === "servidor de testes") || JSON.stringify(senhasLa).includes("segredo-e2e-7q")) {
+      throw new Error(`a senha não está lá (ou o valor saiu na lista): ${JSON.stringify(senhasLa)}`);
+    }
+    await tocaNoElemento(`document.querySelector('.senhas-da-ia button[aria-label="Apagar “servidor de testes”"]')`, "Apagar");
+    await espera("a confirmação de apagar", `[...document.querySelectorAll(".senhas-da-ia .guardada .nome")].some((n) => n.innerText.startsWith("Apagar “servidor de testes”"))`);
+    await naFolha("Apagar");
+    await espera("a senha fora da lista", `!document.querySelector(".senhas-da-ia .guardada")`, 30);
+    if (daIa("senha", "listar").senhas?.length) throw new Error("a senha apagada continua lá");
+    await voltar();
+    await espera("a folha fechada", `!document.querySelector(".senhas-da-ia")`);
+    await esperaProtecao("a folha das senhas fechada", false);
+    passo("Senhas para a IA guarda a senha no cofre de lá pelo keep ia (o valor nunca na lista), apaga com confirmação, e a tela fica fora das capturas enquanto a folha está aberta");
+
+    await abrePaleta();
+    await digitaNaPaleta("e-mail");
+    await naPaleta("E-mail para a IA");
+    await espera("a folha do e-mail com os provedores de lá", `document.querySelectorAll(".email-da-ia select option").length > 3`, 30);
+    await noCampo("Nome da conta", "Teste");
+    await noCampo("Endereço do remetente", "ia@gmail.com");
+    await espera("o servidor preenchido pelo provedor do endereço", `[...document.querySelectorAll(".email-da-ia label.campo")].find((c) => c.firstChild?.textContent?.trim() === "Servidor SMTP")?.querySelector("input").value === "smtp.gmail.com"`);
+    await noCampo("Senha de aplicativo", "app-senha-e2e");
+    await naFolha("Guardar");
+    await espera("a conta na lista", `[...document.querySelectorAll(".email-da-ia .guardada .nome")].some((n) => n.innerText === "Teste")`, 30);
+    const contaLa = () => daIa("email", "contas").contas?.find((c) => c.nome === "Teste");
+    if (contaLa()?.endereco !== "ia@gmail.com") throw new Error(`a conta não está lá: ${JSON.stringify(daIa("email", "contas"))}`);
+    await tocaNoElemento(`document.querySelector('.email-da-ia input[aria-label="Ligar “Teste”"]')`, "a chave da conta");
+    for (let i = 0; i < 50 && contaLa()?.ligada !== false; i++) await dorme(200);
+    if (contaLa()?.ligada !== false) throw new Error(`a chave não desligou a conta lá: ${JSON.stringify(contaLa())}`);
+    await tocaNoElemento(`document.querySelector('.email-da-ia button[aria-label="Apagar “Teste”"]')`, "Apagar a conta");
+    await naFolha("Apagar");
+    await espera("a conta fora da lista", `!document.querySelector(".email-da-ia .guardada")`, 30);
+    if (contaLa()) throw new Error("a conta apagada continua lá");
+    await voltar();
+    await espera("a folha do e-mail fechada", `!document.querySelector(".email-da-ia")`);
+    await esperaProtecao("a folha do e-mail fechada", false);
+    passo("E-mail para a IA: o provedor do endereço preenche o servidor, a conta vai para lá, a chave a desliga e Apagar a tira, com confirmação");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
 

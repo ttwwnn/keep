@@ -1199,3 +1199,88 @@ button.perigo-cheio {
 .acoes-do-pe button {
   flex: 1;
 }
+
+/* The AI's passwords and e-mail accounts, the computer's (folhaDeSenhas.tsx, folhaDeEmail.tsx): one kept per row,
+   its name, when, and its buttons; an e-mail account's switch, its rule under it. */
+.folha h3 {
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.guardadas,
+.enviados {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guardada {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--vidro);
+}
+
+.guardada .nome {
+  flex: 1;
+  min-width: 40%;
+  overflow-wrap: anywhere;
+}
+
+.guardada button {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.conta-de-email .detalhe {
+  flex-basis: 100%;
+}
+
+.conta-de-email .botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chave {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.chave input {
+  min-height: 0;
+  width: 22px;
+  height: 22px;
+}
+
+.campo select {
+  font: 16px/var(--entrelinha-texto) var(--fonte-texto);
+  color: var(--tinta);
+  background: var(--vidro);
+  border: none;
+  border-radius: 10px;
+  min-height: 48px;
+  padding: 0 12px;
+}
+
+.linha-de-campos {
+  display: flex;
+  gap: 8px;
+}
+
+.linha-de-campos .campo {
+  flex: 1;
+  min-width: 0;
+}
+
+.linha-de-campos input {
+  width: 100%;
+}

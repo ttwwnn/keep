@@ -1580,3 +1580,16 @@ Windows para o núcleo (`crates/keep-conversa`), que o Windows usa no lugar e o 
   compartilhado, com os casos comuns com o Mac). O crate do app compilou no Mac com o leitor do núcleo. Não rodei o
   roteiro da WebView2.
 - [x] Mac: nada muda (o leitor dele é o `ChatFiles.swift`, com os mesmos casos).
+
+## Senhas e e-mail da IA no celular (0.3.193)
+
+Fatia C, parte 1, do plano do Android: as folhas de senhas e de contas de e-mail da IA do computador, no celular,
+pelo `keep ia senha|email` de lá. A lógica das duas folhas do app do Windows (o que o núcleo lista, o que Guardar pode
+pedir, o preenchimento pelo provedor do endereço) saiu para `packages/ui` (`passwords.ts`, `email.ts`), com a resposta
+do núcleo (`CoreAnswer`, em `core.ts`); o `passwords.ts`, o `email.ts` e o `api.ts` do Windows a reexportam.
+
+- [x] Núcleo comum: nada muda; o núcleo do Android contra um sshd guarda, lista e apaga uma senha e lê as contas de
+  e-mail num `keep ia` com casa e Chaveiro de teste, e recusa o que o celular não pede.
+- [x] Windows: nada muda no que o app faz; `tsc` e os testes da página (os de senhas e de e-mail, sobre a lógica
+  compartilhada). Não rodei o roteiro da WebView2.
+- [x] Mac: nada muda.

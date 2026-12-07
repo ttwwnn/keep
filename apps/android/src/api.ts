@@ -1,6 +1,9 @@
 // What the page asks the app (src-tauri/src/lib.rs), and what a tab sends back.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { CoreAnswer } from "@keep/ui/core";
+
+export type { CoreAnswer };
 
 export interface Computador {
   /** The fingerprint of its host key: what it is known by. */
@@ -146,7 +149,19 @@ export const flutua = (id: string, workspace: string, aba: number, modo: Flutua[
   invoke<void>("flutua", { id, workspace, aba, modo, quadro: quadro ?? null });
 export const redeMudou = () => invoke<void>("rede_mudou");
 export const escaneia = () => invoke<string>("escaneia");
-export const protege = (sim: boolean) => invoke<void>("protege", { sim });
+/** The window kept out of captures (FLAG_SECURE, one switch for it) while any part asks for it: the pairing code, a
+ *  password prompt on a tab, a sheet's password field. `dono` is the part: one giving it up leaves the others'. */
+const protecoes = new Set<object>();
+export function protege(dono: object, sim: boolean): Promise<void> {
+  const antes = protecoes.size > 0;
+  if (sim) protecoes.add(dono);
+  else protecoes.delete(dono);
+  const agora = protecoes.size > 0;
+  return antes === agora ? Promise.resolve() : invoke<void>("protege", { sim: agora });
+}
+
+/** A question to the core there about the AI (`keep ia senha|email …`), `entrada` (a password) on its input. */
+export const ia = (id: string, args: string[], entrada?: string) => invoke<CoreAnswer>("ia", { id, args, entrada: entrada ?? null });
 /** Android's clipboard: what is copied is marked sensitive, so the system's preview does not show it. */
 export const copia = (texto: string) => invoke<void>("copia", { texto });
 export const cola = () => invoke<string>("cola");

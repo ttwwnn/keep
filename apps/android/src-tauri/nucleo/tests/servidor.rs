@@ -92,11 +92,28 @@ impl Servidor {
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
              KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
-             KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache\nLogLevel ERROR\n",
+             KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security\n\
+             LogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
         );
         std::fs::write(dir.join("sshd_config"), config).unwrap();
+        // The AI's home and Keychain there, the test's: the real ones are never reached (`keep ia` refuses the real
+        // Keychain in a home of a test's). The Keychain as `security` answers the core: one file per item.
+        std::fs::create_dir_all(dir.join("ia")).unwrap();
+        std::fs::create_dir_all(dir.join("chaveiro")).unwrap();
+        let security = format!(
+            "#!/bin/sh\nOP=\"$1\"; S=; X=\nif [ \"$OP\" = -i ]; then\n  IFS= read -r L; OP=${{L%% *}}\n  \
+             S=$(printf %s \"$L\" | sed -n 's/.* -s \"\\([^\"]*\\)\".*/\\1/p')\n  \
+             X=$(printf %s \"$L\" | sed -n 's/.* -X \"\\([0-9a-fA-F]*\\)\".*/\\1/p')\nelse\n  \
+             while [ $# -gt 0 ]; do case \"$1\" in -s) shift; S=\"$1\";; -X) shift; X=\"$1\";; esac; shift; done\nfi\n\
+             F=\"{d}/chaveiro/$S\"\n\
+             if [ \"$OP\" = add-generic-password ]; then printf %s \"$X\" | xxd -r -p > \"$F\"; exit 0; fi\n\
+             [ -f \"$F\" ] || exit 44\n[ \"$OP\" = delete-generic-password ] && {{ rm -f \"$F\"; exit 0; }}\ncat \"$F\"\n",
+            d = dir.display(),
+        );
+        std::fs::write(dir.join("security"), security).unwrap();
+        std::fs::set_permissions(dir.join("security"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let log = std::fs::File::create(dir.join("sshd.log")).unwrap();
         let sshd = Command::new("/usr/sbin/sshd")
             .args(["-D", "-e", "-f"])
@@ -812,4 +829,47 @@ async fn os_arquivos_da_conversa_de_la() {
     assert_eq!(feitos, [relatorio.to_string_lossy()], "{lidos}");
     assert_eq!(lidos["feitos"][0]["tipo"], "pdf");
     let _ = servidor.keep(&["enviar", &workspace, &aba_texto, "--tecla", "ctrl-c"]).output();
+}
+
+/// The sheets' questions about the AI (`keep ia senha|email` there): a password kept with it on the standard input,
+/// listed by name (never its value), and deleted; the e-mail accounts' book; and what the phone may not ask, refused
+/// here before it goes. The home and Keychain there are the test's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn as_senhas_e_o_email_da_ia_de_la() {
+    let servidor = Servidor::novo("ia");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let pede = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+    let palavras = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let vazio = conexao.pergunta(&pede("ia senha listar --json"), None).await.expect("listar");
+    assert_eq!((vazio["ok"].as_bool(), vazio["_saida"].as_i64()), (Some(true), Some(0)), "{vazio}");
+    assert!(vazio["senhas"].as_array().is_none_or(Vec::is_empty), "{vazio}");
+
+    let guardada = conexao
+        .pergunta(&palavras(&["ia", "senha", "guardar", "--nome=servidor de testes", "--json"]), Some(b"segredo-7q\n".to_vec()))
+        .await
+        .expect("guardar");
+    // The words go quoted: "servidor de testes" is one name, spaces and all.
+    assert_eq!(guardada["ok"], true, "{guardada}");
+    let lista = conexao.pergunta(&pede("ia senha listar --json"), None).await.expect("listar");
+    let nomes: Vec<&str> = lista["senhas"].as_array().unwrap().iter().filter_map(|s| s["nome"].as_str()).collect();
+    assert_eq!(nomes, ["servidor de testes"], "{lista}");
+    assert!(!lista.to_string().contains("segredo-7q"), "o valor saiu na lista: {lista}");
+    let no_cofre = std::fs::read_dir(servidor.dir.join("chaveiro")).unwrap().count();
+    assert_eq!(no_cofre, 1, "a senha foi para o Chaveiro de teste");
+
+    let apagada = conexao.pergunta(&palavras(&["ia", "senha", "apagar", "--nome=servidor de testes", "--json"]), None).await.expect("apagar");
+    assert_eq!(apagada["ok"], true, "{apagada}");
+    let depois = conexao.pergunta(&pede("ia senha listar --json"), None).await.expect("listar");
+    assert!(depois["senhas"].as_array().is_none_or(Vec::is_empty), "{depois}");
+
+    let email = conexao.pergunta(&pede("ia email contas --json"), None).await.expect("contas");
+    assert_eq!(email["ok"], true, "{email}");
+    assert!(email["provedores"].as_array().is_some_and(|p| !p.is_empty()), "{email}");
+
+    // Never what the AI does with them, and a password never as a word.
+    assert!(conexao.pergunta(&pede("ia senha usar --nome=x -- sh -c id"), None).await.is_err());
+    assert!(conexao.pergunta(&pede("ia senha guardar --nome=x --json"), None).await.is_err());
 }
