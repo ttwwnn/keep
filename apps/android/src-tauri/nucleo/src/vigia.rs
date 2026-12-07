@@ -33,6 +33,9 @@ pub struct AbaVista {
     /// The tab this one is a pane of.
     #[serde(default)]
     pub painel_de: Option<u32>,
+    /// Which side of `painel_de` it was split off: `direita` or `abaixo`; none from an older `keep`.
+    #[serde(default)]
+    pub direcao: Option<String>,
     /// `running` (a command in front of the shell), `idle` or `exited`.
     pub estado: String,
     #[serde(default)]
@@ -361,6 +364,7 @@ mod testes {
             nome: format!("nome {id}"),
             titulo: String::new(),
             painel_de: None,
+            direcao: None,
             estado: estado.into(),
             pasta: String::new(),
             comando: String::new(),

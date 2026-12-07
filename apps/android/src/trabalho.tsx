@@ -21,7 +21,8 @@ import {
 
 /** What the sheet was opened for. */
 export type Pedido =
-  | { tipo: "aba"; workspace: string; aba: number }
+  /** `passo`: straight to naming or closing it (the palette's "Renomear a aba" and "Fechar a aba"). */
+  | { tipo: "aba"; workspace: string; aba: number; passo?: "nome" | "fechar" }
   | { tipo: "workspace"; workspace: string }
   | { tipo: "novo-workspace" };
 
@@ -80,7 +81,9 @@ const ROTULO_DO_WORKSPACE: Record<AcaoDoWorkspace, string> = {
 type Passo = "acoes" | "nome" | "mover" | "juntar" | "fechar";
 
 export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem, guardaOrdem, fecha, feito }: Props) {
-  const [passo, setPasso] = useState<Passo>(pedido.tipo === "novo-workspace" ? "nome" : "acoes");
+  const [passo, setPasso] = useState<Passo>(
+    pedido.tipo === "novo-workspace" ? "nome" : pedido.tipo === "aba" && pedido.passo ? pedido.passo : "acoes",
+  );
   const [fazendo, setFazendo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const folha = useRef<HTMLElement>(null);

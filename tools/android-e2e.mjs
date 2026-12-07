@@ -805,6 +805,54 @@ async function pelaPagina() {
     }
     passo("o painel flutua, se guarda numa cápsula e volta à divisão, pelo keepd de lá");
 
+    // The tab with its two panes: on the phone, a row of them over the one with the keyboard.
+    const faixa = `[...document.querySelectorAll(".faixa-de-paineis [role=tab]")]`;
+    await espera("a faixa com os dois painéis da aba", `${faixa}.length === 2 && ${faixa}[1].getAttribute("aria-selected") === "true"`);
+    await tocaNoElemento(`${faixa}[0]`, "o primeiro painel na faixa");
+    await espera("o primeiro painel com o teclado", `${faixa}[0].getAttribute("aria-selected") === "true" && ${naAba}`, 30);
+    await esperaNoHost("o celular no primeiro painel", comCelular(WORKSPACE, primeira.aba));
+    await tocaNoElemento(`${faixa}[1]`, "o segundo painel na faixa");
+    await esperaNoHost("o celular de volta ao painel novo", comCelular(WORKSPACE, painel.aba), 30);
+    passo("a faixa sobre o terminal mostra os painéis da aba, e o toque passa o teclado de um para o outro");
+
+    // Wide, the split side by side, each pane its own terminal there at once; a floating one over it, and put away,
+    // a capsule at its foot. The phone turned on its side (914 px across, the width the wide layout takes), as a
+    // person turns it: an emulated width would put the taps outside the WebView. The keyboard down first, so that
+    // Android does not cover the screen with its own field, as it does sideways.
+    await avalia(`document.activeElement?.blur(), true`);
+    for (let i = 0; i < 20 && adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(250);
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
+    adb("shell", "settings", "put", "system", "user_rotation", "1");
+    try {
+      const caixas = `[...document.querySelectorAll(".painel-caixa")]`;
+      await espera("os dois painéis lado a lado", `${caixas}.length === 2 &&
+        ${caixas}.every((c) => c.querySelector(".xterm-rows")) &&
+        ${caixas}[1].getBoundingClientRect().left >= ${caixas}[0].getBoundingClientRect().right - 1`, 30);
+      await esperaNoHost("os dois painéis anexados ao mesmo tempo",
+        (l) => comCelular(WORKSPACE, primeira.aba)(l) && comCelular(WORKSPACE, painel.aba)(l), 30);
+      await acoesDaAba();
+      await naFolha("Flutuar sobre a aba");
+      const sobre = `document.querySelector(".flutuante[data-painel='${painel.aba}']")`;
+      await espera("o painel flutuante por cima da aba, na fração dela que o keepd guarda", `(() => {
+        const f = ${sobre}; const v = document.querySelector(".vista-da-aba");
+        if (!f || !v) return false;
+        const a = f.getBoundingClientRect(), t = v.getBoundingClientRect();
+        return Math.abs((a.left - t.left) / t.width - 0.15) < 0.02 && Math.abs(a.width / t.width - 0.7) < 0.02;
+      })()`, 30);
+      await tocaNoElemento(`${sobre}?.querySelector('button[aria-label="Guardar numa cápsula"]')`, "guardar o flutuante");
+      await esperaNoHost("o painel guardado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && a.flutua?.modo === "guardado"));
+      await espera("a cápsula ao pé da aba", `!${sobre} && !!document.querySelector(".capsulas .capsula")`);
+      await tocaNoElemento(`document.querySelector(".capsulas .capsula")`, "a cápsula");
+      await esperaNoHost("o painel mostrado de novo", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && a.flutua?.modo === "mostrado"));
+      await tocaNoElemento(`${sobre}?.querySelector('button[aria-label="Voltar à divisão"]')`, "voltar à divisão");
+      await esperaNoHost("o painel de volta à divisão", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && !a.flutua));
+      await espera("os dois painéis lado a lado de novo", `!${sobre} && ${caixas}.length === 2`);
+    } finally {
+      adb("shell", "settings", "put", "system", "user_rotation", "0");
+    }
+    await espera("a faixa de volta, no celular", `${faixa}.length === 2`, 30);
+    passo("na largura, os painéis lado a lado com um terminal cada; o flutuante por cima, a cápsula ao pé, e de volta");
+
     const outro = `${WORKSPACE}-b`;
     await acoesDaAba();
     await naFolha("Mover para outro workspace…");
@@ -872,6 +920,77 @@ async function pelaPagina() {
     await naFolha("Subir na lista");
     await espera("o workspace uma posição acima", `${semFolha} && ${ordemNaTela} === ${JSON.stringify(JSON.stringify(ordemDepois))}`);
     passo("Subir na lista põe o workspace acima do vizinho, neste celular");
+
+    console.log("==> paleta e busca");
+    const naPaleta = (texto) => tocaNoElemento(
+      `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText === ${JSON.stringify(texto)})`,
+      `“${texto}” na paleta`);
+    async function digitaNaPaleta(texto) {
+      await espera("o campo da paleta", `!!document.querySelector(".paleta input")`);
+      await avalia(`(() => {
+        const i = document.querySelector(".paleta input");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
+        i.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`);
+    }
+    const abrePaleta = () => tocaNoElemento(`document.querySelector('button[aria-label^="Paleta"]')`, "a lupa da paleta");
+    const segunda = doHost().abas.find((a) => a.workspace === WORKSPACE && a.aba !== primeira.aba && String(a.aba) !== idGeral);
+    execFileSync(KEEP, ["aba", "renomear", WORKSPACE, String(segunda.aba), "paleta-e2e"]);
+    await espera("o nome novo na lista", `[...document.querySelectorAll(".linha .nome")].some((n) => n.innerText === "paleta-e2e")`);
+    for (const [nome, aba] of [["paleta-e2e", segunda.aba], ["painel-e2e", primeira.aba]]) {
+      await abrePaleta();
+      await digitaNaPaleta(nome);
+      await naPaleta(nome);
+      await esperaNoHost(`o celular em ${nome}`, comCelular(WORKSPACE, aba), 30);
+      await espera(`${nome} na tela`, `!document.querySelector(".paleta") && ${naAba}`, 30);
+    }
+    passo("a paleta acha a aba pelo nome, sem acento nem caixa, e a abre");
+
+    await abrePaleta();
+    await digitaNaPaleta("voltar ao lugar");
+    await naPaleta("Voltar ao lugar anterior");
+    await esperaNoHost("o celular de volta à aba anterior", comCelular(WORKSPACE, segunda.aba), 30);
+    await abrePaleta();
+    await digitaNaPaleta("avancar");
+    await naPaleta("Avançar ao lugar seguinte");
+    await esperaNoHost("o celular adiante de novo", comCelular(WORKSPACE, primeira.aba), 30);
+    passo("Voltar e Avançar, na paleta, vão pelos lugares em que o teclado esteve");
+
+    await espera("a aba na tela", naAba, 30);
+    await digita("echo achado-$((40+2))-e2e");
+    await espera("a linha na tela", `document.querySelector(".xterm-rows").innerText.includes("achado-42-e2e")`);
+    await abrePaleta();
+    await digitaNaPaleta("buscar em todas");
+    await naPaleta("Buscar em todas as abas");
+    await espera("a paleta no modo de busca", `document.querySelector(".paleta input")?.placeholder === "Buscar em todas as abas"`);
+    await digitaNaPaleta("achado-42");
+    await espera("a linha achada, com o trecho marcado",
+      `[...document.querySelectorAll(".paleta .linha-achada mark")].some((m) => m.innerText === "achado-42")`, 30);
+    await tocaNoElemento(`[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector("mark"))`, "a linha achada");
+    await espera("a linha marcada na aba dela", `!document.querySelector(".paleta") && !!document.querySelector(".xterm-decoration")`, 15);
+    await esperaNoHost("o celular na aba da linha", comCelular(WORKSPACE, primeira.aba));
+    passo("Buscar em todas as abas acha a linha no keepd de lá, e o toque abre a aba com a linha marcada");
+
+    await abrePaleta();
+    await digitaNaPaleta("buscar neste");
+    await naPaleta("Buscar neste painel");
+    await espera("a barra de busca sobre o painel", `!document.querySelector(".paleta") && !!document.querySelector(".busca-no-painel input")`);
+    const buscaNoPainel = (texto) => avalia(`(() => {
+      const i = document.querySelector(".busca-no-painel input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
+      i.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    await buscaNoPainel("achado-42");
+    await espera("o trecho marcado no painel", `!!document.querySelector(".xterm-decoration") && document.querySelector(".busca-no-painel [role=status]")?.innerText === ""`);
+    await buscaNoPainel("nada-disto-zq");
+    await espera("nada achado", `document.querySelector(".busca-no-painel [role=status]")?.innerText === "nada"`);
+    await voltar();
+    await espera("a barra fechada, a aba de volta", `!document.querySelector(".busca-no-painel") && ${naAba}`);
+    passo("Buscar neste painel marca o trecho no histórico do painel, diz quando não acha, e o voltar a fecha");
+    await voltar();
+    await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
 
     await abreAAba();
 

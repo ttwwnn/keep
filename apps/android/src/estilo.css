@@ -249,7 +249,8 @@ button.perigo {
   margin-inline-start: auto;
 }
 
-.barra .mais + .painel-abas {
+.barra .mais + .painel-abas,
+.barra .mais + .mais {
   margin-inline-start: 0;
 }
 
@@ -853,4 +854,284 @@ button.perigo-cheio {
   font-size: 20px;
   font-weight: 400;
   background: none;
+}
+
+/* A tab with its panes (vista.tsx). On a phone, a row of them over the one with the keyboard. */
+.vista-da-aba {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.faixa-de-paineis {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--vidro);
+}
+
+.painel-da-faixa {
+  flex: none;
+  min-height: 36px;
+  max-width: 60vw;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  background: none;
+  color: var(--tinta-calma);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.painel-da-faixa.atual {
+  background: var(--vidro);
+  color: var(--tinta);
+  font-weight: 600;
+}
+
+.painel-da-faixa .flutua {
+  margin-inline-start: 6px;
+  font-size: 11px;
+  color: var(--tinta-calma);
+}
+
+/* Wide: the split side by side, each divider a strip a finger takes. */
+.vista-da-aba.larga {
+  flex-direction: row;
+}
+
+.divisao {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.divisao.lado-a-lado {
+  flex-direction: row;
+}
+
+.divisao.um-sobre-o-outro {
+  flex-direction: column;
+}
+
+.parte {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.painel-caixa {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.divisoria {
+  flex: 0 0 12px;
+  touch-action: none;
+  position: relative;
+}
+
+.divisoria::after {
+  content: "";
+  position: absolute;
+  background: var(--vidro);
+}
+
+.lado-a-lado > .divisoria::after {
+  inset: 0 5px;
+}
+
+.um-sobre-o-outro > .divisoria::after {
+  inset: 5px 0;
+}
+
+/* A pane without the keyboard, beside the one with it: quieter, as the computer's apps dim it. */
+.aba.sem-foco .terminal {
+  opacity: 0.72;
+}
+
+/* A pane over the tab, at its share of it: a bar to move it by, its corner to size it. */
+.flutuante {
+  position: absolute;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--tinta-fraca);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--fundo);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
+}
+
+.flutuante.atual {
+  border-color: var(--tinta-calma);
+}
+
+.barra-do-flutuante {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding-inline-start: 12px;
+  background: var(--vidro);
+  touch-action: none;
+  cursor: grab;
+}
+
+.barra-do-flutuante .nome {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.barra-do-flutuante button {
+  flex: none;
+  min-width: 44px;
+  min-height: 36px;
+  padding: 0;
+  background: none;
+}
+
+.canto-do-flutuante {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 28px;
+  height: 28px;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 55%, var(--tinta-fraca) 55%);
+}
+
+/* The panes put away, at the tab's foot: a tap shows one over it again. */
+.capsulas {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 16;
+  display: flex;
+  gap: 6px;
+}
+
+.capsula {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 13px;
+  background: var(--aviso-fim);
+}
+
+/* The search bar over a pane (terminal.tsx): the field, what came of it, and its steps. */
+.busca-no-painel {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-bottom: 1px solid var(--vidro);
+}
+
+.busca-no-painel input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.busca-no-painel button {
+  flex: none;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 18px;
+}
+
+.busca-no-painel .detalhe {
+  flex: none;
+}
+
+/* The palette (vistaDaPaleta.tsx): the field at its top and the list under it; over everything, the whole height on a
+   phone, a card at the top on a wide screen. */
+.paleta-fundo {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  background: rgb(0 0 0 / 0.4);
+}
+
+.paleta {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+  background: var(--fundo);
+}
+
+@media (min-width: 720px) {
+  .paleta {
+    inset: 48px auto auto 50%;
+    width: min(640px, calc(100% - 32px));
+    max-height: 70%;
+    transform: translateX(-50%);
+    border: 1px solid var(--vidro);
+    border-radius: 14px;
+    box-shadow: 0 16px 40px rgb(0 0 0 / 0.45);
+  }
+}
+
+.paleta > input {
+  flex: none;
+}
+
+.paleta-lista {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item-da-paleta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 48px;
+  padding: 6px 10px;
+  text-align: left;
+  background: none;
+}
+
+.item-da-paleta.atual {
+  background: var(--vidro);
+}
+
+.item-da-paleta .nome,
+.item-da-paleta .detalhe {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.linha-achada mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--ocupado) 45%, transparent);
+  border-radius: 3px;
 }

@@ -187,6 +187,7 @@ out=$("$KEEP" dividir d 1 --abaixo --json); status=$?
 P=$(field "$out" "j['aba']")
 check "a new pane below the tab" "0|1|abaixo" "$status|$(field "$out" "j['painelDe']")|$(field "$out" "j['direcao']")"
 check "listed as a pane of it" "1" "$(of d "$P" painelDe)"
+check "on the side it went, for the apps to draw" "abaixo|None" "$(of d "$P" direcao)|$(of d 1 direcao)"
 check "in the folder of the one split" "$(of d 1 pasta)" "$(until_eq "$(of d 1 pasta)" of d "$P" pasta)"
 P2=$("$KEEP" dividir d "$P")
 check "the plain form prints the new pane's number" "$P" "$(of d "$P2" painelDe)"

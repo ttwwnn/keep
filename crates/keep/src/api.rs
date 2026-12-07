@@ -91,6 +91,11 @@ fn aba_da_lista() -> Value {
             "nome": texto("O nome dado no app (um painel leva o da aba dele), senão o título."),
             "titulo": texto("O que o programa da aba diz de si (OSC 0/2)."),
             "painelDe": ou_nada("integer", "A aba ou painel de que este é um painel; null numa aba."),
+            "direcao": {
+                "type": ["string", "null"],
+                "enum": ["direita", "abaixo", null],
+                "description": "De que lado de `painelDe` o painel saiu (como os apps desenham a divisão); null numa aba.",
+            },
             "flutua": {
                 "type": ["object", "null"],
                 "description": "O painel flutuante sobre a aba (modo, e o quadro em décimos de milésimo da aba); null na divisão.",
@@ -132,7 +137,7 @@ fn aba_da_lista() -> Value {
             "saidas": inteiro("Quantos fins de comando o shell anunciou: um número novo é um comando que acabou, mesmo com o código do anterior."),
         }),
         &[
-            "workspace", "aba", "nome", "titulo", "painelDe", "flutua", "tamanho", "estado", "pasta", "comando",
+            "workspace", "aba", "nome", "titulo", "painelDe", "direcao", "flutua", "tamanho", "estado", "pasta", "comando",
             "clientes", "estadoDaAba", "ia", "codigoDeSaida", "saidas",
         ],
     )
@@ -188,7 +193,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                 "ok": true,
                 "daemon": { "pid": 4242, "inicioMs": 1796400000000u64 },
                 "abas": [{
-                    "workspace": "keep", "aba": 1, "nome": "testes", "titulo": "zsh", "painelDe": null, "flutua": null,
+                    "workspace": "keep", "aba": 1, "nome": "testes", "titulo": "zsh", "painelDe": null, "direcao": null, "flutua": null,
                     "tamanho": { "colunas": 120, "linhas": 40 }, "estado": "idle", "pasta": "/Users/ana/keep",
                     "comando": "zsh", "clientes": 1, "estadoDaAba": null, "ia": null, "codigoDeSaida": 0, "saidas": 3,
                 }],

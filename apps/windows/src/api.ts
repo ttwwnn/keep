@@ -41,23 +41,18 @@ export interface TabInfo {
   float?: Float;
 }
 
-/** A pane floating over its tab: `mode` 0 in the split, 1 shown, 2 put away as a capsule at the tab's foot; and
- * its frame — left, top, width, height — in ten-thousandths of the tab (`keep_proto::Float`). A pane in the split
- * keeps the frame it last floated in, for the next time; all zero has never floated. */
-export interface Float {
-  mode: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export const FLOAT_NONE = 0;
-export const FLOAT_SHOWN = 1;
-export const FLOAT_MINIMIZED = 2;
-/** The whole of the tab, either way (`FLOAT_SCALE`); the least a floating pane may be (`FLOAT_MIN`). */
-export const FLOAT_SCALE = 10_000;
-export const FLOAT_MIN = 1_000;
+import type { Float } from "@keep/ui/panes";
+// A pane over its tab, and the sides of a split: the interface's own, shared with Android (packages/ui/panes.ts).
+export {
+  FLOAT_MIN,
+  FLOAT_MINIMIZED,
+  FLOAT_NONE,
+  FLOAT_SCALE,
+  FLOAT_SHOWN,
+  SPLIT_DOWN,
+  SPLIT_RIGHT,
+  type Float,
+} from "@keep/ui/panes";
 
 export interface WorkspaceInfo {
   name: string;
@@ -103,8 +98,6 @@ export interface Shell {
   command: string;
 }
 
-export const SPLIT_RIGHT = 1;
-export const SPLIT_DOWN = 2;
 
 export const startup = () => invoke<Startup>("startup");
 /** Put a material behind the windows that were made transparent ("none", "mica" or "acrylic"); `dark` is the ground's. */

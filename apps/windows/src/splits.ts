@@ -8,6 +8,10 @@
 
 import { signal } from "@preact/signals";
 import type { PaneTree } from "./layout";
+import { HALF, firstLeaf } from "@keep/ui/panes";
+
+// The shares' arithmetic is the interface's own, shared with Android (packages/ui/panes.ts).
+export { HALF, clampShare, firstLeaf, shareAt } from "@keep/ui/panes";
 
 export type Direction = "left" | "right" | "up" | "down";
 
@@ -16,7 +20,6 @@ type Split = Extract<PaneTree, { kind: "split" }>;
 /** Where the dividers stand, as the near side's share of its split, by `splitKey`. */
 export const shares = signal<Readonly<Record<string, number>>>({});
 
-export const HALF = 0.5;
 
 /** The share a divider gives, until somebody moves it, one half. */
 export function shareOf(key: string): number {
@@ -43,10 +46,6 @@ export function moveShares(fromPrefix: string, toPrefix: string): void {
   shares.value = kept;
 }
 
-/** The leftmost, topmost pane of a tree. */
-export function firstLeaf(tree: PaneTree): number {
-  return tree.kind === "leaf" ? tree.id : firstLeaf(tree.first);
-}
 
 /**
  * What a divider is known by. The two panes at the head of its sides are
@@ -57,20 +56,7 @@ export function splitKey(prefix: string, split: Split): string {
   return `${prefix}\u0000${split.vertical ? "v" : "h"}${firstLeaf(split.first)}-${firstLeaf(split.second)}`;
 }
 
-/**
- * A share held to what each side needs to stay usable. `near` and `far` are
- * the least, as shares of the whole; if they do not both fit, the middle.
- */
-export function clampShare(share: number, near: number, far: number): number {
-  if (near + far >= 1) return HALF;
-  return Math.min(Math.max(share, near), 1 - far);
-}
 
-/** The share a pointer at `at` (measured from the split's start) asks for, given the split's length and its divider's thickness. */
-export function shareAt(at: number, length: number, divider = 1): number {
-  const room = length - divider;
-  return room > 0 ? (at - divider / 2) / room : HALF;
-}
 
 // ------------------------------------------------------------------ about the panes
 

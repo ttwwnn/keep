@@ -318,6 +318,8 @@ fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str)>) -> V
         "nome": nomes.da_aba(ws, t),
         "titulo": crate::plain(&t.title),
         "painelDe": (t.split_of != 0).then_some(t.split_of),
+        // Which side of the pane it was split off it stands: what draws the split as the apps draw it.
+        "direcao": (t.split_of != 0).then_some(if t.split_dir == SPLIT_DOWN { "abaixo" } else { "direita" }),
         // Floating over its tab (`modo`: shown or put away as a capsule), and where, in ten-thousandths of the tab.
         "flutua": t.float.floats().then(|| json!({
             "modo": if t.float.mode == keep_proto::FLOAT_MINIMIZED { "guardado" } else { "mostrado" },
@@ -1002,6 +1004,15 @@ mod testes {
         // In the split, with the frame it last floated in kept: not floating.
         let de_volta = TabInfo { float: keep_proto::Float { mode: keep_proto::FLOAT_NONE, ..float }, ..aba(3, "zsh", 2) };
         assert!(aba_json("keep", &de_volta, &nomes(), None)["flutua"].is_null());
+    }
+
+    #[test]
+    fn o_painel_diz_de_que_lado_saiu() {
+        assert!(aba_json("keep", &aba(1, "zsh", 0), &nomes(), None)["direcao"].is_null());
+        let abaixo = TabInfo { split_dir: SPLIT_DOWN, ..aba(3, "zsh", 2) };
+        assert_eq!(aba_json("keep", &abaixo, &nomes(), None)["direcao"], "abaixo");
+        let direita = TabInfo { split_dir: SPLIT_RIGHT, ..aba(3, "zsh", 2) };
+        assert_eq!(aba_json("keep", &direita, &nomes(), None)["direcao"], "direita");
     }
 
     #[test]

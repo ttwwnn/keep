@@ -6,7 +6,7 @@
 
 use std::io::Cursor;
 
-use keep_proto::{ClientMsg, Float, ServerMsg, comando_remoto};
+use keep_proto::{ClientMsg, Float, SearchHit, ServerMsg, comando_remoto};
 use serde_json::Value;
 
 use crate::conexao::{Conexao, ESPERA_PONTE};
@@ -145,6 +145,19 @@ impl Conexao {
         let (x, y, w, h) = quadro.unwrap_or((Float::FIRST.x, Float::FIRST.y, Float::FIRST.w, Float::FIRST.h));
         let float = Float { mode: modo, x, y, w, h };
         self.ok(ClientMsg::SetFloat { workspace: workspace.to_string(), tab: aba, float }).await
+    }
+
+    /// `texto` in every tab's screen and history there, up to `limite` lines, newest first, as the computer's apps
+    /// search all tabs (`ClientMsg::Search`). An empty text finds nothing and asks nothing.
+    pub async fn busca(&self, texto: &str, limite: u32) -> Result<Vec<SearchHit>, Erro> {
+        if texto.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let pedido = ClientMsg::Search { query: texto.to_string(), limit: limite, workspace: String::new(), tab: 0 };
+        match self.pede(&pedido).await? {
+            ServerMsg::SearchHits(achados) => Ok(achados),
+            _ => Err(Erro::Outro(format!("o Keep de {} respondeu outra coisa à busca: atualize-o", self.computador().nome))),
+        }
     }
 
     async fn ok(&self, msg: ClientMsg) -> Result<(), Erro> {

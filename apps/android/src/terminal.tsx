@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon, type ISearchDecorationOptions, type ISearchOptions } from "@xterm/addon-search";
+import { showLine } from "@keep/ui/reveal";
 import "@xterm/xterm/css/xterm.css";
 import { anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
@@ -44,6 +46,32 @@ const CLARO: ITheme = {
   brightWhite: "#8c959f",
 };
 
+/** The search's marks, read on each ground: the matches a muted amber, the one the search is on a bright one. */
+const BUSCA_ESCURA: ISearchDecorationOptions = {
+  matchBackground: "#4d4117",
+  activeMatchBackground: "#7a661c",
+  matchOverviewRuler: "#888888",
+  activeMatchColorOverviewRuler: "#ffaa00",
+};
+const BUSCA_CLARA: ISearchDecorationOptions = {
+  matchBackground: "#fff0b3",
+  activeMatchBackground: "#ffd60a",
+  matchOverviewRuler: "#888888",
+  activeMatchColorOverviewRuler: "#ffaa00",
+};
+
+/** A line of this tab's history to put on the screen and mark (a hit of the search in all tabs). */
+export interface Revelar {
+  texto: string;
+  linha: number;
+  total: number;
+  /** Where the match is in `texto`, in characters. */
+  trecho: [number, number];
+}
+
+/** The event that opens the search bar of the pane with the keyboard (the palette's "Buscar neste painel"). */
+export const BUSCAR_NO_PAINEL = "keep-buscar-no-painel";
+
 interface Props {
   computador: string;
   nomeDoComputador: string;
@@ -51,6 +79,11 @@ interface Props {
   aba: number;
   teclas: Tecla[];
   visivel: boolean;
+  /** The pane with the keyboard, of the tab's panes on the screen: only it shows the keys bar, a question's buttons,
+   *  the compose box and the text to copy. One alone on the screen always is. */
+  focado?: boolean;
+  /** A line to show once the tab's screen has come: put on the screen and marked. */
+  revelar?: Revelar | null;
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
@@ -71,16 +104,32 @@ function textoDaTela(term: Terminal): string {
   return linhas.join("\n");
 }
 
-export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas, visivel }: Props) {
+/** A line of the tab's history on the screen, and marked for a moment (packages/ui/reveal.ts). */
+function mostraLinha(term: Terminal, ir: Revelar) {
+  const claro = matchMedia("(prefers-color-scheme: light)").matches;
+  const look = { search: claro ? BUSCA_CLARA : BUSCA_ESCURA, terminal: term.options.theme ?? {} };
+  showLine(term, { text: ir.texto, line: ir.linha, total: ir.total, span: ir.trecho }, look);
+}
+
+export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const mostrando = useRef(visivel);
   mostrando.current = visivel;
+  const comFoco = useRef(focado);
+  comFoco.current = focado;
+  const terminal = useRef<Terminal | null>(null);
   const mudouVisibilidade = useRef<(() => void) | null>(null);
   const [tipografia, setTipografia] = useState<{ fontFamily: string; lineHeight: number } | null>(null);
   const [aviso, setAviso] = useState<Aviso>({ texto: `Abrindo a aba em ${nomeDoComputador}…`, fim: false });
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
   const [compondo, setCompondo] = useState(false);
+  // The search bar over the terminal: what is looked for, and whether it was found.
+  const [busca, setBusca] = useState<{ texto: string; achou: boolean | null } | null>(null);
+  const revela = useRef(revelar);
+  revela.current = revelar;
+  // Whether the tab's screen came: a line asked for after it is shown at once.
+  const pintou = useRef(false);
   // A question of the Claude or the Codex at the bottom of the screen: its options as buttons over the bar.
   const [pergunta, setPergunta] = useState<Pergunta | null>(null);
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +140,8 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     envia: (texto: string) => void;
     colagem: () => boolean;
     escolhe: (n: number) => void;
+    procura: (texto: string, para: 1 | -1, incremental?: boolean) => boolean;
+    largaBusca: () => void;
   } | null>(null);
 
   useEffect(() => {
@@ -109,6 +160,8 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     if (!tipografia) return;
     const claro = matchMedia("(prefers-color-scheme: light)");
     const term = new Terminal({
+      // The search's marks and the mark of a line gone to are decorations, a proposed part of xterm.js.
+      allowProposedApi: true,
       ...tipografia,
       fontSize: Number(localStorage.getItem(FONTE)) || 13,
       cursorBlink: true,
@@ -117,13 +170,29 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     });
     const ajuste = new FitAddon();
     term.loadAddon(ajuste);
+    const procura = new SearchAddon({ highlightLimit: 2000 });
+    term.loadAddon(procura);
+    const opcoesDaBusca = (): ISearchOptions => ({ decorations: claro.matches ? BUSCA_CLARA : BUSCA_ESCURA });
     term.open(caixa.current!);
+    terminal.current = term;
     // The keyboard hands each key as typed: no suggestions over the terminal and no word composed before it reaches
     // the shell (Chromium tells Android TYPE_TEXT_FLAG_NO_SUGGESTIONS for autocomplete="off", which xterm.js does not
     // set). Composed words came back changed, a letter of an earlier word put into the next.
     term.textarea?.setAttribute("autocomplete", "off");
     ajuste.fit();
     const mudouOTema = () => (term.options.theme = claro.matches ? CLARO : ESCURO);
+    // "Buscar neste painel", from the palette: the bar opens over the pane with the keyboard.
+    const abreABusca = () => {
+      if (!comFoco.current || !mostrando.current) return;
+      solta();
+      abreSobreposta(() => {
+        setBusca(null);
+        acoes.current?.largaBusca();
+        term.focus();
+      });
+      setBusca({ texto: "", achou: null });
+    };
+    window.addEventListener(BUSCAR_NO_PAINEL, abreABusca);
     claro.addEventListener("change", mudouOTema);
 
     let aberta: Anexada | null = null;
@@ -216,6 +285,12 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
 
     acoes.current = {
+      procura: (texto, para, incremental = false) =>
+        para > 0 ? procura.findNext(texto, { ...opcoesDaBusca(), incremental }) : procura.findPrevious(texto, opcoesDaBusca()),
+      largaBusca: () => {
+        procura.clearDecorations();
+        term.clearSelection();
+      },
       escolhe: (n) => void escolheOpcao(n),
       seta: umaSeta,
       // The box's text as a paste, then the Enter. A program in bracketed paste takes it whole; without that mode
@@ -239,7 +314,9 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
             umaSeta(t.seta);
             break;
           case "acao":
-            if (t.acao === "compor") {
+            if (t.acao === "buscar") {
+              abreABusca();
+            } else if (t.acao === "compor") {
               solta();
               abreSobreposta(() => {
                 setCompondo(false);
@@ -269,14 +346,21 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     const [cols, rows] = tamanho();
     void anexa(computador, workspace, aba, cols, rows, (e) => {
       switch (e.tipo) {
-        case "tela":
+        case "tela": {
           // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
           // one: an Enter sent before the drop may not have got there.
           term.reset();
           vista.esquece();
-          term.write(e.dados);
+          // A line to go to, once: on the screen as soon as the history is written.
+          const ir = revela.current;
+          revela.current = null;
+          term.write(e.dados, () => {
+            pintou.current = true;
+            if (ir) mostraLinha(term, ir);
+          });
           setAviso(null);
           break;
+        }
         case "saida":
           term.write(e.dados);
           break;
@@ -341,15 +425,17 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     el.addEventListener("touchmove", move, { capture: true, passive: false });
     el.addEventListener("touchend", termina, { capture: true });
     el.addEventListener("touchcancel", termina, { capture: true });
-    if (mostrando.current) term.focus();
+    if (mostrando.current && comFoco.current) term.focus();
 
     return () => {
       fechada = true;
+      terminal.current = null;
       acoes.current = null;
       mudouVisibilidade.current = null;
       esqueceSobreposta();
       observador.disconnect();
       claro.removeEventListener("change", mudouOTema);
+      window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);
       document.removeEventListener("visibilitychange", reajusta);
       aberta?.fecha();
       term.dispose();
@@ -357,6 +443,17 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
     };
   }, [computador, workspace, aba, tipografia]);
   useEffect(() => mudouVisibilidade.current?.(), [visivel]);
+  // A line asked for with the tab already on the screen: shown now; else when its screen comes (above).
+  useEffect(() => {
+    if (!revelar || !pintou.current || !terminal.current) return;
+    revela.current = null;
+    mostraLinha(terminal.current, revelar);
+  }, [revelar]);
+
+  // The keyboard goes with the focus, from one pane of the tab to another.
+  useEffect(() => {
+    if (focado && mostrando.current) terminal.current?.focus();
+  }, [focado]);
 
   // The text to copy opens at its end, where the screen was.
   useEffect(() => {
@@ -372,10 +469,49 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   }
 
   return (
-    <div class="aba">
+    <div class={focado ? "aba" : "aba sem-foco"}>
       {aviso && <div class={aviso.fim ? "aviso fim" : "aviso"}>{aviso.texto}</div>}
+      {focado && busca && (
+        // Over the terminal: Enter or ↓ the next match up the history, ↑ the one before; back closes it.
+        <form
+          class="busca-no-painel"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busca.texto) setBusca({ ...busca, achou: acoes.current?.procura(busca.texto, 1) ?? false });
+          }}
+        >
+          <input
+            value={busca.texto}
+            aria-label="Buscar neste painel"
+            placeholder="Buscar neste painel"
+            autoFocus
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck={false}
+            enterkeyhint="search"
+            onInput={(e) => {
+              const texto = (e.target as HTMLInputElement).value;
+              const achou = texto ? (acoes.current?.procura(texto, 1, true) ?? false) : null;
+              if (!texto) acoes.current?.largaBusca();
+              setBusca({ texto, achou });
+            }}
+          />
+          <span class="detalhe" role="status">{busca.achou === false ? "nada" : ""}</span>
+          <button type="button" aria-label="Anterior" disabled={!busca.texto}
+            onClick={() => setBusca({ ...busca, achou: acoes.current?.procura(busca.texto, -1) ?? false })}>
+            ↑
+          </button>
+          <button type="submit" aria-label="Seguinte" disabled={!busca.texto}>
+            ↓
+          </button>
+          <button type="button" aria-label="Fechar a busca" onClick={() => history.back()}>
+            ×
+          </button>
+        </form>
+      )}
       <div class="terminal" ref={caixa} />
-      {pergunta && (
+      {focado && pergunta && (
         // Each option the question offers: the screen above shows what it asks. A button never takes the focus, so
         // the keyboard stays up.
         <div class="pergunta" role="group" aria-label={pergunta.titulo || "Pergunta da aba"} onMouseDown={(e) => e.preventDefault()}>
@@ -392,13 +528,15 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
           ))}
         </div>
       )}
-      <BarraDeTeclas
-        teclas={teclas}
-        mods={mods}
-        aperta={(t) => acoes.current?.aperta(t)}
-        seta={(s) => acoes.current?.seta(s)}
-      />
-      {compondo && (
+      {focado && (
+        <BarraDeTeclas
+          teclas={teclas}
+          mods={mods}
+          aperta={(t) => acoes.current?.aperta(t)}
+          seta={(s) => acoes.current?.seta(s)}
+        />
+      )}
+      {focado && compondo && (
         <CaixaDeComposicao
           chave={`${computador}\n${workspace}\n${aba}`}
           computador={computador}
@@ -410,7 +548,7 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
           }}
         />
       )}
-      {copiando !== null && (
+      {focado && copiando !== null && (
         <div class="copia">
           <p class="detalhe">Toque e segure para escolher o que copiar, ou copie tudo.</p>
           <textarea readOnly value={copiando} ref={areaDeCopia} />

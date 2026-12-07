@@ -18,7 +18,7 @@ pub use envio::{LIMITE, nome_limpo};
 pub use trabalho::{METODOS, le_resposta, versao_dita};
 pub use vigia::{AbaVista, Aviso, Dito, Flutua, Ia, ListaViva, Novidade, Vigia};
 pub use keep_proto::pareamento::{Codigo, le_codigo};
-pub use keep_proto::{DaemonInfo, FLOAT_MINIMIZED, FLOAT_NONE, FLOAT_SHOWN, TAB_ANY, TabInfo, WorkspaceInfo};
+pub use keep_proto::{DaemonInfo, FLOAT_MINIMIZED, FLOAT_NONE, FLOAT_SHOWN, SearchHit, TAB_ANY, TabInfo, WorkspaceInfo};
 
 /// A computer paired with this device: what its pairing code said, without the one-use key.
 #[derive(Debug, Clone, PartialEq, Eq)]

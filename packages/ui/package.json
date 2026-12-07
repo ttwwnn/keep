@@ -5,7 +5,11 @@
   "type": "module",
   "exports": {
     "./app": "./app.tsx",
-    "./layout": "./layout.ts"
+    "./layout": "./layout.ts",
+    "./panes": "./panes.ts",
+    "./focusHistory": "./focusHistory.ts",
+    "./hits": "./hits.ts",
+    "./reveal": "./reveal.ts"
   },
   "peerDependencies": {
     "preact": "^11.0.0"
