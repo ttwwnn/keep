@@ -464,6 +464,9 @@ function PaletaIcon() {
   );
 }
 
+/** Each line found that the palette goes to is its own request (terminal.tsx, Revelar). */
+let revelacoes = 0;
+
 /** What the list says for a moment at its foot: a close, with the way back, or why nothing came back. Each one is
  *  new (`id`), and starts its own minute: two closes in a row, the second one's. */
 type Lembrete = { texto: string; reabrir: boolean; id: number };
@@ -743,7 +746,7 @@ function DoComputador({
         return;
       case "achado": {
         const { workspace, aba, texto, linha, total, inicio, tamanho } = e.achado;
-        setRevelar({ workspace, aba, linha: { texto, linha, total, trecho: [inicio, inicio + tamanho] } });
+        setRevelar({ workspace, aba, linha: { id: ++revelacoes, texto, linha, total, trecho: [inicio, inicio + tamanho] } });
         return abre(workspace, abaDoAviso(aba, e.rotulo));
       }
       case "comando":
@@ -917,6 +920,7 @@ function DoComputador({
           largo={!compacto}
           rotulo={rotulo}
           revelar={revelar && revelar.workspace === ativa.workspace ? { aba: revelar.aba, linha: revelar.linha } : null}
+          revelou={(id) => setRevelar((r) => (r?.linha.id === id ? null : r))}
         />
       ) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
       overlays={

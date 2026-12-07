@@ -38,6 +38,7 @@ interface Props {
   rotulo: (a: Aba) => string;
   /** A line found by the search in all tabs, to show in its pane (`aba`) once it is on the screen. */
   revelar?: { aba: number; linha: Revelar } | null;
+  revelou?: (id: number) => void;
 }
 
 /** The least a side of a split keeps, in pixels: a couple of lines of a terminal. */
@@ -68,6 +69,7 @@ export function VistaDaAba(p: Props) {
       visivel={p.visivel}
       focado={id === p.focado}
       revelar={p.revelar?.aba === id ? p.revelar.linha : null}
+      revelou={p.revelou}
     />
   );
 

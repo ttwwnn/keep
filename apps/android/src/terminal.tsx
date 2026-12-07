@@ -60,8 +60,10 @@ const BUSCA_CLARA: ISearchDecorationOptions = {
   activeMatchColorOverviewRuler: "#ffaa00",
 };
 
-/** A line of this tab's history to put on the screen and mark (a hit of the search in all tabs). */
+/** A line of this tab's history to put on the screen and mark (a hit of the search in all tabs), once: `id` says
+ *  which request it is, so that a screen that comes again (a reconnection) does not go back to it. */
 export interface Revelar {
+  id: number;
   texto: string;
   linha: number;
   total: number;
@@ -84,6 +86,8 @@ interface Props {
   focado?: boolean;
   /** A line to show once the tab's screen has come: put on the screen and marked. */
   revelar?: Revelar | null;
+  /** Told once the line was shown: the request is spent. */
+  revelou?: (id: number) => void;
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
@@ -111,7 +115,9 @@ function mostraLinha(term: Terminal, ir: Revelar) {
   showLine(term, { text: ir.texto, line: ir.linha, total: ir.total, span: ir.trecho }, look);
 }
 
-export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null }: Props) {
+export function TelaDaAba({
+  computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null, revelou,
+}: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const mostrando = useRef(visivel);
   mostrando.current = visivel;
@@ -126,8 +132,12 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   const [compondo, setCompondo] = useState(false);
   // The search bar over the terminal: what is looked for, and whether it was found.
   const [busca, setBusca] = useState<{ texto: string; achou: boolean | null } | null>(null);
+  // The request to show a line, and the one already shown: each request once, however often the screen comes.
   const revela = useRef(revelar);
   revela.current = revelar;
+  const jaRevelada = useRef<number | null>(null);
+  const avisaRevelou = useRef(revelou);
+  avisaRevelou.current = revelou;
   // Whether the tab's screen came: a line asked for after it is shown at once.
   const pintou = useRef(false);
   // A question of the Claude or the Codex at the bottom of the screen: its options as buttons over the bar.
@@ -352,11 +362,14 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
           term.reset();
           vista.esquece();
           // A line to go to, once: on the screen as soon as the history is written.
-          const ir = revela.current;
-          revela.current = null;
+          const ir = revela.current && revela.current.id !== jaRevelada.current ? revela.current : null;
+          if (ir) jaRevelada.current = ir.id;
           term.write(e.dados, () => {
             pintou.current = true;
-            if (ir) mostraLinha(term, ir);
+            if (ir) {
+              mostraLinha(term, ir);
+              avisaRevelou.current?.(ir.id);
+            }
           });
           setAviso(null);
           break;
@@ -445,10 +458,11 @@ export function TelaDaAba({ computador, nomeDoComputador, workspace, aba, teclas
   useEffect(() => mudouVisibilidade.current?.(), [visivel]);
   // A line asked for with the tab already on the screen: shown now; else when its screen comes (above).
   useEffect(() => {
-    if (!revelar || !pintou.current || !terminal.current) return;
-    revela.current = null;
+    if (!revelar || revelar.id === jaRevelada.current || !pintou.current || !terminal.current) return;
+    jaRevelada.current = revelar.id;
     mostraLinha(terminal.current, revelar);
-  }, [revelar]);
+    revelou?.(revelar.id);
+  }, [revelar?.id]);
 
   // The keyboard goes with the focus, from one pane of the tab to another.
   useEffect(() => {

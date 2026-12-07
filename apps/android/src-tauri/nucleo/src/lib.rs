@@ -15,7 +15,7 @@ mod vigia;
 
 pub use conexao::{Aba, Conexao, Evento, parear};
 pub use envio::{LIMITE, nome_limpo};
-pub use trabalho::{METODOS, le_resposta, versao_dita};
+pub use trabalho::{METODOS, le_resposta, trecho_utf16, versao_dita};
 pub use vigia::{AbaVista, Aviso, Dito, Flutua, Ia, ListaViva, Novidade, Vigia};
 pub use keep_proto::pareamento::{Codigo, le_codigo};
 pub use keep_proto::{DaemonInfo, FLOAT_MINIMIZED, FLOAT_NONE, FLOAT_SHOWN, SearchHit, TAB_ANY, TabInfo, WorkspaceInfo};

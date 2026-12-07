@@ -272,7 +272,7 @@ struct AchadoJs {
     linha: u32,
     total: u32,
     texto: String,
-    /// Where the match sits in `texto`, in characters (the daemon says bytes).
+    /// Where the match sits in `texto`, in UTF-16 units, as a page's strings count (the daemon says bytes).
     inicio: u32,
     tamanho: u32,
 }
@@ -285,10 +285,7 @@ async fn busca(id: String, texto: String, limite: u32, estado: State<'_, Estado>
     Ok(achados
         .into_iter()
         .map(|h| {
-            // Bytes to characters, at a character's edge: a page counts in characters.
-            let ate = |b: u32| h.text.char_indices().take_while(|(i, _)| (*i as u32) < b).count() as u32;
-            let inicio = ate(h.match_start);
-            let tamanho = ate(h.match_start + h.match_len) - inicio;
+            let (inicio, tamanho) = keep_android_nucleo::trecho_utf16(&h.text, h.match_start, h.match_len);
             AchadoJs { workspace: h.workspace, aba: h.tab, linha: h.line, total: h.total, texto: h.text, inicio, tamanho }
         })
         .collect())

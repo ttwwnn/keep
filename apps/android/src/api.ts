@@ -113,7 +113,7 @@ export interface Achado {
   linha: number;
   total: number;
   texto: string;
-  /** Where the match is in `texto`, in characters. */
+  /** Where the match is in `texto`, in UTF-16 units (JavaScript's). */
   inicio: number;
   tamanho: number;
 }
