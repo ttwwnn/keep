@@ -1516,8 +1516,14 @@ senha", "Editar “nome”", "Apagar “nome”") são os do Mac.
   nome e Guardar só com o nome e a senha, num campo mascarado; Enter guarda, fecha, devolve o teclado ao terminal e não
   deixa a senha na página; a linha com a data, Editar (renomeia com a senha vazia, que o núcleo lê do cofre para mudar
   de nome) e Apagar (diz e tira); Esc fecha. O `e2e/ia-falso.mjs` passa a repassar ao `keep` de verdade a entrada
-  padrão do `guardar` (antes ela não chegava). Rodado no Mac contra o núcleo e um keepd de verdade, com o `security`
-  de mentira dos testes; no Windows, fica para quando o CI voltar.
+  padrão do `guardar` (antes ela não chegava). Rodado no Mac em 07/12/2026 (0.3.190), no app aberto como pelo
+  `tools/dev-isolado.sh`, contra o núcleo e um keepd de verdade, com o `security` de mentira dos testes: os cinco passos
+  passam, e com o cofre recusando o Enter cai dizendo o aviso do cartão. No Windows, fica para quando o CI voltar.
+- [x] O app do Windows volta a abrir no Mac (0.3.190). O `tauri.macos.conf.json` troca a lista de janelas inteira e não
+  dizia `"create": false`: o Tauri fazia a `main` antes do `setup`, e o `glass::open_main` parava o app na partida com
+  "a webview with label `main` already exists". O `dev-isolado.sh` e o roteiro no Mac caíam assim desde a janela
+  transparente. Provado no `glass.rs` (`no_configuration_makes_the_first_window_itself`, que lê as três
+  configurações; sabotado: sem o `create` no Mac, cai) e no roteiro acima.
 - [ ] A IA presa à pasta do workspace no Windows não usa as senhas. O token restrito não alcança o Gerenciador de
   Credenciais (o CI já tinha visto isso com o login do Claude Code: "Credentials cannot be saved from this logon
   session"), e o cano do keepd só aceita o usuário inteiro. Agora o `keep ia senha usar` preso diz isso

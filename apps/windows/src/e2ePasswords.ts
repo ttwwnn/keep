@@ -39,6 +39,12 @@ function type(field: HTMLInputElement, text: string) {
 const press = (target: HTMLElement, key: string) =>
   target.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }));
 
+/** The card closed after a save; when it stays, what it says (the core's refusal) goes with the failure. */
+const closed = (waitFor: WaitFor) =>
+  waitFor(() => !card(), 20000).catch((error) => {
+    throw new Error(`${error instanceof Error ? error.message : error}; o cartão diz "${card()?.querySelector(".passwords-note")?.textContent ?? ""}"`);
+  });
+
 /** Time for the card to draw what was typed: a key pressed before it would answer the card as it was. */
 const drawn = () => new Promise((resolve) => setTimeout(resolve, 100));
 
@@ -81,7 +87,7 @@ export async function passwordSteps(step: Step, waitFor: WaitFor): Promise<void>
 
   await step("senhas: Enter guarda, o cartão fecha, o teclado volta ao terminal e a senha não fica na página", async () => {
     press(passwordField()!, "Enter");
-    await waitFor(() => !card(), 20000);
+    await closed(waitFor);
     const names = await kept();
     if (!names.includes(NAME)) throw new Error(`o núcleo lista ${JSON.stringify(names)}`);
     await waitFor(() => document.activeElement === activeView()?.term.textarea, 3000);
@@ -104,7 +110,7 @@ export async function passwordSteps(step: Step, waitFor: WaitFor): Promise<void>
     type(nameField()!, RENAMED);
     await drawn();
     press(nameField()!, "Enter");
-    await waitFor(() => !card(), 20000);
+    await closed(waitFor);
     // Renamed with the password empty: the core reads the kept one back from the vault to move it, or refuses.
     const names = await kept();
     if (!names.includes(RENAMED) || names.includes(NAME)) throw new Error(`o núcleo lista ${JSON.stringify(names)}`);
