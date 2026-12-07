@@ -170,6 +170,8 @@ struct AbaJs {
     acabou: bool,
     /// The tab this one is a pane of, or none.
     painel_de: Option<u32>,
+    /// Which side of it: `direita` or `abaixo`; none from an older `keep` (drawn to the right).
+    direcao: Option<String>,
     /// What it said about itself (`keep estado`): `parado`, `trabalhando`, `bloqueado` or `concluido`; empty when
     /// it said nothing.
     nivel: String,
@@ -222,6 +224,7 @@ fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>, dados: &Has
             ocupada: a.ocupada(),
             acabou: a.acabou(),
             painel_de: a.painel_de,
+            direcao: a.direcao.clone(),
             nivel: dito.map(|d| d.nivel.clone()).unwrap_or_default(),
             estado_texto: dito.map(|d| d.texto.clone()).unwrap_or_default(),
             ia: a.ia.as_ref().map(|ia| ia.estado.clone()),
@@ -257,6 +260,35 @@ async fn abas(id: String, estado: State<'_, Estado>) -> Result<ListaJs, String> 
 async fn chama(id: String, metodo: String, entrada: serde_json::Value, estado: State<'_, Estado>) -> Result<serde_json::Value, String> {
     let conexao = estado.conexao(&id)?;
     conexao.chama(&metodo, &entrada).await.map_err(|e| e.to_string())
+}
+
+/// A line of a tab there with what was searched in it.
+#[derive(Serialize)]
+struct AchadoJs {
+    workspace: String,
+    aba: u32,
+    /// The line, counted from the oldest of that tab's history, and how many lines the history holds: the distance from
+    /// the newest is what two terminals agree on.
+    linha: u32,
+    total: u32,
+    texto: String,
+    /// Where the match sits in `texto`, in UTF-16 units, as a page's strings count (the daemon says bytes).
+    inicio: u32,
+    tamanho: u32,
+}
+
+/// `texto` in every tab there (its screen and history), up to `limite` lines.
+#[tauri::command]
+async fn busca(id: String, texto: String, limite: u32, estado: State<'_, Estado>) -> Result<Vec<AchadoJs>, String> {
+    let conexao = estado.conexao(&id)?;
+    let achados = conexao.busca(&texto, limite.min(500)).await.map_err(|e| e.to_string())?;
+    Ok(achados
+        .into_iter()
+        .map(|h| {
+            let (inicio, tamanho) = keep_android_nucleo::trecho_utf16(&h.text, h.match_start, h.match_len);
+            AchadoJs { workspace: h.workspace, aba: h.tab, linha: h.line, total: h.total, texto: h.text, inicio, tamanho }
+        })
+        .collect())
 }
 
 /// What came back of the tabs closed last there.
@@ -596,7 +628,8 @@ pub fn run() {
             chama,
             reabre,
             fecha_workspace,
-            flutua
+            flutua,
+            busca
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

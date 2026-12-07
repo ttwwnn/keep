@@ -252,6 +252,29 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     abas pelo número delas, que vale só para o keepd que o deu (um reinício de lá esquece essa ordem).
   - Na lista, cada aba vem com os painéis dela embaixo, cada um sob o painel de onde saiu, e o painel flutuante diz
     "flutua" ou "guardado". Os painéis da aba geral vêm logo abaixo do cabeçalho.
+- **Os painéis da aba.** A aba aberta mostra os painéis dela como o computador os desenha (`packages/ui/panes.ts`,
+  a mesma árvore do app do Windows, porto do `PaneTree` do Mac): o `keep ls --json` de lá diz de que lado cada painel
+  saiu (`direcao`; de um `keep` mais antigo, à direita). No celular, uma faixa sobre o terminal lista os painéis da aba
+  (os flutuantes e os guardados marcados), e o toque passa o teclado ao escolhido; o terminal é só o dele. Com largura
+  (tablet, celular deitado ou dobrável aberto), a divisão aparece inteira, lado a lado ou um sobre o outro, cada painel
+  um terminal anexado ao mesmo tempo, no tamanho dele; a divisória se move com o dedo (a fração fica nesta tela,
+  enquanto a aba está aberta, como no computador). O painel flutuante fica por cima, na fração da aba que o keepd
+  guarda: a barra dele o move, o canto o redimensiona (o keepd guarda o quadro ao soltar), e os botões o guardam numa
+  cápsula ou o devolvem à divisão; a cápsula, ao pé da aba, o mostra de novo. O painel com o teclado é o único com a
+  barra de teclas, os botões das perguntas, a caixa de composição e o texto para copiar; os outros ficam mais calmos.
+- **Paleta e busca.** A lupa no topo (da lista, ou da aba aberta) abre a paleta, por cima de tudo: o que se digita
+  acha, sem acento nem caixa, os comandos (os da aba na tela só com uma nela: buscar neste painel, dividir, flutuar,
+  guardar, voltar à divisão, renomear, aba nova, fechar; e buscar em todas as abas, reabrir, novo workspace, voltar e
+  avançar e as teclas da barra), as abas do computador (as visitadas por último primeiro) e as pastas em que as abas
+  dele trabalham (uma aba nova lá). **Buscar em todas as abas** pergunta ao keepd de lá (`ClientMsg::Search`, pela
+  ponte) pela tela e pelo histórico de cada aba, quando o dedo para de digitar; cada linha achada, com o trecho
+  marcado, abre a aba dela, rolada até a linha e com a linha marcada por um instante (a mesma localização do app do
+  Windows, contada a partir da linha mais nova: `packages/ui/hits.ts` e `reveal.ts`). **Buscar neste painel** (também
+  a tecla "Buscar" da barra) põe uma barra de busca sobre o painel com o teclado: o que se digita é marcado na tela e
+  no histórico, ↓ e Enter vão ao seguinte, ↑ ao anterior, e o voltar a fecha.
+- **Voltar e avançar** (na paleta): pelos lugares em que o teclado esteve, abas e painéis, como num navegador e como
+  o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que
+  fechou é pulado. O voltar do Android segue sendo o das telas.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, as
@@ -300,6 +323,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    `keep` ganhou `keep workspace renomear` e os nomes dos workspaces no `keep ls --json`. Ficam para as próximas partes
    da fatia B: os painéis desenhados lado a lado e por cima da aba, a busca, a paleta, o histórico de foco, o modo de
    cópia por toque e os arquivos da conversa.
+7. **Trabalho nas abas, parte 2** (0.3.191): os painéis da aba desenhados como no computador (acima, "Os painéis
+   da aba"): a faixa de painéis no celular, a divisão inteira na largura, o flutuante por cima e a cápsula ao pé. A
+   árvore de painéis do app do Windows foi para `packages/ui/panes.ts`, usada pelos dois. O `keep ls --json` diz o
+   lado de cada painel (`direcao`). E a paleta, a busca neste painel e em todas as abas, e o voltar e avançar pelo
+   histórico de foco (acima, "Paleta e busca"). Ficam para a parte 3: o modo de cópia por toque e os arquivos da
+   conversa.
 
 ## Compilar e instalar
 
@@ -329,7 +358,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   uma aba nova na pasta dada e com nome, renomeada, um painel dividido, flutuado, guardado no quadro que tinha e de
   volta à divisão (e a aba sozinha que o keepd não deixa flutuar), solto e juntado a outra aba, a aba nomeada movida
   a outro workspace com o nome, fechada com o painel e reaberta com os mesmos números, o workspace renomeado, fechado
-  inteiro e reaberto, e um método que o app não chama, recusado sem ir ao computador. As regras do vigia têm testes de unidade (a primeira olhada, o
+  inteiro e reaberto, e um método que o app não chama, recusado sem ir ao computador; a versão do `keep` de lá
+  perguntada uma vez por conexão; e a busca em todas as abas, que acha a linha que uma aba escreveu, com o trecho, e
+  nada para um texto que nenhuma tem. As regras do vigia têm testes de unidade (a primeira olhada, o
   turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
@@ -374,6 +405,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     à divisão, e Mover o leva a um workspace novo com a tela junto; na lista, o workspace renomeado mostra o nome,
     fechado sai e o Reabrir do aviso o traz com a aba na tela; Fechar a aba na tela volta à lista; Novo workspace o
     faz na pasta dada, e Nova aba faz a segunda na pasta da primeira; Subir na lista troca o workspace com o vizinho;
+  - os painéis da aba: a faixa mostra os dois painéis, e o toque passa o teclado (o computador vê o celular anexado
+    ao escolhido); na largura, os dois lado a lado, anexados ao mesmo tempo, o flutuante por cima na fração que o
+    keepd guarda, guardado numa cápsula ao pé, mostrado de novo pela cápsula e de volta à divisão;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - a fonte do Android maior e de volta, com o app na frente numa lista: a atividade não é refeita (nada dela no
     registro de eventos do Android), a lista fica na tela, e o processo é o mesmo;
@@ -416,9 +450,10 @@ Lista viva; cada fatia tira daqui o que fez.
   com a tela apagada por horas, a economia de bateria de cada fabricante e o aviso na tela bloqueada não foram vistos
   num aparelho real.
 - Revogar o aparelho pelo `keep host` (hoje: apagar a linha `keep-aparelho:` do `authorized_keys` do computador).
-- Os painéis de uma aba desenhados juntos, lado a lado ou por cima dela: cada painel abre sozinho, pela lista (o
-  flutuante diz "flutua"). Arrastar abas, painéis e a borda de uma divisão (a folha move e junta por toque).
-- O histórico de foco (voltar e avançar por onde se esteve), a paleta de comandos e a busca.
+- Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
+  com o dedo.
+- A prévia da aba na paleta (o app do computador mostra a tela dela ao lado da lista) e as pastas recentes do
+  computador além das que as abas dele usam (o zoxide de lá não é lido: seria um comando de shell).
 - Servidor que só aceita senha (o app entra só pela chave do Keystore).
 - Busca no histórico, modo de cópia e painéis flutuantes desenhados por cima da aba (os flutuantes aparecem como
   painéis da lista).

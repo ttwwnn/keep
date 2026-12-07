@@ -711,3 +711,37 @@ async fn a_versao_de_la_e_perguntada_uma_vez_por_conexao() {
     conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": aba, "nome": "" })).await.expect("renomear de novo");
     assert_eq!(versoes(), 2, "a new connection asks again");
 }
+
+/// The search in all tabs there (the palette's): a line a tab wrote is found, in its tab, with where the match is; a
+/// text no tab has finds nothing, and an empty one asks nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busca_acha_a_linha_na_aba_de_la() {
+    let servidor = Servidor::novo("busca");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let workspace = format!("busca-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let aba_texto = aba.to_string();
+    // The shell there writes the line: the sum is its, not an echo of what was typed.
+    let feito = servidor
+        .keep(&["enviar", &workspace, &aba_texto, "--texto", "echo achado-$((40+2))-aqui", "--tecla", "enter"])
+        .output()
+        .unwrap();
+    assert!(feito.status.success(), "keep enviar: {}", String::from_utf8_lossy(&feito.stderr));
+    let fim = Instant::now() + Duration::from_secs(15);
+    let achados = loop {
+        let achados = conexao.busca("achado-42", 10).await.expect("a busca");
+        if !achados.is_empty() || Instant::now() > fim {
+            break achados;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let h = achados.iter().find(|h| h.text.trim_end() == "achado-42-aqui").unwrap_or_else(|| panic!("{achados:?}"));
+    assert_eq!((h.workspace.as_str(), h.tab), (workspace.as_str(), aba));
+    assert_eq!(&h.text[h.match_start as usize..(h.match_start + h.match_len) as usize], "achado-42");
+    assert!(h.line < h.total);
+    assert!(conexao.busca("nenhuma-aba-tem-isto-7z", 10).await.unwrap().is_empty());
+    assert!(conexao.busca("   ", 10).await.unwrap().is_empty());
+}

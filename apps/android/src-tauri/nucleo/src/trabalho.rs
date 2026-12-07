@@ -6,7 +6,7 @@
 
 use std::io::Cursor;
 
-use keep_proto::{ClientMsg, Float, ServerMsg, comando_remoto};
+use keep_proto::{ClientMsg, Float, SearchHit, ServerMsg, comando_remoto};
 use serde_json::Value;
 
 use crate::conexao::{Conexao, ESPERA_PONTE};
@@ -54,6 +54,14 @@ pub fn le_resposta(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Valu
         Some("metodo") => Erro::Ponte(format!("o Keep de {nome} não sabe fazer isso: atualize-o")),
         _ => Erro::Keepd(mensagem),
     })
+}
+
+/// Where a match of the search sits in its line, from the daemon's bytes (`match_start`, `match_len`) to the UTF-16
+/// units a page's strings count in (an emoji takes two): the start and the length, each at a character's edge.
+pub fn trecho_utf16(texto: &str, inicio: u32, tamanho: u32) -> (u32, u32) {
+    let ate = |b: u32| texto.char_indices().take_while(|(i, _)| (*i as u32) < b).map(|(_, c)| c.len_utf16() as u32).sum::<u32>();
+    let de = ate(inicio);
+    (de, ate(inicio.saturating_add(tamanho)) - de)
 }
 
 impl Conexao {
@@ -147,6 +155,19 @@ impl Conexao {
         self.ok(ClientMsg::SetFloat { workspace: workspace.to_string(), tab: aba, float }).await
     }
 
+    /// `texto` in every tab's screen and history there, up to `limite` lines, newest first, as the computer's apps
+    /// search all tabs (`ClientMsg::Search`). An empty text finds nothing and asks nothing.
+    pub async fn busca(&self, texto: &str, limite: u32) -> Result<Vec<SearchHit>, Erro> {
+        if texto.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let pedido = ClientMsg::Search { query: texto.to_string(), limit: limite, workspace: String::new(), tab: 0 };
+        match self.pede(&pedido).await? {
+            ServerMsg::SearchHits(achados) => Ok(achados),
+            _ => Err(Erro::Outro(format!("o Keep de {} respondeu outra coisa à busca: atualize-o", self.computador().nome))),
+        }
+    }
+
     async fn ok(&self, msg: ClientMsg) -> Result<(), Erro> {
         match self.pede(&msg).await? {
             ServerMsg::Ok => Ok(()),
@@ -158,6 +179,19 @@ impl Conexao {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn o_trecho_achado_e_contado_como_a_pagina_conta() {
+        // "achado" after "ação 🔍 " : ç and ã take two bytes each and one unit; the emoji four bytes and two units.
+        let texto = "ação 🔍 achado";
+        let inicio = texto.find("achado").unwrap() as u32;
+        assert_eq!(trecho_utf16(texto, inicio, 6), (8, 6));
+        let em_js: String = texto.encode_utf16().skip(8).take(6).map(|u| char::from_u32(u32::from(u)).unwrap()).collect();
+        assert_eq!(em_js, "achado");
+        // The emoji itself: one character, two units.
+        assert_eq!(trecho_utf16(texto, texto.find('🔍').unwrap() as u32, 4), (5, 2));
+        assert_eq!(trecho_utf16("abc", 0, 99), (0, 3));
+    }
 
     #[test]
     fn a_versao_vem_depois_do_ruido_do_shell() {

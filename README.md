@@ -275,7 +275,11 @@ escolheria.
 O **⋯** de cada aba, de cada workspace e do topo da aba aberta (ou o toque longo numa linha) abre as ações, feitas
 no computador pelo Keep de lá: aba nova, renomear, dividir à direita ou abaixo, flutuar, guardar e voltar à divisão,
 soltar um painel numa aba só dele ou juntá-lo a outro, mover para outro workspace, fechar (com **Reabrir** por um
-minuto) e subir ou descer na lista. **Novo workspace** e **Reabrir a aba fechada** ficam no fim da lista.
+minuto) e subir ou descer na lista. **Novo workspace** e **Reabrir a aba fechada** ficam no fim da lista. Uma aba
+com painéis mostra, no celular, uma faixa deles sobre o terminal; com largura (tablet, celular deitado), a divisão
+inteira, com o painel flutuante por cima e os guardados em cápsulas. A lupa no topo abre a paleta: comandos, as abas
+e as pastas do computador, **Buscar neste painel** e **Buscar em todas as abas** (a linha achada abre a aba rolada até
+ela), e voltar e avançar pelos lugares em que o teclado esteve.
 
 ## Controle pela linha de comando (macOS, Windows e Linux)
 

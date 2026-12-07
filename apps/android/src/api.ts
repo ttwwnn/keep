@@ -28,6 +28,8 @@ export interface Aba {
   acabou: boolean;
   /** The tab this one is a pane of. */
   painel_de: number | null;
+  /** Which side of it the pane was split off; null for a tab, and from an older `keep` (drawn to the right). */
+  direcao: "direita" | "abaixo" | null;
   /** What it said about itself (`keep estado`): parado, trabalhando, bloqueado or concluido; empty when it said nothing. */
   nivel: string;
   estado_texto: string;
@@ -103,6 +105,21 @@ export const renomeiaWorkspace = (id: string, workspace: string, nome: string) =
 export const fechaWorkspace = (id: string, workspace: string) => invoke<void>("fecha_workspace", { id, workspace });
 /** The tabs closed last there, still held, back where they were; null when there are none. */
 export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });
+/** A line of a tab there with what was searched, as the computer's apps search all tabs. */
+export interface Achado {
+  workspace: string;
+  aba: number;
+  /** Counted from the oldest line of the tab's history, of `total`: the distance from the newest is what counts. */
+  linha: number;
+  total: number;
+  texto: string;
+  /** Where the match is in `texto`, in UTF-16 units (JavaScript's). */
+  inicio: number;
+  tamanho: number;
+}
+/** `texto` in every tab there, its screen and history, up to `limite` lines. */
+export const busca = (id: string, texto: string, limite = 100) => invoke<Achado[]>("busca", { id, texto, limite });
+
 /** A pane over its tab, put away as a capsule, or back in the split (`nao`), in the frame it had. */
 export const flutua = (id: string, workspace: string, aba: number, modo: Flutua["modo"] | "nao", quadro?: Flutua["quadro"]) =>
   invoke<void>("flutua", { id, workspace, aba, modo, quadro: quadro ?? null });

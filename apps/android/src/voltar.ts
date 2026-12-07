@@ -19,9 +19,13 @@ export function quantasSaem<T>(pilha: T[], dela: (t: T) => boolean): number {
   return n;
 }
 
-export function abreSobreposta(f: () => void) {
+/** False, and nothing done, while one is open: a second entry in the history would outlive the one back closing both
+ *  (the Buscar key tapped again with the search bar open). */
+export function abreSobreposta(f: () => void): boolean {
+  if (fecha) return false;
   fecha = f;
   history.pushState(null, "");
+  return true;
 }
 
 /** Called on every popstate: true when it closed one, and the screen stays. */
@@ -43,7 +47,11 @@ export function fechaSobrepostaAgora(): Promise<void> {
   });
 }
 
-/** The screen under it went first: nothing left to close. */
-export function esqueceSobreposta() {
-  fecha = null;
+/** The pane under what `dela` closes went with it open (the screen changed under it): its history entry goes too, by
+ *  a back that closes nothing, so that no later back is spent on it. What another pane opened stays open (a pane
+ *  that goes away while the one with the keyboard has its search bar open). */
+export function esqueceSobreposta(dela: (() => void) | null) {
+  if (dela === null || fecha !== dela) return;
+  fecha = () => {};
+  history.back();
 }

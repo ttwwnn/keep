@@ -4,12 +4,18 @@
 import { render, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Frame, SidebarDisclosure, SidebarFrame, SidebarIcon } from "@keep/ui/app";
+import { FocusHistory } from "@keep/ui/focusHistory";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, abasDoWorkspace, detalhe, estadoDaGeral, ponto } from "./estado";
-import { type Ordem, emArvore, naOrdem, ordemLida, umDeCadaVez } from "./operacoes";
-import { TelaDaAba } from "./terminal";
+import { type Ordem, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
+import { VistaDaAba } from "./vista";
+import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
+import { type Escolha, Paleta } from "./vistaDaPaleta";
+import { BUSCAR_NO_PAINEL, type Revelar } from "./terminal";
+import { abaDesenhada } from "./paineis";
+import { pastaDaNova } from "./operacoes";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
@@ -108,6 +114,29 @@ function App() {
       ),
     );
 
+  // Another pane of the tab on the screen takes the keyboard: the screen stays, with it in front. What was open over
+  // the pane that had it (the search bar, the compose box) closes first, as back closes it, its history entry too:
+  // on a narrow screen that pane leaves the screen at once, before it could close it itself.
+  const foca = (computador: string, painel: number) =>
+    void fechaSobrepostaAgora().then(() =>
+      setPilha((p) => {
+        const topo = p[p.length - 1];
+        if (topo.qual !== "aba" || topo.computador.id !== computador || topo.aba.id === painel) return p;
+        return [...p.slice(0, -1), { ...topo, aba: { ...topo.aba, id: painel } }];
+      }),
+    );
+
+  // Where the keyboard has been, to step back and forth through (the palette's Voltar and Avançar): each tab and pane
+  // shown, by computer, workspace and number; and the ones gone to last, for the palette's list.
+  const historico = useRef(new FocusHistory<string>());
+  const [recentes, setRecentes] = useState<string[]>([]);
+  const aqui = tela.qual === "aba" ? `${tela.computador.id}\u001f${tela.workspace}\u001f${tela.aba.id}` : null;
+  useEffect(() => {
+    if (!aqui) return;
+    historico.current.visit(aqui);
+    setRecentes((r) => [aqui, ...r.filter((x) => x !== aqui)].slice(0, 50));
+  }, [aqui]);
+
   // The tab on the screen: news of it is no news while the app is in front.
   const vista = tela.qual === "aba" ? { id: tela.computador.id, workspace: tela.workspace, aba: tela.aba.id } : null;
   useEffect(() => {
@@ -153,6 +182,13 @@ function App() {
           ativa={tela.qual === "aba" ? tela : null}
           volta={volta}
           sai={(workspace, abas) => sai(tela.computador.id, workspace, abas)}
+          foca={(painel) => foca(tela.computador.id, painel)}
+          teclas={() => vai({ qual: "teclas" })}
+          recentes={recentes.filter((r) => r.startsWith(`${tela.computador.id}\u001f`)).map((r) => r.slice(tela.computador.id.length + 1))}
+          historia={{
+            pode: (por, vivo) => historico.current.can(por, aqui, vivo),
+            passo: (por, vivo) => (por < 0 ? historico.current.back(aqui, vivo) : historico.current.forward(aqui, vivo)),
+          }}
           segue={(de, para) => segue(tela.computador.id, de, para)}
           gaveta={() => tela.qual === "aba" && vai({ ...tela, gaveta: true })}
           abre={(workspace, aba) => {
@@ -276,8 +312,8 @@ function Teclas({ volta }: { volta: () => void }) {
       <main>
         <p>
           As teclas que ficam sobre o teclado numa aba, na ordem, separadas por espaço. Nomes: Esc, Tab, Ctrl, Alt, ←,
-          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar e Copiar. O resto vai como está
-          escrito.
+          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor e Buscar (a busca no
+          painel). O resto vai como está escrito.
         </p>
         <p class="detalhe">
           Ctrl e Alt valem para a tecla seguinte, da barra ou do teclado. O joystick manda setas enquanto o dedo fica
@@ -421,6 +457,20 @@ function MaisIcon() {
   );
 }
 
+/** The palette's mark: a magnifier, for what is found by typing. */
+function PaletaIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"
+      stroke-linecap="round">
+      <circle cx="7.5" cy="7.5" r="5" />
+      <path d="m11.5 11.5 4.5 4.5" />
+    </svg>
+  );
+}
+
+/** Each line found that the palette goes to is its own request (terminal.tsx, Revelar). */
+let revelacoes = 0;
+
 /** What the list says for a moment at its foot: a close, with the way back, or why nothing came back. Each one is
  *  new (`id`), and starts its own minute: two closes in a row, the second one's. */
 type Lembrete = { texto: string; reabrir: boolean; id: number };
@@ -432,7 +482,11 @@ function DoComputador({
   ativa,
   volta,
   sai,
+  foca,
   segue,
+  teclas,
+  recentes,
+  historia,
   gaveta,
   abre,
 }: {
@@ -440,7 +494,16 @@ function DoComputador({
   ativa: { workspace: string; aba: Aba; gaveta?: true } | null;
   volta: () => void;
   sai: (workspace: string, abas: number[] | null) => void;
+  foca: (painel: number) => void;
   segue: (de: { workspace: string; aba: number }, para: { workspace: string; aba: number }) => void;
+  teclas: () => void;
+  /** The tabs gone to last on this computer, "workspace␟aba". */
+  recentes: string[];
+  /** Back and forth through where the keyboard has been: places are "computer␟workspace␟aba". */
+  historia: {
+    pode: (por: -1 | 1, vivo: (lugar: string) => boolean) => boolean;
+    passo: (por: -1 | 1, vivo: (lugar: string) => boolean) => string | null;
+  };
   gaveta: () => void;
   abre: (workspace: string, aba: Aba) => void;
 }) {
@@ -458,16 +521,43 @@ function DoComputador({
   // The sheet of a tab's, a pane's or a workspace's actions, over everything; back closes it.
   const [folha, setFolha] = useState<Pedido | null>(null);
   const deOnde = useRef<HTMLElement | null>(null);
-  const abreFolha = (p: Pedido) => {
-    if (temSobreposta()) return;
+  // The keyboard back where it was when a sheet or the palette closes, unless what came next took it (the search bar
+  // a command of the palette opened).
+  const devolveOFoco = () =>
+    requestAnimationFrame(() => {
+      const agora = document.activeElement;
+      if ((!agora || agora === document.body) && deOnde.current?.isConnected) deOnde.current.focus();
+    });
+  // What is open over the pane (its search bar, the compose box) closes first, as back closes it: the header's
+  // buttons stay in reach with it open.
+  const abreFolha = (p: Pedido): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreFolha(p));
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
       setFolha(null);
-      requestAnimationFrame(() => deOnde.current?.isConnected && deOnde.current.focus());
+      devolveOFoco();
     });
     setFolha(p);
   };
   const [lembrete, setLembrete] = useState<Lembrete | null>(null);
+  // The palette, over everything: its list, or the search in all tabs; back closes it.
+  const [paleta, setPaleta] = useState<"tudo" | "busca" | null>(null);
+  const abrePaleta = (modo: "tudo" | "busca"): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abrePaleta(modo));
+    deOnde.current = document.activeElement as HTMLElement | null;
+    abreSobreposta(() => {
+      setPaleta(null);
+      devolveOFoco();
+    });
+    setPaleta(modo);
+  };
+  // A line found by the search in all tabs, to show once its tab is on the screen.
+  const [revelar, setRevelar] = useState<{ workspace: string; aba: number; linha: Revelar } | null>(null);
+  // One that its pane never showed (the tab ended, the attach failed) goes when the screen goes elsewhere: it is not
+  // shown later, when that tab is opened for something else.
+  useEffect(() => {
+    if (revelar && (ativa?.workspace !== revelar.workspace || ativa.aba.id !== revelar.aba)) setRevelar(null);
+  }, [ativa?.workspace, ativa?.aba.id]);
   const [esquecendo, setEsquecendo] = useState(false);
   const chaveRecolhidos = `keep.workspaces.recolhidos.${computador.id}`;
   const [recolhidos, setRecolhidos] = useState<Set<string>>(() => {
@@ -506,14 +596,14 @@ function DoComputador({
     tinhaGaveta.current = sobreposta;
   }, [sobreposta]);
   useEffect(() => {
-    if (!sobreposta && !folha) return;
+    if (!sobreposta && !folha && !paleta) return;
     // One back closes what is on top: the sheet first, then the drawer.
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") volta();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [sobreposta, folha !== null, volta]);
+  }, [sobreposta, folha !== null, paleta !== null, volta]);
   // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
   // last stays while an answer fails. A change made from here asks at once (`recarrega`).
   const recarrega = useRef<() => Promise<void>>(async () => {});
@@ -552,6 +642,8 @@ function DoComputador({
     await fechaSobrepostaAgora();
     switch (r.tipo) {
       case "abrir":
+        // The list first: a screen for a pane it does not know yet would be drawn alone, then again whole.
+        await recarrega.current();
         abre(r.workspace, abaDoAviso(r.aba, r.nome));
         break;
       case "fechou":
@@ -596,13 +688,107 @@ function DoComputador({
       setErro(String(e));
     }
   };
+  // Whether a place of the focus history is still there: one of this computer's live tabs.
+  const vivo = (lugar: string) => {
+    const [id, workspace, aba] = lugar.split("\u001f");
+    return id === computador.id && !!workspaces?.some((w) => w.nome === workspace && w.abas.some((a) => a.id === Number(aba) && !a.acabou));
+  };
+  const vaiAoLugar = (lugar: string | null) => {
+    if (!lugar) return setLembrete(novoLembrete("Não há para onde ir.", false));
+    const [, workspace, aba] = lugar.split("\u001f");
+    const conhecida = workspaces?.find((w) => w.nome === workspace)?.abas.find((a) => a.id === Number(aba));
+    abre(workspace, conhecida ?? abaDoAviso(Number(aba), ""));
+  };
+  // What the palette's commands do: the same as the sheet's and the list's, on the pane with the keyboard.
+  const doComando = async (c: Comando) => {
+    const naTela = ativa && { workspace: ativa.workspace, aba: ativa.aba.id };
+    const doWorkspace = naTela && workspaces?.find((w) => w.nome === naTela.workspace);
+    const painel = naTela && doWorkspace?.abas.find((a) => a.id === naTela.aba);
+    try {
+      switch (c) {
+        case "buscar-no-painel":
+          return void window.dispatchEvent(new Event(BUSCAR_NO_PAINEL));
+        case "buscar-em-todas":
+          return abrePaleta("busca");
+        case "reabrir":
+          return void reabre();
+        case "novo-workspace":
+          return abreFolha({ tipo: "novo-workspace" });
+        case "teclas":
+          return teclas();
+        case "voltar":
+        case "avancar":
+          return vaiAoLugar(historia.passo(c === "voltar" ? -1 : 1, vivo));
+      }
+      if (!naTela) return;
+      switch (c) {
+        case "renomear":
+        case "fechar":
+          return abreFolha({ tipo: "aba", workspace: naTela.workspace, aba: naTela.aba, passo: c === "renomear" ? "nome" : "fechar" });
+        case "dividir-direita":
+        case "dividir-abaixo": {
+          const r = await api.divide(computador.id, naTela.workspace, naTela.aba, c === "dividir-direita" ? "direita" : "abaixo");
+          await recarrega.current();
+          abre(naTela.workspace, abaDoAviso(r.aba, ""));
+          break;
+        }
+        case "nova-aba": {
+          const r = await api.novaAba(computador.id, naTela.workspace, pastaDaNova(doWorkspace?.abas ?? [], naTela.aba));
+          await recarrega.current();
+          abre(r.workspace, abaDoAviso(r.aba, ""));
+          break;
+        }
+        case "flutuar":
+        case "guardar":
+        case "voltar-a-divisao":
+          await api.flutua(computador.id, naTela.workspace, naTela.aba,
+            c === "flutuar" ? "mostrado" : c === "guardar" ? "guardado" : "nao", painel?.flutua?.quadro);
+          break;
+      }
+      void recarrega.current();
+    } catch (e) {
+      setLembrete(novoLembrete(String(e), false));
+    }
+  };
+  const escolheNaPaleta = async (e: Escolha) => {
+    // A command that opens the search in all tabs keeps the palette, in its other mode.
+    if (e.tipo === "comando" && e.comando === "buscar-em-todas") return setPaleta("busca");
+    await fechaSobrepostaAgora();
+    switch (e.tipo) {
+      case "aba":
+        return abre(e.workspace, abaDoAviso(e.aba, e.rotulo));
+      case "pasta":
+        try {
+          const r = await api.novaAba(computador.id, e.workspace, e.pasta);
+          await recarrega.current();
+          abre(r.workspace, abaDoAviso(r.aba, ""));
+        } catch (erro) {
+          setLembrete(novoLembrete(String(erro), false));
+        }
+        return;
+      case "achado": {
+        const { workspace, aba, texto, linha, total, inicio, tamanho } = e.achado;
+        setRevelar({ workspace, aba, linha: { id: ++revelacoes, texto, linha, total, trecho: [inicio, inicio + tamanho] } });
+        return abre(workspace, abaDoAviso(aba, e.rotulo));
+      }
+      case "comando":
+        return void doComando(e.comando);
+    }
+  };
+  const botaoDaPaleta = (
+    <button class="mais" aria-label="Paleta: comandos, abas e busca" aria-haspopup="dialog" onClick={() => abrePaleta("tudo")}>
+      <PaletaIcon />
+    </button>
+  );
+
   const lista = (
     <SidebarFrame
       id="workspaces"
-      inert={folha !== null}
+      inert={folha !== null || paleta !== null}
       header={
         <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
           sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`}>
+          {!ativa && botaoDaPaleta}
           {sobreposta && (
             <button class="painel-abas" ref={fechar} aria-label="Fechar o painel de abas" onClick={volta}>
               <SidebarIcon />
@@ -720,11 +906,12 @@ function DoComputador({
       class="android"
       sidebar={lista}
       sidebarMode={modo}
-      drawer={sobreposta || folha !== null}
+      drawer={sobreposta || folha !== null || paleta !== null}
       header={
         <Barra volta={compacto && ativa ? volta : undefined}
           titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : rotulo(viva)) : "Keep"}
           sub={ativa ? `${doAtivo ? rotuloDoWorkspace(doAtivo) : ativa.workspace} · ${computador.nome}` : undefined}>
+          {ativa && botaoDaPaleta}
           {ativa && (
             <button class="mais acoes-da-aba" aria-label="Ações desta aba" aria-haspopup="dialog"
               onClick={() => abreFolha({ tipo: "aba", workspace: ativa.workspace, aba: ativa.aba.id })}>
@@ -739,17 +926,29 @@ function DoComputador({
           )}
         </Barra>
       }
-      terminal={ativa ? (
-        <TelaDaAba
-          key={JSON.stringify([ativa.workspace, ativa.aba.id])}
+      // The tab drawn once the list has answered (or failed): one opened before it, by a notification, would be drawn
+      // alone and then again with its panes, its terminal attached twice.
+      terminal={ativa ? (workspaces === null && erro === null ? <p class="vazio" role="status">Abrindo a aba…</p> : (
+        <VistaDaAba
+          // One view per tab: another pane of it taking the keyboard keeps the view, and wide, every terminal of it
+          // as it is (on a phone, only the pane with the keyboard has one).
+          key={JSON.stringify([ativa.workspace, doAtivo ? raiz(doAtivo.abas.filter((a) => !a.acabou), ativa.aba.id) : ativa.aba.id])}
           computador={computador.id}
           nomeDoComputador={computador.nome}
           workspace={ativa.workspace}
-          aba={ativa.aba.id}
+          doWorkspace={doAtivo?.abas ?? null}
+          focado={ativa.aba.id}
+          foca={foca}
+          mudou={() => recarrega.current()}
+          avisa={(texto) => setLembrete(novoLembrete(texto, false))}
           teclas={lidas(guardadas())}
           visivel={!sobreposta}
+          largo={!compacto}
+          rotulo={rotulo}
+          revelar={revelar && revelar.workspace === ativa.workspace ? { aba: revelar.aba, linha: revelar.linha } : null}
+          revelou={(id) => setRevelar((r) => (r?.linha.id === id ? null : r))}
         />
-      ) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
+      )) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
       overlays={
         <>
           {sobreposta && <div class="sombra-gaveta" aria-hidden="true" onClick={volta} />}
@@ -763,6 +962,32 @@ function DoComputador({
               guardaOrdem={guardaOrdem}
               fecha={volta}
               feito={(r) => void feito(r)}
+            />
+          )}
+          {paleta && (
+            <Paleta
+              // Each mode its own: what was typed to find "Buscar em todas as abas" is not searched for.
+              key={paleta}
+              computador={computador.id}
+              modo={paleta}
+              itens={[
+                ...comandos(
+                  viva ?? null,
+                  !!(viva && doAtivo && (abaDesenhada(doAtivo.abas, viva.id)?.todos.filter((a) => !a.flutua).length ?? 0) >= 2),
+                  historia.pode(-1, vivo),
+                  historia.pode(1, vivo),
+                ),
+                // Before the list came (or with it failing), the commands alone.
+                ...abasDaPaleta(workspaces ?? [], recentes),
+                ...pastas(workspaces ?? []),
+              ]}
+              nomeDaAba={(workspace, aba) => {
+                const w = workspaces?.find((x) => x.nome === workspace);
+                const a = w?.abas.find((x) => x.id === aba);
+                return `${w ? rotuloDoWorkspace(w) : workspace} · ${a ? rotulo(a) : `aba ${aba}`}`;
+              }}
+              escolhe={(e) => void escolheNaPaleta(e)}
+              fecha={volta}
             />
           )}
           {lembrete && (

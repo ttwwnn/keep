@@ -1548,3 +1548,18 @@ pela API do `keep` de lá e por mensagens do protocolo. No núcleo, `keep worksp
   regra do nome próprio, o roteiro cai).
 - [x] Mac e Windows: os dois apps releem o `names.json` e mostram o nome dado; nada muda neles. Não rodei os testes de
   interface para esta mudança.
+
+## Painéis, paleta e busca no celular, e o lado de cada painel no `keep ls --json` (0.3.191)
+
+Fatia B, parte 2, do plano do Android: a aba aberta no celular mostra os painéis como o computador os desenha, e a
+paleta acha comandos, abas e pastas, busca neste painel e em todas as abas, e volta e avança pelo histórico de foco. A
+árvore de painéis do app do Windows (`buildTree`, `grounded`, `floatFrame` e a aritmética das divisórias) foi para
+`packages/ui/panes.ts`; o `layout.ts`, o `splits.ts` e o `api.ts` do Windows a reexportam, e o Android a usa. O
+`keep ls --json` diz o lado de cada painel (`direcao`: `direita` ou `abaixo`).
+
+- [x] Núcleo comum: `cargo test -p keep` (o lado no JSON de um painel e nada numa aba) e `tools/controle-test.sh` (o
+  painel dividido abaixo diz `abaixo`).
+- [x] Windows: nada muda no que o app faz; `tsc` e os testes da página (os de `floatLayout`, `logic` e `splits` rodam
+  sobre a árvore compartilhada; os de `focusHistory`, `palette` e `reveal`, sobre o histórico de foco e a busca, que
+  também foram para `packages/ui`). Não rodei o roteiro da WebView2.
+- [x] Mac: nada muda.

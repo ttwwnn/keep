@@ -80,6 +80,7 @@ export function abaDoAviso(id: number, nome: string): Aba {
     ocupada: false,
     acabou: false,
     painel_de: null,
+    direcao: null,
     nivel: "",
     estado_texto: "",
     ia: null,
