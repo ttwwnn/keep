@@ -524,6 +524,9 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                                    pair with the computer whose code this is:
                                    Keep's own key goes there, and only the
                                    code's host key is trusted
+  keep host aparelhos [--json]     the devices paired here, by name and key fingerprint
+  keep host revogar <fingerprint>  that device's key out of authorized_keys: it
+                                   cannot get in any more
   keep host servir <name>          the host's daemon answered here, for the
                                    apps (the apps start it themselves)
   keep host instalar <host> [--de DIR]

@@ -125,6 +125,11 @@ async fn entra(c: &Computador, assinador: &Arc<dyn Assinador>) -> Result<Handle<
 }
 
 /// The device's public key as SSH writes it, asked of the Keystore off the session's threads.
+/// This device's key's fingerprint, as `keep host aparelhos` lists it on a computer it is paired with.
+pub async fn impressao_do_aparelho(assinador: &Arc<dyn Assinador>) -> Result<String, Erro> {
+    Ok(keep_proto::pareamento::impressao_digital(&blob_do_aparelho(assinador).await?))
+}
+
 async fn blob_do_aparelho(assinador: &Arc<dyn Assinador>) -> Result<Vec<u8>, Erro> {
     let a = Arc::clone(assinador);
     let ponto = tokio::task::spawn_blocking(move || a.ponto_publico())

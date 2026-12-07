@@ -1239,6 +1239,39 @@ async function pelaPagina() {
     await espera("a folha do e-mail fechada", `!document.querySelector(".email-da-ia")`);
     await esperaProtecao("a folha do e-mail fechada", false);
     passo("E-mail para a IA: o provedor do endereço preenche o servidor, a conta vai para lá, a chave a desliga e Apagar a tira, com confirmação");
+
+    console.log("==> aparelhos e servidores");
+    // Another device paired with the computer (a line as the pairing writes it, in the test's authorized_keys), let go
+    // from here; and a server of the computer's named and taken off (the test's hosts.json).
+    const chaves = process.env.KEEP_AUTHORIZED_KEYS;
+    const chaveDoOutro = join(dirname(chaves), "outro-aparelho");
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", chaveDoOutro]);
+    const publicaDoOutro = readFileSync(`${chaveDoOutro}.pub`, "utf8").trim().split(/\s+/).slice(0, 2).join(" ");
+    writeFileSync(chaves, `${readFileSync(chaves, "utf8")}restrict ${publicaDoOutro} keep-aparelho:outro-e2e\n`);
+    await abrePaleta();
+    await digitaNaPaleta("aparelhos");
+    await naPaleta("Aparelhos e servidores");
+    const naLista = (nome) => `[...document.querySelectorAll(".aparelhos-e-servidores .guardada .nome")].some((n) => n.innerText === ${JSON.stringify(nome)})`;
+    await espera("os aparelhos de lá, este marcado", `${naLista("outro-e2e")} && [...document.querySelectorAll(".aparelho .detalhe")].some((d) => d.innerText === "este aparelho")`, 30);
+    await tocaNoElemento(`document.querySelector('.aparelhos-e-servidores button[aria-label="Revogar “outro-e2e”"]')`, "Revogar");
+    await naFolha("Sim");
+    await espera("o outro aparelho fora da lista", `!${naLista("outro-e2e")} && document.querySelectorAll(".aparelho").length === 1`, 30);
+    const depoisDeRevogar = readFileSync(chaves, "utf8");
+    if (depoisDeRevogar.includes("outro-e2e") || !depoisDeRevogar.includes("keep-aparelho:")) {
+      throw new Error(`revogar não tirou só o outro aparelho: ${depoisDeRevogar}`);
+    }
+    await noCampo("Nome", "srv-e2e");
+    await noCampo("Destino ssh", "ana@estudio.local");
+    await naFolha("Guardar");
+    await espera("o servidor na lista", naLista("srv-e2e"), 30);
+    const hostsLa = JSON.parse(execFileSync(KEEP, ["host", "ls", "--json"], { encoding: "utf8" }));
+    if (hostsLa.hosts?.find((h) => h.nome === "srv-e2e")?.destino !== "ana@estudio.local") throw new Error(`o servidor não está lá: ${JSON.stringify(hostsLa)}`);
+    await tocaNoElemento(`document.querySelector('.aparelhos-e-servidores button[aria-label="Tirar “srv-e2e”"]')`, "Tirar");
+    await naFolha("Sim");
+    await espera("o servidor fora da lista", `!${naLista("srv-e2e")}`, 30);
+    await voltar();
+    await espera("a folha fechada", `!document.querySelector(".aparelhos-e-servidores")`);
+    passo("Aparelhos e servidores: este aparelho marcado, outro revogado (só a linha dele sai do authorized_keys de lá), e um servidor nomeado e tirado do hosts.json de lá");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
 

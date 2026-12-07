@@ -92,7 +92,8 @@ impl Servidor {
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
              KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
-             KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security\n\
+             KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security \
+             KEEP_AUTHORIZED_KEYS={d}/authorized_keys XDG_CONFIG_HOME={d}/config\n\
              LogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
@@ -872,4 +873,45 @@ async fn as_senhas_e_o_email_da_ia_de_la() {
     // Never what the AI does with them, and a password never as a word.
     assert!(conexao.pergunta(&pede("ia senha usar --nome=x -- sh -c id"), None).await.is_err());
     assert!(conexao.pergunta(&pede("ia senha guardar --nome=x --json"), None).await.is_err());
+}
+
+/// The sheet of the computer's devices and servers (`keep host` there, on the test's authorized_keys and hosts.json):
+/// this device listed, under the fingerprint of its own key; another device let go, and only it, this one still
+/// getting in; a server named and taken off, and a refusal said in the core's words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn os_aparelhos_e_os_servidores_de_la() {
+    let servidor = Servidor::novo("apa");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let outro = format!("restrict {}\n", linha_de_chave(&ChaveDeTeste::nova().blob(), "keep-aparelho:outro").unwrap());
+    let mut arquivo = std::fs::OpenOptions::new().append(true).open(servidor.dir.join("authorized_keys")).unwrap();
+    std::io::Write::write_all(&mut arquivo, outro.as_bytes()).unwrap();
+    let meu = keep_proto::pareamento::impressao_digital(&chave.blob());
+    let assinador: Arc<dyn Assinador> = chave;
+    assert_eq!(keep_android_nucleo::impressao_do_aparelho(&assinador).await.unwrap(), meu);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), Arc::clone(&assinador));
+    let pede = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let lidos = conexao.pergunta(&pede(&["host", "aparelhos", "--json"]), None).await.expect("aparelhos");
+    let nomes: Vec<(&str, &str)> = lidos["aparelhos"].as_array().unwrap().iter()
+        .map(|a| (a["nome"].as_str().unwrap(), a["impressao"].as_str().unwrap())).collect();
+    assert_eq!(nomes.len(), 2, "{lidos}");
+    assert_eq!(nomes[0], ("teste", meu.as_str()));
+    let (_, do_outro) = nomes[1];
+    let revogado = conexao.pergunta(&pede(&["host", "revogar", do_outro, "--json"]), None).await.expect("revogar");
+    assert_eq!(revogado["nome"], "outro", "{revogado}");
+    let chaves = std::fs::read_to_string(servidor.dir.join("authorized_keys")).unwrap();
+    assert!(!chaves.contains("keep-aparelho:outro") && chaves.contains("keep-aparelho:teste"), "{chaves}");
+    // This one still gets in: the next question goes.
+    let depois = conexao.pergunta(&pede(&["host", "aparelhos", "--json"]), None).await.expect("aparelhos depois");
+    assert_eq!(depois["aparelhos"].as_array().unwrap().len(), 1, "{depois}");
+
+    let nomeado = conexao.pergunta(&pede(&["host", "add", "srv-teste", "ana@estudio.local", "--json"]), None).await.expect("add");
+    assert_eq!(nomeado["ok"], true, "{nomeado}");
+    let hosts = conexao.pergunta(&pede(&["host", "ls", "--json"]), None).await.expect("ls");
+    assert_eq!(hosts["hosts"][0]["destino"], "ana@estudio.local", "{hosts}");
+    assert!(servidor.dir.join("config/keep/hosts.json").exists(), "o hosts.json é o do teste");
+    conexao.pergunta(&pede(&["host", "rm", "srv-teste", "--json"]), None).await.expect("rm");
+    let recusa = conexao.pergunta(&pede(&["host", "rm", "srv-teste", "--json"]), None).await.unwrap_err().to_string();
+    assert!(recusa.contains("srv-teste"), "{recusa}");
 }

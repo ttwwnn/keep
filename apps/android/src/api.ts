@@ -162,6 +162,8 @@ export function protege(dono: object, sim: boolean): Promise<void> {
 
 /** A question to the core there about the AI (`keep ia senha|email …`), `entrada` (a password) on its input. */
 export const ia = (id: string, args: string[], entrada?: string) => invoke<CoreAnswer>("ia", { id, args, entrada: entrada ?? null });
+/** This device's key's fingerprint, as a computer it is paired with lists it. */
+export const impressaoDoAparelho = () => invoke<string>("impressao_do_aparelho");
 /** Android's clipboard: what is copied is marked sensitive, so the system's preview does not show it. */
 export const copia = (texto: string) => invoke<void>("copia", { texto });
 export const cola = () => invoke<string>("cola");

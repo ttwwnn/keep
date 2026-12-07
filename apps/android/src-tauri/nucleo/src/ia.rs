@@ -18,15 +18,19 @@ const RESPOSTA_MAX: usize = 256 << 10;
 /// How long a question the phone may ask may take, or None for one it may not: the list, deleting one, an account's
 /// default and switch, a test to the account's own address (a slow SMTP server takes minutes), and keeping one, whose
 /// password comes on the standard input, and only then. Never `senha usar` nor `email enviar`, which are the AI's.
+///
+/// And, for the sheet of the computer's devices and servers, its `keep host`: the devices paired with it and one let
+/// go, its named hosts, one named and one taken off.
 pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
     let p = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
-    if (p(2) == "guardar") != com_entrada {
+    if (p(0) == "ia" && p(2) == "guardar") != com_entrada {
         return None;
     }
-    let segundos = match (p(0), p(1), p(2)) {
-        ("ia", "senha", "listar" | "apagar" | "guardar") => 20,
-        ("ia", "email", "contas" | "apagar" | "padrao" | "ligar" | "desligar" | "guardar") => 20,
-        ("ia", "email", "testar") => 150,
+    let segundos = match (p(0), p(1)) {
+        ("ia", "senha") if matches!(p(2), "listar" | "apagar" | "guardar") => 20,
+        ("ia", "email") if matches!(p(2), "contas" | "apagar" | "padrao" | "ligar" | "desligar" | "guardar") => 20,
+        ("ia", "email") if p(2) == "testar" => 150,
+        ("host", "aparelhos" | "revogar" | "ls" | "add" | "rm") => 10,
         _ => return None,
     };
     Some(Duration::from_secs(segundos))
@@ -53,10 +57,16 @@ impl Conexao {
             None => return Err(Erro::SemRede(format!("a conexão com {nome} caiu"))),
             Some(c) => c,
         };
-        let mut v: Value = serde_json::from_slice(&feito.saida)
-            .ok()
-            .filter(Value::is_object)
-            .ok_or_else(|| Erro::Ponte(format!("o Keep de {nome} não sabe fazer isso: atualize-o")))?;
+        let Some(mut v) = serde_json::from_slice::<Value>(&feito.saida).ok().filter(Value::is_object) else {
+            // A refusal said in words (a host that is not there, a name it does not take): those words.
+            let dito = String::from_utf8_lossy(&feito.erro);
+            let dito = dito.trim().trim_start_matches("keep: ");
+            return Err(if codigo != 0 && !dito.is_empty() {
+                Erro::Outro(dito.lines().next().unwrap_or(dito).to_string())
+            } else {
+                Erro::Ponte(format!("o Keep de {nome} não sabe fazer isso: atualize-o"))
+            });
+        };
         v["_saida"] = codigo.into();
         Ok(v)
     }
@@ -79,7 +89,12 @@ mod tests {
         assert!(prazo(&palavras("ia senha guardar --nome=x --json"), false).is_none());
         assert!(prazo(&palavras("ia senha listar --json"), true).is_none());
         // What the AI does with them, and anything else.
-        for fora in ["ia senha usar --nome=x -- sh", "ia email enviar --para=a@b", "ia contas excluir", "host rm x", "ls"] {
+        // The computer's devices and named hosts, without an input; a host named "guardar" is one like any other.
+        for host in ["host aparelhos --json", "host revogar SHA256:x --json", "host ls --json", "host add a b@c --json", "host rm guardar --json"] {
+            assert!(prazo(&palavras(host), false).is_some(), "{host}");
+            assert!(prazo(&palavras(host), true).is_none(), "{host}");
+        }
+        for fora in ["ia senha usar --nome=x -- sh", "ia email enviar --para=a@b", "ia contas excluir", "host parear", "host senha x y", "ls"] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
             assert!(prazo(&palavras(fora), true).is_none(), "{fora}");
         }

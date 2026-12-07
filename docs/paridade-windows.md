@@ -1593,3 +1593,17 @@ do núcleo (`CoreAnswer`, em `core.ts`); o `passwords.ts`, o `email.ts` e o `api
 - [x] Windows: nada muda no que o app faz; `tsc` e os testes da página (os de senhas e de e-mail, sobre a lógica
   compartilhada). Não rodei o roteiro da WebView2.
 - [x] Mac: nada muda.
+
+## Aparelhos pareados, revogação e servidores pelo celular (0.3.194)
+
+Fatia C, parte 2, do plano do Android. O núcleo ganhou `keep host aparelhos [--json]` (os aparelhos pareados com o
+computador, pelo nome e pela impressão digital da chave, lidos das linhas `keep-aparelho:` do `authorized_keys`) e
+`keep host revogar <impressão> [--json]` (tira só a linha daquela chave); `keep host add` e `rm` passaram a responder
+em JSON com `--json`. O `authorized_keys` pode vir de `KEEP_AUTHORIZED_KEYS` (os testes; o `parear` também o lê).
+
+- [x] Núcleo comum: `cargo test -p keep` (as linhas dos aparelhos, dois de mesmo nome, e revogar tira só a chave
+  dada); o núcleo do Android contra um sshd revoga outro aparelho e nomeia e tira um servidor.
+- [ ] Windows: `aparelhos` e `revogar` respondem que o celular pareia com um Mac ou um Linux (o Windows não é pareado
+  pelo celular; ver acima). Nada muda no app.
+- [ ] Mac: os comandos valem no terminal; o app do Mac não tem a lista dos aparelhos (a folha Parear o celular só
+  mostra o QR). Fica para quando o Mac tiver a folha de ajustes do computador.

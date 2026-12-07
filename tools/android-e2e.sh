@@ -144,7 +144,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys XDG_CONFIG_HOME=$T/config
 LogLevel ERROR
 EOF
 # The AI's home and Keychain there, the test's (the passwords and e-mail sheets): `keep ia` refuses the real
@@ -178,7 +178,7 @@ VISTO=$(ssh -F /dev/null -i "$T/portao" -o IdentitiesOnly=yes -o BatchMode=yes -
 
 export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T/historico" \
     XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro" KEEP_STATE_DIR="$T/estado" \
-    KEEP_IA_HOME="$T/ia" KEEP_IA_SECURITY="$T/security"
+    KEEP_IA_HOME="$T/ia" KEEP_IA_SECURITY="$T/security" KEEP_AUTHORIZED_KEYS="$T/authorized_keys"
 # A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
 unset KEEP_WORKSPACE CLAUDECODE
 WORKSPACE="e2e-$RANDOM$RANDOM"

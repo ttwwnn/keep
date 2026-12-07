@@ -14,6 +14,7 @@ import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
 import { BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revelar } from "./terminal";
+import { FolhaDeAparelhos } from "./folhaDeAparelhos";
 import { FolhaDeArquivos } from "./folhaDeArquivos";
 import { FolhaDeEmail } from "./folhaDeEmail";
 import { FolhaDeSenhas } from "./folhaDeSenhas";
@@ -567,16 +568,17 @@ function DoComputador({
     });
     setArquivosDe({ workspace, aba });
   };
-  // The AI's passwords and e-mail accounts, the computer's, in a sheet over everything; back closes it.
-  const [daIa, setDaIa] = useState<"senhas" | "email" | null>(null);
-  const abreDaIa = (qual: "senhas" | "email"): void => {
-    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreDaIa(qual));
+  // The computer's own sheets (the AI's passwords and e-mail accounts, its devices and servers), over everything;
+  // back closes it.
+  const [folhaDeLa, setFolhaDeLa] = useState<"senhas" | "email" | "aparelhos" | null>(null);
+  const abreFolhaDeLa = (qual: "senhas" | "email" | "aparelhos"): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreFolhaDeLa(qual));
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
-      setDaIa(null);
+      setFolhaDeLa(null);
       devolveOFoco();
     });
-    setDaIa(qual);
+    setFolhaDeLa(qual);
   };
   // A line found by the search in all tabs, to show once its tab is on the screen.
   const [revelar, setRevelar] = useState<{ workspace: string; aba: number; linha: Revelar } | null>(null);
@@ -623,14 +625,14 @@ function DoComputador({
     tinhaGaveta.current = sobreposta;
   }, [sobreposta]);
   useEffect(() => {
-    if (!sobreposta && !folha && !paleta && !arquivosDe && !daIa) return;
+    if (!sobreposta && !folha && !paleta && !arquivosDe && !folhaDeLa) return;
     // One back closes what is on top: the sheet first, then the drawer.
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") volta();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [sobreposta, folha !== null, paleta !== null, arquivosDe !== null, daIa !== null, volta]);
+  }, [sobreposta, folha !== null, paleta !== null, arquivosDe !== null, folhaDeLa !== null, volta]);
   // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
   // last stays while an answer fails. A change made from here asks at once (`recarrega`).
   const recarrega = useRef<() => Promise<void>>(async () => {});
@@ -744,7 +746,8 @@ function DoComputador({
           return naTela ? abreArquivos(naTela.workspace, naTela.aba) : undefined;
         case "senhas":
         case "email":
-          return abreDaIa(c);
+        case "aparelhos":
+          return abreFolhaDeLa(c);
         case "buscar-em-todas":
           return abrePaleta("busca");
         case "reabrir":
@@ -821,7 +824,7 @@ function DoComputador({
   const lista = (
     <SidebarFrame
       id="workspaces"
-      inert={folha !== null || paleta !== null || arquivosDe !== null || daIa !== null}
+      inert={folha !== null || paleta !== null || arquivosDe !== null || folhaDeLa !== null}
       header={
         <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
           sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`}>
@@ -943,7 +946,7 @@ function DoComputador({
       class="android"
       sidebar={lista}
       sidebarMode={modo}
-      drawer={sobreposta || folha !== null || paleta !== null || arquivosDe !== null || daIa !== null}
+      drawer={sobreposta || folha !== null || paleta !== null || arquivosDe !== null || folhaDeLa !== null}
       header={
         <Barra volta={compacto && ativa ? volta : undefined}
           titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : rotulo(viva)) : "Keep"}
@@ -1044,8 +1047,9 @@ function DoComputador({
               fecha={volta}
             />
           )}
-          {daIa === "senhas" && <FolhaDeSenhas computador={computador.id} nomeDoComputador={computador.nome} fecha={volta} />}
-          {daIa === "email" && <FolhaDeEmail computador={computador.id} nomeDoComputador={computador.nome} fecha={volta} />}
+          {folhaDeLa === "senhas" && <FolhaDeSenhas computador={computador.id} nomeDoComputador={computador.nome} fecha={volta} />}
+          {folhaDeLa === "email" && <FolhaDeEmail computador={computador.id} nomeDoComputador={computador.nome} fecha={volta} />}
+          {folhaDeLa === "aparelhos" && <FolhaDeAparelhos computador={computador.id} nomeDoComputador={computador.nome} fecha={volta} />}
           {lembrete && (
             <Reabrir
               key={lembrete.id}

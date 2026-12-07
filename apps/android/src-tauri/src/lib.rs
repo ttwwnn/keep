@@ -270,6 +270,12 @@ async fn ia(id: String, args: Vec<String>, entrada: Option<String>, estado: Stat
     conexao.pergunta(&args, entrada.map(String::into_bytes)).await.map_err(|e| e.to_string())
 }
 
+/// This device's key's fingerprint: the sheet of a computer's devices marks this one by it.
+#[tauri::command]
+async fn impressao_do_aparelho(estado: State<'_, Estado>) -> Result<String, String> {
+    keep_android_nucleo::impressao_do_aparelho(&estado.assinador).await.map_err(|e| e.to_string())
+}
+
 /// A line of a tab there with what was searched in it.
 #[derive(Serialize)]
 struct AchadoJs {
@@ -626,6 +632,7 @@ pub fn run() {
             escaneia,
             protege,
             ia,
+            impressao_do_aparelho,
             copia,
             cola,
             escolhe_arquivo,

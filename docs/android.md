@@ -353,6 +353,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    aberta (a proteção agora é contada: a folha, o código de parear e o pedido de senha de uma aba não a desligam um
    pelo outro). A lógica das duas folhas do app do Windows foi para `packages/ui` (`passwords.ts`, `email.ts`, e a
    resposta do núcleo em `core.ts`).
+10. **Folhas, parte 2** (0.3.194): **Aparelhos e servidores**, pela paleta, os do computador. Os aparelhos pareados com
+   ele (`keep host aparelhos`: o nome e a impressão digital da chave de cada um, lidos das linhas que o pareamento
+   escreveu no `authorized_keys`), este marcado; outro se revoga com confirmação (`keep host revogar <impressão>`: sai
+   só a linha da chave dele, mesmo com outro aparelho de mesmo nome). E os servidores que o computador alcança por ssh
+   (`keep host ls`, `add`, `rm`, que agora respondem em JSON). Os testes usam o `authorized_keys` e o `hosts.json` deles
+   (`KEEP_AUTHORIZED_KEYS`, `XDG_CONFIG_HOME` no sshd de teste), nunca os seus.
 
 ## Compilar e instalar
 
@@ -476,7 +482,6 @@ Lista viva; cada fatia tira daqui o que fez.
   (agentes, shells) não se distingue do turno em andamento, como no Mac. Visto só no emulador (Android 15): o aviso
   com a tela apagada por horas, a economia de bateria de cada fabricante e o aviso na tela bloqueada não foram vistos
   num aparelho real.
-- Revogar o aparelho pelo `keep host` (hoje: apagar a linha `keep-aparelho:` do `authorized_keys` do computador).
 - Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
   com o dedo.
 - A prévia da aba na paleta (o app do computador mostra a tela dela ao lado da lista) e as pastas recentes do
