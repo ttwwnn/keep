@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Aba } from "./api";
-import { abaDesenhada } from "./paineis";
+import { DIVISORIA, abaDesenhada, dispoe } from "./paineis";
 import { abaDoAviso } from "./estado";
 
 const aba = (id: number, painel_de: number | null = null, mais: Partial<Aba> = {}): Aba => ({
@@ -48,5 +48,36 @@ describe("a aba desenhada com os painéis", () => {
     expect(abaDesenhada([aba(1)], 7)).toBeNull();
     const d = abaDesenhada([aba(1), aba(2, 1, { acabou: true })], 1)!;
     expect(d.todos.map((a) => a.id)).toEqual([1]);
+  });
+});
+
+describe("a divisão disposta na área da aba", () => {
+  // 1 | (2 sobre 3): a divisória vertical na parte dada, a horizontal no meio do lado direito.
+  const arvore = {
+    kind: "split" as const,
+    vertical: true,
+    first: { kind: "leaf" as const, id: 1 },
+    second: { kind: "split" as const, vertical: false, first: { kind: "leaf" as const, id: 2 }, second: { kind: "leaf" as const, id: 3 } },
+  };
+  const meia = DIVISORIA / 2;
+
+  test("cada lado com a sua parte menos meia divisória, e a divisória entre eles", () => {
+    const { paineis, divisorias } = dispoe(arvore, { "v1-2": 0.25 });
+    expect(paineis.get(1)).toEqual({ x: { f: 0, px: 0 }, y: { f: 0, px: 0 }, w: { f: 0.25, px: -meia }, h: { f: 1, px: 0 } });
+    const direito = { x: { f: 0.25, px: meia }, y: { f: 0, px: 0 }, w: { f: 0.75, px: -meia }, h: { f: 1, px: 0 } };
+    expect(paineis.get(2)).toEqual({ ...direito, h: { f: 0.5, px: -meia } });
+    expect(paineis.get(3)).toEqual({ ...direito, y: { f: 0.5, px: meia }, h: { f: 0.5, px: -meia } });
+    expect(divisorias.map((d) => [d.chave, d.vertical])).toEqual([["v1-2", true], ["h2-3", false]]);
+    expect(divisorias[0].quadro).toEqual({ x: { f: 0.25, px: -meia }, y: { f: 0, px: 0 }, w: { f: 0, px: DIVISORIA }, h: { f: 1, px: 0 } });
+    expect(divisorias[1].dentro).toEqual(direito);
+    expect(divisorias[1].quadro.y).toEqual({ f: 0.5, px: -meia });
+  });
+
+  test("os lados somam a divisão inteira, a divisória no meio", () => {
+    const { paineis } = dispoe(arvore, {});
+    const [a, b] = [paineis.get(1)!, paineis.get(2)!];
+    expect(a.w.f + b.w.f).toBe(1);
+    expect(a.w.px + DIVISORIA + b.w.px).toBe(0);
+    expect(b.x).toEqual({ f: 0.5, px: meia });
   });
 });

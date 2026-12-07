@@ -2,21 +2,14 @@
 // by side, each divider moved by a finger; the panes floating over it, moved by their bar and sized by their corner;
 // the ones put away as capsules at its foot. On a phone, the pane with the keyboard, and over it a row of the tab's
 // panes to go from one to another. Each pane is a terminal of its own (TelaDaAba), at its own size; only the one with
-// the keyboard shows the keys bar.
+// the keyboard shows the keys bar. Every pane drawn stands in one place of the page, put where it goes by its frame:
+// a change of shape (a pane more or less, the phone turned, a pane floating) moves its terminal, never makes it again.
 
-import { useRef, useState } from "preact/hooks";
-import {
-  FLOAT_SHOWN,
-  HALF,
-  type PaneTree,
-  clampShare,
-  firstLeaf,
-  floatFrame,
-  shareAt,
-} from "@keep/ui/panes";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { FLOAT_SHOWN, HALF, clampShare, firstLeaf, floatFrame, shareAt } from "@keep/ui/panes";
 import * as api from "./api";
 import type { Aba } from "./api";
-import { abaDesenhada } from "./paineis";
+import { DIVISORIA, type Divisoria, type Medida, type Quadro, TUDO, abaDesenhada, dispoe } from "./paineis";
 import { type Revelar, TelaDaAba } from "./terminal";
 import type { Tecla } from "./teclas";
 
@@ -43,12 +36,14 @@ interface Props {
 
 /** The least a side of a split keeps, in pixels: a couple of lines of a terminal. */
 const LADO_MIN = 72;
-/** A divider's thickness, as the finger takes it. */
-const DIVISORIA = 12;
 
-/** What a divider is known by: the panes at the head of its two sides (packages/ui/panes.ts, as splits.ts). */
-const chaveDaDivisao = (no: Extract<PaneTree, { kind: "split" }>) =>
-  `${no.vertical ? "v" : "h"}${firstLeaf(no.first)}-${firstLeaf(no.second)}`;
+const css = (m: Medida) => `calc(${m.f * 100}% + ${m.px}px)`;
+const noQuadro = (q: Quadro) => ({ left: css(q.x), top: css(q.y), width: css(q.w), height: css(q.h) });
+/** A floating pane's frame, as the daemon keeps it (tenths of a thousandth of the tab's area). */
+const doDaemon = ([x, y, w, h]: [number, number, number, number]): Quadro => {
+  const parte = (v: number): Medida => ({ f: v / 10_000, px: 0 });
+  return { x: parte(x), y: parte(y), w: parte(w), h: parte(h) };
+};
 
 export function VistaDaAba(p: Props) {
   // Where each divider stands, as the near side's share: the screen's own, kept while the tab is open.
@@ -57,6 +52,21 @@ export function VistaDaAba(p: Props) {
   const [movendo, setMovendo] = useState<{ id: number; quadro: [number, number, number, number] } | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const desenho = p.doWorkspace ? abaDesenhada(p.doWorkspace, p.focado) : null;
+  const varios = !!desenho && desenho.todos.length >= 2;
+  const largo = varios && p.largo;
+
+  // The pane with the keyboard put away (by its bar, its sheet or the computer) hands the keyboard to the split, as
+  // on the computer: wide, it would stay drawn over the tab. One put away that takes the keyboard later (from the
+  // palette, the focus history, a line found) is drawn over it while it has it.
+  const modoDoFocado = desenho?.todos.find((a) => a.id === p.focado)?.flutua?.modo ?? null;
+  const antes = useRef({ id: p.focado, modo: modoDoFocado });
+  useEffect(() => {
+    const era = antes.current;
+    antes.current = { id: p.focado, modo: modoDoFocado };
+    if (largo && desenho && era.id === p.focado && era.modo === "mostrado" && modoDoFocado === "guardado") {
+      p.foca(firstLeaf(desenho.arvore));
+    }
+  }, [p.focado, modoDoFocado]);
 
   const painel = (id: number) => (
     <TelaDaAba
@@ -73,44 +83,23 @@ export function VistaDaAba(p: Props) {
     />
   );
 
-  if (!desenho || desenho.todos.length < 2) return painel(p.focado);
-
-  if (!p.largo) {
-    return (
-      <div class="vista-da-aba">
-        <div class="faixa-de-paineis" role="tablist" aria-label="Painéis desta aba">
-          {desenho.todos.map((a) => (
-            <button
-              key={a.id}
-              role="tab"
-              aria-selected={a.id === p.focado}
-              class={a.id === p.focado ? "painel-da-faixa atual" : "painel-da-faixa"}
-              onClick={() => p.foca(a.id)}
-            >
-              {p.rotulo(a)}
-              {a.flutua && <span class="flutua">{a.flutua.modo === "mostrado" ? "flutua" : "guardado"}</span>}
-            </button>
-          ))}
-        </div>
-        {painel(p.focado)}
-      </div>
-    );
-  }
-
   const flutua = (a: Aba, modo: api.Flutua["modo"] | "nao", quadro = a.flutua?.quadro) =>
     void api.flutua(p.computador, p.workspace, a.id, modo, quadro).then(p.mudou, p.mudou);
 
   /** A finger on a divider: the share follows it, held to what each side needs. */
-  const arrasta = (chave: string, vertical: boolean) => (e: PointerEvent) => {
+  const arrasta = (d: Divisoria) => (e: PointerEvent) => {
+    const tab = area.current?.getBoundingClientRect();
+    if (!tab) return;
     const divisoria = e.currentTarget as HTMLElement;
-    const caixa = divisoria.parentElement!.getBoundingClientRect();
-    const comprimento = vertical ? caixa.width : caixa.height;
+    const emPx = (m: Medida, total: number) => m.f * total + m.px;
+    const inicio = d.vertical ? tab.left + emPx(d.dentro.x, tab.width) : tab.top + emPx(d.dentro.y, tab.height);
+    const comprimento = d.vertical ? emPx(d.dentro.w, tab.width) : emPx(d.dentro.h, tab.height);
     divisoria.setPointerCapture(e.pointerId);
     e.preventDefault();
     const move = (m: PointerEvent) => {
-      const em = vertical ? m.clientX - caixa.left : m.clientY - caixa.top;
+      const em = (d.vertical ? m.clientX : m.clientY) - inicio;
       const minimo = LADO_MIN / comprimento;
-      setPartes((ps) => ({ ...ps, [chave]: clampShare(shareAt(em, comprimento, DIVISORIA), minimo, minimo) }));
+      setPartes((ps) => ({ ...ps, [d.chave]: clampShare(shareAt(em, comprimento, DIVISORIA), minimo, minimo) }));
     };
     const solta = () => {
       divisoria.removeEventListener("pointermove", move);
@@ -120,32 +109,6 @@ export function VistaDaAba(p: Props) {
     divisoria.addEventListener("pointermove", move);
     divisoria.addEventListener("pointerup", solta);
     divisoria.addEventListener("pointercancel", solta);
-  };
-
-  const no = (n: PaneTree): preact.JSX.Element => {
-    if (n.kind === "leaf") {
-      return (
-        <div key={n.id} class="painel-caixa" data-painel={n.id} onPointerDown={() => n.id !== p.focado && p.foca(n.id)}>
-          {painel(n.id)}
-        </div>
-      );
-    }
-    const chave = chaveDaDivisao(n);
-    const parte = partes[chave] ?? HALF;
-    return (
-      <div key={chave} class={n.vertical ? "divisao lado-a-lado" : "divisao um-sobre-o-outro"}>
-        <div class="parte" style={{ flex: `0 0 calc(${parte * 100}% - ${DIVISORIA / 2}px)` }}>{no(n.first)}</div>
-        <div
-          class="divisoria"
-          role="separator"
-          aria-orientation={n.vertical ? "vertical" : "horizontal"}
-          aria-label="Divisória entre painéis"
-          onPointerDown={arrasta(chave, n.vertical)}
-          onDblClick={() => setPartes((ps) => ({ ...ps, [chave]: HALF }))}
-        />
-        <div class="parte" style={{ flex: "1 1 0" }}>{no(n.second)}</div>
-      </div>
-    );
   };
 
   /** A finger on a floating pane's bar (`modo` "move") or corner ("tamanho"): the frame follows it, and the daemon
@@ -186,50 +149,98 @@ export function VistaDaAba(p: Props) {
     alvo.addEventListener("pointercancel", solta);
   };
 
-  // A pane put away that takes the keyboard (from the palette, the focus history, a line found) is drawn over the
-  // tab as a floating one while it has it, here only: put away it stays, for the computer.
-  const guardadoComFoco = desenho.guardados.find((a) => a.id === p.focado);
-  const porCima = guardadoComFoco ? [...desenho.flutuantes, guardadoComFoco] : desenho.flutuantes;
+  // Wide, the split's panes and the ones over it; else the one with the keyboard, over the whole area. A pane put
+  // away that has the keyboard is drawn over the tab as a floating one while it has it, here only: put away it stays,
+  // for the computer.
+  let desenhados: { id: number; quadro: Quadro; sobre?: Aba }[] = [{ id: p.focado, quadro: TUDO }];
+  let divisorias: Divisoria[] = [];
+  if (largo) {
+    const disposto = dispoe(desenho.arvore, partes);
+    divisorias = disposto.divisorias;
+    const guardadoComFoco = desenho.guardados.find((a) => a.id === p.focado);
+    const porCima = guardadoComFoco ? [...desenho.flutuantes, guardadoComFoco] : desenho.flutuantes;
+    desenhados = [
+      ...[...disposto.paineis].map(([id, quadro]) => ({ id, quadro })),
+      ...porCima.map((a) => ({ id: a.id, quadro: doDaemon(movendo?.id === a.id ? movendo.quadro : a.flutua!.quadro), sobre: a })),
+    ];
+  }
+
   return (
-    <div class="vista-da-aba larga" ref={area}>
-      {no(desenho.arvore)}
-      {porCima.map((a) => {
-        const [x, y, w, h] = movendo?.id === a.id ? movendo.quadro : a.flutua!.quadro;
-        const pc = (v: number) => `${v / 100}%`;
-        return (
-          <section
-            key={a.id}
-            class={a.id === p.focado ? "flutuante atual" : "flutuante"}
-            data-painel={a.id}
-            aria-label={`Painel flutuante ${p.rotulo(a)}`}
-            style={{ left: pc(x), top: pc(y), width: pc(w), height: pc(h) }}
-            onPointerDown={() => a.id !== p.focado && p.foca(a.id)}
+    <div class={largo ? "vista-da-aba larga" : "vista-da-aba"}>
+      {varios && !p.largo && (
+        <div class="faixa-de-paineis" role="tablist" aria-label="Painéis desta aba">
+          {desenho.todos.map((a) => (
+            <button
+              key={a.id}
+              role="tab"
+              aria-selected={a.id === p.focado}
+              class={a.id === p.focado ? "painel-da-faixa atual" : "painel-da-faixa"}
+              onClick={() => p.foca(a.id)}
+            >
+              {p.rotulo(a)}
+              {a.flutua && <span class="flutua">{a.flutua.modo === "mostrado" ? "flutua" : "guardado"}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="paineis" ref={area}>
+        {desenhados.map(({ id, quadro, sobre }) => (
+          <div
+            key={id}
+            class={sobre ? (id === p.focado ? "flutuante atual" : "flutuante") : "painel-caixa"}
+            data-painel={id}
+            role={sobre ? "group" : undefined}
+            aria-label={sobre ? `Painel flutuante ${p.rotulo(sobre)}` : undefined}
+            style={noQuadro(quadro)}
+            onPointerDown={largo ? () => id !== p.focado && p.foca(id) : undefined}
           >
             {/* One put away, drawn here while it has the keyboard, is not moved nor sized: that would show it on the
                 computer too. Its button shows it there; the other puts it back in the split. */}
-            <div class="barra-do-flutuante" onPointerDown={a.flutua?.modo === "guardado" ? undefined : pega(a, "move")}>
-              <span class="nome">{p.rotulo(a)}</span>
-              {a.flutua?.modo === "guardado" ? (
-                <button aria-label="Mostrar sobre a aba" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "mostrado")}>
-                  ↥
+            {sobre && (
+              <div class="barra-do-flutuante" onPointerDown={sobre.flutua?.modo === "guardado" ? undefined : pega(sobre, "move")}>
+                <span class="nome">{p.rotulo(sobre)}</span>
+                {sobre.flutua?.modo === "guardado" ? (
+                  <button aria-label="Mostrar sobre a aba" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(sobre, "mostrado")}>
+                    ↥
+                  </button>
+                ) : (
+                  <button
+                    aria-label="Guardar numa cápsula"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => {
+                      // The keyboard to the split at once, not when the list comes: drawn over it would stay till then.
+                      if (id === p.focado) p.foca(firstLeaf(desenho!.arvore));
+                      flutua(sobre, "guardado");
+                    }}
+                  >
+                    –
+                  </button>
+                )}
+                <button aria-label="Voltar à divisão" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(sobre, "nao")}>
+                  ▣
                 </button>
-              ) : (
-                <button aria-label="Guardar numa cápsula" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "guardado")}>
-                  –
-                </button>
-              )}
-              <button aria-label="Voltar à divisão" onPointerDown={(e) => e.stopPropagation()} onClick={() => flutua(a, "nao")}>
-                ▣
-              </button>
-            </div>
-            {painel(a.id)}
-            {a.flutua?.modo !== "guardado" && (
-              <div class="canto-do-flutuante" aria-hidden="true" onPointerDown={pega(a, "tamanho")} />
+              </div>
             )}
-          </section>
-        );
-      })}
-      {desenho.guardados.length > 0 && (
+            {painel(id)}
+            {sobre && sobre.flutua?.modo !== "guardado" && (
+              <div class="canto-do-flutuante" aria-hidden="true" onPointerDown={pega(sobre, "tamanho")} />
+            )}
+          </div>
+        ))}
+        {divisorias.map((d) => (
+          <div
+            key={`divisoria-${d.chave}`}
+            class={d.vertical ? "divisoria vertical" : "divisoria"}
+            role="separator"
+            aria-orientation={d.vertical ? "vertical" : "horizontal"}
+            aria-label="Divisória entre painéis"
+            style={noQuadro(d.quadro)}
+            onPointerDown={arrasta(d)}
+            onDblClick={() => setPartes((ps) => ({ ...ps, [d.chave]: HALF }))}
+          />
+        ))}
+      </div>
+      {largo && desenho.guardados.length > 0 && (
         <div class="capsulas" role="group" aria-label="Painéis guardados">
           {desenho.guardados.map((a) => (
             <button key={a.id} class="capsula" onClick={() => (flutua(a, "mostrado"), p.foca(a.id))}>

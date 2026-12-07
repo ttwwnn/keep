@@ -848,8 +848,24 @@ async function pelaPagina() {
     // a capsule at its foot. The phone turned on its side (914 px across, the width the wide layout takes), as a
     // person turns it: an emulated width would put the taps outside the WebView. The keyboard down first, so that
     // Android does not cover the screen with its own field, as it does sideways.
+    // The terminal of the pane with the keyboard, marked: the same one after the phone turns and after the pane
+    // floats (one drawn again would come with a terminal of its own, attached again).
+    const marca = async () => {
+      const marcou = await avalia(`(() => {
+        const x = document.querySelector(".aba:not(.sem-foco) .xterm");
+        if (x) x.dataset.e2e = "o-mesmo";
+        return !!x;
+      })()`);
+      if (!marcou) throw new Error("sem o terminal do painel com o teclado");
+    };
+    const oMesmo = async (depoisDe) => {
+      if (!(await avalia(`!!document.querySelector(".aba:not(.sem-foco) .xterm[data-e2e='o-mesmo']")`))) {
+        throw new Error(`${depoisDe} fez de novo o terminal do painel com o teclado`);
+      }
+    };
     await avalia(`document.activeElement?.blur(), true`);
     for (let i = 0; i < 20 && adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(250);
+    await marca();
     adb("shell", "settings", "put", "system", "accelerometer_rotation", "0");
     adb("shell", "settings", "put", "system", "user_rotation", "1");
     try {
@@ -857,6 +873,7 @@ async function pelaPagina() {
       await espera("os dois painéis lado a lado", `${caixas}.length === 2 &&
         ${caixas}.every((c) => c.querySelector(".xterm-rows")) &&
         ${caixas}[1].getBoundingClientRect().left >= ${caixas}[0].getBoundingClientRect().right - 1`, 30);
+      await oMesmo("girar o celular");
       await esperaNoHost("os dois painéis anexados ao mesmo tempo",
         (l) => comCelular(WORKSPACE, primeira.aba)(l) && comCelular(WORKSPACE, painel.aba)(l), 30);
       await acoesDaAba();
@@ -868,6 +885,7 @@ async function pelaPagina() {
         const a = f.getBoundingClientRect(), t = v.getBoundingClientRect();
         return Math.abs((a.left - t.left) / t.width - 0.15) < 0.02 && Math.abs(a.width / t.width - 0.7) < 0.02;
       })()`, 30);
+      await oMesmo("flutuar");
       await tocaNoElemento(`${sobre}?.querySelector('button[aria-label="Guardar numa cápsula"]')`, "guardar o flutuante");
       await esperaNoHost("o painel guardado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && a.flutua?.modo === "guardado"));
       await espera("a cápsula ao pé da aba", `!${sobre} && !!document.querySelector(".capsulas .capsula")`);
@@ -876,11 +894,13 @@ async function pelaPagina() {
       await tocaNoElemento(`${sobre}?.querySelector('button[aria-label="Voltar à divisão"]')`, "voltar à divisão");
       await esperaNoHost("o painel de volta à divisão", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && !a.flutua));
       await espera("os dois painéis lado a lado de novo", `!${sobre} && ${caixas}.length === 2`);
+      await marca();
     } finally {
       adb("shell", "settings", "put", "system", "user_rotation", "0");
     }
     await espera("a faixa de volta, no celular", `${faixa}.length === 2`, 30);
-    passo("na largura, os painéis lado a lado com um terminal cada; o flutuante por cima, a cápsula ao pé, e de volta");
+    await oMesmo("voltar o celular de pé");
+    passo("na largura, os painéis lado a lado com um terminal cada; o flutuante por cima, a cápsula ao pé, e de volta, sem refazer o terminal do painel com o teclado");
 
     const outro = `${WORKSPACE}-b`;
     await acoesDaAba();

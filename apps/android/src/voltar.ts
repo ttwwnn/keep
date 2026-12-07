@@ -47,8 +47,11 @@ export function fechaSobrepostaAgora(): Promise<void> {
   });
 }
 
-/** The pane under what `dela` closes went first: nothing left to close. What another pane opened stays open (a
- *  pane that goes away while the one with the keyboard has its search bar open). */
+/** The pane under what `dela` closes went with it open (the screen changed under it): its history entry goes too, by
+ *  a back that closes nothing, so that no later back is spent on it. What another pane opened stays open (a pane
+ *  that goes away while the one with the keyboard has its search bar open). */
 export function esqueceSobreposta(dela: (() => void) | null) {
-  if (fecha === dela) fecha = null;
+  if (dela === null || fecha !== dela) return;
+  fecha = () => {};
+  history.back();
 }

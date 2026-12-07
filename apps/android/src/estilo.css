@@ -901,57 +901,33 @@ button.perigo-cheio {
   color: var(--tinta-calma);
 }
 
-/* Wide: the split side by side, each divider a strip a finger takes. */
-.vista-da-aba.larga {
-  flex-direction: row;
-}
-
-.divisao {
+/* The panes drawn, each at its frame on the tab's area (vista.tsx); wide, the split side by side, each divider a
+   strip a finger takes. */
+.paineis {
+  position: relative;
   flex: 1;
-  min-width: 0;
   min-height: 0;
-  display: flex;
-}
-
-.divisao.lado-a-lado {
-  flex-direction: row;
-}
-
-.divisao.um-sobre-o-outro {
-  flex-direction: column;
-}
-
-.parte {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
 }
 
 .painel-caixa {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+  position: absolute;
   display: flex;
 }
 
 .divisoria {
-  flex: 0 0 12px;
+  position: absolute;
   touch-action: none;
-  position: relative;
 }
 
 .divisoria::after {
   content: "";
   position: absolute;
+  inset: 5px 0;
   background: var(--vidro);
 }
 
-.lado-a-lado > .divisoria::after {
+.divisoria.vertical::after {
   inset: 0 5px;
-}
-
-.um-sobre-o-outro > .divisoria::after {
-  inset: 5px 0;
 }
 
 /* A pane without the keyboard, beside the one with it: quieter, as the computer's apps dim it. */

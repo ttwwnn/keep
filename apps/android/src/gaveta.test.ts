@@ -48,16 +48,29 @@ test("com uma aberta, outra não abre nem põe entrada no histórico: um voltar 
 });
 
 test("o painel que some esquece só o que ele abriu: o voltar ainda fecha o que o outro painel abriu", () => {
-  vi.stubGlobal("history", { pushState() {} });
+  let voltas = 0;
+  vi.stubGlobal("history", { pushState() {}, back: () => voltas++ });
   let fechou = false;
   abreSobreposta(() => (fechou = true));
   esqueceSobreposta(null);
   esqueceSobreposta(() => {});
+  expect(voltas).toBe(0);
   expect(fechaSobreposta()).toBe(true);
   expect(fechou).toBe(true);
-  const dele = () => {};
+  vi.unstubAllGlobals();
+});
+
+test("o painel que some com a sobreposta aberta leva a entrada dela: o voltar dado por ele não fecha nada nem tira a tela", () => {
+  let voltas = 0;
+  vi.stubGlobal("history", { pushState() {}, back: () => voltas++ });
+  let fechou = false;
+  const dele = () => (fechou = true);
   abreSobreposta(dele);
   esqueceSobreposta(dele);
+  expect(voltas).toBe(1);
+  // The back it gave lands where every back lands: it closed "one", and the screen stays.
+  expect(fechaSobreposta()).toBe(true);
+  expect(fechou).toBe(false);
   expect(temSobreposta()).toBe(false);
   vi.unstubAllGlobals();
 });
