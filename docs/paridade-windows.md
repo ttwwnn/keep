@@ -1478,3 +1478,16 @@ apps mostram o `fableOff` que ele dá, e o Android herda do computador. Nenhuma 
   desliga e o GPT sem marca. Cada teste novo cai com a marca tirada de `estreias`.
 - Mac e Windows: a leitura do `fableOff` na chavinha já é coberta (`tools/usage-footer-test.sh`, `iaStore.test.ts`);
   não rodei os testes de interface para esta mudança, que não toca nos apps.
+
+## Teste web local na Engenharia (0.3.186)
+
+No Mac e no Windows, **Skills → Engenharia** instala também `teste-web-local` no Claude Code e no Codex, com os
+outros arquivos do pacote; o padrão continua desligado em instalações novas, e onde a Engenharia já está ligada o
+núcleo grava a skill na leitura do estado. Os dois apps acompanham o `SKILL.md` novo na assinatura dos arquivos.
+[Avaliação](avaliacao-skills-segunda-rodada.md)
+
+- Núcleo comum: o teste da Engenharia confere o padrão desligado e a instalação e remoção nos dois agentes; sem o
+  registro da skill no pacote, ele falha porque faltam o `SKILL.md` e a licença.
+- Mac: `tools/usage-test.sh` confere que o rodapé acompanha a skill nos dois agentes.
+- Windows: a assinatura dos arquivos foi testada no backend Tauri no Mac. Sem execução em um Windows real.
+

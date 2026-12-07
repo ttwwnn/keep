@@ -1176,6 +1176,11 @@ ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
   no estado final antes de declarar sucesso e indica o que não foi verificado. Em instalações novas, a Engenharia
   continua desligada. Onde já está ligada, o núcleo acrescenta a skill ao ler o estado, sem instalar o Superpowers
   nem acionar o Jev. [Avaliação das candidatas](avaliacao-skills-06-12.md)
+  Desde a 0.3.186, a Engenharia traz também `teste-web-local`, adaptada do `webapp-testing` da Anthropic
+  (Apache-2.0, sem o script do servidor): o que é do servidor se prova sem navegador (`Livewire::test()` e os
+  auxiliares do Filament), e o resto num navegador sem janela, com perfil isolado, dados fictícios, porta livre
+  conferida (outra worktree pode ocupá-la) e só os processos abertos encerrados; no Tauri, diz que camada provou.
+  As demais candidatas da segunda rodada ficaram de fora. [Segunda rodada](avaliacao-skills-segunda-rodada.md)
 - Keep: a skill nativa `keep` (`crates/keep-ia/skills/keep`) ensina a IA a dirigir as abas do Keep.
   Não tem chavinha. Quando os apps leem `keep ia automacao`, o núcleo instala ou atualiza a skill no Claude
   e no Codex já configurados. A marca antiga `skill-keep-desligada` é ignorada, portanto a skill volta
