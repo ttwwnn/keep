@@ -1456,3 +1456,10 @@ button.parear-outro {
   flex-wrap: wrap;
   gap: 0 16px;
 }
+
+/* The rows on a layer of their own: the part line the finger moves them by (terminal.tsx) is the compositor's work,
+   not a repaint. */
+.terminal .xterm-screen {
+  will-change: transform;
+}
+

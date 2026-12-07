@@ -15,7 +15,9 @@
 # The computer is this Mac: an sshd of the test's own on 127.0.0.1 (the emulator reaches it as 10.0.2.2), with this
 # repository's keep and keepd on a daemon of the test's own; nothing of yours is touched. The emulator is an AVD of
 # the test's own (keep-e2e, made the first time from system-images;android-35;default;arm64-v8a), run without a
-# window and closed at the end (KEEP_E2E_MANTER=1 leaves it). The page is driven through the WebView's inspector,
+# window, on the Mac's GPU (KEEP_E2E_GPU=swiftshader_indirect for a software one, where only the history's slide is
+# checked, not its frames), and closed at the end (KEEP_E2E_MANTER=1 leaves it). The page is driven through the
+# WebView's inspector,
 # which only a debug APK opens, or through accessibility for the signed one (tools/android-e2e.mjs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -111,7 +113,7 @@ fi
 SERIAL=$("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1; exit}')
 if [ -z "$SERIAL" ]; then
     "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot \
-        -gpu swiftshader_indirect >"$T/emulador.log" 2>&1 &
+        -gpu "${KEEP_E2E_GPU:-host}" >"$T/emulador.log" 2>&1 &
     EMULADOR_PID=$!
     for _ in $(seq 120); do
         SERIAL=$("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1; exit}')

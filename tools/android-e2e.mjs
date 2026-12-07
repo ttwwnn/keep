@@ -12,6 +12,12 @@ import { dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
+/** While the history slides, the most of the frames that may miss their time (dumpsys gfxinfo's "Janky frames") and the
+ *  time 90% of them must be drawn in: measured with the Mac's GPU (before the fix, 55% and 117 ms; after, 31% and
+ *  34 ms). With a software GPU (KEEP_E2E_GPU=swiftshader_indirect) every frame is late, and only the slide counts. */
+const COM_GPU = (process.env.KEEP_E2E_GPU ?? "host") === "host";
+const LENTOS_MAX = COM_GPU ? 45 : 100;
+const P90_MAX = COM_GPU ? 80 : Infinity;
 const adb = (...args) => execFileSync(ADB, ["-s", SERIAL, ...args], { encoding: "utf8" });
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const passo = (texto) => console.log(`    ${texto}`);
@@ -663,6 +669,8 @@ async function pelaPagina() {
           await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: c.x, y: c.y - 150 + d, id: 0 }] });
         }
         await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        // The history slides on after the finger (about a second): what is read after, it has stopped at.
+        await dorme(1300);
       }
     };
     await digita("for i in $(seq 1 300); do echo correndo-$i; sleep 0.04; done; echo fim-da-corrida");
@@ -695,6 +703,39 @@ async function pelaPagina() {
     const repintada = await numeros("correndo");
     if (!repintada.length || Math.max(...repintada) > 270) throw new Error(`a tela inteira de novo levou a aba ao fim: ${JSON.stringify(repintada)}`);
     passo(`um dedo para baixo traz de volta o que passou do alto da tela, com a saída correndo (correndo-${Math.min(...durante)}) e depois dela (correndo-${Math.min(...passada)}), e a tela inteira mandada de novo fica onde estava`);
+
+    console.log("==> a rolagem lisa");
+    // Long flings through a long history, as a finger does them (400 px in about 120 ms, then let go): the history
+    // keeps sliding after the finger leaves, as a native list does, and the frames Android drew meanwhile are mostly
+    // on time (dumpsys gfxinfo).
+    await digita("clear; seq -f 'lisa-%g' 1 3000");
+    await espera("as 3000 linhas", `document.querySelector(".xterm-rows").innerText.includes("lisa-3000")`, 40);
+    const lisas = () => numeros("lisa");
+    const centro = await avalia(meio(`document.querySelector(".terminal")`));
+    adb("shell", "dumpsys", "gfxinfo", PACOTE, "reset");
+    const deslizou = [];
+    for (let f = 0; f < 4; f++) {
+      await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: centro.x, y: centro.y - 200, id: 0 }] });
+      for (let d = 25; d <= 400; d += 25) {
+        await dorme(7);
+        await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: centro.x, y: centro.y - 200 + d, id: 0 }] });
+      }
+      await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const solto = Math.min(...(await lisas()));
+      await dorme(1200);
+      deslizou.push(solto - Math.min(...(await lisas())));
+    }
+    const quadros = adb("shell", "dumpsys", "gfxinfo", PACOTE);
+    const total = Number(quadros.match(/Total frames rendered: (\d+)/)?.[1] ?? 0);
+    const lentos = Number(quadros.match(/Janky frames: \d+ \(([\d.]+)%\)/)?.[1] ?? 100);
+    const p90 = Number(quadros.match(/90th percentile: (\d+)ms/)?.[1] ?? 999);
+    const rolagem = `${total} quadros, ${lentos}% lentos, 90% em até ${p90} ms; depois de soltar, ${JSON.stringify(deslizou)} linhas`;
+    console.log(`    medida: ${rolagem}`);
+    if (deslizou.some((l) => l < 5)) throw new Error(`o histórico parou com o dedo, sem inércia: ${rolagem}`);
+    if (lentos > LENTOS_MAX || p90 > P90_MAX) {
+      throw new Error(`a rolagem engasga: ${rolagem} (o limite é ${LENTOS_MAX}% lentos e 90% em até ${P90_MAX} ms)`);
+    }
+    passo(`a rolagem desliza: ${rolagem}`);
     await digita("clear");
 
     console.log("==> a pinça");
