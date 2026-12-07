@@ -16,6 +16,8 @@ export type Comando =
   | "fechar"
   | "reabrir"
   | "buscar-no-painel"
+  | "modo-de-copia"
+  | "arquivos"
   | "buscar-em-todas"
   | "voltar"
   | "avancar"
@@ -38,6 +40,8 @@ const ROTULOS: Record<Comando, string> = {
   fechar: "Fechar a aba…",
   reabrir: "Reabrir a aba fechada",
   "buscar-no-painel": "Buscar neste painel",
+  "modo-de-copia": "Modo de cópia",
+  arquivos: "Arquivos da conversa",
   "buscar-em-todas": "Buscar em todas as abas",
   voltar: "Voltar ao lugar anterior",
   avancar: "Avançar ao lugar seguinte",
@@ -48,7 +52,9 @@ const ROTULOS: Record<Comando, string> = {
 export function comandos(naTela: Aba | null, podeFlutuar: boolean, voltar: boolean, avancar: boolean): Item[] {
   const ids: Comando[] = [];
   if (naTela) {
-    ids.push("buscar-no-painel", "dividir-direita", "dividir-abaixo");
+    ids.push("buscar-no-painel", "modo-de-copia");
+    if (naTela.ia !== null) ids.push("arquivos");
+    ids.push("dividir-direita", "dividir-abaixo");
     if (naTela.flutua === null && podeFlutuar) ids.push("flutuar");
     if (naTela.flutua?.modo === "mostrado") ids.push("guardar");
     if (naTela.flutua) ids.push("voltar-a-divisao");

@@ -1563,3 +1563,20 @@ paleta acha comandos, abas e pastas, busca neste painel e em todas as abas, e vo
   sobre a árvore compartilhada; os de `focusHistory`, `palette` e `reveal`, sobre o histórico de foco e a busca, que
   também foram para `packages/ui`). Não rodei o roteiro da WebView2.
 - [x] Mac: nada muda.
+
+## Modo de cópia por toque e arquivos da conversa no celular, e `keep aba arquivos` (0.3.192)
+
+Fatia B, parte 3, do plano do Android: o modo de cópia sobre o painel do celular, com o dedo e as teclas do modo, e
+os arquivos da conversa do Claude Code de uma aba. O modelo e a vista do modo de cópia saíram do app do Windows para
+`packages/ui` (`copyMode.ts`, `copyModeView.ts`): o Windows os reexporta e diz o que é dele (a área de transferência
+do sistema; um clique ou o teclado indo embora saem do modo). O leitor dos arquivos da conversa saiu do app do
+Windows para o núcleo (`crates/keep-conversa`), que o Windows usa no lugar e o `keep aba arquivos W A` (método
+`aba.arquivos`) usa no computador, para o celular.
+
+- [x] Núcleo comum: `cargo test -p keep-conversa` (as regras do leitor, os testes que eram do Windows) e
+  `tools/controle-test.sh` (uma aba sem conversa, uma que não existe); o núcleo do Android contra um sshd, com um
+  Claude falso numa aba, a statusLine e a transcrição dele.
+- [x] Windows: nada muda no que o app faz; `tsc` e os testes da página (os do modo de cópia, sobre o modelo
+  compartilhado, com os casos comuns com o Mac). O crate do app compilou no Mac com o leitor do núcleo. Não rodei o
+  roteiro da WebView2.
+- [x] Mac: nada muda (o leitor dele é o `ChatFiles.swift`, com os mesmos casos).

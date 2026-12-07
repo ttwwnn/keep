@@ -1,6 +1,6 @@
 [package]
 name = "keep-app"
-version = "0.3.191"
+version = "0.3.192"
 description = "Keep para Windows: workspaces de terminal que sobrevivem à janela"
 authors = ["ttwwnn"]
 edition = "2021"
@@ -36,9 +36,9 @@ tauri-plugin-notification = "2.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-# The pictures a conversation pasted come as base64 in its transcript (chat_files.rs).
-base64 = "0.22"
 keep-proto = { path = "../../../crates/keep-proto" }
+# The files of a conversation, read from its transcript: the core's, shared with `keep api chamar arquivos`.
+keep-conversa = { path = "../../../crates/keep-conversa" }
 
 [target.'cfg(windows)'.dependencies]
 # The virtual desktops' manager is a COM interface, which windows-sys has no types for (quick.rs).

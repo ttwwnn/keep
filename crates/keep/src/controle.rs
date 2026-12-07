@@ -379,6 +379,64 @@ fn workspaces_json(lista: &[WorkspaceInfo], nomes: &Nomes) -> Vec<Value> {
     lista.iter().map(|w| json!({ "workspace": w.name, "nome": nomes.workspaces.get(&w.name) })).collect()
 }
 
+// -------------------------------------------------------------- arquivos da conversa
+
+/// A file of a conversation, as `arquivos` says it.
+fn arquivo_json(i: &keep_conversa::Item) -> Value {
+    json!({
+        "caminho": i.path, "nome": i.name, "tipo": i.kind, "modificadoMs": i.modified as u64, "tamanho": i.size,
+        "pasta": i.dir,
+    })
+}
+
+/// The files of the conversation of the Claude Code in a tab, read from its transcript here (`keep-conversa`, the
+/// same reader as the apps' panel): the ones the person sent, the ones the conversation made for them, and this
+/// computer's Downloads. A tab with no Claude Code conversation (another program, a Claude that has not answered yet)
+/// has none.
+pub(crate) fn arquivos(e: &Value) -> Resposta {
+    let (daemon, lista, _) = listar()?;
+    let (ws, t) = alvo_em(&lista, &nomes(), e, "aba")?;
+    let retrato = keep_ia::daemon::Retrato {
+        daemon,
+        abas: lista
+            .iter()
+            .flat_map(|w| w.tabs.iter().map(|t| keep_ia::daemon::Aba { ws: w.name.clone(), info: t.clone() }))
+            .collect(),
+        exato: daemon.pid != 0,
+    };
+    let conversa = keep_ia::abas::agentes(&retrato)
+        .into_iter()
+        .find(|(w, aba, agente, _)| *w == ws && *aba == t.id && *agente == "claude")
+        .and_then(|(_, _, _, pid)| keep_ia::abas::conversa_do_claude(pid))
+        .filter(|(_, sessao)| keep_conversa::valid_session(sessao));
+    let Some((transcricao, sessao)) = conversa else {
+        let nada: Vec<Value> = Vec::new();
+        return Ok((
+            json!({ "ok": true, "workspace": ws, "aba": t.id, "conversa": null, "enviados": nada, "feitos": nada,
+                    "downloads": nada, "downloadsNegado": false }),
+            0,
+        ));
+    };
+    let mut leitor = keep_conversa::Reader::new(
+        &transcricao,
+        &sessao,
+        keep_conversa::image_folder(),
+        keep_conversa::downloads_folder(),
+        &keep_conversa::home(),
+    );
+    let lidos = leitor.read();
+    let itens = |l: &[keep_conversa::Item]| l.iter().map(arquivo_json).collect::<Vec<_>>();
+    Ok((
+        json!({
+            "ok": true, "workspace": ws, "aba": t.id,
+            "conversa": { "transcricao": transcricao, "sessao": sessao },
+            "enviados": itens(&lidos.sent), "feitos": itens(&lidos.made), "downloads": itens(&lidos.downloads),
+            "downloadsNegado": lidos.downloads_denied,
+        }),
+        0,
+    ))
+}
+
 // -------------------------------------------------------------- keep ver
 
 pub(crate) fn ver(e: &Value) -> Resposta {

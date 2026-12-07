@@ -1,0 +1,13 @@
+[package]
+name = "keep-conversa"
+description = "Os arquivos de uma conversa do Claude Code ou do Codex, lidos da transcrição: os que a pessoa mandou e os que a conversa fez para ela (o painel ao lado da conversa nos apps, e keep api chamar arquivos)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The pictures a conversation pasted come as base64 in its transcript.
+base64 = "0.22"

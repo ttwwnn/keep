@@ -32,6 +32,8 @@ export type Resultado =
   | { tipo: "abrir"; workspace: string; aba: number; nome: string }
   /** Tabs closed (`abas`), or a whole workspace (null): a screen of one of them goes; for a minute they come back. */
   | { tipo: "fechou"; workspace: string; abas: number[] | null; texto: string }
+  /** The files of the conversation in a tab, to show. */
+  | { tipo: "arquivos"; workspace: string; aba: number }
   /** A tab that went to another workspace, under another number. */
   | { tipo: "moveu"; de: { workspace: string; aba: number }; para: { workspace: string; aba: number } }
   | { tipo: "mudou" };
@@ -67,6 +69,7 @@ const ROTULO_DA_ACAO: Record<AcaoDaAba, string> = {
   mover: "Mover para outro workspace…",
   subir: "Subir na lista",
   descer: "Descer na lista",
+  arquivos: "Arquivos da conversa…",
   fechar: "Fechar…",
 };
 
@@ -256,6 +259,8 @@ export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem,
                       await api.flutua(id, workspace.nome, aba.id, "nao", aba.flutua?.quadro);
                       return { tipo: "mudou" };
                     });
+                  case "arquivos":
+                    return feito({ tipo: "arquivos", workspace: workspace.nome, aba: aba.id });
                   case "soltar":
                     return faz(async () => {
                       await api.moveAba(id, workspace.nome, aba.id, { solta: true });

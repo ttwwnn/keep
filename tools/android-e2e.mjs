@@ -7,7 +7,7 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
@@ -62,7 +62,7 @@ function pidDoApp() {
 function servicoDePe() {
   return /VigiaServico[\s\S]*?isForeground=true/.test(adb("shell", "dumpsys", "activity", "services", PACOTE));
 }
-async function esperaServico(descricao, quer, segundos = 15) {
+async function esperaServico(descricao, quer, segundos = 30) {
   const fim = Date.now() + segundos * 1000;
   while (Date.now() < fim) {
     if (servicoDePe() === quer) return;
@@ -350,7 +350,7 @@ async function pelaPagina() {
     return r.result?.result?.value;
   }
 
-  async function espera(descricao, expressao, segundos = 20) {
+  async function espera(descricao, expressao, segundos = 30) {
     const fim = Date.now() + segundos * 1000;
     while (Date.now() < fim) {
       const v = await avalia(expressao).catch(() => undefined);
@@ -365,7 +365,7 @@ async function pelaPagina() {
     `[...document.querySelectorAll("button")].find((b) => b.textContent.includes(${JSON.stringify(texto)}) && !b.disabled)`;
   // The element's middle, and whether the page finds the element itself (or what is in it) under that point.
   const meio = (elemento) =>
-    `(() => { const e = ${elemento}; if (!e) return null; e.scrollIntoView({ block: "nearest", inline: "center" }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; const sob = document.elementFromPoint(x, y); return { x, y, acerta: !!sob && e.contains(sob) }; })()`;
+    `(() => { const e = ${elemento}; if (!e) return null; e.scrollIntoView({ block: "nearest", inline: "center" }); const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; const sob = document.elementFromPoint(x, y); return { x, y, acerta: !!sob && e.contains(sob), sob: sob ? (sob.getAttribute("aria-label") || sob.innerText?.slice(0, 40) || sob.className) : null }; })()`;
   /** A finger's tap, through Android's own touch pipeline: it is the person's gesture, as a click() from here is
    *  not. A screen opened without one adds a history entry that Chromium lets Android's back skip, and the back
    *  then leaves the app. */
@@ -377,12 +377,15 @@ async function pelaPagina() {
     // seconds.
     for (let tentativa = 1; ; tentativa++) {
       let p = await espera(descricao, meio(elemento));
-      for (let parado = 0, i = 0; parado < 3 && i < 40; i++) {
+      let parado = 0;
+      for (let i = 0; parado < 3 && i < 40; i++) {
         await dorme(200);
         const q = await espera(descricao, meio(elemento));
         parado = q.x === p.x && q.y === p.y && q.acerta ? parado + 1 : 0;
         p = q;
       }
+      // Something over it would take the tap: said, not tapped through.
+      if (!p.acerta) throw new Error(`o toque em ${descricao} cairia em “${p.sob}”, que está por cima`);
       const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
       if (!r.error) return;
       if (!/out of bounds/i.test(r.error.message) || tentativa === 20) {
@@ -456,6 +459,7 @@ async function pelaPagina() {
     passo("a tela do código não sai em captura");
     await abreEFechaOLeitor(toca);
     if (await avalia(`document.querySelector(".erro")?.innerText ?? ""`)) throw new Error("fechar o leitor deu erro na página");
+    await espera("o campo do código, de volta do leitor", `!!document.querySelector("textarea")`);
     await avalia(`(() => {
       const t = document.querySelector("textarea");
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, ${JSON.stringify(CODIGO)});
@@ -678,19 +682,18 @@ async function pelaPagina() {
     if (!passada.length || Math.max(...passada) > 270) throw new Error(`o dedo não rolou o histórico depois da saída: ${JSON.stringify(passada)}`);
     // The screen sent whole again (the attach made again here, as when the computer could not keep up with this
     // device): the same lines stay on it.
+    // No network at all (the airplane), then the network back: the tab drops and is attached again.
     await avalia("window.__avisos = []");
-    adb("shell", "svc", "wifi", "disable");
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable");
     try {
-      await espera("a aba de volta depois do Wi-Fi", `window.__avisos.some((a) => a.startsWith("Sem conexão")) && !document.querySelector(".aviso")`, 60);
-      await espera("a tela inteira escrita de novo", `/correndo-\\d/.test(document.querySelector(".xterm-rows").innerText)`, 10).catch(() => {});
-      const deNovo = await numeros("correndo");
-      if (!deNovo.length || Math.max(...deNovo) > 270) throw new Error(`a tela inteira de novo levou a aba ao fim: ${JSON.stringify(deNovo)}`);
+      await espera("a aba sem rede", `window.__avisos.some((a) => a.startsWith("Sem conexão"))`, 60);
     } finally {
-      adb("shell", "svc", "wifi", "enable");
+      adb("shell", "cmd", "connectivity", "airplane-mode", "disable");
     }
-    await avalia("window.__avisos = []");
-    await espera("a aba de volta com o Wi-Fi", `window.__avisos.some((a) => a.startsWith("Sem conexão")) && !document.querySelector(".aviso")`, 60).catch(() => {});
-    await espera("sem aviso", `!document.querySelector(".aviso")`, 60);
+    await espera("a aba de volta com a rede", `!document.querySelector(".aviso")`, 90);
+    await espera("a tela inteira escrita de novo", `/correndo-\\d/.test(document.querySelector(".xterm-rows").innerText)`, 10).catch(() => {});
+    const repintada = await numeros("correndo");
+    if (!repintada.length || Math.max(...repintada) > 270) throw new Error(`a tela inteira de novo levou a aba ao fim: ${JSON.stringify(repintada)}`);
     passo(`um dedo para baixo traz de volta o que passou do alto da tela, com a saída correndo (correndo-${Math.min(...durante)}) e depois dela (correndo-${Math.min(...passada)}), e a tela inteira mandada de novo fica onde estava`);
     await digita("clear");
 
@@ -1103,6 +1106,80 @@ async function pelaPagina() {
     await voltar();
     await espera("a barra fechada, a aba de volta", `!document.querySelector(".busca-no-painel") && ${naAba}`);
     passo("Buscar neste painel abre o campo com o teclado, marca o trecho no histórico do painel, diz quando não acha, e o voltar a fecha");
+
+    console.log("==> modo de cópia e arquivos da conversa");
+    await digita("echo copia-$((30+3))-e2e");
+    await espera("a linha para copiar", `document.querySelector(".xterm-rows").innerText.includes("copia-33-e2e")`);
+    await abrePaleta();
+    await digitaNaPaleta("modo de copia");
+    await naPaleta("Modo de cópia");
+    await espera("as teclas do modo de cópia no lugar da barra",
+      `!!document.querySelector(".teclas-da-copia") && !!document.querySelector(".copy-mode-cursor")`);
+    // The mode's bar rolled to the key first, and the tap only once it stopped: a tap on a bar still rolling stops the
+    // roll, and is no click.
+    const teclaDaCopia = async (nome) => {
+      const alvo = `document.querySelector('.teclas-da-copia button[aria-label="${nome}"]')`;
+      await espera(`a tecla ${nome}`, `!!${alvo}`);
+      await avalia(`${alvo}.scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" }), true`);
+      await dorme(500);
+      await tocaNoElemento(alvo, nome);
+    };
+    // The finger on the terminal's first row puts the cursor there; then back down to the prompt by the mode's keys.
+    const topoDoCursor = `document.querySelector(".copy-mode-cursor")?.getBoundingClientRect().top`;
+    const antesDoToque = await avalia(topoDoCursor);
+    const linha0 = await avalia(meio(`document.querySelector(".xterm-rows").firstElementChild`));
+    await manda("Input.synthesizeTapGesture", { x: linha0.x, y: linha0.y, gestureSourceType: "touch" });
+    await espera("o cursor na linha tocada", `${topoDoCursor} < ${antesDoToque} - 5`);
+    await teclaDaCopia("Sair do modo de cópia");
+    await dorme(1500);
+    await espera("fora do modo de cópia", `!document.querySelector(".teclas-da-copia") && !document.querySelector(".copy-mode-cursor")`);
+    await abrePaleta();
+    await digitaNaPaleta("modo de copia");
+    await naPaleta("Modo de cópia");
+    await espera("o modo de cópia de novo, no prompt", `!!document.querySelector(".teclas-da-copia")`);
+    await teclaDaCopia("Acima");
+    await teclaDaCopia("Selecionar por linha");
+    await espera("a seleção desenhada", `!!document.querySelector(".copy-mode-selection")`);
+    await teclaDaCopia("Copiar a seleção e sair");
+    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
+    const copiadoNoModo = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    if (copiadoNoModo.trim() !== "copia-33-e2e") throw new Error(`o modo de cópia copiou ${JSON.stringify(copiadoNoModo)}`);
+    passo("o modo de cópia: o dedo põe o cursor, Acima, Linhas e Copiar levam a linha à área de transferência, Sair sai");
+
+    // A Claude in the other tab, as the computer sees one: a program by that name (sleep, renamed), its statusLine
+    // naming its transcript, and in the transcript a file it made and handed over.
+    const daConversa = dirname(MARCA);
+    mkdirSync(join(daConversa, "bin"), { recursive: true });
+    copyFileSync("/bin/sleep", join(daConversa, "bin", "claude"));
+    // A copy of a system program keeps its signature for its old place, and the Mac kills it: signed again here.
+    execFileSync("codesign", ["-f", "-s", "-", join(daConversa, "bin", "claude")], { stdio: "ignore" });
+    chmodSync(join(daConversa, "bin", "claude"), 0o755);
+    const relatorio = realpathSync(daConversa) + "/relatorio-e2e.pdf";
+    writeFileSync(relatorio, "%PDF");
+    execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--texto", `${daConversa}/bin/claude 600`, "--tecla", "enter"]);
+    await esperaNoHost("o claude falso à frente da aba", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === segunda.aba && a.comando === "claude"));
+    const pidDoClaude = execFileSync("pgrep", ["-f", `${daConversa}/bin/claude 600`], { encoding: "utf8" }).trim().split("\n")[0];
+    const shellDoClaude = execFileSync("ps", ["-o", "ppid=", "-p", pidDoClaude], { encoding: "utf8" }).trim();
+    const transcricao = join(daConversa, "conversa.jsonl");
+    writeFileSync(transcricao, JSON.stringify({ type: "assistant", timestamp: "2026-01-01T00:00:00.000Z",
+      message: { role: "assistant", content: [{ type: "tool_use", name: "SendUserFile", input: { files: [relatorio] } }] } }) + "\n");
+    mkdirSync(join(daConversa, "status"), { recursive: true });
+    writeFileSync(join(daConversa, "status", `${shellDoClaude}.json`), JSON.stringify({ transcript_path: transcricao, session_id: "sessao-e2e" }));
+    await abrePaleta();
+    await digitaNaPaleta("paleta-e2e");
+    await naPaleta("paleta-e2e");
+    await esperaNoHost("o celular na aba do claude", comCelular(WORKSPACE, segunda.aba), 30);
+    await espera("a aba do claude na tela", naAba, 30);
+    await abrePaleta();
+    await digitaNaPaleta("arquivos");
+    await naPaleta("Arquivos da conversa");
+    await espera("o arquivo que a conversa fez, na folha",
+      `[...document.querySelectorAll(".folha .arquivo .nome")].some((n) => n.innerText === "relatorio-e2e.pdf")`, 30);
+    await tocaNoElemento(`[...document.querySelectorAll(".folha .arquivo")].find((b) => b.querySelector(".nome")?.innerText === "relatorio-e2e.pdf")`, "o arquivo");
+    await naFolha("Pôr o caminho na aba");
+    await espera("o caminho na aba", `${semFolha} && document.querySelector(".xterm-rows").innerText.includes("relatorio-e2e.pdf")`);
+    execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--tecla", "ctrl-c"]);
+    passo("Arquivos da conversa lê a transcrição do Claude da aba no computador, e o caminho do arquivo vai para a aba");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
 

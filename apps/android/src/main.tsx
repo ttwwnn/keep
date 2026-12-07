@@ -13,7 +13,9 @@ import { type Ordem, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./o
 import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
-import { BUSCAR_NO_PAINEL, type Revelar } from "./terminal";
+import { BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revelar } from "./terminal";
+import { FolhaDeArquivos } from "./folhaDeArquivos";
+import { aspasDoShell } from "./arquivos";
 import { abaDesenhada } from "./paineis";
 import { pastaDaNova } from "./operacoes";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
@@ -312,8 +314,8 @@ function Teclas({ volta }: { volta: () => void }) {
       <main>
         <p>
           As teclas que ficam sobre o teclado numa aba, na ordem, separadas por espaço. Nomes: Esc, Tab, Ctrl, Alt, ←,
-          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor e Buscar (a busca no
-          painel). O resto vai como está escrito.
+          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor, Buscar (a busca no
+          painel) e Seleção (o modo de cópia). O resto vai como está escrito.
         </p>
         <p class="detalhe">
           Ctrl e Alt valem para a tecla seguinte, da barra ou do teclado. O joystick manda setas enquanto o dedo fica
@@ -551,6 +553,17 @@ function DoComputador({
     });
     setPaleta(modo);
   };
+  // The files of a tab's conversation, in a sheet over everything; back closes it.
+  const [arquivosDe, setArquivosDe] = useState<{ workspace: string; aba: number } | null>(null);
+  const abreArquivos = (workspace: string, aba: number): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreArquivos(workspace, aba));
+    deOnde.current = document.activeElement as HTMLElement | null;
+    abreSobreposta(() => {
+      setArquivosDe(null);
+      devolveOFoco();
+    });
+    setArquivosDe({ workspace, aba });
+  };
   // A line found by the search in all tabs, to show once its tab is on the screen.
   const [revelar, setRevelar] = useState<{ workspace: string; aba: number; linha: Revelar } | null>(null);
   // One that its pane never showed (the tab ended, the attach failed) goes when the screen goes elsewhere: it is not
@@ -596,14 +609,14 @@ function DoComputador({
     tinhaGaveta.current = sobreposta;
   }, [sobreposta]);
   useEffect(() => {
-    if (!sobreposta && !folha && !paleta) return;
+    if (!sobreposta && !folha && !paleta && !arquivosDe) return;
     // One back closes what is on top: the sheet first, then the drawer.
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") volta();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [sobreposta, folha !== null, paleta !== null, volta]);
+  }, [sobreposta, folha !== null, paleta !== null, arquivosDe !== null, volta]);
   // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
   // last stays while an answer fails. A change made from here asks at once (`recarrega`).
   const recarrega = useRef<() => Promise<void>>(async () => {});
@@ -653,6 +666,9 @@ function DoComputador({
       case "moveu":
         segue(r.de, r.para);
         break;
+      case "arquivos":
+        abreArquivos(r.workspace, r.aba);
+        return;
     }
     void recarrega.current();
   };
@@ -708,6 +724,10 @@ function DoComputador({
       switch (c) {
         case "buscar-no-painel":
           return void window.dispatchEvent(new Event(BUSCAR_NO_PAINEL));
+        case "modo-de-copia":
+          return void window.dispatchEvent(new Event(MODO_DE_COPIA));
+        case "arquivos":
+          return naTela ? abreArquivos(naTela.workspace, naTela.aba) : undefined;
         case "buscar-em-todas":
           return abrePaleta("busca");
         case "reabrir":
@@ -784,7 +804,7 @@ function DoComputador({
   const lista = (
     <SidebarFrame
       id="workspaces"
-      inert={folha !== null || paleta !== null}
+      inert={folha !== null || paleta !== null || arquivosDe !== null}
       header={
         <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
           sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`}>
@@ -906,7 +926,7 @@ function DoComputador({
       class="android"
       sidebar={lista}
       sidebarMode={modo}
-      drawer={sobreposta || folha !== null || paleta !== null}
+      drawer={sobreposta || folha !== null || paleta !== null || arquivosDe !== null}
       header={
         <Barra volta={compacto && ativa ? volta : undefined}
           titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : rotulo(viva)) : "Keep"}
@@ -987,6 +1007,23 @@ function DoComputador({
                 return `${w ? rotuloDoWorkspace(w) : workspace} · ${a ? rotulo(a) : `aba ${aba}`}`;
               }}
               escolhe={(e) => void escolheNaPaleta(e)}
+              fecha={volta}
+            />
+          )}
+          {arquivosDe && (
+            <FolhaDeArquivos
+              computador={computador.id}
+              nomeDoComputador={computador.nome}
+              workspace={arquivosDe.workspace}
+              aba={arquivosDe.aba}
+              nomeDaAba={(() => {
+                const a = workspaces?.find((w) => w.nome === arquivosDe.workspace)?.abas.find((x) => x.id === arquivosDe.aba);
+                return a ? rotulo(a) : `aba ${arquivosDe.aba}`;
+              })()}
+              poeNaAba={(caminho) =>
+                void fechaSobrepostaAgora().then(() =>
+                  window.dispatchEvent(new CustomEvent(POR_NA_ABA, { detail: aspasDoShell(caminho) })))}
+              copiou={(texto) => setLembrete(novoLembrete(texto, false))}
               fecha={volta}
             />
           )}

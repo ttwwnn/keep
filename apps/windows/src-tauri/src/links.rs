@@ -25,35 +25,9 @@ pub struct Hit {
 /// answer must not hold the window: its words just are not links.
 const ASK_FOR: Duration = Duration::from_millis(2000);
 
-/// The names Windows keeps for devices, with any extension: `NUL.txt` is the null device too.
-pub(crate) fn is_device_name(path: &str) -> bool {
-    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
-    let numbered = |prefix: &str| {
-        stem.strip_prefix(prefix).is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
-    };
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
-}
-
-/// A path on another machine (`\\servidor\share`, `//servidor/share`, `\\?\UNC\…`, a device `\\.\`): asking Windows
-/// whether it exists makes it connect and sign in to that server with the user's credentials (NTLM), which hands the
-/// server a hash to crack or relay — and `kind` is asked of every path-looking word under the pointer, no click needed.
-/// WSL's own shares are the machine's.
-pub(crate) fn is_network_path(path: &str) -> bool {
-    let p = path.replace('/', "\\");
-    let lower = p.to_ascii_lowercase();
-    if !lower.starts_with("\\\\") {
-        return false;
-    }
-    !(lower.starts_with("\\\\wsl$\\") || lower.starts_with("\\\\wsl.localhost\\") || lower.starts_with("\\\\?\\wsl"))
-        && !is_verbatim_local(&lower)
-}
-
-/// `\\?\C:\…`: the verbatim form of a local drive path.
-fn is_verbatim_local(lower: &str) -> bool {
-    let b = lower.as_bytes();
-    lower.starts_with("\\\\?\\") && b.len() >= 6 && b[4].is_ascii_alphabetic() && b[5] == b':'
-}
+// Which paths are on another machine, and which are devices: the core's, shared with the conversation's files
+// (crates/keep-conversa), where the tests of both live.
+pub(crate) use keep_conversa::{is_device_name, is_network_path};
 
 /// `Some(true)` for a folder, `Some(false)` for a file, `None` for neither.
 fn kind(path: &str) -> Option<bool> {
@@ -140,35 +114,9 @@ mod tests {
 
     #[test]
     fn a_path_on_another_machine_is_never_asked_about() {
-        for net in [
-            "\\\\10.0.0.66\\share\\relatorio.pdf",
-            "//10.0.0.66/share/relatorio.pdf",
-            "\\\\?\\UNC\\servidor\\share\\x",
-            "\\\\.\\pipe\\x",
-            "\\\\SERVIDOR\\c$\\x",
-        ] {
-            assert!(is_network_path(net), "{net}");
+        // The rule is the core's (keep-conversa, with its cases); here, that `kind` keeps to it.
+        for net in ["\\\\10.0.0.66\\share\\relatorio.pdf", "//10.0.0.66/share/relatorio.pdf"] {
             assert_eq!(kind(net), None, "{net}");
-        }
-        for local in [
-            "C:\\Users\\a\\x.txt",
-            "\\\\?\\C:\\Users\\a",
-            "\\\\wsl$\\Ubuntu\\home\\a",
-            "\\\\wsl.localhost\\Ubuntu\\home",
-            "/home/a/x",
-            "relative\\path",
-        ] {
-            assert!(!is_network_path(local), "{local}");
-        }
-    }
-
-    #[test]
-    fn devices_are_not_files() {
-        for name in ["NUL", "nul.txt", "C:\\x\\con", "C:\\x\\Aux.log", "COM1", "lpt9.dat", "prn "] {
-            assert!(is_device_name(name), "{name}");
-        }
-        for name in ["COM0", "COM10", "console", "nullable.txt", "C:\\x\\comm", "a.nul", "LPT"] {
-            assert!(!is_device_name(name), "{name}");
         }
     }
 

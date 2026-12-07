@@ -103,6 +103,27 @@ export const renomeiaWorkspace = (id: string, workspace: string, nome: string) =
   chama<unknown>(id, "workspace.renomear", { workspace, nome });
 /** Every tab of the workspace closed as `fechaAba` closes one: `reabre` brings them all back. */
 export const fechaWorkspace = (id: string, workspace: string) => invoke<void>("fecha_workspace", { id, workspace });
+/** A file of a conversation, on the computer. */
+export interface ArquivoDaConversa {
+  caminho: string;
+  nome: string;
+  /** The extension, lower case; empty without one. */
+  tipo: string;
+  modificadoMs: number;
+  tamanho: number;
+  pasta: boolean;
+}
+/** The files of the Claude Code conversation in a tab there (`keep aba arquivos`); `conversa` null without one. */
+export interface ArquivosDaConversa {
+  conversa: { transcricao: string; sessao: string } | null;
+  enviados: ArquivoDaConversa[];
+  feitos: ArquivoDaConversa[];
+  downloads: ArquivoDaConversa[];
+  downloadsNegado: boolean;
+}
+export const arquivos = (id: string, workspace: string, aba: number) =>
+  chama<ArquivosDaConversa>(id, "aba.arquivos", { workspace, aba });
+
 /** The tabs closed last there, still held, back where they were; null when there are none. */
 export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });
 /** A line of a tab there with what was searched, as the computer's apps search all tabs. */

@@ -15,6 +15,10 @@
 //!
 //! The transcript is read as it grows: each read takes only the lines added
 //! since the last, so a transcript of a hundred megabytes is read in full once.
+//!
+//! The core's, shared: the Windows app's panel reads it in place, and `keep api
+//! chamar arquivos` reads it on the computer for an app elsewhere (the Android
+//! one, through SSH).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -543,8 +547,8 @@ fn file_name(path: &str) -> &str {
 
 /// A file that is there, asked without reaching a server on the network or a device (`NUL`, `COM1`).
 fn is_file(path: &str) -> bool {
-    !crate::links::is_network_path(path)
-        && !(cfg!(windows) && crate::links::is_device_name(path))
+    !is_network_path(path)
+        && !(cfg!(windows) && is_device_name(path))
         && std::fs::metadata(path).is_ok_and(|m| m.is_file())
 }
 
@@ -840,11 +844,42 @@ pub fn home() -> String {
     std::env::var("USERPROFILE").ok().filter(|h| !h.is_empty()).or_else(|| std::env::var("HOME").ok()).unwrap_or_default()
 }
 
-/// Where pasted pictures are written: `%LOCALAPPDATA%\Keep\conversas`, else `~/.cache/keep/conversas`.
+/// The names Windows keeps for devices, with any extension: `NUL.txt` is the null device too.
+pub fn is_device_name(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
+    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']));
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
+}
+
+/// A path on another machine (`\\servidor\share`, `//servidor/share`, `\\?\UNC\…`, a device `\\.\`): asking Windows
+/// whether it exists makes it connect and sign in to that server with the user's credentials (NTLM), which hands the
+/// server a hash to crack or relay. WSL's own shares are the machine's.
+pub fn is_network_path(path: &str) -> bool {
+    let p = path.replace('/', "\\");
+    let lower = p.to_ascii_lowercase();
+    if !lower.starts_with("\\\\") {
+        return false;
+    }
+    !(lower.starts_with("\\\\wsl$\\") || lower.starts_with("\\\\wsl.localhost\\") || lower.starts_with("\\\\?\\wsl"))
+        && !is_verbatim_local(&lower)
+}
+
+/// `\\?\C:\…`: the verbatim form of a local drive path.
+fn is_verbatim_local(lower: &str) -> bool {
+    let b = lower.as_bytes();
+    lower.starts_with("\\\\?\\") && b.len() >= 6 && b[4].is_ascii_alphabetic() && b[5] == b':'
+}
+
+/// Where pasted pictures are written: `%LOCALAPPDATA%\Keep\conversas`, else `$XDG_CACHE_HOME/keep/conversas`, else
+/// `~/.cache/keep/conversas`.
 pub fn image_folder() -> PathBuf {
-    match std::env::var("LOCALAPPDATA") {
-        Ok(dir) if !dir.is_empty() => Path::new(&dir).join("Keep").join("conversas"),
-        _ => Path::new(&home()).join(".cache").join("keep").join("conversas"),
+    let dado = |nome: &str| std::env::var(nome).ok().filter(|d| !d.is_empty());
+    match (dado("LOCALAPPDATA"), dado("XDG_CACHE_HOME")) {
+        (Some(dir), _) => Path::new(&dir).join("Keep").join("conversas"),
+        // The cache a Unix says it keeps, where it says one (`keep api chamar arquivos` on a Linux server, a test).
+        (None, Some(dir)) => Path::new(&dir).join("keep").join("conversas"),
+        (None, None) => Path::new(&home()).join(".cache").join("keep").join("conversas"),
     }
 }
 
@@ -997,6 +1032,40 @@ impl Readers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_on_another_machine_is_never_asked_about() {
+        for net in [
+            "\\\\10.0.0.66\\share\\relatorio.pdf",
+            "//10.0.0.66/share/relatorio.pdf",
+            "\\\\?\\UNC\\servidor\\share\\x",
+            "\\\\.\\pipe\\x",
+            "\\\\SERVIDOR\\c$\\x",
+        ] {
+            assert!(is_network_path(net), "{net}");
+        }
+        for local in [
+            "C:\\Users\\a\\x.txt",
+            "\\\\?\\C:\\Users\\a",
+            "\\\\wsl$\\Ubuntu\\home\\a",
+            "\\\\wsl.localhost\\Ubuntu\\home",
+            "/home/a/x",
+            "relative\\path",
+        ] {
+            assert!(!is_network_path(local), "{local}");
+        }
+    }
+
+    #[test]
+    fn devices_are_not_files() {
+        for name in ["NUL", "nul.txt", "C:\\x\\con", "C:\\x\\Aux.log", "COM1", "lpt9.dat", "prn "] {
+            assert!(is_device_name(name), "{name}");
+        }
+        for name in ["COM0", "COM10", "console", "nullable.txt", "C:\\x\\comm", "a.nul", "LPT"] {
+            assert!(!is_device_name(name), "{name}");
+        }
+    }
+
     use serde_json::json;
     use std::fs::{self, File, FileTimes};
     use std::io::Write;

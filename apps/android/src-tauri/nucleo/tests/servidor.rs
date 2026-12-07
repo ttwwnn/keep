@@ -91,7 +91,8 @@ impl Servidor {
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
-             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado\nLogLevel ERROR\n",
+             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
+             KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache\nLogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
         );
@@ -744,4 +745,71 @@ async fn a_busca_acha_a_linha_na_aba_de_la() {
     assert!(h.line < h.total);
     assert!(conexao.busca("nenhuma-aba-tem-isto-7z", 10).await.unwrap().is_empty());
     assert!(conexao.busca("   ", 10).await.unwrap().is_empty());
+}
+
+
+/// The files of the Claude Code conversation in a tab there (`keep aba arquivos`, the reader of the apps' panel):
+/// a Claude in the tab (a program by that name), its statusLine naming its transcript, and in the transcript a file
+/// handed to the person; asked from the phone, the file is there, made by the conversation. A tab with a shell only
+/// has no conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn os_arquivos_da_conversa_de_la() {
+    let servidor = Servidor::novo("arq");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let workspace = format!("arq-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let sem = conexao.chama("aba.arquivos", &json!({ "workspace": workspace, "aba": aba })).await.expect("arquivos");
+    assert!(sem["conversa"].is_null() && sem["feitos"].as_array().unwrap().is_empty(), "{sem}");
+
+    // A program called claude in the tab, as the Claude Code is: `sleep` under that name.
+    let bin = servidor.dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::copy("/bin/sleep", bin.join("claude")).unwrap();
+    // A copy of a system program keeps its signature for its old place, and the Mac kills it: signed again here.
+    #[cfg(target_os = "macos")]
+    assert!(Command::new("codesign").args(["-f", "-s", "-"]).arg(bin.join("claude")).status().unwrap().success());
+    let aba_texto = aba.to_string();
+    let roda = format!("{} 600", bin.join("claude").display());
+    let feito = servidor.keep(&["enviar", &workspace, &aba_texto, "--texto", &roda, "--tecla", "enter"]).output().unwrap();
+    assert!(feito.status.success(), "keep enviar: {}", String::from_utf8_lossy(&feito.stderr));
+    let fim = Instant::now() + Duration::from_secs(15);
+    let shell = loop {
+        let lista = servidor.keep(&["ls", "--json"]).output().unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&lista.stdout).unwrap();
+        let a = v["abas"].as_array().unwrap().iter().find(|a| a["workspace"] == workspace.as_str() && a["aba"] == aba).cloned();
+        if a.as_ref().is_some_and(|a| a["comando"] == "claude") {
+            let saida = Command::new("pgrep").args(["-f", &roda]).output().unwrap();
+            let claude: u32 = String::from_utf8_lossy(&saida.stdout).lines().next().unwrap().trim().parse().unwrap();
+            let pai = Command::new("ps").args(["-o", "ppid=", "-p", &claude.to_string()]).output().unwrap();
+            break String::from_utf8_lossy(&pai.stdout).trim().to_string();
+        }
+        assert!(Instant::now() < fim, "o claude falso não chegou à frente da aba: {a:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // The conversation: a file it made and handed over, in a transcript its statusLine names (written after the
+    // Claude started, as the hook writes it).
+    let pasta = servidor.dir.join("projeto");
+    std::fs::create_dir_all(&pasta).unwrap();
+    std::fs::write(pasta.join("relatorio.pdf"), b"%PDF").unwrap();
+    let relatorio = pasta.join("relatorio.pdf").canonicalize().unwrap();
+    let transcricao = servidor.dir.join("conversa.jsonl");
+    let linha = json!({"type": "assistant", "timestamp": "2026-01-01T00:00:00.000Z", "message": {"role": "assistant",
+        "content": [{"type": "tool_use", "name": "SendUserFile", "input": {"files": [relatorio.to_string_lossy()]}}]}});
+    std::fs::write(&transcricao, format!("{linha}\n")).unwrap();
+    std::fs::create_dir_all(servidor.dir.join("status")).unwrap();
+    std::fs::write(
+        servidor.dir.join("status").join(format!("{shell}.json")),
+        json!({ "transcript_path": transcricao, "session_id": "sessao-de-teste" }).to_string(),
+    )
+    .unwrap();
+
+    let lidos = conexao.chama("aba.arquivos", &json!({ "workspace": workspace, "aba": aba })).await.expect("arquivos");
+    assert_eq!(lidos["conversa"]["sessao"], "sessao-de-teste", "{lidos}");
+    let feitos: Vec<&str> = lidos["feitos"].as_array().unwrap().iter().filter_map(|a| a["caminho"].as_str()).collect();
+    assert_eq!(feitos, [relatorio.to_string_lossy()], "{lidos}");
+    assert_eq!(lidos["feitos"][0]["tipo"], "pdf");
+    let _ = servidor.keep(&["enviar", &workspace, &aba_texto, "--tecla", "ctrl-c"]).output();
 }
