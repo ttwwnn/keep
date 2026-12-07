@@ -560,3 +560,142 @@ fn toda_mudanca_da_ordem_fica_registrada_com_o_caminho() {
     assert_eq!(v.por, "login de conta nova");
     assert!(v.mudou_ms > 0);
 }
+
+fn lista(chaves: &[&str]) -> BTreeSet<String> {
+    chaves.iter().map(|k| k.to_string()).collect()
+}
+
+#[test]
+fn a_conta_do_claude_que_aparece_depois_entra_com_o_fable_desligado() {
+    let c = casa("estreia");
+    perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com"), ("F2", "u-2", "bia@y.com")]);
+    c.global("G", "r");
+    c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+    // A primeira leitura: a Ana e o GPT já estavam aqui.
+    assert!(listar(true).iter().all(|c| !c.fable_off), "a primeira leitura não marca ninguém");
+    assert!(desligadas(true).is_empty());
+    // Adotadas: uma pasta fixa que aparece (o login de outra conta, feito fora do Keep) e um GPT novo.
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    c.codex(&c.raiz.join(".codex-contas/outra"), "carla@z.com", "acct-2");
+    let depois = listar(false);
+    let conta = |k: &str| achar(&depois, k).unwrap().clone();
+    assert!(conta("claude:bia").fable_off, "a conta nova entra com o Fable desligado");
+    assert!(!conta("claude:bia").off, "e segue ligada nos outros modelos");
+    assert!(!conta("claude:ana").fable_off, "a antiga fica como estava");
+    assert!(!conta("gpt:outra").fable_off && !conta("gpt:principal").fable_off, "o GPT não tem Fable");
+    assert_eq!(desligadas(true), lista(&["claude:bia"]), "a marca é a da chavinha");
+    assert!(desligadas(false).is_empty());
+    // Ligado na chavinha, o Fable fica: numa leitura e num login de novo na mesma conta.
+    desligar("claude:bia", false, true).unwrap();
+    c.fixa("k-2", Some(("F2", "r2")), Some(("bia", "bia@y.com", "u-2")));
+    assert!(!achar(&listar(true), "claude:bia").unwrap().fable_off, "o login de novo não desliga o Fable que ela ligou");
+    assert!(desligadas(true).is_empty());
+}
+
+#[test]
+fn sem_a_lista_das_conhecidas_as_contas_daqui_ficam_como_estao() {
+    let c = casa("estreia-antigas");
+    perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+    c.global("G", "r");
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    // Um Keep de antes desta versão: a Bia com o Fable desligado, a Ana sem a marca (o Fable ligado).
+    gravar_desligadas(true, &lista(&["claude:bia"])).unwrap();
+    let contas = listar(true);
+    assert!(!achar(&contas, "claude:ana").unwrap().fable_off, "a ausência da marca segue sendo o Fable ligado");
+    assert!(achar(&contas, "claude:bia").unwrap().fable_off);
+    assert_eq!(desligadas(true), lista(&["claude:bia"]), "nenhuma migração");
+    assert_eq!(conhecidas(), Some(lista(&["u-1", "ana@x.com", "u-2", "bia@y.com"])));
+}
+
+#[test]
+fn a_conta_sem_dono_sabido_espera_para_entrar_na_lista() {
+    let c = casa("estreia-sem-dono");
+    perfis(&[("G", "u-1", "ana@x.com"), ("N", "u-3", "cara@z.com")]);
+    c.global("G", "r");
+    // Sem perguntar à rede, o dono do global não se sabe: a lista não começa, senão a Ana pareceria nova depois.
+    let _ = listar(false);
+    assert_eq!(conhecidas(), None, "a primeira lista espera o dono da conta viva");
+    let _ = listar(true);
+    assert_eq!(conhecidas(), Some(lista(&["u-1", "ana@x.com"])));
+    assert!(desligadas(true).is_empty(), "a Ana já estava aqui");
+    // Uma conta nova ainda sem dono sabido (a pasta sem keep.json) não é marcada até ele aparecer.
+    c.fixa("k-3", Some(("N", "r")), None);
+    assert!(listar(false).iter().all(|c| !c.fable_off));
+    assert!(desligadas(true).is_empty());
+    let cara = listar(true).into_iter().find(|c| c.key == "u-3").expect("a conta da pasta nova");
+    assert!(cara.fable_off, "identificada, ela é nova");
+    assert_eq!(desligadas(true), lista(&[cara.order_key.as_str()]));
+}
+
+#[test]
+fn a_conta_parada_sem_dono_sabido_adia_a_lista_ate_uma_leitura_que_pergunte() {
+    let c = casa("estreia-parada");
+    perfis(&[("F", "u-2", "bia@y.com"), ("D", "u-4", "dani@w.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    // Uma pasta do kit (sem keep.json) com o login recusado: parada, com token, e sem dono sabido sem a rede.
+    c.fixa("k-4", Some(("D", "")), None);
+    let _ = listar(false);
+    assert_eq!(conhecidas(), None, "sem perguntar à rede, a conta sem dono adia a primeira lista");
+    let contas = listar(true);
+    assert!(contas.iter().all(|c| !c.fable_off), "as duas já estavam aqui: {:?}", desligadas(true));
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "u-4", "dani@w.com"])));
+}
+
+#[test]
+fn a_conta_parada_que_a_rede_ainda_pode_identificar_adia_a_lista() {
+    let c = casa("estreia-parada-rede");
+    // O servidor de perfil não sabe de quem é D: para o Keep, é o mesmo que a rede falhar só nessa pergunta.
+    perfis(&[("F", "u-2", "bia@y.com"), ("D2", "u-4", "dani@w.com"), ("E", "u-5", "eva@v.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    c.global("D", "");
+    let _ = listar(true);
+    assert_eq!(conhecidas(), None, "parada, mas com o token valendo: o dono ainda pode aparecer");
+    // Vencido o token, ninguém a identifica mais: a lista começa, e ela fica conhecida pelo lugar do login.
+    c.global_ate("D", "", donos::agora_ms() - 60_000);
+    let _ = listar(true);
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "armazem:global"])));
+    // O login de novo ali (renovado, com dono sabido) é ela: antiga, e o lugar não precisa mais ser lembrado.
+    c.global("D2", "r");
+    let _ = listar(true);
+    assert!(desligadas(true).is_empty(), "a conta antiga renovada não perde o Fable");
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", "u-4", "dani@w.com"])));
+    // Depois disso, uma conta que entra no global é nova.
+    c.global("E", "r");
+    let eva = listar(true).into_iter().find(|c| c.key == "u-5").expect("a conta nova no global");
+    assert!(eva.fable_off, "{:?}", desligadas(true));
+}
+
+#[test]
+fn sem_token_a_conta_sem_dono_so_adia_a_lista_com_o_chaveiro_trancado() {
+    let c = casa("estreia-sem-token");
+    perfis(&[("F", "u-2", "bia@y.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    // Um slot do kit sem credencial nem dono: ilegível de vez.
+    std::fs::write(crate::caminhos::contas().join("velho.json"), r#"{"apelido":"velho"}"#).unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        // Com o Chaveiro trancado, o que não se lê pode ser só ele, que passa: a lista espera.
+        let kc = c.raiz.join("trancado.keychain-db");
+        let caminho = kc.to_str().unwrap();
+        let sec = |args: &[&str]| {
+            std::process::Command::new("/usr/bin/security")
+                .env("HOME", &c.raiz)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        assert!(sec(&["create-keychain", "-p", "kit", caminho]) && sec(&["lock-keychain", caminho]));
+        // SAFETY: a casa (e a trava) de pé: um teste por vez mexe no ambiente.
+        unsafe { std::env::set_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA", &kc) };
+        let _ = listar(true);
+        unsafe { std::env::remove_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA") };
+        sec(&["delete-keychain", caminho]);
+        assert_eq!(conhecidas(), None, "o Chaveiro trancado passa: a lista espera");
+    }
+    // Com ele aberto, o que não se lê não passa: a lista começa (ela, conhecida pelo lugar), em vez de esperar sempre.
+    let _ = listar(true);
+    let slot = format!("armazem:{}", crate::caminhos::contas().join("velho.json").display());
+    assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", slot.as_str()])));
+    assert!(desligadas(true).is_empty());
+}

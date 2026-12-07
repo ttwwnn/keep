@@ -761,7 +761,134 @@ pub fn listar(perguntar: bool) -> Vec<Conta> {
         c.off = c.chaves().iter().any(|k| desligadas.contains(k));
         c.fable_off = c.chaves().iter().any(|k| sem_fable.contains(k));
     }
+    estreias(&mut contas, perguntar);
     contas
+}
+
+// ------------------------------------------------- conta nova do Claude: o Fable desligado
+
+/// As identidades das contas do Claude que o Keep já viu (o uuid do dono e o e-mail), para saber qual é nova.
+fn arquivo_das_conhecidas() -> PathBuf {
+    caminhos::estado().join("contas-conhecidas.json")
+}
+
+/// `None` sem o arquivo (ou com um que não se lê): a primeira leitura desta versão.
+fn conhecidas() -> Option<BTreeSet<String>> {
+    serde_json::from_slice::<BTreeSet<String>>(&std::fs::read(arquivo_das_conhecidas()).ok()?).ok()
+}
+
+/// O que reconhece a conta de uma leitura para outra: o uuid do dono (ou o e-mail, sem ele) e o e-mail. Vazio sem
+/// dono sabido (sem rede, login ilegível): uma identidade de ocasião faria a mesma conta parecer nova depois.
+fn identidade(c: &Conta) -> Vec<String> {
+    if c.engine != Motor::Claude || c.key.starts_with("sem-dono-") {
+        return Vec::new();
+    }
+    let mut v = vec![c.key.to_lowercase()];
+    v.extend(c.email.as_deref().map(str::to_lowercase).filter(|e| *e != v[0]));
+    v
+}
+
+/// Os lugares dos logins de uma conta do Claude (o global, a pasta, o slot do kit), que a lista guarda para a conta
+/// antiga que ninguém identificava quando ela começou.
+fn lugares(c: &Conta) -> Vec<String> {
+    c.armazens
+        .iter()
+        .filter_map(|a| match a {
+            Armazem::Global => Some("armazem:global".to_string()),
+            Armazem::Fixa { pasta } => Some(format!("armazem:{}", pasta.display())),
+            Armazem::Cofre { arquivo } => Some(format!("armazem:{}", arquivo.display())),
+            Armazem::Codex { .. } => None,
+        })
+        .collect()
+}
+
+/// A trava das listas das chavinhas e das contas conhecidas: a marca de uma conta nova e um clique numa chavinha, ao
+/// mesmo tempo, não apagam um ao outro.
+fn trava_das_chavinhas() -> Option<std::fs::File> {
+    let _ = std::fs::create_dir_all(caminhos::estado());
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(caminhos::estado().join("chavinhas.trava"))
+        .ok()?;
+    f.lock().ok()?;
+    Some(f)
+}
+
+/// Conta NOVA do Claude entra com o Fable desligado (pedido de 06/12/2026: "sempre que adicionarmos uma nova conta do
+/// claude o fable deve ficar desligado por padrão"). A marca é a da chavinha do Fable (`contas-sem-fable.json`), e este
+/// é o único lugar que a grava numa conta nova: todo caminho que traz uma conta passa por `listar`. Nova é a conta cuja
+/// identidade não está entre as conhecidas; a conhecida nunca é tocada (a escolha dela fica, e a ausência da marca segue
+/// sendo o Fable ligado). Sem o arquivo, as contas daqui entram nele como antigas, sem marca; uma sem dono sabido adia
+/// esse começo enquanto ainda puder ser identificada (numa leitura que não perguntou à rede, viva, com um token que ainda
+/// vale, ou ilegível com o Chaveiro trancado), para não ficar de fora e parecer nova quando o dono aparecer. A que
+/// ninguém identifica mais (parada de token vencido, ou ilegível com o Chaveiro aberto) não segura o começo: fica
+/// conhecida pelo lugar do login (`lugares`), e quem aparecer ali com dono sabido é ela, antiga. Na dúvida, não mexe.
+fn estreias(contas: &mut [Conta], perguntar: bool) {
+    let claude: Vec<usize> = (0..contas.len()).filter(|&i| contas[i].engine == Motor::Claude).collect();
+    // Com dono sabido, falta gravar a identidade que a lista não tem, ou tirar dela o lugar que ninguém mais precisa lembrar.
+    let falta = |c: &Conta, k: &BTreeSet<String>| {
+        let id = identidade(c);
+        id.iter().any(|x| !k.contains(x)) || !id.is_empty() && lugares(c).iter().any(|l| k.contains(l))
+    };
+    let agora = donos::agora_ms();
+    let identificavel = |c: &Conta| {
+        c.roda
+            || match &c.token {
+                Some(t) => t.expira_em.is_none_or(|e| e > agora),
+                None => credencial::usa_chaveiro() && credencial::chaveiro_indisponivel().is_some(),
+            }
+    };
+    let adia = |c: &Conta| identidade(c).is_empty() && (!perguntar || identificavel(c));
+    match conhecidas() {
+        Some(k) if !claude.iter().any(|&i| falta(&contas[i], &k)) => return,
+        None if claude.iter().any(|&i| adia(&contas[i])) => return,
+        _ => {}
+    }
+    let _t = trava_das_chavinhas();
+    // Relidas com a trava na mão: outra leitura pode ter gravado agora.
+    let antes = conhecidas();
+    let mut todas = antes.clone().unwrap_or_default();
+    let mut novas = Vec::new();
+    for &i in &claude {
+        let id = identidade(&contas[i]);
+        let onde = lugares(&contas[i]);
+        match &antes {
+            None if id.is_empty() => todas.extend(onde.iter().cloned()),
+            Some(k) if !id.is_empty() && !id.iter().chain(&onde).any(|x| k.contains(x)) => novas.push(i),
+            _ => {}
+        }
+        if !id.is_empty() {
+            for l in &onde {
+                todas.remove(l);
+            }
+        }
+        todas.extend(id);
+    }
+    // As conhecidas antes da marca: uma marca gravada sem elas voltaria na leitura seguinte, por cima do Fable que a
+    // pessoa tivesse ligado nesse meio-tempo.
+    if caminhos::grava_privado(&arquivo_das_conhecidas(), &serde_json::to_vec(&todas).unwrap_or_default()).is_err()
+        || novas.is_empty()
+    {
+        return;
+    }
+    let mut sem_fable = desligadas(true);
+    sem_fable.extend(novas.iter().map(|&i| contas[i].order_key.clone()));
+    if gravar_desligadas(true, &sem_fable).is_ok() {
+        for i in novas {
+            contas[i].fable_off = true;
+        }
+    }
+}
+
+/// A conta excluída sai das conhecidas: se ela voltar, volta como nova, com o Fable desligado.
+pub fn esquecer(conta: &Conta) {
+    let id = identidade(conta);
+    let _t = trava_das_chavinhas();
+    let Some(mut k) = conhecidas().filter(|k| id.iter().any(|x| k.contains(x))) else { return };
+    k.retain(|x| !id.contains(x));
+    let _ = caminhos::grava_privado(&arquivo_das_conhecidas(), &serde_json::to_vec(&k).unwrap_or_default());
 }
 
 /// O arquivo das contas desligadas pela chavinha geral, ou (`fable`) das com o Fable desligado.
@@ -783,6 +910,7 @@ pub fn desligadas(fable: bool) -> BTreeSet<String> {
 pub fn desligar(chave: &str, off: bool, fable: bool) -> Result<BTreeSet<String>, String> {
     let lista = listar(false);
     let conta = achar(&lista, chave).ok_or_else(|| format!("não há conta {chave}"))?;
+    let _t = trava_das_chavinhas();
     let mut d = desligadas(fable);
     for k in conta.chaves() {
         d.remove(&k);
@@ -901,6 +1029,7 @@ pub fn tirar_da_ordem(chaves: &[String]) -> Result<(), String> {
     if ordem.fila.len() != antes {
         gravar_ordem(&ordem, "conta excluída").map_err(|e| e.to_string())?;
     }
+    let _t = trava_das_chavinhas();
     for fable in [false, true] {
         let mut d = desligadas(fable);
         let antes = d.len();

@@ -518,6 +518,8 @@ pub fn excluir(chave: &str, ultima: bool) -> Result<Value, Recusa> {
         r.extras.insert("apagados".into(), json!(apagados));
         return Err(r);
     }
+    // Esquecida antes da fila: com os logins já fora, a conta que voltar é nova mesmo se a fila não mudar.
+    contas::esquecer(&p.conta);
     contas::tirar_da_ordem(&chaves).map_err(|e| Recusa::nova("erro", format!("os logins saíram, mas a fila não mudou: {e}")))?;
     drop(rodada);
 
