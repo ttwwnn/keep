@@ -679,3 +679,35 @@ async fn o_celular_trabalha_nas_abas_de_la() {
     }
     assert_eq!(conexao.reabre().await.expect("nada a reabrir"), None);
 }
+
+/// The `keep` there is asked its version once a connection, not before every change (a round trip more, each, on a
+/// phone's network), and again on a new connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_versao_de_la_e_perguntada_uma_vez_por_conexao() {
+    let servidor = Servidor::novo("versao");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let workspace = format!("versao-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    // A `keep` there that writes down how it was called, and runs the real one.
+    let contado = servidor.dir.join("keep-contado");
+    let chamadas = servidor.dir.join("chamadas");
+    std::fs::write(
+        &contado,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n", chamadas.display(), binario("keep").display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&contado, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut computador = servidor.computador(servidor.porta);
+    computador.keep = Some(contado.to_string_lossy().into_owned());
+    let conexao = Conexao::nova(computador, chave);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let versoes = || std::fs::read_to_string(&chamadas).unwrap_or_default().lines().filter(|l| *l == "--version").count();
+    for nome in ["um", "dois", "tres"] {
+        conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": aba, "nome": nome })).await.expect("renomear");
+    }
+    assert_eq!(versoes(), 1, "three changes, one question");
+    conexao.rede_mudou();
+    conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": aba, "nome": "" })).await.expect("renomear de novo");
+    assert_eq!(versoes(), 2, "a new connection asks again");
+}

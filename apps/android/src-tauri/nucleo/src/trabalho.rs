@@ -57,11 +57,14 @@ pub fn le_resposta(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Valu
 }
 
 impl Conexao {
-    /// The version of the `keep` there.
+    /// The version of the `keep` there: asked once a connection, as it does not change under one.
     async fn versao_la(&self) -> Result<(u32, u32, u32), Erro> {
         let c = self.computador();
         let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &["--version"]);
         let sessao = self.sessao().await?;
+        if let Some(v) = self.versao_dita_em(&sessao) {
+            return Ok(v);
+        }
         let lido = tokio::time::timeout(ESPERA_PONTE, executa(&sessao, &linha, None::<Cursor<Vec<u8>>>, None, 4096));
         let feito = match lido.await {
             Ok(feito) => feito?,
@@ -73,8 +76,12 @@ impl Conexao {
         match feito.codigo {
             Some(126 | 127) => Err(Erro::Ponte(format!("não achei o Keep em {}: instale-o lá e pareie de novo", c.nome))),
             None => Err(Erro::SemRede(format!("a conexão com {} caiu", c.nome))),
-            Some(_) => versao_dita(&String::from_utf8_lossy(&feito.saida))
-                .ok_or_else(|| Erro::Ponte(format!("o Keep de {} não disse a sua versão", c.nome))),
+            Some(_) => {
+                let v = versao_dita(&String::from_utf8_lossy(&feito.saida))
+                    .ok_or_else(|| Erro::Ponte(format!("o Keep de {} não disse a sua versão", c.nome)))?;
+                self.guarda_versao(&sessao, v);
+                Ok(v)
+            }
         }
     }
 
