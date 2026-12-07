@@ -1028,3 +1028,29 @@ async fn os_interruptores_do_rodape_de_la() {
     assert_ne!(recusa["ok"], true, "{recusa}");
     assert!(conexao.pergunta(&pede(&["ia", "ordem", "desligar", "claude:a b", "--json"]), None).await.is_err());
 }
+
+/// A tab's AI from the phone, on the test's daemon: which account each tab runs on, a conversation put to sleep (a tab
+/// without Claude is not, and the computer says why), the sleeping ones, and a move refused there for a tab without AI.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ia_da_aba_de_la() {
+    let servidor = Servidor::novo("iab");
+    let workspace = format!("teste-{}", std::process::id());
+    servidor.workspace(&workspace);
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let pede = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let abas = conexao.pergunta(&pede(&["ia", "abas", "--json"]), None).await.expect("as abas de lá");
+    assert_eq!(abas["ok"], true, "{abas}");
+    let dormiu = conexao.pergunta(&pede(&["restauro", "adormecer", "--agora", &workspace, "--aba", "1"]), None).await.expect("adormecer");
+    assert_eq!(dormiu["adormecidas"], 0, "{dormiu}");
+    assert!(dormiu["abas"][0]["situacao"].as_str().is_some_and(|s| !s.is_empty()), "{dormiu}");
+    let dormindo = conexao.pergunta(&pede(&["restauro", "adormecidas"]), None).await.expect("adormecidas");
+    assert!(dormindo["abas"].is_array(), "{dormindo}");
+    let troca = conexao
+        .pergunta(&pede(&["ia", "trocar", &format!("--ws={workspace}"), "--aba=1", "--para=claude:ordem", "--por=menu"]), None)
+        .await
+        .expect("a resposta da troca");
+    assert_ne!(troca["ok"], true, "{troca}");
+}

@@ -387,6 +387,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    desligam (`keep ia automacao`); e o saldo do Jev aparece como lá foi medido (`keep ia jev --cache`). O núcleo do app
    só deixa passar essas formas, com a chave da conta e o nome da skill conferidos; o que o computador recusa, o rodapé
    diz.
+15. **IA da aba** (0.3.201): na folha de ações de uma aba com IA, a conta em que a conversa roda (`keep ia abas`:
+   IA·N, ou seguindo a ordem de prioridade) e a troca para outra conta ligada ou para a ordem (`keep ia trocar`),
+   sempre perguntada antes; se a aba está trabalhando, o celular pergunta de novo antes de interromper. A conversa
+   também adormece e acorda (`keep restauro adormecer --agora`, `acordar`) pelas regras do computador, que diz por que
+   não adormeceu (sem Claude na aba, trabalhando). O núcleo do app só deixa passar essas formas, com o workspace, o
+   número da aba e a chave da conta conferidos.
 
 ## Compilar e instalar
 

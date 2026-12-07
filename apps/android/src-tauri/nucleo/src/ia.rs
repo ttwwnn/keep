@@ -40,6 +40,9 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         // And its switches: an account (or its Fable) on or off, one place up or down in the order, a skill on or off,
         // and the Jev's credit as last measured, each in the one shape the computer's footer asks it.
         ("ia", "ordem" | "automacao" | "jev") if do_rodape(args) => 20,
+        // A tab's AI: which account each tab runs on, a tab moved to another (asked first on the phone), and a
+        // conversation put to sleep or woken, under the computer's own rules.
+        ("ia", "abas" | "trocar") | ("restauro", "adormecer" | "adormecidas" | "acordar") if da_aba(args) => 60,
         _ => return None,
     };
     Some(Duration::from_secs(segundos))
@@ -62,6 +65,34 @@ fn do_rodape(args: &[String]) -> bool {
         ["ia", "ordem", "mover", k, "cima" | "baixo", "--por=setas", "--json"] => chave_de_conta(k),
         ["ia", "automacao", "--json"] | ["ia", "jev", "--cache", "--json"] => true,
         ["ia", "automacao", nome, "ligar" | "desligar", "--json"] => AUTOMACOES.contains(nome),
+        _ => false,
+    }
+}
+
+/// A workspace's name as a word of its own: not empty, no control characters, not an option.
+fn nome_de_workspace(w: &str) -> bool {
+    !w.is_empty() && !w.starts_with('-') && !w.chars().any(char::is_control)
+}
+
+/// A tab's number.
+fn numero(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 9 && n.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A tab's AI asked about, moved, put to sleep or woken, in the shape the computer's apps ask it, and nothing else.
+fn da_aba(args: &[String]) -> bool {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let troca = |ws: &str, aba: &str, para: &str| {
+        ws.strip_prefix("--ws=").is_some_and(nome_de_workspace)
+            && aba.strip_prefix("--aba=").is_some_and(numero)
+            && para.strip_prefix("--para=").is_some_and(chave_de_conta)
+    };
+    match a.as_slice() {
+        ["ia", "abas", "--json"] | ["restauro", "adormecidas"] => true,
+        ["ia", "trocar", ws, aba, para, "--por=menu"] | ["ia", "trocar", ws, aba, para, "--interromper", "--por=menu"] => troca(ws, aba, para),
+        ["restauro", "adormecer", "--agora", w, "--aba", n] | ["restauro", "acordar", "--workspace", w, "--aba", n] => {
+            nome_de_workspace(w) && numero(n)
+        }
         _ => false,
     }
 }
@@ -143,6 +174,30 @@ mod tests {
         ] {
             assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
             assert!(prazo(&palavras(chave), true).is_none(), "{chave}");
+        }
+        // A tab's AI.
+        for chave in [
+            "ia abas --json",
+            "ia trocar --ws=meu --aba=3 --para=claude:conta --por=menu",
+            "ia trocar --ws=meu --aba=3 --para=claude:ordem --interromper --por=menu",
+            "restauro adormecer --agora meu --aba 3",
+            "restauro adormecidas",
+            "restauro acordar --workspace meu --aba 3",
+        ] {
+            assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
+        }
+        for fora in [
+            "ia trocar --ws=meu --aba=3 --para=claude:conta",
+            "ia trocar --ws=meu --aba=x --para=claude:conta --por=menu",
+            "ia trocar --ws=-x --aba=3 --para=claude:conta --por=menu",
+            "ia trocar --ws=meu --aba=3 --para=rm --por=menu",
+            "restauro adormecer",
+            "restauro adormecer --agora meu",
+            "restauro adormecer --agora -meu --aba 3",
+            "restauro acordar --workspace meu --aba tres",
+            "restauro restaurar",
+        ] {
+            assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }
         for fora in [
             "ia ordem desligar outra:conta --json",

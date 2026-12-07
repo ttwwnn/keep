@@ -17,6 +17,13 @@ import {
   numberedName,
   percentText,
   untilText,
+  FOLLOW_ORDER,
+  accountKeys,
+  keyOf,
+  numberOf,
+  orderPrefix,
+  readSwitch,
+  refusalText,
   AUTOMATION_TITLES,
   OPENROUTER_CREDITS_URL,
   SKILL_SWITCHES,
@@ -51,6 +58,7 @@ import {
   type UsageLine,
   type UsageReading,
   type UsageWindow,
+  type SwitchOutcome,
 } from "@keep/ui/usage";
 export {
   agoText,
@@ -61,6 +69,13 @@ export {
   numberedName,
   percentText,
   untilText,
+  FOLLOW_ORDER,
+  accountKeys,
+  keyOf,
+  numberOf,
+  orderPrefix,
+  readSwitch,
+  refusalText,
   AUTOMATION_TITLES,
   OPENROUTER_CREDITS_URL,
   SKILL_SWITCHES,
@@ -95,6 +110,7 @@ export {
   type UsageLine,
   type UsageReading,
   type UsageWindow,
+  type SwitchOutcome,
 };
 
 /** What the core answers, before it is read: `ok`, and `motivo` and `detalhe` when not. */
@@ -130,22 +146,8 @@ export interface TabAI {
   provada?: string | null;
 }
 
-/**
- * Following the order of priority: the core puts the tab on the first
- * account in it that can take work — a GPT one too, when no Claude can —
- * and moves it on when that one cannot. Always this key, whatever it
- * resolves to now: naming the account would fix the tab on it.
- */
-export const FOLLOW_ORDER = "claude:ordem";
 
-export const orderPrefix = (engine: Engine) => (engine === "claude" ? "claude" : "gpt");
-export const keyOf = (engine: Engine, alias: string) => `${orderPrefix(engine)}:${alias}`;
 
-/** Every key that names an account, one per name it has. */
-export function accountKeys(account: Account): string[] {
-  const names = account.aliases.length > 0 ? account.aliases : [account.alias];
-  return names.map((name) => keyOf(account.engine, name));
-}
 
 /** The line's identity: the same account keeps its place across reads. */
 export const lineId = (line: UsageLine) => `${line.account.engine}:${line.account.key}`;
@@ -326,12 +328,6 @@ export function accountTitle(line: UsageLine, number: number): string {
   return title;
 }
 
-/** The place in the list, from 1, of the account a key names (`claude:x`, `gpt:y`), or null when the list has no such account. */
-export function numberOf(key: string | null | undefined, lines: readonly UsageLine[]): number | null {
-  if (!key) return null;
-  const at = lines.findIndex((l) => accountKeys(l.account).includes(key) || l.account.orderKey === key);
-  return at < 0 ? null : at + 1;
-}
 
 /**
  * What the sidebar writes after a tab's title. For a tab running an AI, only
@@ -390,11 +386,6 @@ export function provenKey(value: unknown): string | null {
 
 // ------------------------------------------------------------------ the core's answers
 
-/** What a refusal says, or that this core does not know the question yet (exit 2). */
-export function refusalText(answer: CoreAnswer, what: string): string {
-  if (answer._saida === 2) return `Esta versão do Keep ainda não sabe ${what}.`;
-  return answer.detalhe || answer.motivo || `O keep saiu com ${answer._saida}.`;
-}
 
 /** The question to ask before deleting an account, as the core words it (`keep ia contas excluir --seco`). */
 export interface RemovalQuestion {
@@ -416,33 +407,7 @@ export function removalQuestion(answer: CoreAnswer, key: string): RemovalQuestio
   return { key: conta, title: titulo, detail: detalhe, action: acao, last: answer.ultima === true };
 }
 
-export type SwitchOutcome =
-  /** Done: what the core did, in its words. */
-  | { kind: "done"; text: string }
-  /** The tab is at work: ask before interrupting it, and ask the core again if yes. */
-  | { kind: "busy"; detail: string }
-  /** The account has no login of its own for a tab yet: the core opened one in a tab, which comes forward. */
-  | { kind: "login"; detail: string; workspace: string | null; tab: number | null }
-  | { kind: "failed"; detail: string };
 
-/** What the answer to `trocar` means for the window. */
-export function readSwitch(answer: CoreAnswer | null, error: string, interrupting: boolean): SwitchOutcome {
-  if (!answer) return { kind: "failed", detail: error || "O keep não respondeu." };
-  if (answer.ok === true) {
-    return { kind: "done", text: typeof answer.feito === "string" ? answer.feito : "" };
-  }
-  const detail = refusalText(answer, "trocar a IA das abas");
-  if (answer.motivo === "ocupada" && !interrupting) return { kind: "busy", detail };
-  if (answer.motivo === "precisa-login") {
-    return {
-      kind: "login",
-      detail,
-      workspace: typeof answer.ws_login === "string" && answer.ws_login ? answer.ws_login : null,
-      tab: typeof answer.aba_login === "number" ? answer.aba_login : null,
-    };
-  }
-  return { kind: "failed", detail };
-}
 
 // ------------------------------------------------------------------ saying it
 
