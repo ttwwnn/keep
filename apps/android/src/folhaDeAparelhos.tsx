@@ -1,10 +1,12 @@
 // The devices paired with the computer and its servers (docs/android.md, "Folhas"): what `keep host aparelhos` and
-// `keep host ls` say there. A device other than this one can be let go (`keep host revogar`, by its key, after a
+// `keep host ls` say there. Another device is paired by a one-use code shown here (parearOutro.tsx). A device other
+// than this one can be let go (`keep host revogar`, by its key, after a
 // confirmation): it gets in no more. A server is a computer it reaches by ssh, named there (`keep host add`), whose
 // workspaces the computer's apps show; one is named here, and one taken off.
 
 import { useEffect, useState } from "preact/hooks";
 import * as api from "./api";
+import { ParearOutro } from "./parearOutro";
 
 const dito = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -145,6 +147,11 @@ export function FolhaDeAparelhos({ computador, nomeDoComputador, fecha }: {
             ))}
           </ul>
         )}
+        <ParearOutro computador={computador} nomeDoComputador={nomeDoComputador}
+          pareou={() => {
+            setAviso(`Pareado: o aparelho novo já entra em ${nomeDoComputador}.`);
+            void le();
+          }} />
         <h3>Servidores</h3>
         {servidores?.length === 0 && <p class="detalhe">Nenhum.</p>}
         {servidores && servidores.length > 0 && (

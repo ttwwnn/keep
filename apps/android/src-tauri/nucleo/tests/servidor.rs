@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, Novidade, Vigia, le_codigo, parear};
+use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, le_codigo, parear};
 use serde_json::json;
 use keep_proto::pareamento::{impressao_digital, le_linha_de_chave, linha_de_chave};
 use russh::keys::ssh_key::private::Ed25519Keypair;
@@ -93,7 +93,7 @@ impl Servidor {
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
              KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
              KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security \
-             KEEP_AUTHORIZED_KEYS={d}/authorized_keys XDG_CONFIG_HOME={d}/config\n\
+             KEEP_AUTHORIZED_KEYS={d}/authorized_keys KEEP_CHAVE_DO_HOST={d}/host.pub XDG_CONFIG_HOME={d}/config\n\
              LogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
@@ -936,4 +936,53 @@ async fn um_arquivo_de_la_chega_inteiro() {
     assert!(pasta.contains("não é um arquivo"), "{pasta}");
     let sumido = conexao.baixa_arquivo("/nao/existe/nada.pdf", &aqui).await.unwrap_err().to_string();
     assert!(sumido.contains("não é um arquivo"), "{sumido}");
+}
+
+/// Another device paired from the phone (`parear_outro`, the "Parear outro aparelho" of the devices' sheet): the code
+/// comes from `keep host parear --pela-janela` there, for the sshd and the addresses this phone uses and the host key
+/// of that sshd, with its QR; another device takes it and gets in, and the wait here ends with it. A code given up
+/// here is gone there: its one-use key left `authorized_keys`, and the code pairs nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_celular_pareia_outro_aparelho() {
+    let servidor = Servidor::novo("out");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave.clone());
+    let chaves = || std::fs::read_to_string(servidor.dir.join("authorized_keys")).unwrap();
+
+    let (novo, pareando) = conexao.parear_outro().await.expect("o código");
+    let codigo = le_codigo(&novo.codigo).expect("um código que o app lê");
+    assert_eq!(codigo.chave_do_host, servidor.chave_do_host(), "the test sshd's host key, not this computer's");
+    assert_eq!(novo.impressao, impressao_digital(&servidor.chave_do_host()));
+    assert_eq!((codigo.porta, codigo.enderecos.clone()), (servidor.porta, vec!["127.0.0.1".to_string()]));
+    assert_eq!((novo.lado, novo.modulos.clone()), keep_android_nucleo::qr_de(&novo.codigo).unwrap());
+    assert!(novo.vence > 0 && chaves().contains("keep-parear-"), "{}", chaves());
+
+    let (pronto, esperado) = tokio::sync::oneshot::channel::<()>();
+    let espera = tokio::spawn(pareando.espera(async move {
+        let _ = esperado.await;
+    }));
+    let outro = ChaveDeTeste::nova();
+    parear(&codigo, outro.clone(), "Outro aparelho").await.expect("o outro aparelho pareia");
+    assert_eq!(tokio::time::timeout(Duration::from_secs(15), espera).await.expect("a espera acaba").unwrap().unwrap(), Fim::Aceito);
+    drop(pronto);
+    let depois = chaves();
+    let linha = linha_de_chave(&outro.blob(), "keep-aparelho:Outro-aparelho").unwrap();
+    assert!(depois.contains(&format!("restrict {linha}")) && depois.contains("keep-aparelho:teste"), "{depois}");
+    assert!(!depois.contains("keep-parear-"), "{depois}");
+
+    // Given up: the one-use key goes, and the code pairs nothing.
+    let (novo, pareando) = conexao.parear_outro().await.expect("outro código");
+    assert!(chaves().contains("keep-parear-"));
+    let fim = pareando.espera(async {}).await.expect("parado");
+    assert_eq!(fim, Fim::Parado);
+    let prazo = Instant::now() + Duration::from_secs(5);
+    while chaves().contains("keep-parear-") {
+        assert!(Instant::now() < prazo, "a chave de uso único ficou: {}", chaves());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let codigo = le_codigo(&novo.codigo).unwrap();
+    assert!(parear(&codigo, ChaveDeTeste::nova(), "tarde").await.is_err(), "um código largado pareou");
+    // This phone still gets in.
+    conexao.pergunta(&["host".to_string(), "aparelhos".into(), "--json".into()], None).await.expect("aparelhos");
 }

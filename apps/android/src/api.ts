@@ -203,6 +203,30 @@ export const compartilhados = () => invoke<{ arquivos: Escolhido[]; erro: string
 export const baixaArquivo = (id: string, caminho: string, nome: string) => invoke<string>("baixa_arquivo", { id, caminho, nome });
 /** A file brought from a computer opened by the app the person picks (`ver`), or shared with one. */
 export const entregaArquivo = (caminho: string, ver: boolean) => invoke<void>("entrega_arquivo", { caminho, ver });
+/** A one-use code to pair another device with a computer (`keep host parear --pela-janela` there) and its QR: `lado`
+ *  by `lado` modules, row by row, `1` dark. */
+export interface CodigoNovo {
+  codigo: string;
+  impressao: string;
+  /** Until when it is good, in Unix seconds. */
+  vence: number;
+  lado: number;
+  modulos: string;
+}
+/** How the wait for the other device ended: it took the code, or the code is no longer good (why). */
+export interface FimDoPareamento {
+  aceito: boolean;
+  erro: string | null;
+}
+/** A new code for another device, the one shown before given up first; `fim` hears once how its wait ended, unless
+ *  it is given up here. */
+export function parearOutro(id: string, fim: (f: FimDoPareamento) => void) {
+  const canal = new Channel<FimDoPareamento>();
+  canal.onmessage = fim;
+  return invoke<CodigoNovo>("parear_outro", { id, fim: canal });
+}
+/** The code shown given up: gone there once this resolves. */
+export const parearOutroPara = () => invoke<void>("parear_outro_para");
 /** The chosen file sent to the computer as `keep cp` sends one: its path there. */
 export const enviaArquivo = (id: string, caminho: string, nome: string) =>
   invoke<string>("envia_arquivo", { id, caminho, nome });

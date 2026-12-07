@@ -1322,9 +1322,57 @@ async function pelaPagina() {
     await tocaNoElemento(`document.querySelector('.aparelhos-e-servidores button[aria-label="Tirar “srv-e2e”"]')`, "Tirar");
     await naFolha("Sim");
     await espera("o servidor fora da lista", `!${naLista("srv-e2e")}`, 30);
+    // Another device paired from here: the one-use code that `keep host parear --pela-janela` there made, as a QR on
+    // the screen (out of captures; its drawing read here as a camera reads it) and as text; another replaces it, one
+    // key at a time in authorized_keys; the code taken (the forced command of its one-use key, as the sshd there runs
+    // it when the other device logs in) pairs the other device; and one given up leaves nothing there.
+    const deUsoUnico = () => readFileSync(chaves, "utf8").split("\n").filter((l) => l.includes(" keep-parear-"));
+    const codigoNaTela = () => avalia(`document.querySelector(".parear-outro .codigo-de-parear")?.innerText ?? ""`);
+    await naFolha("Parear outro aparelho");
+    await espera("o QR do código", `!!document.querySelector(".parear-outro svg.qr path")?.getAttribute("d")`, 30);
+    await esperaProtecao("o código para outro aparelho", true);
+    const primeiro = await codigoNaTela();
+    if (!primeiro.startsWith("keep-parear:")) throw new Error(`o código na tela não é um código: ${primeiro}`);
+    // The QR as the page drew it (its SVG), drawn again here by WebKit (Quick Look) and read as a camera reads it.
+    const desenho = await avalia(`document.querySelector(".parear-outro svg.qr").outerHTML`);
+    const svg = join(dirname(chaves), "qr.svg");
+    writeFileSync(svg, desenho.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" '));
+    execFileSync("qlmanage", ["-t", "-s", "800", "-o", dirname(chaves), svg], { stdio: "ignore" });
+    const lido = execFileSync(process.env.LE_QR, [`${svg}.png`], { encoding: "utf8" }).trim();
+    if (lido !== primeiro) throw new Error(`o QR na tela diz outra coisa: ${lido} ≠ ${primeiro}`);
+    const umaChave = deUsoUnico();
+    if (umaChave.length !== 1) throw new Error(`o código não pôs uma chave de uso único lá: ${umaChave.length}`);
+    await naFolha("Gerar outro");
+    await espera("outro código", `(document.querySelector(".parear-outro .codigo-de-parear")?.innerText ?? ${JSON.stringify(primeiro)}) !== ${JSON.stringify(primeiro)}`, 30);
+    const outraChave = deUsoUnico();
+    if (outraChave.length !== 1 || outraChave[0] === umaChave[0]) throw new Error(`o código novo não trocou a chave de uso único: ${JSON.stringify(outraChave)}`);
+    const tablet = join(dirname(chaves), "tablet");
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "", "-f", tablet]);
+    const publicaDoTablet = readFileSync(`${tablet}.pub`, "utf8").trim().split(/\s+/).slice(0, 2).join(" ");
+    const forcado = outraChave[0].match(/command="([^"]+)"/)?.[1];
+    if (!forcado?.includes(" host aceitar-aparelho ")) throw new Error(`a chave de uso único não tem o comando do aceite: ${outraChave[0]}`);
+    execFileSync("/bin/sh", ["-c", forcado], { input: `${publicaDoTablet} Tablet-e2e\n` });
+    await espera("o tablet na lista e o aviso do pareado", `${naLista("Tablet-e2e")} && [...document.querySelectorAll(".aparelhos-e-servidores [role=status]")].some((s) => s.innerText.startsWith("Pareado:")) && !document.querySelector(".parear-outro svg.qr")`, 30);
+    await esperaProtecao("o código aceito", false);
+    if (deUsoUnico().length) throw new Error("a chave de uso único ficou depois do aceite");
+    // The tablet let go again from here: only its line goes.
+    await tocaNoElemento(`document.querySelector('.aparelhos-e-servidores button[aria-label="Revogar “Tablet-e2e”"]')`, "Revogar o tablet");
+    await naFolha("Sim");
+    await espera("o tablet fora da lista", `!${naLista("Tablet-e2e")}`, 30);
+    if (readFileSync(chaves, "utf8").includes("Tablet-e2e")) throw new Error("a linha do tablet ficou no authorized_keys");
+    await naFolha("Parear outro aparelho");
+    await espera("um código de novo", `!!document.querySelector(".parear-outro svg.qr")`, 30);
+    if (deUsoUnico().length !== 1) throw new Error("o código de novo não pôs a chave de uso único");
+    await naFolha("Fechar");
+    const largado = Date.now() + 10_000;
+    while (deUsoUnico().length) {
+      if (Date.now() > largado) throw new Error("o código largado deixou a chave de uso único lá");
+      await dorme(200);
+    }
     await voltar();
     await espera("a folha fechada", `!document.querySelector(".aparelhos-e-servidores")`);
     passo("Aparelhos e servidores: este aparelho marcado, outro revogado (só a linha dele sai do authorized_keys de lá), e um servidor nomeado e tirado do hosts.json de lá");
+    passo("Parear outro aparelho: o QR na tela (fora das capturas) diz o código de uso único; Gerar outro troca a chave de lá; o código aceito pareia o tablet, que entra na lista (e sai, revogado); o largado não deixa chave");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
 

@@ -90,6 +90,8 @@ struct Estado {
     vigia: tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// The tab on the screen: the computer, the workspace, the tab.
     vendo: Mutex<Option<(String, String, u32)>>,
+    /// The code shown to pair another device, while it is good: what gives it up, and its wait.
+    pareando: tokio::sync::Mutex<Option<(tokio::sync::oneshot::Sender<()>, tauri::async_runtime::JoinHandle<()>)>>,
 }
 
 impl Estado {
@@ -274,6 +276,70 @@ async fn ia(id: String, args: Vec<String>, entrada: Option<String>, estado: Stat
 #[tauri::command]
 async fn impressao_do_aparelho(estado: State<'_, Estado>) -> Result<String, String> {
     keep_android_nucleo::impressao_do_aparelho(&estado.assinador).await.map_err(|e| e.to_string())
+}
+
+/// A code to pair another device with a computer, as the page draws it: the QR's modules as a string of `1` (dark)
+/// and `0`, row by row.
+#[derive(Serialize)]
+struct CodigoNovoJs {
+    codigo: String,
+    impressao: String,
+    vence: u64,
+    lado: usize,
+    modulos: String,
+}
+
+/// How the wait for another device ended: taken (`aceito`), or the code no longer good (`erro`). Given up here, no word.
+#[derive(Serialize)]
+struct FimJs {
+    aceito: bool,
+    erro: Option<String>,
+}
+
+/// A code to pair another device with the computer `id` (`keep host parear --pela-janela` there), with its QR; the
+/// one shown before, on any computer, given up first and gone there before this one is asked for, as the Mac's sheet
+/// does. `fim` hears once how the wait ended, unless it is given up here.
+#[tauri::command]
+async fn parear_outro(id: String, fim: Channel<FimJs>, estado: State<'_, Estado>) -> Result<CodigoNovoJs, String> {
+    let conexao = estado.conexao(&id)?;
+    let mut atual = estado.pareando.lock().await;
+    para_o_pareamento(&mut atual).await;
+    let (novo, pareando) = conexao.parear_outro().await.map_err(|e| e.to_string())?;
+    let (parar, parado) = tokio::sync::oneshot::channel::<()>();
+    let espera = tauri::async_runtime::spawn(async move {
+        let fimado = match pareando.espera(async move {
+            let _ = parado.await;
+        })
+        .await
+        {
+            Ok(keep_android_nucleo::Fim::Parado) => return,
+            Ok(keep_android_nucleo::Fim::Aceito) => FimJs { aceito: true, erro: None },
+            Err(e) => FimJs { aceito: false, erro: Some(e.to_string()) },
+        };
+        let _ = fim.send(fimado);
+    });
+    *atual = Some((parar, espera));
+    Ok(CodigoNovoJs {
+        codigo: novo.codigo,
+        impressao: novo.impressao,
+        vence: novo.vence,
+        lado: novo.lado,
+        modulos: novo.modulos.iter().map(|m| if *m { '1' } else { '0' }).collect(),
+    })
+}
+
+/// The code shown given up (the sheet closed): gone there once this returns, or once the computer stops answering.
+#[tauri::command]
+async fn parear_outro_para(estado: State<'_, Estado>) -> Result<(), String> {
+    para_o_pareamento(&mut *estado.pareando.lock().await).await;
+    Ok(())
+}
+
+async fn para_o_pareamento(atual: &mut Option<(tokio::sync::oneshot::Sender<()>, tauri::async_runtime::JoinHandle<()>)>) {
+    if let Some((parar, espera)) = atual.take() {
+        let _ = parar.send(());
+        let _ = espera.await;
+    }
 }
 
 /// A line of a tab there with what was searched in it.
@@ -645,6 +711,7 @@ pub fn run() {
                 assinador,
                 vigia: tokio::sync::Mutex::default(),
                 vendo: Mutex::default(),
+                pareando: tokio::sync::Mutex::default(),
             });
             Ok(())
         })
@@ -679,7 +746,9 @@ pub fn run() {
             reabre,
             fecha_workspace,
             flutua,
-            busca
+            busca,
+            parear_outro,
+            parear_outro_para
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

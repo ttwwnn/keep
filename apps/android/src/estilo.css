@@ -1300,3 +1300,40 @@ button.perigo-cheio {
   background: var(--aviso-fim);
   font-size: 14px;
 }
+
+/* The one-use code for another device (parearOutro.tsx): the QR on white whatever the theme, as a camera reads it
+   best, and the code's text to copy. */
+.parear-outro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+
+button.parear-outro {
+  align-self: flex-start;
+}
+
+.parear-outro .qr {
+  align-self: center;
+  width: min(72vw, 320px);
+  height: auto;
+  border-radius: 8px;
+}
+
+.codigo-de-parear {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  background: var(--vidro);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.parear-outro .botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

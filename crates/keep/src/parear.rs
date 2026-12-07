@@ -503,6 +503,11 @@ fn edita_chaves(arquivo: &Path, remover: Option<&str>, acrescentar: Option<&str>
 
 /// The public key of this computer's sshd: ed25519, or else ECDSA (both fit in a QR; RSA does not).
 fn chave_deste_host() -> Result<Vec<u8>, String> {
+    // For tests, as `KEEP_AUTHORIZED_KEYS`: the host key of a test's sshd, for a code asked for through it (the
+    // Android app's, which cannot say `--chave-do-host`).
+    if let Some(arquivo) = std::env::var_os("KEEP_CHAVE_DO_HOST").filter(|v| !v.is_empty()) {
+        return le_chave_publica(Path::new(&arquivo));
+    }
     for nome in ["ssh_host_ed25519_key.pub", "ssh_host_ecdsa_key.pub"] {
         for pasta in ["/etc/ssh", "/etc", "/usr/local/etc/ssh"] {
             let arquivo = Path::new(pasta).join(nome);
