@@ -34,13 +34,30 @@ export interface Aba {
   /** Where the turn of the Claude or Codex in it stands: trabalhando, esperando, parado or desconhecido. */
   ia: string | null;
   clientes: number;
+  /** A pane over its tab, or put away as a capsule; null in the split. */
+  flutua: Flutua | null;
+}
+
+export interface Flutua {
+  modo: "mostrado" | "guardado";
+  /** Left, top, width and height, in ten-thousandths of the tab. */
+  quadro: [number, number, number, number];
 }
 
 export interface Workspace {
+  /** Its name there: what every command finds it by. */
   nome: string;
+  /** The name the app there shows for it, when one was given (`keep workspace renomear`). */
+  dado: string | null;
   /** Root of this workspace's general tab, as named by `keep geral`. */
   geral: number | null;
   abas: Aba[];
+}
+
+/** A computer's list, and when its daemon started: its tab numbers are that daemon's. */
+export interface Lista {
+  workspaces: Workspace[];
+  inicio: number;
 }
 
 export const computadores = () => invoke<Computador[]>("computadores");
@@ -48,7 +65,47 @@ export const leCodigo = (texto: string) => invoke<Codigo>("le_codigo", { texto }
 export const parear = (texto: string) => invoke<Computador>("parear", { texto });
 export const esquecer = (id: string) => invoke<void>("esquecer", { id });
 /** The workspaces and tabs there, with what each one is doing (`keep ls --json` there). */
-export const abas = (id: string) => invoke<Workspace[]>("abas", { id });
+export const abas = (id: string) => invoke<Lista>("abas", { id });
+
+// What is done there, by the Keep of that computer (docs/android.md, "Trabalho nas abas"): a method of its API, the
+// input checked there against the method's schema; an error says what went wrong, or that it needs updating.
+
+export type Direcao = "direita" | "abaixo";
+/** Where a tab or pane goes: another workspace, beside another pane of its own, or out to a tab of its own. */
+export type Destino = { para: string } | { junto: number; direcao: Direcao } | { solta: true };
+
+const chama = <T>(id: string, metodo: string, entrada: Record<string, unknown>) =>
+  invoke<T>("chama", { id, metodo, entrada });
+
+/** A new tab in `workspace` (made when there is none by that name), in `pasta` (else the home there). */
+export const novaAba = (id: string, workspace: string, pasta?: string, nome?: string) =>
+  chama<{ workspace: string; aba: number }>(id, "aba.nova", {
+    workspace,
+    ...(pasta ? { pasta } : {}),
+    ...(nome ? { nome } : {}),
+  });
+/** The tab's name in the apps there (a pane names its tab); empty gives back its program's title. */
+export const renomeiaAba = (id: string, workspace: string, aba: number, nome: string) =>
+  chama<unknown>(id, "aba.renomear", { workspace, aba, nome });
+/** A new pane beside `aba`, in the folder it works in: its number. */
+export const divide = (id: string, workspace: string, aba: number, direcao: Direcao) =>
+  chama<{ aba: number }>(id, "dividir", { workspace, aba, direcao });
+/** Where the tab is now, and its number there (another workspace gives it another). */
+export const moveAba = (id: string, workspace: string, aba: number, destino: Destino) =>
+  chama<{ workspace: string; aba: number }>(id, "aba.mover", { workspace, aba, ...destino });
+/** Closed as the apps close one: for a minute, `reabre` brings it back. The numbers closed, with its panes. */
+export const fechaAba = (id: string, workspace: string, aba: number) =>
+  chama<{ fechadas: number[] }>(id, "aba.fechar", { workspace, aba });
+/** The name the apps there show for the workspace; empty gives back its own. */
+export const renomeiaWorkspace = (id: string, workspace: string, nome: string) =>
+  chama<unknown>(id, "workspace.renomear", { workspace, nome });
+/** Every tab of the workspace closed as `fechaAba` closes one: `reabre` brings them all back. */
+export const fechaWorkspace = (id: string, workspace: string) => invoke<void>("fecha_workspace", { id, workspace });
+/** The tabs closed last there, still held, back where they were; null when there are none. */
+export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });
+/** A pane over its tab, put away as a capsule, or back in the split (`nao`), in the frame it had. */
+export const flutua = (id: string, workspace: string, aba: number, modo: Flutua["modo"] | "nao", quadro?: Flutua["quadro"]) =>
+  invoke<void>("flutua", { id, workspace, aba, modo, quadro: quadro ?? null });
 export const redeMudou = () => invoke<void>("rede_mudou");
 export const escaneia = () => invoke<string>("escaneia");
 export const protege = (sim: boolean) => invoke<void>("protege", { sim });

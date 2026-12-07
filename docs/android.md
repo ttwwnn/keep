@@ -227,12 +227,38 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
     título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
     que ficou no fim do histórico.
+- **Trabalho nas abas.** O ⋯ de cada aba e painel da lista, o de cada workspace e o do topo da aba aberta (ou o
+  toque longo numa linha) abrem uma folha de ações, por cima de tudo; o voltar a fecha. Tudo é feito no computador:
+  pela API do `keep` de lá (`keep api chamar` com a entrada em JSON pela entrada padrão, conferida lá contra o esquema
+  do método; o app só chama `aba.nova`, `aba.renomear`, `aba.mover`, `aba.fechar`, `dividir` e `workspace.renomear`,
+  e pergunta antes a versão do `keep` de lá, porque um anterior à API leria `api` como o nome de um workspace), ou por
+  uma mensagem do protocolo pela ponte, para o que a API não diz: reabrir, flutuar e fechar um workspace inteiro. Nenhuma
+  linha de comando nasce do que a página manda.
+  - Aba nova (na pasta da aba na tela, se for daquele workspace, senão na da primeira que diz uma), renomear (vazio
+    volta ao título; um painel dá nome à aba dele, como no computador), dividir à direita ou abaixo (o painel novo abre
+    na tela), flutuar sobre a aba, guardar numa cápsula, mostrar e voltar à divisão (o último painel da divisão não
+    flutua: o keepd recusa, e a folha nem oferece), soltar um painel numa aba só dele, juntá-lo a outro painel do mesmo
+    workspace (à direita ou abaixo; nunca aos que saíram dele) e mover a aba, com os painéis dela, para outro workspace
+    ou um novo (a tela vai junto, com o número novo).
+  - Fechar pede confirmação e fecha como o computador fecha: a aba sai da lista e o que roda nela termina daqui a um
+    minuto; até lá, **Reabrir** (no aviso que aparece embaixo, ou no fim da lista) a traz de volta como estava, com os
+    mesmos números. Fechar o workspace fecha todas as abas dele num grupo só, e Reabrir traz o workspace inteiro. A
+    tela de uma aba fechada sai sozinha, de volta à lista. Reabrir traz a última fechada no computador, também a que
+    o Mac fechou, como o ⇧⌘T de lá.
+  - Renomear o workspace grava o nome que os apps de lá mostram (`keep workspace renomear`, no `names.json` de lá); o
+    workspace guarda o nome dele, que os comandos usam. **Novo workspace**, no fim da lista, pede o nome e a pasta da
+    primeira aba (vazia: a pasta pessoal de lá).
+  - Subir e descer na lista, para workspaces e abas, ficam neste celular, por computador, sobre a ordem do keepd: as
+    abas pelo número delas, que vale só para o keepd que o deu (um reinício de lá esquece essa ordem).
+  - Na lista, cada aba vem com os painéis dela embaixo, cada um sob o painel de onde saiu, e o painel flutuante diz
+    "flutua" ou "guardado". Os painéis da aba geral vêm logo abaixo do cabeçalho.
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
-- **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, e as
-  novidades das abas em `vigia.rs`; sem Tauri, testado no Mac), `apps/android/src-tauri/src` (os comandos da página, o
-  vigia dos avisos, e o Keystore e as notificações pelo plugin Kotlin `AparelhoPlugin`, com o serviço em
-  `VigiaServico`) e `apps/android/src` (a página: Preact e xterm.js).
+- **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, as
+  novidades das abas em `vigia.rs` e o trabalho nas abas em `trabalho.rs`; sem Tauri, testado no Mac),
+  `apps/android/src-tauri/src` (os comandos da página, o vigia dos avisos, e o Keystore e as notificações pelo plugin
+  Kotlin `AparelhoPlugin`, com o serviço em `VigiaServico`) e `apps/android/src` (a página: Preact e xterm.js; as
+  ações em `operacoes.ts` e `trabalho.tsx`).
 
 ## Fatias
 
@@ -267,7 +293,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    é acompanhada no APK pela [licença SIL OFL 1.1](../apps/android/public/fontes/OFL-Cascadia.txt).
    O fator de altura das linhas é **1,38** no xterm e **1,45** no restante da interface. O xterm mede a fonte
    carregada antes de abrir a sessão. A pinça altera o tamanho da fonte, e o ajuste da grade envia ao PTY as
-   novas linhas e colunas, descontado o espaço da barra de rolagem.
+   novas linhas e colunas, descontado o espaço da barra de rolagem. O roteiro de depuração no emulador, que confere
+   a fonte carregada, a entrelinha e a grade do PTY antes e depois da pinça, passou inteiro na 0.3.186.
+6. **Trabalho nas abas, parte 1** (0.3.188): criar, renomear, dividir, flutuar, guardar, soltar, juntar, mover,
+   fechar e reabrir abas, painéis e workspaces, e a ordem da lista neste celular (acima, "Trabalho nas abas"). O
+   `keep` ganhou `keep workspace renomear` e os nomes dos workspaces no `keep ls --json`. Ficam para as próximas partes
+   da fatia B: os painéis desenhados lado a lado e por cima da aba, a busca, a paleta, o histórico de foco, o modo de
+   cópia por toque e os arquivos da conversa.
 
 ## Compilar e instalar
 
@@ -293,7 +325,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   um acima do limite recusado sem deixar nada lá; o envio parado, largado pelo vigia; e o arquivo que lá não cabe (uma
   pasta onde ele iria), que volta logo, com o que o computador disse, em vez de esperar espaço num canal já fechado;
   e a lista do `keep ls --json` de lá: sem o daemon de lá, dito (e nenhum daemon subido), e, com ele, o `keep estado`
-  de uma aba que vira a novidade "Concluído" no vigia. As regras do vigia têm testes de unidade (a primeira olhada, o
+  de uma aba que vira a novidade "Concluído" no vigia; e o trabalho nas abas, conferido na lista de lá a cada passo:
+  uma aba nova na pasta dada e com nome, renomeada, um painel dividido, flutuado, guardado no quadro que tinha e de
+  volta à divisão (e a aba sozinha que o keepd não deixa flutuar), solto e juntado a outra aba, a aba nomeada movida
+  a outro workspace com o nome, fechada com o painel e reaberta com os mesmos números, o workspace renomeado, fechado
+  inteiro e reaberto, e um método que o app não chama, recusado sem ir ao computador. As regras do vigia têm testes de unidade (a primeira olhada, o
   turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
@@ -333,6 +369,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
     aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
     que o script escreve); respondida, os botões somem;
+  - o trabalho nas abas, cada passo conferido no `keep ls --json` do computador: na folha do topo da aba, Dividir à
+    direita faz o painel e o abre, Renomear dá o nome à aba dele (o título mostra), o painel flutua, se guarda e volta
+    à divisão, e Mover o leva a um workspace novo com a tela junto; na lista, o workspace renomeado mostra o nome,
+    fechado sai e o Reabrir do aviso o traz com a aba na tela; Fechar a aba na tela volta à lista; Novo workspace o
+    faz na pasta dada, e Nova aba faz a segunda na pasta da primeira; Subir na lista troca o workspace com o vizinho;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - a fonte do Android maior e de volta, com o app na frente numa lista: a atividade não é refeita (nada dela no
     registro de eventos do Android), a lista fica na tela, e o processo é o mesmo;
@@ -375,8 +416,9 @@ Lista viva; cada fatia tira daqui o que fez.
   com a tela apagada por horas, a economia de bateria de cada fabricante e o aviso na tela bloqueada não foram vistos
   num aparelho real.
 - Revogar o aparelho pelo `keep host` (hoje: apagar a linha `keep-aparelho:` do `authorized_keys` do computador).
-- Dividir, fechar, mover ou criar abas e workspaces pelo celular (o app abre o que existe; uma aba nova sai do
-  computador).
+- Os painéis de uma aba desenhados juntos, lado a lado ou por cima dela: cada painel abre sozinho, pela lista (o
+  flutuante diz "flutua"). Arrastar abas, painéis e a borda de uma divisão (a folha move e junta por toque).
+- O histórico de foco (voltar e avançar por onde se esteve), a paleta de comandos e a busca.
 - Servidor que só aceita senha (o app entra só pela chave do Keystore).
 - Busca no histórico, modo de cópia e painéis flutuantes desenhados por cima da aba (os flutuantes aparecem como
   painéis da lista).

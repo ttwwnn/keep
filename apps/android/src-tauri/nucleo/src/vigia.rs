@@ -49,6 +49,20 @@ pub struct AbaVista {
     /// The Claude or Codex in it, and where its turn stands.
     #[serde(default)]
     pub ia: Option<Ia>,
+    /// A pane floating over its tab, or put away as a capsule; none in the split.
+    #[serde(default)]
+    pub flutua: Option<Flutua>,
+}
+
+/// A pane over its tab (`keep ls --json`, `flutua`): shown or put away, and where, in ten-thousandths of the tab.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Flutua {
+    /// `mostrado` or `guardado`.
+    pub modo: String,
+    pub x: u16,
+    pub y: u16,
+    pub largura: u16,
+    pub altura: u16,
 }
 
 /// What a tab said about itself (`keep estado`).
@@ -92,12 +106,30 @@ impl AbaVista {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Daemon {
+    inicio_ms: u64,
+}
+
+/// A workspace and the name the app there shows for it (`keep ls --json`, `workspaces`; 0.3.188).
+#[derive(Deserialize)]
+struct NomeDoWorkspace {
+    workspace: String,
+    nome: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Lista {
     ok: bool,
     #[serde(default)]
     erro: String,
     #[serde(default)]
     mensagem: String,
+    /// Absent from a `keep` of before 0.3.188: no names given.
+    #[serde(default)]
+    workspaces: Vec<NomeDoWorkspace>,
+    #[serde(default)]
+    daemon: Option<Daemon>,
     #[serde(default)]
     abas: Vec<AbaVista>,
 }
@@ -106,6 +138,11 @@ impl Conexao {
     /// The tabs there, in the daemon's order, with what each one's AI is doing: one command there, however many
     /// tabs. Never starts the daemon there.
     pub async fn abas(&self) -> Result<Vec<AbaVista>, Erro> {
+        self.lista_viva().await.map(|l| l.abas)
+    }
+
+    /// `abas`, with the names the app there shows for its workspaces and when its daemon started.
+    pub async fn lista_viva(&self) -> Result<ListaViva, Erro> {
         let c = self.computador();
         let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &["ls", "--json"]);
         let sessao = self.sessao().await?;
@@ -146,8 +183,19 @@ impl Conexao {
     }
 }
 
+/// What a computer's `keep ls --json` says.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ListaViva {
+    /// The tabs and panes, in the daemon's order.
+    pub abas: Vec<AbaVista>,
+    /// The names the app there shows for its workspaces, by the workspace's own (0.3.188).
+    pub nomes: HashMap<String, String>,
+    /// When the daemon there started, in milliseconds: its tab numbers are its own, and start over with another.
+    pub inicio_ms: u64,
+}
+
 /// What `keep ls --json` wrote, ending with `codigo`.
-fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Vec<AbaVista>, Erro> {
+fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<ListaViva, Erro> {
     match codigo {
         // 127 where there is none; 126 where there is one that does not run there.
         Some(126 | 127) => return Err(Erro::Ponte(format!("não achei o Keep em {nome}: instale-o lá e pareie de novo"))),
@@ -157,7 +205,10 @@ fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Vec<AbaVist
     let lista: Lista = serde_json::from_slice(saida)
         .map_err(|_| Erro::Outro(format!("o Keep de {nome} respondeu o que este app não lê: atualize os dois")))?;
     match lista {
-        Lista { ok: true, abas, .. } => Ok(abas),
+        Lista { ok: true, abas, workspaces, daemon, .. } => {
+            let nomes = workspaces.into_iter().filter_map(|w| Some((w.workspace, w.nome.filter(|n| !n.trim().is_empty())?))).collect();
+            Ok(ListaViva { abas, nomes, inicio_ms: daemon.map_or(0, |d| d.inicio_ms) })
+        }
         Lista { erro, .. } if erro == "sem-keepd" => Err(Erro::Ponte(format!("o Keep não está rodando em {nome}"))),
         Lista { mensagem, .. } => Err(Erro::Keepd(mensagem)),
     }
@@ -317,6 +368,7 @@ mod testes {
             codigo_de_saida: None,
             estado_da_aba: None,
             ia: None,
+            flutua: None,
         }
     }
 
@@ -447,14 +499,29 @@ mod testes {
              "ia":{"programa":"claude","estado":"esperando"},"codigoDeSaida":null,"saidas":3},
             {"workspace":"w","aba":2,"nome":"","titulo":"","painelDe":1,"estado":"idle","pasta":"","comando":"zsh",
              "clientes":0,"estadoDaAba":null,"ia":null,"saidas":0}]}"#;
-        let abas = le_lista("mac", saida.as_bytes(), Some(0)).unwrap();
+        let ListaViva { abas, nomes, inicio_ms } = le_lista("mac", saida.as_bytes(), Some(0)).unwrap();
+        assert!(nomes.is_empty(), "a keep of before 0.3.188 names no workspace");
+        assert_eq!(inicio_ms, 1);
         assert_eq!(abas.len(), 2);
+        assert_eq!(abas[0].flutua, None);
         assert_eq!(abas[0].nome, "Revisão");
         assert!(abas[0].ocupada() && !abas[0].acabou());
         assert_eq!(abas[0].estado_da_aba, Some(Dito { nivel: "bloqueado".into(), texto: "aprovar".into(), desde_ms: 5 }));
         assert_eq!(abas[0].ia, Some(Ia { programa: "claude".into(), estado: "esperando".into() }));
         assert_eq!(abas[1].painel_de, Some(1));
         assert_eq!(abas[1].rotulo(), "zsh");
+
+        // 0.3.188: the names the app shows for the workspaces, and a pane that floats.
+        let com_nomes = r#"{"ok":true,"daemon":{"pid":7,"inicioMs":1},"abas":[
+            {"workspace":"w","aba":3,"nome":"","titulo":"zsh","painelDe":1,
+             "flutua":{"modo":"guardado","x":1500,"y":1200,"largura":7000,"altura":7200},"estado":"idle"}],
+            "workspaces":[{"workspace":"w","nome":"Projeto"},{"workspace":"v","nome":null},{"workspace":"x","nome":" "}]}"#;
+        let ListaViva { abas, nomes, .. } = le_lista("mac", com_nomes.as_bytes(), Some(0)).unwrap();
+        assert_eq!(nomes, HashMap::from([("w".to_string(), "Projeto".to_string())]));
+        assert_eq!(
+            abas[0].flutua,
+            Some(Flutua { modo: "guardado".into(), x: 1500, y: 1200, largura: 7000, altura: 7200 })
+        );
 
         let sem = r#"{"ok":false,"erro":"sem-keepd","mensagem":"o Keep não está rodando (/tmp/k.sock: ...)"}"#;
         assert_eq!(le_lista("mac", sem.as_bytes(), Some(4)), Err(Erro::Ponte("o Keep não está rodando em mac".into())));

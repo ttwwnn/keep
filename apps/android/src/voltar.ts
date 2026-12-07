@@ -11,6 +11,14 @@ export function voltaPilha<T>(pilha: T[], abaEscolhida: T | null, fechouSobrepos
   return pilha.length > 1 ? pilha.slice(0, -1) : pilha;
 }
 
+/** How many screens on top of the stack go when the tab under them closed (`dela` says which are of it): those, in a
+ *  row from the top, never the first screen. */
+export function quantasSaem<T>(pilha: T[], dela: (t: T) => boolean): number {
+  let n = 0;
+  while (n < pilha.length - 1 && dela(pilha[pilha.length - 1 - n])) n++;
+  return n;
+}
+
 export function abreSobreposta(f: () => void) {
   fecha = f;
   history.pushState(null, "");
@@ -23,6 +31,16 @@ export function fechaSobreposta(): boolean {
   fecha = null;
   f();
   return true;
+}
+
+/** Closes what is open over the screen as the back does, once the page has taken that back: what comes next (a
+ *  screen pushed, another back) lands on the screen under it, not on the history entry it had. */
+export function fechaSobrepostaAgora(): Promise<void> {
+  if (!fecha) return Promise.resolve();
+  return new Promise((ok) => {
+    window.addEventListener("popstate", () => setTimeout(ok, 0), { once: true });
+    history.back();
+  });
 }
 
 /** The screen under it went first: nothing left to close. */

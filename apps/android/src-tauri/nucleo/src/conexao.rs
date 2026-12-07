@@ -4,7 +4,7 @@
 //! size said last, and the daemon there answers with the whole screen.
 
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use keep_proto::pareamento::{Codigo, impressao_digital, limpa_comentario, linha_de_chave, tipo_da_chave};
@@ -253,6 +253,9 @@ struct Interna {
     sessao: tokio::sync::Mutex<Option<Arc<Handle<Cliente>>>>,
     /// Counts the phone's network changes: each one makes the open tabs drop what they had and try again at once.
     rede: watch::Sender<u64>,
+    /// The version the `keep` there said, on the session it said it on (trabalho.rs): asked once a connection. The
+    /// session is held weakly, so another made at the same address is never taken for it.
+    versao: Mutex<Option<(Weak<Handle<Cliente>>, (u32, u32, u32))>>,
 }
 
 impl Conexao {
@@ -262,6 +265,7 @@ impl Conexao {
             assinador,
             sessao: tokio::sync::Mutex::new(None),
             rede: watch::channel(0).0,
+            versao: Mutex::new(None),
         }))
     }
 
@@ -271,15 +275,23 @@ impl Conexao {
 
     /// The workspaces there and their tabs, with the daemon's pid and start.
     pub async fn lista(&self) -> Result<(DaemonInfo, Vec<WorkspaceInfo>), Erro> {
+        match self.pede(&ClientMsg::List5).await? {
+            ServerMsg::Workspaces5(info, workspaces) => Ok((info, workspaces)),
+            _ => Err(Erro::Outro(format!("o Keep de {} respondeu outra coisa à lista: atualize-o", self.0.computador.nome))),
+        }
+    }
+
+    /// One message to the daemon there, on a bridge of its own (the daemon takes one question per connection), and
+    /// its answer; an error it gave is an `Erro::Keepd`. Never starts the daemon there.
+    pub async fn pede(&self, msg: &ClientMsg) -> Result<ServerMsg, Erro> {
         let nome = &self.0.computador.nome;
         let Ponte { mut leitor, escrita, sessao } = self.ponte(false).await?;
-        envia(&escrita, &ClientMsg::List5).await?;
+        envia(&escrita, msg).await?;
         let resposta = tokio::time::timeout(ESPERA_PONTE, leitor.quadro()).await;
         let _ = escrita.close().await;
         match resposta {
-            Ok(Ok(Some(ServerMsg::Workspaces5(info, workspaces)))) => Ok((info, workspaces)),
             Ok(Ok(Some(ServerMsg::Error(e)))) => Err(Erro::Keepd(e)),
-            Ok(Ok(Some(_))) => Err(Erro::Outro(format!("o Keep de {nome} respondeu outra coisa à lista: atualize-o"))),
+            Ok(Ok(Some(r))) => Ok(r),
             Ok(Ok(None)) => Err(leitor.explica(nome)),
             Ok(Err(e)) => Err(e),
             Err(_) => {
@@ -323,6 +335,16 @@ impl Conexao {
         let nova = Arc::new(entra(&self.0.computador, &self.0.assinador).await?);
         *sessao = Some(Arc::clone(&nova));
         Ok(nova)
+    }
+
+    /// The version the `keep` there said on this session, if it was asked on it.
+    pub(crate) fn versao_dita_em(&self, sessao: &Arc<Handle<Cliente>>) -> Option<(u32, u32, u32)> {
+        let guardada = self.0.versao.lock().unwrap();
+        guardada.as_ref().filter(|(s, _)| Weak::ptr_eq(s, &Arc::downgrade(sessao))).map(|(_, v)| *v)
+    }
+
+    pub(crate) fn guarda_versao(&self, sessao: &Arc<Handle<Cliente>>, versao: (u32, u32, u32)) {
+        *self.0.versao.lock().unwrap() = Some((Arc::downgrade(sessao), versao));
     }
 
     /// A session that stopped answering is not handed out again.

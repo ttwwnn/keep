@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, Novidade, Vigia, le_codigo, parear};
+use serde_json::json;
 use keep_proto::pareamento::{impressao_digital, le_linha_de_chave, linha_de_chave};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use ring::rand::SystemRandom;
@@ -90,7 +91,7 @@ impl Servidor {
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
              KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
-             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro\nLogLevel ERROR\n",
+             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado\nLogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
         );
@@ -122,6 +123,7 @@ impl Servidor {
             .env("HISTFILE", self.dir.join("historico"))
             .env("XDG_CONFIG_HOME", self.dir.join("config"))
             .env("KEEP_RESTAURO_ESTADO", self.dir.join("restauro"))
+            .env("KEEP_STATE_DIR", self.dir.join("estado"))
             // A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
             .env_remove("KEEP_WORKSPACE")
             .env_remove("CLAUDECODE")
@@ -567,4 +569,145 @@ async fn o_vigia_le_as_abas_de_la() {
     let abas = conexao.abas().await.expect("a lista após a conclusão da aba geral");
     let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(55), None);
     assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::WorkspaceConcluido)]);
+}
+
+/// The tab of `workspace` numbered `aba` in the list there, if it is there.
+fn na_lista<'a>(abas: &'a [keep_android_nucleo::AbaVista], workspace: &str, aba: u32) -> Option<&'a keep_android_nucleo::AbaVista> {
+    abas.iter().find(|a| a.workspace == workspace && a.aba == aba)
+}
+
+/// What the phone does to the tabs there (docs/android.md, "Trabalho nas abas"): a tab made, named, split, floated,
+/// put away and back, joined, let loose, moved to another workspace with its name, closed with its panes and brought
+/// back; a workspace named, closed whole and brought back; and nothing asked of the API that this app does not call.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_celular_trabalha_nas_abas_de_la() {
+    let servidor = Servidor::novo("trab");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let workspace = format!("trab-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let um = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+
+    // A method the app does not call is never asked there, whatever the page sends.
+    match conexao.chama("rodar", &json!({ "workspace": workspace, "aba": um, "comando": "true" })).await {
+        Err(Erro::Outro(e)) => assert!(e.contains("não pede"), "{e}"),
+        outro => panic!("{outro:?}"),
+    }
+
+    // A new tab, in the folder given, with its name.
+    let pasta = servidor.dir.join("pasta");
+    std::fs::create_dir_all(&pasta).unwrap();
+    let pasta = pasta.canonicalize().unwrap().to_string_lossy().into_owned();
+    let nova = conexao
+        .chama("aba.nova", &json!({ "workspace": workspace, "pasta": pasta, "nome": "servidor" }))
+        .await
+        .expect("aba.nova");
+    let dois = nova["aba"].as_u64().unwrap() as u32;
+    let lida = conexao.lista_viva().await.unwrap();
+    assert_eq!(na_lista(&lida.abas, &workspace, dois).map(|a| a.nome.as_str()), Some("servidor"));
+    assert!(lida.inicio_ms > 0, "the daemon's start, for the tab numbers kept on the phone");
+
+    conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": dois, "nome": "api" })).await.expect("renomear");
+    let abas = conexao.abas().await.unwrap();
+    assert_eq!(na_lista(&abas, &workspace, dois).unwrap().nome, "api");
+
+    // A pane split off it, which floats, is put away and comes back to the split.
+    let dividida = conexao.chama("dividir", &json!({ "workspace": workspace, "aba": dois, "direcao": "abaixo" })).await.unwrap();
+    let tres = dividida["aba"].as_u64().unwrap() as u32;
+    assert_eq!(na_lista(&conexao.abas().await.unwrap(), &workspace, tres).unwrap().painel_de, Some(dois));
+    conexao.flutua(&workspace, tres, keep_android_nucleo::FLOAT_SHOWN, None).await.expect("flutuar");
+    let abas = conexao.abas().await.unwrap();
+    let flutua = na_lista(&abas, &workspace, tres).unwrap().flutua.clone().expect("flutua");
+    assert_eq!(flutua.modo, "mostrado");
+    conexao
+        .flutua(&workspace, tres, keep_android_nucleo::FLOAT_MINIMIZED, Some((flutua.x, flutua.y, flutua.largura, flutua.altura)))
+        .await
+        .expect("guardar");
+    let abas = conexao.abas().await.unwrap();
+    let guardado = na_lista(&abas, &workspace, tres).unwrap().flutua.clone().unwrap();
+    assert_eq!((guardado.modo.as_str(), guardado.largura), ("guardado", flutua.largura), "put away in the frame it had");
+    conexao.flutua(&workspace, tres, keep_android_nucleo::FLOAT_NONE, None).await.expect("voltar à divisão");
+    assert_eq!(na_lista(&conexao.abas().await.unwrap(), &workspace, tres).unwrap().flutua, None);
+    // The daemon floats no pane that is the last one left in its split, and says so.
+    match conexao.flutua(&workspace, um, keep_android_nucleo::FLOAT_SHOWN, None).await {
+        Err(Erro::Keepd(_)) => {}
+        outro => panic!("a lone tab floated: {outro:?}"),
+    }
+
+    // The pane out to a tab of its own, then beside the first tab.
+    conexao.chama("aba.mover", &json!({ "workspace": workspace, "aba": tres, "solta": true })).await.expect("soltar");
+    assert_eq!(na_lista(&conexao.abas().await.unwrap(), &workspace, tres).unwrap().painel_de, None);
+    conexao
+        .chama("aba.mover", &json!({ "workspace": workspace, "aba": tres, "junto": um, "direcao": "direita" }))
+        .await
+        .expect("juntar");
+    assert_eq!(na_lista(&conexao.abas().await.unwrap(), &workspace, tres).unwrap().painel_de, Some(um));
+
+    // The named tab to another workspace: another number there, the same name.
+    let outro = format!("{workspace}-b");
+    let movida = conexao.chama("aba.mover", &json!({ "workspace": workspace, "aba": dois, "para": outro })).await.expect("mover");
+    let la = movida["aba"].as_u64().unwrap() as u32;
+    let abas = conexao.abas().await.unwrap();
+    assert!(na_lista(&abas, &workspace, dois).is_none());
+    assert_eq!(na_lista(&abas, &outro, la).map(|a| a.nome.as_str()), Some("api"));
+
+    // A tab closed with its pane, out of the list, and back with the same numbers.
+    let fechadas = conexao.chama("aba.fechar", &json!({ "workspace": workspace, "aba": um })).await.expect("fechar");
+    let mut fechadas: Vec<u64> = fechadas["fechadas"].as_array().unwrap().iter().filter_map(|n| n.as_u64()).collect();
+    fechadas.sort();
+    assert_eq!(fechadas, [u64::from(um.min(tres)), u64::from(um.max(tres))]);
+    assert!(na_lista(&conexao.abas().await.unwrap(), &workspace, um).is_none());
+    let (ws, mut voltaram) = conexao.reabre().await.expect("reabrir").expect("havia o que reabrir");
+    voltaram.sort();
+    assert_eq!((ws.as_str(), voltaram), (workspace.as_str(), vec![um.min(tres), um.max(tres)]));
+    assert!(na_lista(&conexao.abas().await.unwrap(), &workspace, um).is_some());
+
+    // The workspace named in the apps there, which the list says.
+    conexao.chama("workspace.renomear", &json!({ "workspace": outro, "nome": "Projeto B" })).await.expect("renomear o workspace");
+    assert_eq!(conexao.lista_viva().await.unwrap().nomes.get(&outro).map(String::as_str), Some("Projeto B"));
+
+    // A workspace closed whole, and back whole; then nothing more to bring back.
+    conexao.fecha_workspace(&outro).await.expect("fechar o workspace");
+    assert!(!conexao.abas().await.unwrap().iter().any(|a| a.workspace == outro && !a.acabou()));
+    let (ws, voltaram) = conexao.reabre().await.unwrap().expect("o workspace de volta");
+    assert_eq!((ws.as_str(), voltaram), (outro.as_str(), vec![la]));
+    assert_eq!(na_lista(&conexao.abas().await.unwrap(), &outro, la).map(|a| a.nome.as_str()), Some("api"));
+    match conexao.fecha_workspace("nenhum").await {
+        Err(Erro::Outro(e)) => assert!(e.contains("não tem aba"), "{e}"),
+        outro => panic!("{outro:?}"),
+    }
+    assert_eq!(conexao.reabre().await.expect("nada a reabrir"), None);
+}
+
+/// The `keep` there is asked its version once a connection, not before every change (a round trip more, each, on a
+/// phone's network), and again on a new connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_versao_de_la_e_perguntada_uma_vez_por_conexao() {
+    let servidor = Servidor::novo("versao");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let workspace = format!("versao-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    // A `keep` there that writes down how it was called, and runs the real one.
+    let contado = servidor.dir.join("keep-contado");
+    let chamadas = servidor.dir.join("chamadas");
+    std::fs::write(
+        &contado,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n", chamadas.display(), binario("keep").display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&contado, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut computador = servidor.computador(servidor.porta);
+    computador.keep = Some(contado.to_string_lossy().into_owned());
+    let conexao = Conexao::nova(computador, chave);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let versoes = || std::fs::read_to_string(&chamadas).unwrap_or_default().lines().filter(|l| *l == "--version").count();
+    for nome in ["um", "dois", "tres"] {
+        conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": aba, "nome": nome })).await.expect("renomear");
+    }
+    assert_eq!(versoes(), 1, "three changes, one question");
+    conexao.rede_mudou();
+    conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": aba, "nome": "" })).await.expect("renomear de novo");
+    assert_eq!(versoes(), 2, "a new connection asks again");
 }

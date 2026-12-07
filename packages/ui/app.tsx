@@ -38,10 +38,13 @@ export function SidebarFrame(props: {
   moving?: boolean;
   desktop?: boolean;
   id?: string;
+  /** Out of reach of the keyboard and the screen reader, while something modal is over it. */
+  inert?: boolean;
 }) {
   const drag = props.desktop || undefined;
   return (
-    <aside class="sidebar" id={props.id} aria-label="Workspaces" style={{ width: props.width }} data-tauri-drag-region={drag}>
+    <aside class="sidebar" id={props.id} aria-label="Workspaces" style={{ width: props.width }} data-tauri-drag-region={drag}
+      inert={props.inert || undefined}>
       <div class="sidebar-card" ref={props.card}>
         <div class={`sidebar-head ${props.inset ? "inset" : ""}`} data-tauri-drag-region={drag}>
           {props.header}

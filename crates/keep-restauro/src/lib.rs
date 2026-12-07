@@ -215,6 +215,32 @@ pub fn trocar_nome_no_app(
     .flatten()
 }
 
+/// Põe (`Some`) ou tira (`None`) o nome que o app mostra para o workspace `ws`, sob a trava do app; o nome que ele
+/// tinha volta. O nome de um workspace não é de um keepd (o workspace o leva de um daemon para o outro): o
+/// `daemonStart` e os nomes das abas ficam como estão. `None` sem a pasta do app ou sem gravar.
+pub fn trocar_nome_do_workspace_no_app(
+    amb: &keep_ia::worktrees::ambiente::Ambiente,
+    ws: &str,
+    nome: Option<&str>,
+) -> Option<Option<String>> {
+    let app = amb.app.as_ref()?;
+    let _ = std::fs::create_dir_all(app);
+    let _trava = trava_do_app(app);
+    let caminho = app.join("names.json");
+    let mut v: serde_json::Value =
+        ler(&caminho).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+    if !v["workspaces"].is_object() {
+        v["workspaces"] = serde_json::json!({});
+    }
+    let nomes = v["workspaces"].as_object_mut()?;
+    let antes = match nome {
+        Some(n) => nomes.insert(ws.to_string(), serde_json::Value::String(n.to_string())),
+        None => nomes.remove(ws),
+    };
+    gravar(&caminho, &v).ok()?;
+    Some(antes.and_then(|v| v.as_str().map(str::to_string)))
+}
+
 /// Os nomes das abas no `names.json` do app, mudados por `muda` e gravados, sob a trava do app. Um arquivo de outro
 /// keepd perde os nomes de abas dele (os números são de outro daemon) e fica com os dos workspaces. `None` sem a pasta
 /// do app ou sem saber quando o keepd nasceu.
@@ -372,6 +398,33 @@ mod testes {
         // Without knowing the daemon, nothing is written.
         assert_eq!(trocar_nome_no_app(&amb, None, "w", 1, None), None);
         assert_eq!(ler()["tabs"], serde_json::json!({ "w\u{1f}1": "nova" }));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `keep workspace renomear`: o nome do workspace entra, troca e sai, e o anterior volta; o `daemonStart` e os
+    /// nomes das abas ficam, e o arquivo que não havia nasce só com ele.
+    #[test]
+    fn o_nome_de_um_workspace_se_troca_no_app() {
+        let base = std::env::temp_dir().join(format!("keep-restauro-ws-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let amb = keep_ia::worktrees::ambiente::Ambiente::de_teste(&base, base.join("k.sock"));
+        let app = amb.app.clone().unwrap();
+        let ler = || -> serde_json::Value { serde_json::from_slice(&std::fs::read(app.join("names.json")).unwrap()).unwrap() };
+        assert_eq!(trocar_nome_do_workspace_no_app(&amb, "api", Some("API")), Some(None));
+        assert_eq!(ler(), serde_json::json!({ "workspaces": { "api": "API" } }));
+        std::fs::write(
+            app.join("names.json"),
+            r#"{"daemonStart": 5.0, "tabs": {"w\u001f9": "outra"}, "workspaces": {"w": "Projeto"}}"#,
+        )
+        .unwrap();
+        assert_eq!(trocar_nome_do_workspace_no_app(&amb, "w", Some("Clínica")), Some(Some("Projeto".into())));
+        assert_eq!(
+            ler(),
+            serde_json::json!({ "daemonStart": 5.0, "tabs": { "w\u{1f}9": "outra" }, "workspaces": { "w": "Clínica" } })
+        );
+        assert_eq!(trocar_nome_do_workspace_no_app(&amb, "w", None), Some(Some("Clínica".into())));
+        assert_eq!(ler()["workspaces"], serde_json::json!({}));
+        assert_eq!(ler()["tabs"], serde_json::json!({ "w\u{1f}9": "outra" }));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

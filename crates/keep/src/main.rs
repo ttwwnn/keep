@@ -77,7 +77,8 @@ fn run() -> Result<()> {
         }
         // Another computer's list, screens, keys, waits, panes, tabs and their states, made there (docs/remoto.md).
         Some(
-            comando @ ("ls" | "list" | "ver" | "enviar" | "esperar" | "rodar" | "dividir" | "quem" | "aba" | "api" | "estado"),
+            comando @ ("ls" | "list" | "ver" | "enviar" | "esperar" | "rodar" | "dividir" | "quem" | "aba" | "workspace" | "api"
+            | "estado"),
         ) if remoto::tem_host(&args[1..]) =>
         {
             std::process::exit(no_host(comando, &args[1..]))
@@ -96,6 +97,7 @@ fn run() -> Result<()> {
             std::process::exit(api::cli(comando, &args[1..]))
         }
         Some("aba") => std::process::exit(api::aba(&args[1..])),
+        Some("workspace") => std::process::exit(api::workspace(&args[1..])),
         Some("api") => std::process::exit(api::api(&args[1..])),
         Some("ls" | "list") => {
             ensure_daemon(&socket)?;

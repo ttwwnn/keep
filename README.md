@@ -272,6 +272,11 @@ Uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança n
 botões sobre a barra de teclas: o terminal acima mostra o que ela pede, e o toque escolhe a opção como o teclado
 escolheria.
 
+O **⋯** de cada aba, de cada workspace e do topo da aba aberta (ou o toque longo numa linha) abre as ações, feitas
+no computador pelo Keep de lá: aba nova, renomear, dividir à direita ou abaixo, flutuar, guardar e voltar à divisão,
+soltar um painel numa aba só dele ou juntá-lo a outro, mover para outro workspace, fechar (com **Reabrir** por um
+minuto) e subir ou descer na lista. **Novo workspace** e **Reabrir a aba fechada** ficam no fim da lista.
+
 ## Controle pela linha de comando (macOS, Windows e Linux)
 
 Para um script, ou uma IA em outra aba, ver e dirigir as abas sem abri-las, no estilo do
@@ -296,6 +301,7 @@ keep aba renomear W A NOME              # o nome no app (vazio: volta o título)
 keep aba mover W A --para W2            # a aba (ou o painel, com os seus) para outro workspace
 keep aba mover W A --junto B [--abaixo] # o painel para junto de outro (--solta: aba só dele)
 keep aba fechar W A                     # como o app fecha: reabre-se em 1 minuto (⇧⌘T)
+keep workspace renomear W NOME          # o nome que os apps mostram (vazio: volta o dele)
 keep quem                               # versão, daemon, socket, usuário, computador, e a aba
                                         # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]
@@ -323,7 +329,8 @@ keep api listar | descrever M | chamar M '<json>' | llms
   código anunciado (bash, fish, PowerShell), sai com 0 e `codigo: null`.
 - `dividir` e `aba`: o painel novo abre na pasta do dividido. Os nomes são os do app (o
   `names.json` da pasta dele, que os dois apps releem): `aba nova --nome`, `aba renomear` e o nome
-  que acompanha `aba mover --para`. `aba mover --junto`/`--solta` segue a regra de arrastar um
+  que acompanha `aba mover --para`; `workspace renomear` dá ao workspace o nome que os apps mostram,
+  e o `keep ls --json` o diz em `workspaces` (o workspace guarda o nome dele, que os comandos usam). `aba mover --junto`/`--solta` segue a regra de arrastar um
   painel no app: os painéis que pendiam do que sai ficam no lugar dele. `aba fechar` é o fechar
   do app, reversível por 1 minuto.
 - `quem`: com `--json`, `versao`, `usuario`, `uid`, `host`, `socket`, `daemon` (`pid`,

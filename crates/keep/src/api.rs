@@ -169,8 +169,19 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                         &["pid", "inicioMs"],
                     ),
                     "abas": { "type": "array", "items": aba_da_lista(), "description": "Cada aba e painel, na ordem do keepd." },
+                    "workspaces": {
+                        "type": "array",
+                        "description": "Cada workspace, na ordem do keepd, com o nome que o app mostra para ele.",
+                        "items": objeto(
+                            json!({
+                                "workspace": texto("O workspace: o nome dele no Keep."),
+                                "nome": ou_nada("string", "O nome dado no app (`workspace.renomear`); null quando não há."),
+                            }),
+                            &["workspace", "nome"],
+                        ),
+                    },
                 }),
-                &["ok", "daemon", "abas"],
+                &["ok", "daemon", "abas", "workspaces"],
             ),
             pedido: json!({}),
             resposta: json!({
@@ -181,6 +192,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                     "tamanho": { "colunas": 120, "linhas": 40 }, "estado": "idle", "pasta": "/Users/ana/keep",
                     "comando": "zsh", "clientes": 1, "estadoDaAba": null, "ia": null, "codigoDeSaida": 0, "saidas": 3,
                 }],
+                "workspaces": [{ "workspace": "keep", "nome": "Keep" }],
             }),
             notas: &["A linha de comando sem `--json` (`keep ls`) é a lista para gente, e sobe o daemon."],
             faz: controle::ls,
@@ -449,6 +461,30 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             resposta: json!({ "ok": true, "workspace": "keep", "aba": 5, "fechadas": [5] }),
             notas: &["Feche só o que você abriu: o shell da aba e o que roda nela acabam quando o minuto passa."],
             faz: controle::aba_fechar,
+            texto: nada,
+        },
+        Metodo {
+            nome: "workspace.renomear",
+            resumo: "Dá nome a um workspace no app. Nome vazio, ou o do próprio workspace, devolve o dele.",
+            linha: "keep workspace renomear W NOME...",
+            posicoes: &["workspace", "nome..."],
+            entrada: objeto(
+                json!({
+                    "workspace": ws(),
+                    "nome": { "type": "string", "maxLength": NOME_MAX, "description": "O nome; vazio tira o que havia." },
+                }),
+                &["workspace", "nome"],
+            ),
+            saida: objeto(
+                json!({ "ok": sim(), "workspace": texto("O workspace: o nome dele no Keep."), "nome": ou_nada("string", "O nome; null quando foi tirado.") }),
+                &["ok", "workspace", "nome"],
+            ),
+            pedido: json!({ "workspace": "keep", "nome": "Keep (app)" }),
+            resposta: json!({ "ok": true, "workspace": "keep", "nome": "Keep (app)" }),
+            notas: &[
+                "O workspace guarda o nome dele no Keep, que os comandos e `keep ls` usam: o dado muda o que os apps mostram, e também acha o workspace.",
+            ],
+            faz: controle::workspace_renomear,
             texto: nada,
         },
         Metodo {
@@ -811,6 +847,17 @@ pub fn aba(args: &[String]) -> i32 {
         _ => {
             let json = quer_json(args);
             controle::conclui(json, Err(falha(USO, "uso", "uso: keep aba nova|renomear|mover|fechar … (keep help)")), nada)
+        }
+    }
+}
+
+/// `keep workspace renomear …`.
+pub fn workspace(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some(sub @ "renomear") => cli(&format!("workspace.{sub}"), &args[1..]),
+        _ => {
+            let json = quer_json(args);
+            controle::conclui(json, Err(falha(USO, "uso", "uso: keep workspace renomear W NOME… (keep help)")), nada)
         }
     }
 }
@@ -1200,6 +1247,8 @@ mod testes {
             Ok(json!({ "texto": "falhou", "workspace": "api", "aba": "servidor" }))
         );
         assert_eq!(linha("aba.renomear", &["w", "1", ""]), Ok(json!({ "workspace": "w", "aba": 1, "nome": "" })));
+        assert_eq!(linha("workspace.renomear", &["api", "Back", "end"]), Ok(json!({ "workspace": "api", "nome": "Back end" })));
+        assert_eq!(linha("workspace.renomear", &["api"]), Err(USO));
         assert_eq!(linha("aba.mover", &["w", "3", "--junto", "1", "--abaixo"]), Ok(json!({ "workspace": "w", "aba": 3, "junto": 1, "direcao": "abaixo" })));
         // What it does not take.
         assert_eq!(linha("ver", &["w"]), Err(USO));

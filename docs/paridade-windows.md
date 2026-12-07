@@ -1527,3 +1527,18 @@ senha", "Editar “nome”", "Apagar “nome”") são os do Mac.
   email enviar`), que lê a senha do mesmo cofre.
 - Não visto num Windows de verdade: a chave, o cartão, a hora, o Gerenciador de Credenciais (CredWrite e CredRead, que
   cifram com o DPAPI do usuário), o cofre de teste e o recado à IA presa.
+
+## Trabalho nas abas pelo celular e `keep workspace renomear` (0.3.188)
+
+Fatia B, parte 1, do plano do Android (`docs/android.md`, "Trabalho nas abas"): a folha de ações do app do Android
+cria, renomeia, divide, flutua, guarda, solta, junta, move, fecha e reabre abas, painéis e workspaces no computador,
+pela API do `keep` de lá e por mensagens do protocolo. No núcleo, `keep workspace renomear W NOME` (método
+`workspace.renomear`) grava no `names.json` o nome que os apps mostram, e o `keep ls --json` diz esses nomes em
+`workspaces`; `keep … --host` só o manda a um `keep` de lá a partir da 0.3.188.
+
+- [x] Núcleo comum: `cargo test -p keep-restauro` (o nome entra, troca e sai, e o resto do arquivo fica; sabotado o
+  tirar, o teste cai), `cargo test -p keep` (a linha de comando, a tabela da API e a versão mínima remota) e
+  `tools/controle-test.sh` (renomear, achar pelo nome dado, o nome próprio que tira o dado, as recusas; sabotada a
+  regra do nome próprio, o roteiro cai).
+- [x] Mac e Windows: os dois apps releem o `names.json` e mostram o nome dado; nada muda neles. Não rodei os testes de
+  interface para esta mudança.

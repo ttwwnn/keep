@@ -361,7 +361,20 @@ pub(crate) fn ls(_: &Value) -> Resposta {
         .flat_map(|w| w.tabs.iter().map(move |t| (w, t)))
         .map(|(w, t)| aba_json(&w.name, t, &nomes, ias.get(&(w.name.clone(), t.id)).copied()))
         .collect();
-    Ok((json!({ "ok": true, "daemon": { "pid": daemon.pid, "inicioMs": daemon.started_ms }, "abas": abas }), 0))
+    Ok((
+        json!({
+            "ok": true,
+            "daemon": { "pid": daemon.pid, "inicioMs": daemon.started_ms },
+            "abas": abas,
+            "workspaces": workspaces_json(&lista, &nomes),
+        }),
+        0,
+    ))
+}
+
+/// Each workspace, in the daemon's order, with the name the app shows for it.
+fn workspaces_json(lista: &[WorkspaceInfo], nomes: &Nomes) -> Vec<Value> {
+    lista.iter().map(|w| json!({ "workspace": w.name, "nome": nomes.workspaces.get(&w.name) })).collect()
 }
 
 // -------------------------------------------------------------- keep ver
@@ -655,6 +668,20 @@ pub(crate) fn aba_renomear(e: &Value) -> Resposta {
     let aba = raiz(&lista, &ws, t.id);
     nomeia(&onde_nomear()?, &ws, aba, (!nome.is_empty()).then_some(nome.as_str()));
     Ok((json!({ "ok": true, "workspace": ws, "aba": aba, "nome": (!nome.is_empty()).then_some(nome) }), 0))
+}
+
+/// The name the app shows for a workspace (`names.json`): the daemon's name stays, and finds it as ever. Empty, or the
+/// workspace's own, takes the given one off.
+pub(crate) fn workspace_renomear(e: &Value) -> Resposta {
+    let nome = nome_limpo(&campo(e, "nome").unwrap_or_default(), "do workspace")?;
+    let (_, lista, _) = listar()?;
+    let nomes = nomes();
+    let ws = um_so(&lista, &campo(e, "workspace").unwrap_or_default(), |w| nomes.do_workspace(w), "workspace")?.name.clone();
+    let (amb, _) = onde_nomear()?;
+    let dado = (!nome.is_empty() && nome != ws).then_some(nome.as_str());
+    keep_restauro::trocar_nome_do_workspace_no_app(&amb, &ws, dado)
+        .ok_or_else(|| falha(FALHA, "sem-app", "não consegui guardar o nome onde o app do Keep o lê"))?;
+    Ok((json!({ "ok": true, "workspace": ws, "nome": dado }), 0))
 }
 
 /// Move a tab (or a pane, with the panes split off it) to another workspace; or, within its tab's workspace, a pane
@@ -975,6 +1002,19 @@ mod testes {
         // In the split, with the frame it last floated in kept: not floating.
         let de_volta = TabInfo { float: keep_proto::Float { mode: keep_proto::FLOAT_NONE, ..float }, ..aba(3, "zsh", 2) };
         assert!(aba_json("keep", &de_volta, &nomes(), None)["flutua"].is_null());
+    }
+
+    #[test]
+    fn cada_workspace_vem_com_o_nome_que_o_app_mostra() {
+        assert_eq!(
+            workspaces_json(&lista(), &nomes()),
+            vec![
+                json!({ "workspace": "keep", "nome": null }),
+                json!({ "workspace": "Keep-dev", "nome": null }),
+                json!({ "workspace": "Keep", "nome": null }),
+                json!({ "workspace": "clinica", "nome": "Clínica" }),
+            ]
+        );
     }
 
     #[test]

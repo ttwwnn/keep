@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Vigia};
+use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Flutua, Vigia};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
@@ -177,17 +177,42 @@ struct AbaJs {
     /// Where the turn of the Claude or Codex in it stands: `trabalhando`, `esperando`, `parado` or `desconhecido`.
     ia: Option<String>,
     clientes: u32,
+    /// A pane over its tab, or put away as a capsule; none in the split.
+    flutua: Option<FlutuaJs>,
+}
+
+#[derive(Serialize)]
+struct FlutuaJs {
+    /// `mostrado` or `guardado`.
+    modo: String,
+    /// Left, top, width and height, in ten-thousandths of the tab.
+    quadro: [u16; 4],
+}
+
+impl From<&Flutua> for FlutuaJs {
+    fn from(f: &Flutua) -> Self {
+        FlutuaJs { modo: f.modo.clone(), quadro: [f.x, f.y, f.largura, f.altura] }
+    }
+}
+
+/// A computer's list: its workspaces, and when its daemon started (the tab numbers are that daemon's).
+#[derive(Serialize)]
+struct ListaJs {
+    workspaces: Vec<WorkspaceJs>,
+    inicio: u64,
 }
 
 #[derive(Serialize)]
 struct WorkspaceJs {
     nome: String,
+    /// The name the app there shows for it, when one was given.
+    dado: Option<String>,
     geral: Option<u32>,
     abas: Vec<AbaJs>,
 }
 
 /// The tabs, in the daemon's order, under their workspaces.
-fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>) -> Vec<WorkspaceJs> {
+fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>, dados: &HashMap<String, String>) -> Vec<WorkspaceJs> {
     let mut workspaces: Vec<WorkspaceJs> = Vec::new();
     for a in abas {
         let dito = a.estado_da_aba.as_ref();
@@ -201,6 +226,7 @@ fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>) -> Vec<Work
             estado_texto: dito.map(|d| d.texto.clone()).unwrap_or_default(),
             ia: a.ia.as_ref().map(|ia| ia.estado.clone()),
             clientes: a.clientes,
+            flutua: a.flutua.as_ref().map(FlutuaJs::from),
             comando: a.comando,
             pasta: a.pasta,
         };
@@ -208,6 +234,7 @@ fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>) -> Vec<Work
             Some(w) => w.abas.push(js),
             None => workspaces.push(WorkspaceJs {
                 geral: gerais.get(&a.workspace).copied(),
+                dado: dados.get(&a.workspace).cloned(),
                 nome: a.workspace,
                 abas: vec![js],
             }),
@@ -217,10 +244,62 @@ fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>) -> Vec<Work
 }
 
 #[tauri::command]
-async fn abas(id: String, estado: State<'_, Estado>) -> Result<Vec<WorkspaceJs>, String> {
+async fn abas(id: String, estado: State<'_, Estado>) -> Result<ListaJs, String> {
     let conexao = estado.conexao(&id)?;
-    let (abas, gerais) = tokio::join!(conexao.abas(), conexao.gerais());
-    Ok(workspaces_js(abas.map_err(|e| e.to_string())?, &gerais))
+    let (lida, gerais) = tokio::join!(conexao.lista_viva(), conexao.gerais());
+    let lida = lida.map_err(|e| e.to_string())?;
+    Ok(ListaJs { workspaces: workspaces_js(lida.abas, &gerais, &lida.nomes), inicio: lida.inicio_ms })
+}
+
+/// A method of the API there (one of the core's `METODOS`: make, name, move, split and close tabs, name
+/// workspaces), with the input the page made for it: its answer (docs/android.md, "Trabalho nas abas").
+#[tauri::command]
+async fn chama(id: String, metodo: String, entrada: serde_json::Value, estado: State<'_, Estado>) -> Result<serde_json::Value, String> {
+    let conexao = estado.conexao(&id)?;
+    conexao.chama(&metodo, &entrada).await.map_err(|e| e.to_string())
+}
+
+/// What came back of the tabs closed last there.
+#[derive(Serialize)]
+struct ReabertaJs {
+    workspace: String,
+    abas: Vec<u32>,
+}
+
+/// The tabs closed last there that its daemon still holds (a minute), back where they were; none when there are none.
+#[tauri::command]
+async fn reabre(id: String, estado: State<'_, Estado>) -> Result<Option<ReabertaJs>, String> {
+    let conexao = estado.conexao(&id)?;
+    let volta = conexao.reabre().await.map_err(|e| e.to_string())?;
+    Ok(volta.map(|(workspace, abas)| ReabertaJs { workspace, abas }))
+}
+
+/// A workspace closed there as the apps close a tab: its tabs held a minute, in which `reabre` brings them back.
+#[tauri::command]
+async fn fecha_workspace(id: String, workspace: String, estado: State<'_, Estado>) -> Result<(), String> {
+    let conexao = estado.conexao(&id)?;
+    conexao.fecha_workspace(&workspace).await.map_err(|e| e.to_string())
+}
+
+/// A pane over its tab (`mostrado`), put away as a capsule (`guardado`) or back in the split (`nao`), in the frame
+/// it had (`quadro`, ten-thousandths of the tab) or, the first time, where panes first float.
+#[tauri::command]
+async fn flutua(
+    id: String,
+    workspace: String,
+    aba: u32,
+    modo: String,
+    quadro: Option<[u16; 4]>,
+    estado: State<'_, Estado>,
+) -> Result<(), String> {
+    let modo = match modo.as_str() {
+        "mostrado" => keep_android_nucleo::FLOAT_SHOWN,
+        "guardado" => keep_android_nucleo::FLOAT_MINIMIZED,
+        "nao" => keep_android_nucleo::FLOAT_NONE,
+        _ => return Err(format!("modo de painel desconhecido: {modo}")),
+    };
+    let conexao = estado.conexao(&id)?;
+    conexao.flutua(&workspace, aba, modo, quadro.map(|[x, y, w, h]| (x, y, w, h))).await.map_err(|e| e.to_string())
 }
 
 /// How often the computers are asked what their tabs are doing, while the notifications are on.
@@ -513,7 +592,11 @@ pub fn run() {
             pede_avisos,
             vigia,
             vendo,
-            abertura
+            abertura,
+            chama,
+            reabre,
+            fecha_workspace,
+            flutua
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

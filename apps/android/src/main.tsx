@@ -2,15 +2,17 @@
 // notifications of what happens in the tabs.
 
 import { render, type ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Frame, SidebarDisclosure, SidebarFrame, SidebarIcon } from "@keep/ui/app";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, abasDoWorkspace, detalhe, estadoDaGeral, ponto } from "./estado";
+import { type Ordem, emArvore, naOrdem, ordemLida, umDeCadaVez } from "./operacoes";
 import { TelaDaAba } from "./terminal";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
-import { fechaSobreposta, temSobreposta, voltaPilha } from "./voltar";
+import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
+import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
 import "./estilo.css";
 
 type Tela =
@@ -43,7 +45,11 @@ const volta = () => history.back();
 function App() {
   // The screens one is in, the last on top: Android's back takes one off (history.back, popstate).
   const [pilha, setPilha] = useState<Tela[]>([{ qual: "inicio" }]);
+  const pilhaAgora = useRef(pilha);
+  pilhaAgora.current = pilha;
   const trocarAoVoltar = useRef<Tela | null>(null);
+  // How many screens the next back takes off at once: those of a tab closed there (`sai`).
+  const tirarAoVoltar = useRef(0);
   const tela = pilha[pilha.length - 1];
   const vai = (t: Tela) => {
     history.pushState(null, "");
@@ -52,10 +58,12 @@ function App() {
   const troca = (t: Tela) => setPilha((p) => [...p.slice(0, -1), t]);
   useEffect(() => {
     const aoVoltar = () => {
+      const tira = tirarAoVoltar.current;
+      tirarAoVoltar.current = 0;
       const escolhida = trocarAoVoltar.current;
       trocarAoVoltar.current = null;
       const fechouSobreposta = fechaSobreposta();
-      setPilha((p) => voltaPilha(p, escolhida, fechouSobreposta));
+      setPilha((p) => (tira > 0 ? p.slice(0, Math.max(1, p.length - tira)) : voltaPilha(p, escolhida, fechouSobreposta)));
     };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
@@ -80,6 +88,25 @@ function App() {
     window.addEventListener("keep-abre", aoAbrir);
     return () => window.removeEventListener("keep-abre", aoAbrir);
   }, []);
+
+  // Tabs closed there (`abas`, or the whole workspace): the screens of them on top go, in one back, so that the
+  // history and the screens stay one for one.
+  const sai = (computador: string, workspace: string, abas: number[] | null) => {
+    const n = quantasSaem(pilhaAgora.current, (t) =>
+      t.qual === "aba" && t.computador.id === computador && t.workspace === workspace && (abas === null || abas.includes(t.aba.id)));
+    if (n === 0) return;
+    tirarAoVoltar.current = n;
+    history.go(-n);
+  };
+  // A tab moved to another workspace, under another number: its screens follow it.
+  const segue = (computador: string, de: { workspace: string; aba: number }, para: { workspace: string; aba: number }) =>
+    setPilha((p) =>
+      p.map((t) =>
+        t.qual === "aba" && t.computador.id === computador && t.workspace === de.workspace && t.aba.id === de.aba
+          ? { ...t, workspace: para.workspace, aba: { ...t.aba, id: para.aba } }
+          : t,
+      ),
+    );
 
   // The tab on the screen: news of it is no news while the app is in front.
   const vista = tela.qual === "aba" ? { id: tela.computador.id, workspace: tela.workspace, aba: tela.aba.id } : null;
@@ -125,6 +152,8 @@ function App() {
           computador={tela.computador}
           ativa={tela.qual === "aba" ? tela : null}
           volta={volta}
+          sai={(workspace, abas) => sai(tela.computador.id, workspace, abas)}
+          segue={(de, para) => segue(tela.computador.id, de, para)}
           gaveta={() => tela.qual === "aba" && vai({ ...tela, gaveta: true })}
           abre={(workspace, aba) => {
             const escolhida = { qual: "aba", computador: tela.computador, workspace, aba } as const;
@@ -381,21 +410,64 @@ function rotulo(a: Aba): string {
   return a.titulo || a.comando || `aba ${a.id}`;
 }
 
+/** The "more" mark of a row's or a header's actions. */
+function MaisIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+      <circle cx="4" cy="9" r="1.6" />
+      <circle cx="9" cy="9" r="1.6" />
+      <circle cx="14" cy="9" r="1.6" />
+    </svg>
+  );
+}
+
+/** What the list says for a moment at its foot: a close, with the way back, or why nothing came back. Each one is
+ *  new (`id`), and starts its own minute: two closes in a row, the second one's. */
+type Lembrete = { texto: string; reabrir: boolean; id: number };
+let lembretes = 0;
+const novoLembrete = (texto: string, reabrir: boolean): Lembrete => ({ texto, reabrir, id: ++lembretes });
+
 function DoComputador({
   computador,
   ativa,
   volta,
+  sai,
+  segue,
   gaveta,
   abre,
 }: {
   computador: Computador;
   ativa: { workspace: string; aba: Aba; gaveta?: true } | null;
   volta: () => void;
+  sai: (workspace: string, abas: number[] | null) => void;
+  segue: (de: { workspace: string; aba: number }, para: { workspace: string; aba: number }) => void;
   gaveta: () => void;
   abre: (workspace: string, aba: Aba) => void;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
+  const [inicio, setInicio] = useState(0);
   const [erro, setErro] = useState<string | null>(null);
+  // The order of the list moved on this phone, over the computer's (operacoes.ts, Ordem).
+  const chaveOrdem = `keep.ordem.${computador.id}`;
+  const [ordem, setOrdem] = useState<Ordem>(() => ordemLida(localStorage.getItem(chaveOrdem), 0));
+  useEffect(() => setOrdem(ordemLida(localStorage.getItem(chaveOrdem), inicio)), [inicio]);
+  const guardaOrdem = (o: Ordem) => {
+    setOrdem(o);
+    localStorage.setItem(chaveOrdem, JSON.stringify(o));
+  };
+  // The sheet of a tab's, a pane's or a workspace's actions, over everything; back closes it.
+  const [folha, setFolha] = useState<Pedido | null>(null);
+  const deOnde = useRef<HTMLElement | null>(null);
+  const abreFolha = (p: Pedido) => {
+    if (temSobreposta()) return;
+    deOnde.current = document.activeElement as HTMLElement | null;
+    abreSobreposta(() => {
+      setFolha(null);
+      requestAnimationFrame(() => deOnde.current?.isConnected && deOnde.current.focus());
+    });
+    setFolha(p);
+  };
+  const [lembrete, setLembrete] = useState<Lembrete | null>(null);
   const [esquecendo, setEsquecendo] = useState(false);
   const chaveRecolhidos = `keep.workspaces.recolhidos.${computador.id}`;
   const [recolhidos, setRecolhidos] = useState<Set<string>>(() => {
@@ -434,37 +506,87 @@ function DoComputador({
     tinhaGaveta.current = sobreposta;
   }, [sobreposta]);
   useEffect(() => {
-    if (!sobreposta) return;
+    if (!sobreposta && !folha) return;
+    // One back closes what is on top: the sheet first, then the drawer.
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") volta();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [sobreposta, volta]);
+  }, [sobreposta, folha !== null, volta]);
   // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
-  // last stays while an answer fails.
+  // last stays while an answer fails. A change made from here asks at once (`recarrega`).
+  const recarrega = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let vivo = true;
     let proxima: number | undefined;
-    const carrega = async () => {
-      if (document.visibilityState === "visible") {
-        try {
-          const lidos = await api.abas(computador.id);
-          if (!vivo) return;
-          setWorkspaces(lidos);
-          setErro(null);
-        } catch (e) {
-          if (vivo) setErro(String(e));
-        }
+    let pedido = 0;
+    const le = async () => {
+      const meu = ++pedido;
+      try {
+        const lida = await api.abas(computador.id);
+        // An answer to an older question, overtaken by one asked since: the newer stands.
+        if (!vivo || meu !== pedido) return;
+        setWorkspaces(lida.workspaces);
+        setInicio(lida.inicio);
+        setErro(null);
+      } catch (e) {
+        if (vivo && meu === pedido) setErro(String(e));
       }
+    };
+    const carrega = async () => {
+      if (document.visibilityState === "visible") await le();
       if (vivo) proxima = window.setTimeout(carrega, ATUALIZA_MS);
     };
+    recarrega.current = le;
     void carrega();
     return () => {
       vivo = false;
       clearTimeout(proxima);
+      recarrega.current = async () => {};
     };
   }, [computador.id]);
+
+  // What a change in the sheet came to: the sheet closes, the screen moves when it must, and the list is asked again.
+  const feito = async (r: Resultado) => {
+    await fechaSobrepostaAgora();
+    switch (r.tipo) {
+      case "abrir":
+        abre(r.workspace, abaDoAviso(r.aba, r.nome));
+        break;
+      case "fechou":
+        sai(r.workspace, r.abas);
+        setLembrete(novoLembrete(r.texto, true));
+        break;
+      case "moveu":
+        segue(r.de, r.para);
+        break;
+    }
+    void recarrega.current();
+  };
+  // The tabs closed last there, back where they were, and on the screen. One request at a time: the buttons are off
+  // until the computer answers.
+  const [reabrindo, setReabrindo] = useState(false);
+  // Made once, it opens the tab by the way to open one that stands when it answers, not the one of when it was made.
+  const abreAgora = useRef(abre);
+  abreAgora.current = abre;
+  const reabre = useMemo(() => umDeCadaVez(async () => {
+    setReabrindo(true);
+    try {
+      const volta = await api.reabre(computador.id);
+      if (!volta) {
+        setLembrete(novoLembrete("Nenhuma aba fechada para reabrir: passado um minuto, o computador as encerra.", false));
+        return;
+      }
+      setLembrete(null);
+      await recarrega.current();
+      abreAgora.current(volta.workspace, abaDoAviso(volta.abas[0], ""));
+    } catch (e) {
+      setLembrete(novoLembrete(String(e), false));
+    } finally {
+      setReabrindo(false);
+    }
+  }), [computador.id]);
   const esquece = async () => {
     if (!esquecendo) return setEsquecendo(true);
     try {
@@ -477,6 +599,7 @@ function DoComputador({
   const lista = (
     <SidebarFrame
       id="workspaces"
+      inert={folha !== null}
       header={
         <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
           sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`}>
@@ -490,19 +613,29 @@ function DoComputador({
     >
       {erro && <p class="erro" role="status">{erro}</p>}
       {workspaces?.length === 0 && <p class="vazio">Nenhum workspace aberto em {computador.nome}.</p>}
-      {workspaces?.map((w) => {
+      {workspaces && naOrdem(workspaces, (w) => w.nome, ordem.workspaces).map((w) => {
         const fechado = recolhidos.has(w.nome);
         const id = `abas-${encodeURIComponent(w.nome)}`;
+        const nome = rotuloDoWorkspace(w);
         const { geral, outras } = abasDoWorkspace(w.abas, w.geral);
         const atual = ativa?.workspace === w.nome && (fechado || ativa.aba.id === geral?.id);
         const estado = geral && estadoDaGeral(geral, outras);
+        // The general tab stands in the header: its panes come first under it, then each tab with its panes.
+        const linhas = emArvore(w.abas, geral ? [geral.id, ...(ordem.abas[w.nome] ?? [])] : ordem.abas[w.nome])
+          .filter(({ aba }) => aba !== geral);
         const seta = (
           <SidebarDisclosure class={geral ? "dobra-workspace" : "dobra-workspace sem-geral"}
             expanded={!fechado} controls={id} current={!geral && atual}
-            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${w.nome}` : w.nome}
+            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${nome}` : nome}
             onToggle={() => dobra(w.nome)}>
-            {!geral && <span class="nome">{w.nome}</span>}
+            {!geral && <span class="nome">{nome}</span>}
           </SidebarDisclosure>
+        );
+        const maisDoWorkspace = (
+          <button class="mais" aria-label={`Ações do workspace ${nome}`} aria-haspopup="dialog"
+            onClick={() => abreFolha({ tipo: "workspace", workspace: w.nome })}>
+            <MaisIcon />
+          </button>
         );
         return (
           <section key={w.nome} class="workspace">
@@ -510,29 +643,59 @@ function DoComputador({
               <div class="cabecalho-workspace">
                 <h2>
                   <button class="geral-workspace" aria-current={atual ? "true" : undefined} disabled={geral.acabou}
-                    onClick={() => abre(w.nome, { ...geral, titulo: w.nome })}>
-                    <span class="nome">{w.nome}</span>
+                    onClick={() => abre(w.nome, { ...geral, titulo: nome })}>
+                    <span class="nome">{nome}</span>
                     {estado && <span class="estado-geral" data-estado={estado}>{estado}</span>}
                   </button>
                 </h2>
-                {outras.length > 0 && seta}
+                {linhas.length > 0 && seta}
+                {maisDoWorkspace}
               </div>
-            ) : <h2>{seta}</h2>}
+            ) : (
+              <div class="cabecalho-workspace">
+                <h2>{seta}</h2>
+                {maisDoWorkspace}
+              </div>
+            )}
             <ul class="lista" id={id} hidden={fechado}>
-              {outras.map((a) => (
-                <li key={a.id} class={a.painel_de !== null ? "painel" : ""}>
-                  <button class="linha" aria-current={ativa?.workspace === w.nome && ativa.aba.id === a.id ? "true" : undefined}
-                    disabled={a.acabou} onClick={() => abre(w.nome, a)}>
-                    <span class={ponto(a)} />
-                    <span class="nome">{rotulo(a)}</span>
-                    {detalhe(a) && <span class="detalhe">{detalhe(a)}</span>}
-                  </button>
+              {linhas.map(({ aba: a, nivel }) => (
+                <li key={a.id} class={nivel > 0 ? "painel" : ""}
+                  style={nivel > 1 ? { paddingInlineStart: `${nivel * 24}px` } : undefined}>
+                  <div class="linha-com-acoes"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      abreFolha({ tipo: "aba", workspace: w.nome, aba: a.id });
+                    }}>
+                    <button class="linha" aria-current={ativa?.workspace === w.nome && ativa.aba.id === a.id ? "true" : undefined}
+                      disabled={a.acabou} onClick={() => abre(w.nome, a)}>
+                      <span class={ponto(a)} />
+                      <span class="nome">{rotulo(a)}</span>
+                      {(a.flutua || detalhe(a)) && (
+                        <span class="detalhe">
+                          {a.flutua && <span class="flutua">{a.flutua.modo === "mostrado" ? "flutua" : "guardado"}</span>}
+                          {detalhe(a)}
+                        </span>
+                      )}
+                    </button>
+                    <button class="mais" aria-label={`Ações de ${rotulo(a)}`} aria-haspopup="dialog"
+                      onClick={() => abreFolha({ tipo: "aba", workspace: w.nome, aba: a.id })}>
+                      <MaisIcon />
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
           </section>
         );
       })}
+      {workspaces && (
+        <div class="pe-da-lista">
+          <button onClick={() => abreFolha({ tipo: "novo-workspace" })} aria-haspopup="dialog">
+            Novo workspace
+          </button>
+          <button disabled={reabrindo} onClick={() => void reabre()}>Reabrir a aba fechada</button>
+        </div>
+      )}
       {!ativa && (
         <>
           <p class="detalhe impressao-pequena">{computador.impressao}</p>
@@ -549,16 +712,25 @@ function DoComputador({
       )}
     </SidebarFrame>
   );
+  // The tab on the screen as the list knows it now: a name given there shows at once.
+  const viva = ativa && (workspaces?.find((w) => w.nome === ativa.workspace)?.abas.find((a) => a.id === ativa.aba.id) ?? ativa.aba);
+  const doAtivo = ativa && workspaces?.find((w) => w.nome === ativa.workspace);
   return (
     <Frame
       class="android"
       sidebar={lista}
       sidebarMode={modo}
-      drawer={sobreposta}
+      drawer={sobreposta || folha !== null}
       header={
         <Barra volta={compacto && ativa ? volta : undefined}
-          titulo={ativa ? rotulo(ativa.aba) : "Keep"}
-          sub={ativa ? `${ativa.workspace} · ${computador.nome}` : undefined}>
+          titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : rotulo(viva)) : "Keep"}
+          sub={ativa ? `${doAtivo ? rotuloDoWorkspace(doAtivo) : ativa.workspace} · ${computador.nome}` : undefined}>
+          {ativa && (
+            <button class="mais acoes-da-aba" aria-label="Ações desta aba" aria-haspopup="dialog"
+              onClick={() => abreFolha({ tipo: "aba", workspace: ativa.workspace, aba: ativa.aba.id })}>
+              <MaisIcon />
+            </button>
+          )}
           {compacto && ativa && (
             <button class="painel-abas abre-gaveta" ref={mostrar} aria-label="Mostrar o painel de abas"
               aria-controls="workspaces" aria-expanded={sobreposta} onClick={gaveta}>
@@ -578,7 +750,33 @@ function DoComputador({
           visivel={!sobreposta}
         />
       ) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
-      overlays={sobreposta && <div class="sombra-gaveta" aria-hidden="true" onClick={volta} />}
+      overlays={
+        <>
+          {sobreposta && <div class="sombra-gaveta" aria-hidden="true" onClick={volta} />}
+          {folha && workspaces && (
+            <FolhaDeTrabalho
+              computador={computador}
+              workspaces={workspaces}
+              pedido={folha}
+              naTela={ativa && { workspace: ativa.workspace, aba: ativa.aba.id }}
+              ordem={ordem}
+              guardaOrdem={guardaOrdem}
+              fecha={volta}
+              feito={(r) => void feito(r)}
+            />
+          )}
+          {lembrete && (
+            <Reabrir
+              key={lembrete.id}
+              texto={lembrete.texto}
+              reabrir={lembrete.reabrir}
+              ocupado={reabrindo}
+              reabre={reabre}
+              some={() => setLembrete(null)}
+            />
+          )}
+        </>
+      }
     />
   );
 }
