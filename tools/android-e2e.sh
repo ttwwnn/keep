@@ -144,7 +144,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys XDG_CONFIG_HOME=$T/config
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys KEEP_CHAVE_DO_HOST=$T/host.pub XDG_CONFIG_HOME=$T/config
 LogLevel ERROR
 EOF
 # The AI's home and Keychain there, the test's (the passwords and e-mail sheets): `keep ia` refuses the real
@@ -224,8 +224,10 @@ echo "==> o app: $APK"
 sleep 1
 "$ADB" -s "$SERIAL" shell am start -W -n br.ttwwnn.keep/.MainActivity >/dev/null
 
+# The QR the app draws for another device, read as a camera reads it.
+xcrun swiftc -O -o "$T/le-qr" tools/le-qr.swift
 ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
-    MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" node tools/android-e2e.mjs
+    MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" node tools/android-e2e.mjs
 
 echo "==> o computador depois"
 wait "$PAREAR_PID" || true

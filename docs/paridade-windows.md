@@ -1617,3 +1617,14 @@ Android (o seletor, a câmera e as intenções do sistema); no computador, só o
 - [x] Núcleo comum: nada muda.
 - [x] Windows: nada muda (o arrastar e soltar e o colar arquivo já anexam no app do Windows).
 - [x] Mac: nada muda.
+
+## Parear outro aparelho pelo celular (0.3.196)
+
+Fatia C, parte 4, do plano do Android: a folha Aparelhos e servidores do celular mostra o QR de uso único que o
+computador gera para outro aparelho, como a folha "Parear o celular" do Mac (`keep host parear --pela-janela`). O
+núcleo comum só ganhou `KEEP_CHAVE_DO_HOST`, a chave de host do sshd de teste, para os testes.
+
+- [x] Núcleo comum: `cargo test -p keep`; o núcleo do Android contra um sshd gera o código, outro aparelho pareia com
+  ele, e um código largado sai do `authorized_keys`.
+- [ ] Windows: o app do Windows não gera o QR (o Windows não é pareado pelo celular; ver acima). Nada muda.
+- [x] Mac: nada muda (a folha "Parear o celular" já faz isso).

@@ -365,6 +365,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    anexa com um toque (Anexar o recebido). E um arquivo da conversa (a folha Arquivos da conversa) vem ao celular para
    abrir no app que a pessoa escolher, ou para compartilhar: o celular o lê lá por um script fixo, com o caminho entre
    aspas e o mesmo limite de 100 MB do envio.
+12. **Folhas, parte 4** (0.3.196): **Parear outro aparelho**, na folha Aparelhos e servidores, como a folha "Parear o
+   celular" do Mac. O computador gera o código de uso único (`keep host parear --pela-janela`, pelo sshd e pelos
+   endereços que este celular usa, sem permissão de encaminhar portas), e o celular o mostra em QR e em texto, com a
+   validade e a impressão digital do computador, fora das capturas de tela. O código vale enquanto a folha o mostra:
+   Gerar outro retira o anterior antes de pedir o novo, e fechar a folha (ou perder a conexão) o retira lá. Quando o
+   outro aparelho o usa, a folha diz "Pareado" e a lista já traz o aparelho novo. Os testes leem a chave de host do
+   sshd de teste por `KEEP_CHAVE_DO_HOST`, como o `authorized_keys` por `KEEP_AUTHORIZED_KEYS`.
 
 ## Compilar e instalar
 
