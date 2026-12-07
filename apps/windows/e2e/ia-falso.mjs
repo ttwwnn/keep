@@ -282,8 +282,17 @@ function core(args) {
     }
   }
   const real = process.env.KEEP_E2E_REAL_KEEP;
+  // What the app hands on standard input (a password for `ia senha guardar`, an account for `ia email guardar`) goes
+  // on to the real core as it came, and nowhere else: the log above has the arguments only.
+  const input = area === "ia" && args[2] === "guardar" ? fs.readFileSync(0) : undefined;
   const run = real && fs.existsSync(real)
-    ? spawnSync(real, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env, windowsHide: true, encoding: "utf8" })
+    ? spawnSync(real, args, {
+        input,
+        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+        env: process.env,
+        windowsHide: true,
+        encoding: "utf8",
+      })
     : { status: 2, stdout: "", stderr: "sem o keep de verdade" };
   if (run.status !== 0) log(`  -> ${run.status}: ${(run.stderr ?? "").trim().slice(0, 400)}`);
   if (run.status === 2) return reply(...answer(args, state));

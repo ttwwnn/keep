@@ -1,11 +1,14 @@
 // The battery: a cell with its percentage written inside it, and its charge
 // in a colour — green while there is plenty or the computer is charging,
-// amber from 20% down, red from 10%.
+// amber from 20% down, red from 10% — and the time right of it, hours and
+// minutes, as the Mac writes it (BatteryIndicator): the key of the passwords
+// stands right of the time.
 //
 // It stands in the sidebar's top row whenever the screen has no taskbar of
-// its own to show the system's: a window in full screen. On the Mac it stands
-// there while the menu bar, which carries the system's, is out of sight. A
-// computer without a battery has nothing to show.
+// its own to show the system's: a window in full screen; with the sidebar
+// hidden, in the title bar (TitleBar). On the Mac it stands there while the
+// menu bar, which carries the system's, is out of sight. A computer without a
+// battery has nothing to show.
 
 import { signal } from "@preact/signals";
 
@@ -23,7 +26,19 @@ interface BatteryManager extends EventTarget {
 
 const reading = signal<Reading | null>(null);
 const fullscreen = signal(false);
+const now = signal(new Date());
 let started = false;
+
+/** The time as the Mac writes it beside the battery: "HH:mm", on the 24-hour clock whatever the locale. */
+export const clockText = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/** How long until the minute after `d` begins, so the time turns when the system's does. */
+export const untilNextMinute = (d: Date) => 60_000 - (d.getTime() % 60_000);
+
+function tick() {
+  now.value = new Date();
+  setTimeout(tick, untilNextMinute(now.value));
+}
 
 function measureScreen() {
   fullscreen.value = window.innerHeight >= screen.height - 1 && window.innerWidth >= screen.width - 1;
@@ -35,6 +50,7 @@ function start() {
   started = true;
   measureScreen();
   window.addEventListener("resize", measureScreen);
+  tick();
   const ask = (navigator as unknown as { getBattery?: () => Promise<BatteryManager> }).getBattery;
   if (!ask) return;
   void ask.call(navigator).then((battery) => {
@@ -77,6 +93,7 @@ export function Battery() {
         <span class="battery-text over">{r.percent}%</span>
       </div>
       <span class="battery-tip" />
+      <span class="battery-clock">{clockText(now.value)}</span>
     </div>
   );
 }

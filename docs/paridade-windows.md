@@ -374,12 +374,12 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   `type=password`; "Guardar" só com os dois (editando, o nome basta). A senha vai ao núcleo pela entrada padrão
   (`ia_save_password`, `save_password` em `src-tauri/src/ia.rs`), nunca na linha de comando; a página só pode pedir
   `senha listar` e `senha apagar` pelo comando `ia` (`deadline`). O núcleo guarda cada uma no Gerenciador de
-  Credenciais, `Keep: senha para a IA (<nome>)` (`jev::credencial_windows`, com o `apaga` novo). O Windows não tem a
-  hora na fileira: a chave fica ao lado da bateria, que só aparece em tela cheia, ou onde ela ficaria. Provado aqui:
+  Credenciais, `Keep: senha para a IA (<nome>)` (`jev::credencial_windows`, com o `apaga` novo). A hora à direita
+  da bateria, com a chave à direita dela, veio na 0.3.187 (seção "Botão Senha no Windows"). Provado aqui:
   vitest (`passwords.test.ts`, com sabotagem), `cargo test` do `ia.rs` (os prazos e a senha pela entrada padrão, com
   sabotagem) e `cargo check --target x86_64-pc-windows-msvc` do núcleo (o do app para no `tauri-winres`, sem o compilador
   de recursos do Windows neste Mac). Não visto no Windows: o cartão, a
-  chave e o Gerenciador de Credenciais de verdade (o roteiro do CI não tem um de mentira; `shortcut` em `senha.rs`).
+  chave e o Gerenciador de Credenciais de verdade (o cofre de teste do roteiro veio na 0.3.187).
 - [~] E-mail para a IA (0.3.138): o envelope ao lado da chave (`EmailKey`, `ui/Email.tsx`), no topo da barra lateral
   ou na barra de título com ela escondida, abre o cartão das contas de envio: cada uma com a chavinha, "Usar como
   padrão", "Testar", "Editar" e "Apagar" e a regra embaixo, os últimos envios e o formulário (o provedor, escolhido pelo
@@ -1491,3 +1491,39 @@ núcleo grava a skill na leitura do estado. Os dois apps acompanham o `SKILL.md`
 - Mac: `tools/usage-test.sh` confere que o rodapé acompanha a skill nos dois agentes.
 - Windows: a assinatura dos arquivos foi testada no backend Tauri no Mac. Sem execução em um Windows real.
 
+## Botão Senha no Windows: a hora, o cofre de teste e o roteiro (0.3.187)
+
+Pedido de 07/12/2026: o botão Senha do app do Windows com paridade ao do Mac (a chave à direita da hora, com nome e
+senha, do #126 e seguintes). O cartão, a chave, o envio da senha pela entrada padrão e o Gerenciador de Credenciais já
+existiam (0.3.114, 0.3.117, 0.3.142, 0.3.149); faltavam a hora, um cofre de teste e o roteiro de ponta a ponta. O
+desenho, as teclas (Enter guarda, Esc fecha, F6 vai e volta) e os nomes acessíveis ("Senha para a IA", "De que é esta
+senha", "Editar “nome”", "Apagar “nome”") são os do Mac.
+
+- [~] A hora à direita da bateria (`ui/Battery.tsx`: `clockText`, "HH:mm" de 24 horas, que vira com o minuto,
+  `untilNextMinute`), e a chave à direita dela, como no `BatteryIndicator` do Mac. Com a barra lateral escondida, a
+  bateria e a hora vão para a barra de título, antes da chave (no Mac, na fileira de abas); antes, ali só ficava a
+  chave. A bateria e a hora aparecem em tela cheia, quando a barra de tarefas some, como no Mac com a barra de menus
+  fora da vista. Provado no vitest (`battery.test.ts`, sabotado: sem o zero à esquerda e sem o acerto do minuto, cai);
+  a hora na tela não foi vista: o WebView do Mac não tem `navigator.getBattery`, e sem bateria nada aparece.
+- [~] O cofre de teste no Windows (`senha::cofre`): com `KEEP_IA_TESTE_CHAVEIRO`, as senhas (e as do e-mail, que usam o
+  mesmo cofre) vão para uma pasta, um arquivo por item, com o nome do item escapado (`%3A` no lugar do ":"), para dois
+  itens nunca caírem no mesmo arquivo. Numa casa de teste (`KEEP_IA_HOME`) sem ele, o núcleo recusa, como o Chaveiro
+  no macOS (`credencial::security`): um teste esquecido ali não grava no cofre da pessoa. Sai o `shortcut` de
+  `senha.rs`. Provado no `cargo test -p keep-ia` do Mac (`cofre_de_teste`, com duas sabotagens: o ":" fora do escape e
+  a trava da casa de teste) e no `cargo check -p keep-ia --target x86_64-pc-windows-msvc --all-targets`.
+- [~] O roteiro de ponta a ponta (`src/e2ePasswords.ts`, cinco passos, nas rodadas com `KEEP_E2E_IA`): a chave na barra
+  lateral e na barra de título, com o nome, a dica e a bateria logo antes quando ela aparece; o cartão com o teclado no
+  nome e Guardar só com o nome e a senha, num campo mascarado; Enter guarda, fecha, devolve o teclado ao terminal e não
+  deixa a senha na página; a linha com a data, Editar (renomeia com a senha vazia, que o núcleo lê do cofre para mudar
+  de nome) e Apagar (diz e tira); Esc fecha. O `e2e/ia-falso.mjs` passa a repassar ao `keep` de verdade a entrada
+  padrão do `guardar` (antes ela não chegava). Rodado no Mac contra o núcleo e um keepd de verdade, com o `security`
+  de mentira dos testes; no Windows, fica para quando o CI voltar.
+- [ ] A IA presa à pasta do workspace no Windows não usa as senhas. O token restrito não alcança o Gerenciador de
+  Credenciais (o CI já tinha visto isso com o login do Claude Code: "Credentials cannot be saved from this logon
+  session"), e o cano do keepd só aceita o usuário inteiro. Agora o `keep ia senha usar` preso diz isso
+  (`confinar_win::preso`), em vez de "a senha sumiu do cofre", que faria a IA pedir à pessoa que a guardasse de novo.
+  O caminho: o `keep ia confinar`, que fica fora da prisão enquanto a IA roda, entregaria a senha ao `usar` por um
+  cano só da pasta dela. No Mac a IA presa lê o Chaveiro. O mesmo vale para o envio de e-mail pela IA presa (`keep ia
+  email enviar`), que lê a senha do mesmo cofre.
+- Não visto num Windows de verdade: a chave, o cartão, a hora, o Gerenciador de Credenciais (CredWrite e CredRead, que
+  cifram com o DPAPI do usuário), o cofre de teste e o recado à IA presa.

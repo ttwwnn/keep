@@ -870,14 +870,19 @@ rodapé mostra. O módulo é `excluir.rs`.
 Pedidos de 04/12/2026: "um botão para eu abrir um modal para escrever uma senha, para a IA usar a senha sem eu precisar
 colocar a senha no chat"; depois, que cada senha diga de que é e que o botão fique no topo da janela, ao lado do
 relógio. A chave do topo (no macOS, à direita da hora, ou de onde a bateria e a hora ficariam com a barra de menus à
-vista; com a barra lateral fechada, na fileira de abas; no Windows, ao lado da bateria na barra lateral ou na barra de
-título com ela escondida) abre a folha das senhas: as guardadas, só pelo nome, cada uma com Editar e Apagar, e os
+vista; com a barra lateral fechada, na fileira de abas; no Windows, à direita da hora e da bateria em tela cheia, ou de
+onde elas ficariam, na barra lateral ou na barra de título com ela escondida) abre a folha das senhas: as guardadas, só pelo nome, cada uma com Editar e Apagar, e os
 campos "De que é esta senha" (obrigatório) e a senha, que mostra pontos. "Guardar" (o Return) só vale com o nome e a
 senha; ao editar, uma senha vazia mantém a guardada (renomear). O app manda a senha ao núcleo pela entrada padrão
 (`keep ia senha guardar --nome=…`), nunca pela linha de comando, e o núcleo guarda cada uma num item próprio do
 Chaveiro do macOS ou do Gerenciador de Credenciais do Windows, `Keep: senha para a IA (<nome>)`, como grava os logins
 (`security -i`, fora do `ps`). Ao lado, em `~/.claude/contas/.senha.json`, só os nomes e desde quando: `~/.claude` e o
 Chaveiro são o que a IA presa à pasta do workspace alcança. O módulo é `senha.rs`.
+
+No Windows, a IA presa à pasta do workspace não alcança o Gerenciador de Credenciais (token restrito): o `keep ia
+senha usar` preso diz isso, em vez de dizer que a senha sumiu (`docs/paridade-windows.md`, "Botão Senha no Windows").
+Nos testes, `KEEP_IA_TESTE_CHAVEIRO` põe o cofre numa pasta, um arquivo por item, como o `security` de mentira do
+macOS; numa casa de teste sem ele, o núcleo recusa nos dois sistemas.
 
 A folha das senhas e a do e-mail (no Windows, os cartões) não prendem a janela (0.3.149): vão para o lado pegas pelo
 topo, e com elas abertas o terminal aceita clique, seleção e cópia, para colar no campo o que está na tela; F6 vai e

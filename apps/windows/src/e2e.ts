@@ -44,6 +44,7 @@ import {
 import { appearanceSteps } from "./e2eAppearance";
 import { clipSteps } from "./e2eClip";
 import { paletteSteps } from "./e2ePalette";
+import { passwordSteps } from "./e2ePasswords";
 import { glassSteps } from "./e2eGlass";
 import { quickSteps } from "./e2eQuick";
 import { terminalSteps } from "./e2eTerminal";
@@ -216,7 +217,11 @@ export async function runE2E(): Promise<void> {
 
   await appearanceSteps(step, WORKSPACE);
 
-  if (info.value?.e2eIa) await aiSteps(step, info.value.e2eIa === "real");
+  if (info.value?.e2eIa) {
+    // The passwords before the rest of the AI layer, with no card or menu of its left open.
+    await passwordSteps(step, waitFor);
+    await aiSteps(step, info.value.e2eIa === "real");
+  }
 
   if (windows) {
     await step("a marca da aba em trabalho: Claude Code laranja, Codex com a sua", async () => {

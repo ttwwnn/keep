@@ -31,6 +31,7 @@ import {
   toggleVerticalTabs,
 } from "../store";
 import { AccountChevron } from "./AccountMenu";
+import { Battery } from "./Battery";
 import { InlineEditor, openMenu } from "./common";
 import { Glyph } from "./Glyph";
 import * as icon from "./icons";
@@ -186,7 +187,8 @@ export function TitleBar() {
           <icon.Sidebar />
         </button>
       )}
-      {/* The key and the envelope, in the sidebar's top row while the sidebar is in sight. */}
+      {/* The battery with the time, the key and the envelope: in the sidebar's top row while the sidebar is in sight. */}
+      {sidebarHidden && <Battery />}
       {sidebarHidden && <PasswordKey />}
       {sidebarHidden && <EmailKey />}
       {sidebarHidden && <PairingKey />}

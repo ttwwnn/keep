@@ -153,16 +153,38 @@ pub(crate) mod cofre {
     }
 }
 
-// shortcut: no Windows, o roteiro do app não tem um Gerenciador de Credenciais de mentira; quando o CI de lá voltar a
-// rodar, dar a este cofre a pasta de `KEEP_IA_TESTE_CHAVEIRO`, como a chave do Jev (com nomes de arquivo sem ":").
+/// O cofre do Windows: o Gerenciador de Credenciais (`jev::credencial_windows`, cifrado pelo DPAPI do usuário) ou, nos
+/// testes, a pasta de `KEEP_IA_TESTE_CHAVEIRO` (`cofre_de_teste`): o roteiro de ponta a ponta do app
+/// (apps/windows/e2e/run.ps1) guarda, edita e apaga senhas sem tocar no Gerenciador de Credenciais de ninguém.
 #[cfg(windows)]
 pub(crate) mod cofre {
+    use std::path::PathBuf;
+
     use serde_json::{Value, json};
 
+    use super::cofre_de_teste as teste;
     use crate::jev::credencial_windows as cred;
 
+    // shortcut: a IA presa no Windows não usa as senhas; quando for preciso, o `keep ia confinar` (de fora da prisão,
+    // vivo enquanto ela roda) as entregaria por um cano só da pasta dela (ver docs/paridade-windows.md).
+    const PRESO: &str = "no Windows, a IA presa à pasta do workspace não alcança o Gerenciador de Credenciais, onde a \
+                         senha está guardada: diga à pessoa que o Keep ainda não entrega senhas à IA presa no Windows";
+
+    fn pasta_de_teste() -> Result<Option<PathBuf>, String> {
+        teste::pasta(std::env::var_os("KEEP_IA_TESTE_CHAVEIRO"), std::env::var_os("KEEP_IA_HOME"))
+    }
+
     pub fn ler(servico: &str) -> Result<Option<String>, String> {
-        let Some(texto) = cred::le(servico) else { return Ok(None) };
+        let texto = match pasta_de_teste()? {
+            Some(pasta) => teste::ler(&pasta, servico)?,
+            // Preso, o Windows não mostra o item, que está lá: dizer que sumiu faria a IA pedir à pessoa que o
+            // guarde de novo, em vão.
+            None => match cred::le(servico) {
+                None if crate::confinar_win::preso() => return Err(PRESO.into()),
+                lido => lido,
+            },
+        };
+        let Some(texto) = texto else { return Ok(None) };
         serde_json::from_str::<Value>(&texto)
             .ok()
             .and_then(|v| v.get("senha").and_then(Value::as_str).map(str::to_string))
@@ -171,7 +193,11 @@ pub(crate) mod cofre {
     }
 
     pub fn gravar(servico: &str, senha: &str) -> Result<(), String> {
-        cred::grava(servico, &json!({ "senha": senha }).to_string())?;
+        let texto = json!({ "senha": senha }).to_string();
+        match pasta_de_teste()? {
+            Some(pasta) => teste::gravar(&pasta, servico, &texto)?,
+            None => cred::grava(servico, &texto)?,
+        }
         match ler(servico)? {
             Some(lida) if lida == senha => Ok(()),
             _ => Err("a senha lida de volta não é a guardada".into()),
@@ -179,7 +205,64 @@ pub(crate) mod cofre {
     }
 
     pub fn apagar(servico: &str) -> Result<(), String> {
-        cred::apaga(servico)
+        match pasta_de_teste()? {
+            Some(pasta) => teste::apagar(&pasta, servico),
+            None => cred::apaga(servico),
+        }
+    }
+}
+
+/// O cofre de mentira dos testes no Windows: uma pasta, um arquivo por item, com o texto que o item guardaria. O nome
+/// do arquivo é o do item, com o que o Windows não aceita num nome de arquivo (o ":" de "Keep: …") e o "%" em `%XX`:
+/// dois itens nunca caem no mesmo arquivo. No macOS, o `security` de mentira dos testes faz o mesmo.
+#[cfg(any(windows, test))]
+mod cofre_de_teste {
+    use std::ffi::OsString;
+    use std::io::ErrorKind;
+    use std::path::{Path, PathBuf};
+
+    /// Onde o cofre do Windows guarda: na pasta do cofre de teste (`Some`) ou no Gerenciador de Credenciais (`None`).
+    /// Numa casa de teste (`KEEP_IA_HOME`) sem o cofre de teste, nenhum dos dois, como o Chaveiro no macOS
+    /// (`credencial::security`): um teste esquecido ali leria e gravaria as senhas da pessoa.
+    pub fn pasta(teste: Option<OsString>, casa: Option<OsString>) -> Result<Option<PathBuf>, String> {
+        match (teste.filter(|v| !v.is_empty()), casa.filter(|v| !v.is_empty())) {
+            (Some(pasta), _) => Ok(Some(PathBuf::from(pasta))),
+            (None, Some(_)) => Err("casa de teste sem o cofre de teste (KEEP_IA_TESTE_CHAVEIRO): o Gerenciador de \
+                                    Credenciais de verdade fica de fora"
+                .into()),
+            (None, None) => Ok(None),
+        }
+    }
+
+    pub fn arquivo(pasta: &Path, servico: &str) -> PathBuf {
+        let nome: String = servico
+            .chars()
+            .map(|c| {
+                if c.is_control() || r#"<>:"/\|?*%"#.contains(c) { format!("%{:02X}", c as u32) } else { c.to_string() }
+            })
+            .collect();
+        pasta.join(nome)
+    }
+
+    pub fn ler(pasta: &Path, servico: &str) -> Result<Option<String>, String> {
+        match std::fs::read_to_string(arquivo(pasta, servico)) {
+            Ok(texto) => Ok(Some(texto)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("o cofre de teste não leu “{servico}”: {e}")),
+        }
+    }
+
+    pub fn gravar(pasta: &Path, servico: &str, texto: &str) -> Result<(), String> {
+        std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+        std::fs::write(arquivo(pasta, servico), texto).map_err(|e| format!("o cofre de teste não gravou “{servico}”: {e}"))
+    }
+
+    /// Já ausente conta como apagado, como no Gerenciador de Credenciais.
+    pub fn apagar(pasta: &Path, servico: &str) -> Result<(), String> {
+        match std::fs::remove_file(arquivo(pasta, servico)) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(format!("o cofre de teste não apagou “{servico}”: {e}")),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -547,6 +630,36 @@ mod testes {
         std::fs::remove_file(c.raiz.join("chaveiro").join("Keep: senha para a IA (Senha sem nome)")).unwrap();
         assert!(guardar("nova", None, "n").is_ok());
         assert_eq!(nomes_guardados(), ["nova"]);
+    }
+
+    /// O cofre de mentira do Windows: um arquivo por item, com um nome que o Windows aceita, sem dois itens no mesmo.
+    #[test]
+    fn o_cofre_de_teste_do_windows_guarda_cada_item_num_arquivo_que_o_windows_aceita() {
+        let pasta = std::env::temp_dir().join(format!("keep-cofre-de-teste-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        let item = servico("GitHub: pessoal/<1>");
+        let nome = cofre_de_teste::arquivo(&pasta, &item).file_name().unwrap().to_string_lossy().into_owned();
+        assert!(!nome.contains([':', '<', '>', '"', '/', '\\', '|', '?', '*']), "{nome}");
+        assert_eq!(nome, "Keep%3A senha para a IA (GitHub%3A pessoal%2F%3C1%3E)");
+        assert_ne!(cofre_de_teste::arquivo(&pasta, "a:b"), cofre_de_teste::arquivo(&pasta, "a%3Ab"));
+
+        assert_eq!(cofre_de_teste::ler(&pasta, &item), Ok(None));
+        cofre_de_teste::gravar(&pasta, &item, r#"{"senha":"s3nh@"}"#).unwrap();
+        assert_eq!(cofre_de_teste::ler(&pasta, &item).unwrap().as_deref(), Some(r#"{"senha":"s3nh@"}"#));
+        assert_eq!(std::fs::read_dir(&pasta).unwrap().count(), 1);
+        cofre_de_teste::apagar(&pasta, &item).unwrap();
+        assert_eq!(cofre_de_teste::ler(&pasta, &item), Ok(None));
+        cofre_de_teste::apagar(&pasta, &item).expect("já ausente conta como apagado");
+        let _ = std::fs::remove_dir_all(&pasta);
+
+        // Qual cofre: o de teste, quando dado; numa casa de teste sem ele, nenhum; fora dos testes, o do Windows.
+        let os = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(cofre_de_teste::pasta(os("C:/t"), os("C:/casa")), Ok(Some("C:/t".into())));
+        assert_eq!(cofre_de_teste::pasta(os("C:/t"), None), Ok(Some("C:/t".into())));
+        assert!(cofre_de_teste::pasta(None, os("C:/casa")).unwrap_err().contains("KEEP_IA_TESTE_CHAVEIRO"));
+        assert!(cofre_de_teste::pasta(os(""), os("C:/casa")).is_err());
+        assert_eq!(cofre_de_teste::pasta(None, None), Ok(None));
+        assert_eq!(cofre_de_teste::pasta(os(""), os("")), Ok(None));
     }
 
     #[test]

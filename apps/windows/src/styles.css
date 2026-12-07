@@ -667,6 +667,13 @@ button {
   background: rgba(var(--ink-rgb), 0.32);
 }
 
+/* The time, right of the cell, in its face and size (the Mac's clockGap). */
+.battery-clock {
+  margin-left: 8px;
+  line-height: 1;
+  color: var(--chrome-text);
+}
+
 /* ------------------------------------------------------------ memory meter */
 
 .memory-meter {
