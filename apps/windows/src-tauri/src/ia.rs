@@ -380,7 +380,7 @@ fn signature_in(home: &Path) -> String {
     files.push(claude.join("jev").join("desligado"));
     files.push(claude.join("settings.json"));
     files.push(home.join(".codex").join("config.toml"));
-    for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "verification-before-completion", "keep"] {
+    for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "verification-before-completion", "teste-web-local", "keep"] {
         files.push(claude.join("skills").join(skill).join("SKILL.md"));
         files.push(home.join(".codex").join("skills").join(skill).join("SKILL.md"));
     }
@@ -816,7 +816,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("keep-signature-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
-        for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "verification-before-completion", "keep"] {
+        for skill in ["pr-agent", "security-audit", "diagnosing-bugs", "tdd", "verification-before-completion", "teste-web-local", "keep"] {
             for ai in [".claude", ".codex"] {
                 let folder = home.join(ai).join("skills").join(skill);
                 let before = signature_in(&home);
