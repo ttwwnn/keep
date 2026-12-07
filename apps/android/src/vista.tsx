@@ -29,8 +29,8 @@ interface Props {
   /** The pane with the keyboard. */
   focado: number;
   foca: (painel: number) => void;
-  /** What a change made here asks of the list: to be read again. */
-  mudou: () => void;
+  /** What a change made here asks of the list: to be read again; resolved once it was. */
+  mudou: () => Promise<void> | void;
   teclas: Tecla[];
   visivel: boolean;
   /** Room for the split side by side. */
@@ -160,7 +160,9 @@ export function VistaDaAba(p: Props) {
     const inicio = { x: (x / 10_000) * tab.width, y: (y / 10_000) * tab.height, w: (w / 10_000) * tab.width, h: (h / 10_000) * tab.height };
     const de = { x: e.clientX, y: e.clientY };
     let quadro = a.flutua.quadro;
+    let moveu = false;
     const move = (m: PointerEvent) => {
+      moveu = true;
       const dx = m.clientX - de.x;
       const dy = m.clientY - de.y;
       const rect = modo === "move" ? { ...inicio, x: inicio.x + dx, y: inicio.y + dy } : { ...inicio, w: inicio.w + dx, h: inicio.h + dy };
@@ -172,9 +174,11 @@ export function VistaDaAba(p: Props) {
       alvo.removeEventListener("pointermove", move);
       alvo.removeEventListener("pointerup", solta);
       alvo.removeEventListener("pointercancel", solta);
+      // A touch that did not move asks nothing; one that did keeps its frame drawn until the list says the kept one.
+      if (!moveu) return;
       void api
         .flutua(p.computador, p.workspace, a.id, "mostrado", quadro)
-        .then(p.mudou, p.mudou)
+        .then(() => p.mudou(), () => p.mudou())
         .finally(() => setMovendo(null));
     };
     alvo.addEventListener("pointermove", move);

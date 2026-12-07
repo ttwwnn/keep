@@ -918,7 +918,7 @@ function DoComputador({
           doWorkspace={doAtivo?.abas ?? null}
           focado={ativa.aba.id}
           foca={foca}
-          mudou={() => void recarrega.current()}
+          mudou={() => recarrega.current()}
           teclas={lidas(guardadas())}
           visivel={!sobreposta}
           largo={!compacto}
