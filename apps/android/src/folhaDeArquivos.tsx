@@ -26,6 +26,20 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
   const [erro, setErro] = useState<string | null>(null);
   const [escolhido, setEscolhido] = useState<ArquivoDaConversa | null>(null);
   const folha = useRef<HTMLElement>(null);
+  const [trazendo, setTrazendo] = useState(false);
+  // The file brought from the computer to the phone, then opened by the app the person picks or shared with one.
+  const entrega = async (a: ArquivoDaConversa, ver: boolean) => {
+    setTrazendo(true);
+    setErro(null);
+    try {
+      const aqui = await api.baixaArquivo(computador, a.caminho, nomeInteiro(a));
+      await api.entregaArquivo(aqui, ver);
+    } catch (e) {
+      setErro(String(e));
+    } finally {
+      setTrazendo(false);
+    }
+  };
   const le = () => {
     setErro(null);
     api.arquivos(computador, workspace, aba).then(setLidos, (e) => setErro(String(e)));
@@ -81,6 +95,20 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
                 Copiar o caminho
               </button>
             </li>
+            {!escolhido.pasta && (
+              <>
+                <li>
+                  <button disabled={trazendo} onClick={() => void entrega(escolhido, true)}>
+                    {trazendo ? "Trazendo do computador…" : "Abrir no celular"}
+                  </button>
+                </li>
+                <li>
+                  <button disabled={trazendo} onClick={() => void entrega(escolhido, false)}>
+                    Compartilhar
+                  </button>
+                </li>
+              </>
+            )}
           </ul>
         ) : lidos === null ? (
           !erro && <p class="detalhe" role="status">Lendo a conversa em {nomeDoComputador}…</p>

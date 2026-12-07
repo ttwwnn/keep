@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./api", () => ({ escolheArquivo: vi.fn(), enviaArquivo: vi.fn() }));
+vi.mock("./api", () => ({ escolheArquivos: vi.fn(), tiraFoto: vi.fn(), enviaArquivo: vi.fn() }));
 
-import { enviaArquivo, escolheArquivo } from "./api";
-import { anexa } from "./compor";
+import { enviaArquivo, escolheArquivos } from "./api";
+import { anexa, quantosRecebidos, recebe } from "./compor";
 import { muda, ouve, rascunho } from "./composicao";
 
 const vez = () => new Promise((ok) => setTimeout(ok, 0));
 
 describe("anexo da caixa de composição", () => {
   beforeEach(() => {
-    vi.mocked(escolheArquivo).mockResolvedValue({ caminho: "/cache/anexos/1", nome: "foto.jpg", tamanho: 3 });
+    vi.mocked(escolheArquivos).mockResolvedValue([{ caminho: "/cache/anexos/1", nome: "foto.jpg", tamanho: 3 }]);
   });
 
   it("põe o caminho no texto de agora, não no do começo do envio, com a caixa fechada no meio", async () => {
@@ -35,9 +35,30 @@ describe("anexo da caixa de composição", () => {
     expect(rascunho("pc\nw\n2").arquivos).toEqual([
       { id: expect.any(Number), nome: "foto.jpg", estado: "falhou", motivo: "o arquivo tem 120 MB, e o limite é de 100 MB" },
     ]);
-    vi.mocked(escolheArquivo).mockRejectedValue("cancelado");
+    vi.mocked(escolheArquivos).mockRejectedValue("cancelado");
     await anexa("pc\nw\n3", "pc");
     expect(rascunho("pc\nw\n3")).toEqual({ texto: "", arquivos: [] });
+  });
+
+  it("vários de uma vez vão um a um, cada caminho no texto na ordem escolhida", async () => {
+    vi.mocked(escolheArquivos).mockResolvedValue([
+      { caminho: "/cache/anexos/a", nome: "a.pdf", tamanho: 1 },
+      { caminho: "/cache/anexos/b", nome: "b.pdf", tamanho: 1 },
+    ]);
+    vi.mocked(enviaArquivo).mockImplementation(async (_, caminho) => `/la/${caminho.slice(-1)}`);
+    await anexa("pc\nw\n6", "pc");
+    expect(rascunho("pc\nw\n6").texto).toBe("/la/a /la/b ");
+    expect(rascunho("pc\nw\n6").arquivos.map((a) => [a.nome, a.estado])).toEqual([["a.pdf", "enviado"], ["b.pdf", "enviado"]]);
+  });
+
+  it("o que outro app compartilhou espera uma caixa, e anexado sai da espera", async () => {
+    vi.mocked(enviaArquivo).mockImplementation(async (_, caminho) => `/la/${caminho.slice(-1)}`);
+    recebe([{ caminho: "/cache/anexos/r", nome: "r.png", tamanho: 1 }]);
+    expect(quantosRecebidos()).toBe(1);
+    const { recebidosParaAnexar } = await import("./compor");
+    await anexa("pc\nw\n7", "pc", recebidosParaAnexar);
+    expect(rascunho("pc\nw\n7").texto).toBe("/la/r ");
+    expect(quantosRecebidos()).toBe(0);
   });
 
   it("guarda por aba e avisa quem a ouve", () => {

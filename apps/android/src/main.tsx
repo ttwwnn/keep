@@ -14,6 +14,7 @@ import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
 import { BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revelar } from "./terminal";
+import { ouveRecebidos, quantosRecebidos, recebe, recebidoNaoLido } from "./compor";
 import { FolhaDeAparelhos } from "./folhaDeAparelhos";
 import { FolhaDeArquivos } from "./folhaDeArquivos";
 import { FolhaDeEmail } from "./folhaDeEmail";
@@ -98,6 +99,16 @@ function App() {
     aoAbrir();
     window.addEventListener("keep-abre", aoAbrir);
     return () => window.removeEventListener("keep-abre", aoAbrir);
+  }, []);
+
+  // Files another app shared with Keep ("Compartilhar"): asked for when the page is up and at each share told by an
+  // event (AparelhoPlugin.kt), and kept for a tab's compose box.
+  useEffect(() => {
+    const pega = () =>
+      void api.compartilhados().then((r) => (r.arquivos.length > 0 || r.erro) && recebe(r.arquivos, r.erro), () => {});
+    pega();
+    window.addEventListener("keep-compartilha", pega);
+    return () => window.removeEventListener("keep-compartilha", pega);
   }, []);
 
   // Tabs closed there (`abas`, or the whole workspace): the screens of them on top go, in one back, so that the
@@ -233,6 +244,21 @@ function Barra({ volta, titulo, sub, children }: {
   );
 }
 
+/** The files another app shared, while they wait: where they go from. */
+function Recebidos() {
+  const [, redesenha] = useState(0);
+  useEffect(() => ouveRecebidos(() => redesenha((n) => n + 1)), []);
+  const n = quantosRecebidos();
+  const erro = recebidoNaoLido();
+  if (n === 0 && !erro) return null;
+  return (
+    <p class="aviso-recebidos" role="status">
+      {n > 0 && `${n === 1 ? "Um arquivo recebido" : `${n} arquivos recebidos`}: abra a aba aonde ele vai, toque em Compor e em Anexar. `}
+      {erro && `Do que foi compartilhado, ${erro}.`}
+    </p>
+  );
+}
+
 function Inicio({ abre, parear, teclas }: { abre: (c: Computador) => void; parear: () => void; teclas: () => void }) {
   const [lista, setLista] = useState<Computador[] | null>(null);
   useEffect(() => {
@@ -242,6 +268,7 @@ function Inicio({ abre, parear, teclas }: { abre: (c: Computador) => void; parea
     <div class="tela">
       <Barra titulo="Keep" />
       <main>
+        <Recebidos />
         {lista?.length === 0 && (
           <p class="vazio">
             Nenhum computador pareado. No computador, rode <code>keep host parear</code> e escaneie o QR.
@@ -297,8 +324,8 @@ function Avisos() {
         <span class="trilho" aria-hidden="true" />
       </button>
       <p class="detalhe">
-        Avisa quando uma aba espera você, termina o turno ou um comando longo, ou diz que concluiu. Ligado, um aviso
-        fixo mostra que o Keep acompanha as abas, e o celular gasta mais bateria.
+        Avisa só quando uma aba pede você (uma pergunta ou uma ação) ou quando a aba geral de um workspace conclui o
+        trabalho. Ligado, um aviso fixo mostra que o Keep acompanha as abas, e o celular gasta mais bateria.
       </p>
       {erro && <p class="erro">{erro}</p>}
     </section>

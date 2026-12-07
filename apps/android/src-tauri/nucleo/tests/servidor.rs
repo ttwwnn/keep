@@ -915,3 +915,25 @@ async fn os_aparelhos_e_os_servidores_de_la() {
     let recusa = conexao.pergunta(&pede(&["host", "rm", "srv-teste", "--json"]), None).await.unwrap_err().to_string();
     assert!(recusa.contains("srv-teste"), "{recusa}");
 }
+
+/// A file of the computer brought to the phone (`baixa_arquivo`, the "Abrir no celular" of a conversation's file): a
+/// name with spaces and quotes arrives whole, its bytes as they are; a folder and a file that is not there are
+/// refused, in the words of the computer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn um_arquivo_de_la_chega_inteiro() {
+    let servidor = Servidor::novo("bai");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let la = servidor.dir.join("relatório d'ana \"final\".pdf");
+    let conteudo: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&la, &conteudo).unwrap();
+    let aqui = servidor.dir.join("trazido");
+    let n = conexao.baixa_arquivo(la.to_str().unwrap(), &aqui).await.expect("baixa");
+    assert_eq!(n, conteudo.len() as u64);
+    assert_eq!(std::fs::read(&aqui).unwrap(), conteudo);
+    let pasta = conexao.baixa_arquivo(servidor.dir.to_str().unwrap(), &aqui).await.unwrap_err().to_string();
+    assert!(pasta.contains("não é um arquivo"), "{pasta}");
+    let sumido = conexao.baixa_arquivo("/nao/existe/nada.pdf", &aqui).await.unwrap_err().to_string();
+    assert!(sumido.contains("não é um arquivo"), "{sumido}");
+}

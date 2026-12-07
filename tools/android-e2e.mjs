@@ -752,7 +752,7 @@ async function pelaPagina() {
     await espera("o rascunho de volta", `${caixa}?.value === "rascunho-42"`);
     passo("o voltar fecha a caixa e devolve o terminal; aberta de novo, ela tem o que estava escrito");
     await escreveNaCaixa("cp ");
-    await toca("Anexar arquivo");
+    await toca("Anexar arquivos");
     await escolheNoSeletor(ANEXO_NOME);
     await espera("o caminho do arquivo enviado no texto", `/^cp \\/.+\\/anexos\\/\\d{8}-\\d{6}-.+ $/.test(${caixa}.value)`, 60);
     const comCaminho = await avalia(`${caixa}.value`);
@@ -761,6 +761,46 @@ async function pelaPagina() {
     await espera("a caixa fechada", `!${caixa}`);
     await esperaIgual("o arquivo copiado pela aba", `${MARCA}.anexo`, ANEXO_LOCAL);
     passo(`o arquivo escolhido no seletor do Android foi para o computador (${comCaminho.trim().replace(/^cp .*\//, "…/")}), e o cp que a caixa mandou à aba o copiou inteiro`);
+
+    // A photo taken now with the emulator's camera app, as a person takes one: the permission given, the shutter, Done.
+    await tocaNaTecla("Compor");
+    await escreveNaCaixa("ls -l ");
+    await toca("Câmera");
+    // The permission, and the camera app's own first questions (where to keep the photos' location), answered as a
+    // person would, before its shutter.
+    for (let i = 0; i < 6; i++) {
+      const v = await esperaTela("a câmera, ou uma pergunta antes dela", (ns) =>
+        ns.find((n) => /^(While using the app|Only this time|Allow|Durante o uso do app|Apenas esta vez|Permitir|No thanks|Não, obrigado|Next|Próximo|Skip|Pular)$/i.test(n.texto)) ??
+        ns.find((n) => /^(Shutter|Obturador)$/i.test(n.texto) || /shutter/i.test(n.texto)), 60);
+      tocaEm(v);
+      if (/shutter|obturador/i.test(v.texto)) break;
+    }
+    tocaEm(await esperaTela("a foto tirada: Done", (ns) => ns.find((n) => /^(Done|OK|Concluído)$/i.test(n.texto)), 60));
+    await espera("o caminho da foto enviada no texto", `/^ls -l \\/.+\\/anexos\\/\\d{8}-\\d{6}-foto-\\d{8}-\\d{6}\\.jpg $/.test(${caixa}?.value ?? "")`, 90);
+    const daFoto = (await avalia(`${caixa}.value`)).trim().slice("ls -l ".length);
+    if (!existsSync(daFoto) || readFileSync(daFoto).length < 1000) throw new Error(`a foto não chegou ao computador: ${daFoto}`);
+    await voltar();
+    passo(`a câmera do Android tira a foto ali mesmo, e ela vai para o computador (${daFoto.replace(/^.*\//, "…/")})`);
+
+    // A file another app shares with Keep, as a person shares it: in Android's Files app, the file in Downloads held,
+    // Share, Keep. It waits for a tab's box, and Anexar o recebido sends it.
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-t", "vnd.android.document/root",
+      "-d", "content://com.android.providers.downloads.documents/root/downloads");
+    const noArquivos = await esperaTela(`o ${ANEXO_NOME} nos Downloads do app Arquivos`, (ns) => ns.find((n) => n.texto === ANEXO_NOME), 60);
+    adb("shell", "input", "swipe", String(noArquivos.x), String(noArquivos.y), String(noArquivos.x), String(noArquivos.y), "1000");
+    tocaEm(await esperaTela("Compartilhar, com o arquivo escolhido", (ns) => ns.find((n) => /^(Share|Compartilhar)$/i.test(n.texto)), 30));
+    tocaEm(await esperaTela("o Keep entre os apps do Compartilhar", (ns) => ns.find((n) => n.texto === "Keep"), 60));
+    await esperaFrente("o Keep de volta, com o que foi compartilhado", PACOTE, 30);
+    await tocaNaTecla("Compor");
+    await escreveNaCaixa("cp ");
+    await espera("o recebido à espera na caixa", `[...document.querySelectorAll(".compor button")].some((b) => b.innerText === "Anexar o recebido")`, 30);
+    await toca("Anexar o recebido");
+    await espera("o caminho do recebido no texto", `/^cp \\/.+\\/anexos\\/\\d{8}-\\d{6}-.+ $/.test(${caixa}?.value ?? "")`, 60);
+    const doRecebido = (await avalia(`${caixa}.value`)).trim().slice("cp ".length);
+    if (!readFileSync(doRecebido).equals(readFileSync(ANEXO_LOCAL))) throw new Error("o recebido chegou diferente ao computador");
+    await espera("a caixa sem o recebido", `![...document.querySelectorAll(".compor button")].some((b) => b.innerText.startsWith("Anexar o"))`);
+    await voltar();
+    passo("um arquivo compartilhado com o Keep por outro app espera a caixa de uma aba, e Anexar o recebido o manda inteiro ao computador");
     // The tab's shell here is the Mac's sh (SHELL=/bin/sh; bash 3.2), which does not turn bracketed paste on: a text
     // of many lines would go line by line, each one run at once. The box says so, and sends it only on a second tap.
     await tocaNaTecla("Compor");
@@ -1176,10 +1216,23 @@ async function pelaPagina() {
     await espera("o arquivo que a conversa fez, na folha",
       `[...document.querySelectorAll(".folha .arquivo .nome")].some((n) => n.innerText === "relatorio-e2e.pdf")`, 30);
     await tocaNoElemento(`[...document.querySelectorAll(".folha .arquivo")].find((b) => b.querySelector(".nome")?.innerText === "relatorio-e2e.pdf")`, "o arquivo");
+    // Brought to the phone, opened by the app the person picks (the system's chooser, here with none for a PDF) and
+    // shared: the copy here is the file there.
+    await naFolha("Abrir no celular");
+    await esperaFrente("o seletor de apps do Android", "Chooser", 60);
+    const trazido = execFileSync(ADB, ["-s", SERIAL, "exec-out", "run-as", PACOTE, "cat", "cache/baixados/relatorio-e2e.pdf"]);
+    if (!trazido.equals(readFileSync(relatorio))) throw new Error("o arquivo trazido ao celular não é o do computador");
+    adb("shell", "input", "keyevent", "4");
+    await esperaFrente("o Keep de volta", PACOTE);
+    await espera("a folha de pé", `!!document.querySelector(".folha .arquivo, .folha .acoes-da-folha")`);
+    await naFolha("Compartilhar");
+    await esperaFrente("o compartilhar do Android", "Chooser", 60);
+    adb("shell", "input", "keyevent", "4");
+    await esperaFrente("o Keep de volta", PACOTE);
     await naFolha("Pôr o caminho na aba");
     await espera("o caminho na aba", `${semFolha} && document.querySelector(".xterm-rows").innerText.includes("relatorio-e2e.pdf")`);
     execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--tecla", "ctrl-c"]);
-    passo("Arquivos da conversa lê a transcrição do Claude da aba no computador, e o caminho do arquivo vai para a aba");
+    passo("Arquivos da conversa lê a transcrição do Claude da aba no computador; o arquivo vem ao celular para abrir ou compartilhar, e o caminho vai para a aba");
 
     console.log("==> senhas e e-mail da IA");
     // The computer's own, asked of its `keep ia` (a home and a Keychain of the test's there): what the sheet keeps is
@@ -1519,13 +1572,13 @@ async function pelaAcessibilidade() {
 
   console.log("==> a caixa de composição");
   await tocaNo("Compor");
-  await esperaTela("a caixa de composição", botaoNa("Anexar arquivo"));
+  await esperaTela("a caixa de composição", botaoNa("Anexar arquivos"));
   for (let i = 0; i < 50 && !adb("shell", "dumpsys", "input_method").includes("mInputShown=true"); i++) await dorme(300);
   adb("shell", "input", "text", `'echo%scomposto-$((6*7))>${MARCA}'`);
   await esperaTela("o texto na caixa", (ns) => ns.some((n) => n.classe === "android.widget.EditText" && n.texto.includes(MARCA)));
   await tocaNo("Enviar");
   await esperaArquivo("o arquivo escrito pelo que a caixa mandou", MARCA, "composto-42");
-  await esperaTela("a caixa fechada", (ns) => !ns.some((n) => n.texto === "Anexar arquivo"));
+  await esperaTela("a caixa fechada", (ns) => !ns.some((n) => n.texto === "Anexar arquivos"));
   passo("Compor abre a caixa, e Enviar manda à aba o que se escreveu nela: a aba escreveu composto-42");
 
   console.log("==> a pergunta da IA");

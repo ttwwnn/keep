@@ -1607,3 +1607,13 @@ em JSON com `--json`. O `authorized_keys` pode vir de `KEEP_AUTHORIZED_KEYS` (os
   pelo celular; ver acima). Nada muda no app.
 - [ ] Mac: os comandos valem no terminal; o app do Mac não tem a lista dos aparelhos (a folha Parear o celular só
   mostra o QR). Fica para quando o Mac tiver a folha de ajustes do computador.
+
+## Arquivos do celular e do computador no app do Android (0.3.195)
+
+Fatia C, parte 3, do plano do Android: vários arquivos de uma vez, a foto da câmera e o "Compartilhar" de outro app
+na caixa de composição, e um arquivo da conversa trazido ao celular para abrir ou compartilhar. Tudo é do app do
+Android (o seletor, a câmera e as intenções do sistema); no computador, só o `sh` e o `cat` de sempre leem o arquivo.
+
+- [x] Núcleo comum: nada muda.
+- [x] Windows: nada muda (o arrastar e soltar e o colar arquivo já anexam no app do Windows).
+- [x] Mac: nada muda.

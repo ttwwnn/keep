@@ -112,9 +112,40 @@ pub struct Escolhido {
     pub tamanho: u64,
 }
 
-/// A file chosen with Android's picker; an error when the person went back.
-pub fn escolhe_arquivo(app: &AppHandle) -> Result<Escolhido, String> {
-    chama::<Escolhido>(app, "escolheArquivo", ())
+#[derive(Deserialize)]
+struct Escolhidos {
+    arquivos: Vec<Escolhido>,
+}
+
+/// Files chosen with Android's picker, one or several; an error when the person went back.
+pub fn escolhe_arquivos(app: &AppHandle) -> Result<Vec<Escolhido>, String> {
+    chama::<Escolhidos>(app, "escolheArquivos", ()).map(|e| e.arquivos)
+}
+
+/// A photo taken now with the phone's camera app; an error when the person went back.
+pub fn tira_foto(app: &AppHandle) -> Result<Escolhido, String> {
+    chama::<Escolhido>(app, "tiraFoto", ())
+}
+
+/// What other apps shared with this one since the page last asked, once, and why any of it could not be read.
+#[derive(Deserialize, Serialize)]
+pub struct Compartilhados {
+    pub arquivos: Vec<Escolhido>,
+    pub erro: Option<String>,
+}
+
+pub fn compartilhados(app: &AppHandle) -> Result<Compartilhados, String> {
+    chama::<Compartilhados>(app, "compartilhados", ())
+}
+
+#[derive(Serialize)]
+struct Caminho<'a> {
+    caminho: &'a str,
+}
+
+/// A file brought from a computer opened by the app the person picks (`ver`), or shared with one.
+pub fn entrega(app: &AppHandle, caminho: &str, ver: bool) -> Result<(), String> {
+    chama::<serde_json::Value>(app, if ver { "abreArquivo" } else { "compartilhaArquivo" }, Caminho { caminho }).map(|_| ())
 }
 
 #[derive(Serialize)]

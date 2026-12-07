@@ -29,6 +29,13 @@ const PARADO: Duration = Duration::from_secs(60);
 const PASTA: &str = r#"a=${KEEP_ANEXOS:-$HOME/.cache/keep/anexos}
 (umask 077; mkdir -p "$a") && chmod 700 "$a" && printf "%s\n" "$a""#;
 
+/// Read there for `baixa_arquivo`: a file (not a folder, not a device) no bigger than the limit, as it is.
+const LE: &str = r#"f=$1; m=$2
+[ -f "$f" ] || { echo "não é um arquivo: $f" >&2; exit 3; }
+n=$(wc -c < "$f" | tr -d " ") || exit 1
+[ "$n" -le "$m" ] || { echo "o arquivo passa de $((m / 1048576)) MB, o limite" >&2; exit 4; }
+exec cat -- "$f""#;
+
 /// The name a file goes by there: the last part of what it was called, its letters, digits, `.`, `_` and `-` (anything
 /// else a `-`), never starting with `.` or `-`, and within the 100 bytes of a tar header, its extension kept.
 pub fn nome_limpo(nome: &str) -> String {
@@ -86,6 +93,32 @@ pub fn fim_do_tar(tamanho: u64) -> Vec<u8> {
 }
 
 impl Conexao {
+    /// The file at `caminho` on the computer (one of a conversation's) brought into `destino` on the phone, whole or not
+    /// at all: what `LE` reads there, up to the limit.
+    pub async fn baixa_arquivo(&self, caminho: &str, destino: &Path) -> Result<u64, Erro> {
+        let nome = self.computador().nome.clone();
+        let linha = script(LE, &[caminho, &LIMITE.to_string()]);
+        let sessao = self.sessao().await?;
+        // shortcut: one deadline for the whole file, not one that waits on each byte as sending does; enough for
+        // a photo or a document over a phone's network, not for 100 MB on a slow one.
+        let lido = tokio::time::timeout(Duration::from_secs(600), executa(&sessao, &linha, None::<Cursor<Vec<u8>>>, None, LIMITE as usize + 1));
+        let feito = match lido.await {
+            Ok(feito) => feito?,
+            Err(_) => return Err(Erro::SemRede(format!("{nome} parou de mandar o arquivo"))),
+        };
+        match feito.codigo {
+            Some(0) if feito.saida.len() as u64 <= LIMITE => {}
+            Some(0) => return Err(Erro::Outro(format!("o arquivo passa de {} MB, o limite", LIMITE >> 20))),
+            Some(_) => {
+                let dito = String::from_utf8_lossy(&feito.erro).trim().to_string();
+                return Err(Erro::Outro(if dito.is_empty() { format!("{nome} não mandou o arquivo") } else { dito }));
+            }
+            None => return Err(Erro::SemRede(format!("a conexão com {nome} caiu"))),
+        }
+        tokio::fs::write(destino, &feito.saida).await.map_err(|e| Erro::Outro(format!("não guardei o arquivo ({e})")))?;
+        Ok(feito.saida.len() as u64)
+    }
+
     /// The file at `arquivo` (on the phone) sent to the computer as `nome` (`nome_limpo` makes it a plain name);
     /// where it is there comes back. A file of that name there is replaced.
     pub async fn envia_arquivo(&self, nome: &str, arquivo: &Path) -> Result<String, Erro> {

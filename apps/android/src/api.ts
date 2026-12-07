@@ -194,7 +194,15 @@ export interface Escolhido {
   tamanho: number;
 }
 /** Android's picker; rejected ("cancelado") when the person goes back. */
-export const escolheArquivo = () => invoke<Escolhido>("escolhe_arquivo");
+export const escolheArquivos = () => invoke<Escolhido[]>("escolhe_arquivos");
+/** A photo taken now with the phone's camera app. */
+export const tiraFoto = () => invoke<Escolhido>("tira_foto");
+/** What other apps shared with Keep since the page last asked (`keep-compartilha` says there is more). */
+export const compartilhados = () => invoke<{ arquivos: Escolhido[]; erro: string | null }>("compartilhados");
+/** A file of the computer `id` (one of a conversation's) brought to the phone as `nome`: its path here. */
+export const baixaArquivo = (id: string, caminho: string, nome: string) => invoke<string>("baixa_arquivo", { id, caminho, nome });
+/** A file brought from a computer opened by the app the person picks (`ver`), or shared with one. */
+export const entregaArquivo = (caminho: string, ver: boolean) => invoke<void>("entrega_arquivo", { caminho, ver });
 /** The chosen file sent to the computer as `keep cp` sends one: its path there. */
 export const enviaArquivo = (id: string, caminho: string, nome: string) =>
   invoke<string>("envia_arquivo", { id, caminho, nome });
