@@ -891,6 +891,26 @@ async function pelaPagina() {
         return Math.abs((a.left - t.left) / t.width - 0.15) < 0.02 && Math.abs(a.width / t.width - 0.7) < 0.02;
       })()`, 30);
       await oMesmo("flutuar");
+      // Two drags of its bar, the second before the list says where the first let it go: it goes on from there, and
+      // the computer keeps where the second left it.
+      const doPainel = (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba);
+      const deInicio = doPainel(doHost()).flutua.quadro;
+      const largura = await avalia(`document.querySelector(".paineis").getBoundingClientRect().width`);
+      const pegada = await avalia(meio(`${sobre}?.querySelector(".barra-do-flutuante .nome")`));
+      const arrasta = async (x, y, dx) => {
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }] });
+        for (const f of [0.25, 0.5, 0.75, 1]) {
+          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * f, y, id: 0 }] });
+        }
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await arrasta(pegada.x, pegada.y, 40);
+      await arrasta(pegada.x + 40, pegada.y, 40);
+      const esperado = deInicio[0] + (80 / largura) * 10_000;
+      await esperaNoHost("o flutuante 80 px adiante, pelos dois arrastos", (l) => {
+        const q = doPainel(l)?.flutua?.quadro;
+        return q && Math.abs(q[0] - esperado) < 120 && Math.abs(q[1] - deInicio[1]) <= 2;
+      }, 30);
       await tocaNoElemento(`${sobre}?.querySelector('button[aria-label="Guardar numa cápsula"]')`, "guardar o flutuante");
       await esperaNoHost("o painel guardado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && a.flutua?.modo === "guardado"));
       await espera("a cápsula ao pé da aba", `!${sobre} && !!document.querySelector(".capsulas .capsula")`);
@@ -905,7 +925,7 @@ async function pelaPagina() {
     }
     await espera("a faixa de volta, no celular", `${faixa}.length === 2`, 30);
     await oMesmo("voltar o celular de pé");
-    passo("na largura, os painéis lado a lado com um terminal cada; o flutuante por cima, a cápsula ao pé, e de volta, sem refazer o terminal do painel com o teclado");
+    passo("na largura, os painéis lado a lado com um terminal cada; o flutuante por cima, arrastado duas vezes seguidas, a cápsula ao pé, e de volta, sem refazer o terminal do painel com o teclado");
 
     const outro = `${WORKSPACE}-b`;
     await acoesDaAba();

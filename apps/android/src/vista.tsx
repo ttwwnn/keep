@@ -55,6 +55,10 @@ export function VistaDaAba(p: Props) {
   const area = useRef<HTMLDivElement>(null);
   // Which drag of a floating pane is the last: the end of an earlier one does not take the frame of the one after.
   const arrastos = useRef(0);
+  // What is asked of the computer about floating goes one after another: a frame of a later drag is never overtaken
+  // by the one of a drag before it (each question goes on a connection of its own).
+  const fila = useRef<Promise<unknown>>(Promise.resolve());
+  const emOrdem = (pedido: () => Promise<unknown>) => (fila.current = fila.current.then(pedido, pedido));
   const desenho = p.doWorkspace ? abaDesenhada(p.doWorkspace, p.focado) : null;
   const varios = !!desenho && desenho.todos.length >= 2;
   const largo = varios && p.largo;
@@ -97,7 +101,7 @@ export function VistaDaAba(p: Props) {
       },
     );
   const flutua = (a: Aba, modo: api.Flutua["modo"] | "nao", quadro = a.flutua?.quadro) =>
-    void depois(api.flutua(p.computador, p.workspace, a.id, modo, quadro));
+    void depois(emOrdem(() => api.flutua(p.computador, p.workspace, a.id, modo, quadro)));
 
   /** A finger on a divider: the share follows it, held to what each side needs. */
   const arrasta = (d: Divisoria) => (e: PointerEvent) => {
@@ -156,7 +160,7 @@ export function VistaDaAba(p: Props) {
       alvo.removeEventListener("pointercancel", solta);
       // A touch that did not move asks nothing; one that did keeps its frame drawn until the list says the kept one.
       if (!moveu) return;
-      void depois(api.flutua(p.computador, p.workspace, a.id, "mostrado", quadro)).finally(() => {
+      void depois(emOrdem(() => api.flutua(p.computador, p.workspace, a.id, "mostrado", quadro))).finally(() => {
         if (arrastos.current === meu) setMovendo(null);
       });
     };
