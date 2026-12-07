@@ -566,10 +566,40 @@ async fn cola(app: AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::cola(&app)).await.map_err(|e| e.to_string())?
 }
 
-/// A file chosen with Android's picker, copied into the app's cache; an error when the person went back.
+/// Files chosen with Android's picker, copied into the app's cache; an error when the person went back.
 #[tauri::command]
-async fn escolhe_arquivo(app: AppHandle) -> Result<aparelho::Escolhido, String> {
-    tauri::async_runtime::spawn_blocking(move || aparelho::escolhe_arquivo(&app)).await.map_err(|e| e.to_string())?
+async fn escolhe_arquivos(app: AppHandle) -> Result<Vec<aparelho::Escolhido>, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::escolhe_arquivos(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// A photo taken now with the phone's camera, in the app's cache; an error when the person went back.
+#[tauri::command]
+async fn tira_foto(app: AppHandle) -> Result<aparelho::Escolhido, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::tira_foto(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// What other apps shared with this one, copied into the app's cache, since the page last asked.
+#[tauri::command]
+async fn compartilhados(app: AppHandle) -> Result<aparelho::Compartilhados, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::compartilhados(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// The file at `caminho` on the computer `id` (one of a conversation's, docs/android.md "Arquivos da conversa")
+/// brought into the app's cache as `nome`, to be opened or shared on the phone: its path here.
+#[tauri::command]
+async fn baixa_arquivo(id: String, caminho: String, nome: String, app: AppHandle, estado: State<'_, Estado>) -> Result<String, String> {
+    let pasta = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("baixados");
+    std::fs::create_dir_all(&pasta).map_err(|e| e.to_string())?;
+    let destino = pasta.join(keep_android_nucleo::nome_limpo(&nome));
+    let conexao = estado.conexao(&id)?;
+    conexao.baixa_arquivo(&caminho, &destino).await.map_err(|e| e.to_string())?;
+    Ok(destino.to_string_lossy().into_owned())
+}
+
+/// A file brought from a computer, opened by the app the person picks (`ver`) or shared with one.
+#[tauri::command]
+async fn entrega_arquivo(caminho: String, ver: bool, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::entrega(&app, &caminho, ver)).await.map_err(|e| e.to_string())?
 }
 
 /// The file the picker copied to `caminho` sent to the computer `id` as `nome` (docs/android.md, "Caixa de
@@ -635,7 +665,11 @@ pub fn run() {
             impressao_do_aparelho,
             copia,
             cola,
-            escolhe_arquivo,
+            escolhe_arquivos,
+            tira_foto,
+            compartilhados,
+            baixa_arquivo,
+            entrega_arquivo,
             envia_arquivo,
             pede_avisos,
             vigia,

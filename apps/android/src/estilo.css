@@ -1291,3 +1291,12 @@ button.perigo-cheio {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+/* Files another app shared, waiting for a tab's compose box (main.tsx, Recebidos). */
+.aviso-recebidos {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--aviso-fim);
+  font-size: 14px;
+}

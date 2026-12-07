@@ -3,28 +3,63 @@
 // sends them, each one's path put in the text. Enviar pastes the text into the tab and presses Enter.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { enviaArquivo, escolheArquivo } from "./api";
+import { type Escolhido, enviaArquivo, escolheArquivos, tiraFoto } from "./api";
 import { type Arquivo, aEnviar, comCaminho, linhaALinha, muda, nomeNoComputador, ouve, rascunho } from "./composicao";
 
 /** The box's text field over each tab, while the box is open there: where the path of a file that arrives goes. */
 const campos = new Map<string, HTMLTextAreaElement>();
 let proximo = 1;
 
-/** A file chosen with Android's picker, sent to the computer of the tab `chave`. Its path goes in the text that tab
- *  keeps when it arrives (the box may have been written in, closed or opened again meanwhile): where the cursor is,
- *  with the box open; at the end, with it closed. */
-export async function anexa(chave: string, computador: string): Promise<void> {
+/** What other apps shared with Keep ("Compartilhar"), copied and waiting for a tab's compose box: main.tsx asks the
+ *  app for them, and the box offers them. */
+let recebidos: Escolhido[] = [];
+/** Why the last share could not all be read: said where the waiting files are said. */
+let naoLido: string | null = null;
+const quemOuve = new Set<() => void>();
+export function recebe(novos: Escolhido[], erro: string | null = null) {
+  recebidos = [...recebidos, ...novos];
+  naoLido = erro;
+  quemOuve.forEach((f) => f());
+}
+export const quantosRecebidos = () => recebidos.length;
+export const recebidoNaoLido = () => naoLido;
+/** Told when the files shared with Keep change; the function to stop being told. */
+export function ouveRecebidos(f: () => void): () => void {
+  quemOuve.add(f);
+  return () => quemOuve.delete(f);
+}
+export const recebidosParaAnexar = async () => {
+  const r = recebidos;
+  recebidos = [];
+  quemOuve.forEach((f) => f());
+  return r;
+};
+
+/** Files to attach to the tab `chave`: chosen with Android's picker, one or several. */
+export const doSeletor = () => escolheArquivos();
+/** A photo taken now with the camera. */
+export const daCamera = () => tiraFoto().then((f) => [f]);
+
+/** Files (from `de`: the picker, the camera, or what another app shared) sent one by one to the computer of the tab
+ *  `chave`. Each one's path goes in the text that tab keeps when it arrives (the box may have been written in, closed
+ *  or opened again meanwhile): where the cursor is, with the box open; at the end, with it closed. */
+export async function anexa(chave: string, computador: string, de: () => Promise<Escolhido[]> = doSeletor): Promise<void> {
+  const escolhidos = await de().catch((e) => {
+    // Going back from the picker or the camera is no failure.
+    if (!String(e).includes("cancelado")) {
+      const id = proximo++;
+      muda(chave, (r) => ({ ...r, arquivos: [...r.arquivos, { id, nome: "", estado: "falhou", motivo: String(e) }] }));
+    }
+    return [] as Escolhido[];
+  });
+  for (const escolhido of escolhidos) await enviaUm(chave, computador, escolhido);
+}
+
+async function enviaUm(chave: string, computador: string, escolhido: Escolhido): Promise<void> {
   const id = proximo++;
   const marca = (mudanca: Partial<Arquivo>) =>
     muda(chave, (r) => ({ ...r, arquivos: r.arquivos.map((a) => (a.id === id ? { ...a, ...mudanca } : a)) }));
-  const escolhido = await escolheArquivo().catch((e) => {
-    // Going back from the picker is no failure.
-    if (!String(e).includes("cancelado")) {
-      muda(chave, (r) => ({ ...r, arquivos: [...r.arquivos, { id, nome: "", estado: "falhou", motivo: String(e) }] }));
-    }
-    return null;
-  });
-  if (!escolhido) return;
+
   muda(chave, (r) => ({ ...r, arquivos: [...r.arquivos, { id, nome: escolhido.nome, estado: "enviando" }] }));
   let caminho: string;
   try {
@@ -65,6 +100,9 @@ export function CaixaDeComposicao({ chave, computador, nomeDoComputador, colagem
   // Enviar was tapped once over a text that would run line by line: the second tap sends it.
   const [confirmando, setConfirmando] = useState(false);
   useEffect(() => ouve(chave, () => redesenha((n) => n + 1)), [chave]);
+  useEffect(() => ouveRecebidos(() => redesenha((n) => n + 1)), []);
+  const recebidosAqui = quantosRecebidos();
+  const naoLidoAqui = recebidoNaoLido();
   const { texto, arquivos } = rascunho(chave);
   const campo = useRef<HTMLTextAreaElement>(null);
 
@@ -101,6 +139,11 @@ export function CaixaDeComposicao({ chave, computador, nomeDoComputador, colagem
           assim mesmo.
         </p>
       )}
+      {naoLidoAqui && (
+        <p class="linhas" role="alert">
+          Do que foi compartilhado com o Keep, {naoLidoAqui}.
+        </p>
+      )}
       {arquivos.length > 0 && (
         <ul class="arquivos" aria-live="polite">
           {arquivos.map((a) => (
@@ -127,7 +170,13 @@ export function CaixaDeComposicao({ chave, computador, nomeDoComputador, colagem
         </ul>
       )}
       <div class="acoes">
-        <button onClick={() => void anexa(chave, computador)}>Anexar arquivo</button>
+        <button onClick={() => void anexa(chave, computador)}>Anexar arquivos</button>
+        <button onClick={() => void anexa(chave, computador, daCamera)}>Câmera</button>
+        {recebidosAqui > 0 && (
+          <button onClick={() => void anexa(chave, computador, recebidosParaAnexar)}>
+            {recebidosAqui === 1 ? "Anexar o recebido" : `Anexar os ${recebidosAqui} recebidos`}
+          </button>
+        )}
         <button
           class="principal"
           disabled={pronto === "" || enviando}

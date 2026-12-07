@@ -359,6 +359,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    só a linha da chave dele, mesmo com outro aparelho de mesmo nome). E os servidores que o computador alcança por ssh
    (`keep host ls`, `add`, `rm`, que agora respondem em JSON). Os testes usam o `authorized_keys` e o `hosts.json` deles
    (`KEEP_AUTHORIZED_KEYS`, `XDG_CONFIG_HOME` no sshd de teste), nunca os seus.
+11. **Folhas, parte 3** (0.3.195): **arquivos do celular e do computador**. Na caixa de composição, Anexar arquivos
+   escolhe vários de uma vez, e Câmera tira a foto ali mesmo (pelo app de câmera do celular; a permissão é pedida na
+   primeira vez). Um arquivo que outro app compartilha com o Keep ("Compartilhar") espera a caixa de uma aba, que o
+   anexa com um toque (Anexar o recebido). E um arquivo da conversa (a folha Arquivos da conversa) vem ao celular para
+   abrir no app que a pessoa escolher, ou para compartilhar: o celular o lê lá por um script fixo, com o caminho entre
+   aspas e o mesmo limite de 100 MB do envio.
 
 ## Compilar e instalar
 
@@ -464,8 +470,6 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- Na caixa de composição: tirar a foto pela câmera ali mesmo (o seletor mostra as fotos já tiradas), vários arquivos
-  de uma vez (um por toque em Anexar) e receber um arquivo pelo "Compartilhar" de outro app.
 - Guardar no disco o que se mudou no último segundo antes de tirar o app dos recentes (a chave dos avisos, as teclas
   da barra, a fonte da pinça): o processo acaba com a atividade, e o Chromium grava o `localStorage` em lotes.
 - Arrastar o dedo para escolher o trecho no terminal: o modo de cópia põe o cursor onde o dedo toca e escolhe com as

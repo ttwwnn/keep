@@ -87,7 +87,19 @@ class AvisoArgs {
 /** The largest file sent to a computer, as the core says (nucleo/src/envio.rs, `LIMITE`). */
 private const val LIMITE = 100L shl 20
 
-@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "avisos")])
+@InvokeArg
+class CaminhoArgs {
+    lateinit var caminho: String
+}
+
+@TauriPlugin(
+    permissions = [
+        Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "avisos"),
+        // The QR reader's library asks for the camera in the manifest, so the system's camera app takes a photo for
+        // this one only once the person allowed it.
+        Permission(strings = [Manifest.permission.CAMERA], alias = "camera"),
+    ]
+)
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     private val apelido = "keep-aparelho"
     private var pagina: WebView? = null
@@ -223,50 +235,188 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     /** Where the picker's copies wait to be sent (the Rust side reads them from there, and deletes each one sent). */
     private fun anexos() = File(activity.cacheDir, "anexos")
 
-    /** A file of any kind, chosen with Android's picker (no permission to read the phone's storage is asked for),
-     *  copied into the app's cache: the picker's grant lasts only while the app holds the document. */
+    /** Files of any kind, one or several, chosen with Android's picker (no permission to read the phone's storage is
+     *  asked for), copied into the app's cache: the picker's grant lasts only while the app holds the document. */
     @Command
-    fun escolheArquivo(invoke: Invoke) {
+    fun escolheArquivos(invoke: Invoke) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        activity.runOnUiThread { startActivityForResult(invoke, intent, "arquivoEscolhido") }
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        activity.runOnUiThread { startActivityForResult(invoke, intent, "arquivosEscolhidos") }
     }
 
     @ActivityCallback
-    fun arquivoEscolhido(invoke: Invoke, resultado: ActivityResult) {
-        val uri = resultado.data?.data
-        if (resultado.resultCode != Activity.RESULT_OK || uri == null) {
+    fun arquivosEscolhidos(invoke: Invoke, resultado: ActivityResult) {
+        val dados = resultado.data
+        val uris = buildList {
+            dados?.clipData?.let { c -> for (i in 0 until c.itemCount) add(c.getItemAt(i).uri) }
+            if (isEmpty()) dados?.data?.let { add(it) }
+        }
+        if (resultado.resultCode != Activity.RESULT_OK || uris.isEmpty()) {
             invoke.reject("cancelado")
             return
         }
         // Off the UI thread: a video takes seconds to copy.
         Thread {
-            val copia = File(anexos(), UUID.randomUUID().toString())
             try {
-                var nome = "arquivo"
-                activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst() && !c.isNull(0)) nome = c.getString(0)
-                }
-                anexos().mkdirs()
-                val copiados = activity.contentResolver.openInputStream(uri)?.use { entrada ->
-                    copia.outputStream().use { saida -> copiaAte(entrada, saida, LIMITE + 1) }
-                } ?: throw IllegalStateException("sem conteúdo")
-                if (copiados > LIMITE) {
-                    copia.delete()
-                    invoke.reject("o arquivo passa de ${LIMITE shr 20} MB, o limite")
-                    return@Thread
-                }
-                invoke.resolve(JSObject().apply {
-                    put("caminho", copia.absolutePath)
-                    put("nome", nome)
-                    put("tamanho", copiados)
-                })
+                invoke.resolve(JSObject().put("arquivos", app.tauri.plugin.JSArray(uris.map { copiaParaAnexos(it) })))
             } catch (e: Exception) {
-                // What was copied before it failed (a document from the cloud that dropped, a full disk) goes now.
-                copia.delete()
-                invoke.reject("o arquivo não abriu (${e.javaClass.simpleName})")
+                invoke.reject(e.message ?: "o arquivo não abriu")
             }
         }.start()
     }
+
+    /** The document at `uri` copied into the app's cache, where what goes to a computer waits: its path, its name and
+     *  its size. What was copied before it failed (a document from the cloud that dropped, a full disk) goes. */
+    private fun copiaParaAnexos(uri: Uri, nomeDado: String? = null): JSObject {
+        val copia = File(anexos(), UUID.randomUUID().toString())
+        try {
+            var nome = nomeDado ?: "arquivo"
+            if (nomeDado == null) {
+                activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) nome = c.getString(0)
+                }
+            }
+            anexos().mkdirs()
+            val copiados = activity.contentResolver.openInputStream(uri)?.use { entrada ->
+                copia.outputStream().use { saida -> copiaAte(entrada, saida, LIMITE + 1) }
+            } ?: throw IllegalStateException("sem conteúdo")
+            if (copiados > LIMITE) throw IllegalStateException("o arquivo passa de ${LIMITE shr 20} MB, o limite")
+            return JSObject().apply {
+                put("caminho", copia.absolutePath)
+                put("nome", nome)
+                put("tamanho", copiados)
+            }
+        } catch (e: IllegalStateException) {
+            copia.delete()
+            throw e
+        } catch (e: Exception) {
+            copia.delete()
+            throw IllegalStateException("o arquivo não abriu (${e.javaClass.simpleName})")
+        }
+    }
+
+    /** Where the photo the camera app takes goes (FileProvider: res/xml/file_paths.xml), while it takes it. */
+    private var foto: File? = null
+
+    /** A photo taken now with the phone's camera app, in the app's cache with what goes to a computer. */
+    @Command
+    fun tiraFoto(invoke: Invoke) {
+        if (getPermissionState("camera") != PermissionState.GRANTED) {
+            requestPermissionForAlias("camera", invoke, "cameraPermitida")
+            return
+        }
+        abreACamera(invoke)
+    }
+
+    @PermissionCallback
+    fun cameraPermitida(invoke: Invoke) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) abreACamera(invoke)
+        else invoke.reject("sem a permissão da câmera: libere em Ajustes > Apps > Keep > Permissões")
+    }
+
+    private fun abreACamera(invoke: Invoke) {
+        anexos().mkdirs()
+        val arquivo = File(anexos(), UUID.randomUUID().toString())
+        foto = arquivo
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", arquivo)
+        val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        activity.runOnUiThread {
+            try {
+                startActivityForResult(invoke, intent, "fotoTirada")
+            } catch (e: android.content.ActivityNotFoundException) {
+                arquivo.delete()
+                invoke.reject("este celular não tem um app de câmera")
+            }
+        }
+    }
+
+    @ActivityCallback
+    fun fotoTirada(invoke: Invoke, resultado: ActivityResult) {
+        val arquivo = foto
+        foto = null
+        if (resultado.resultCode != Activity.RESULT_OK || arquivo == null || arquivo.length() == 0L) {
+            arquivo?.delete()
+            invoke.reject("cancelado")
+            return
+        }
+        val nome = "foto-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(java.util.Date()) + ".jpg"
+        invoke.resolve(JSObject().apply {
+            put("caminho", arquivo.absolutePath)
+            put("nome", nome)
+            put("tamanho", arquivo.length())
+        })
+    }
+
+    /** What another app shared with this one ("Compartilhar"), copied into the cache with what goes to a computer, kept
+     *  until the page asks for it (`compartilhados`). */
+    private val recebidos = mutableListOf<JSObject>()
+
+    private fun compartilhou(intent: Intent?) = intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
+
+    /** The files of a share copied, and the page told (`keep-compartilha`). Off the UI thread. */
+    private fun recebe(intent: Intent) {
+        val uris = buildList {
+            @Suppress("DEPRECATION")
+            if (intent.action == Intent.ACTION_SEND) (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { add(it) }
+            @Suppress("DEPRECATION")
+            if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { addAll(it) }
+        }
+        val lidos = uris.map { u -> runCatching { copiaParaAnexos(u) } }
+        val copiados = lidos.mapNotNull { it.getOrNull() }
+        // One that could not be read is said, not dropped: the person shared it and waits for it.
+        val falha = lidos.firstNotNullOfOrNull { it.exceptionOrNull() }
+        if (uris.isEmpty()) naoLido = "o app não mandou um arquivo (só texto não vai para o computador)"
+        else if (falha != null) naoLido = "${lidos.count { it.isFailure }} não se leu: ${falha.message ?: falha.javaClass.simpleName}"
+        synchronized(recebidos) { recebidos.addAll(copiados) }
+        pagina?.let { p -> p.post { p.evaluateJavascript("window.dispatchEvent(new Event('keep-compartilha'))", null) } }
+    }
+
+    /** Why the last share could not all be read, until the page asks. */
+    private var naoLido: String? = null
+
+    /** The files shared with the app since the page last asked, once, and why any of them could not be read. */
+    @Command
+    fun compartilhados(invoke: Invoke) {
+        val lista = synchronized(recebidos) { recebidos.toList().also { recebidos.clear() } }
+        val erro = naoLido
+        naoLido = null
+        invoke.resolve(JSObject().put("arquivos", app.tauri.plugin.JSArray(lista)).put("erro", erro))
+    }
+
+    /** A file brought from a computer (src-tauri/src/lib.rs, `baixa_arquivo`, in the cache) opened by the app the
+     *  person picks, or shared with one: the system's chooser, the file lent for reading only. */
+    @Command
+    fun abreArquivo(invoke: Invoke) = entrega(invoke, Intent.ACTION_VIEW)
+
+    @Command
+    fun compartilhaArquivo(invoke: Invoke) = entrega(invoke, Intent.ACTION_SEND)
+
+    private fun entrega(invoke: Invoke, acao: String) {
+        val args = invoke.parseArgs(CaminhoArgs::class.java)
+        val arquivo = File(args.caminho)
+        if (arquivo.parentFile?.canonicalFile != baixados().canonicalFile || !arquivo.isFile) {
+            invoke.reject("esse arquivo não veio do computador")
+            return
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", arquivo)
+        val ext = arquivo.name.substringAfterLast('.', "").lowercase()
+        val tipo = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        val intent = Intent(acao).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (acao == Intent.ACTION_VIEW) intent.setDataAndType(uri, tipo) else intent.setType(tipo).putExtra(Intent.EXTRA_STREAM, uri)
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                invoke.resolve()
+            } catch (e: android.content.ActivityNotFoundException) {
+                invoke.reject("nenhum app deste celular abre esse arquivo")
+            }
+        }
+    }
+
+    /** Where the files brought from a computer wait to be opened or shared. */
+    private fun baixados() = File(activity.cacheDir, "baixados")
 
     /** Copies at most `ate` bytes: how many it copied. */
     private fun copiaAte(entrada: InputStream, saida: OutputStream, ate: Long): Long {
@@ -390,6 +540,10 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** A notification tapped with the app running: the page is told at once (`keep-abre`), or asks for it later. */
     override fun onNewIntent(intent: Intent) {
+        if (compartilhou(intent)) {
+            Thread { recebe(intent) }.start()
+            return
+        }
         // Kept until the page asks for it (abertura): told now, a page still loading has no one listening yet, and
         // asks once it is up.
         pendente = abaDe(intent) ?: return
@@ -410,8 +564,14 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     override fun load(webView: WebView) {
         super.load(webView)
         pagina = webView
-        // Copies left by an app that ended mid-send: nothing is being sent yet.
-        Thread { anexos().deleteRecursively() }.start()
+        // Copies left by an app that ended mid-send: nothing is being sent yet. Then what a share that started the app
+        // brought, into the folder just emptied.
+        val inicio = activity.intent
+        Thread {
+            anexos().deleteRecursively()
+            baixados().deleteRecursively()
+            if (compartilhou(inicio)) recebe(inicio)
+        }.start()
         // What a tab showed is not left in the recents' thumbnail.
         if (Build.VERSION.SDK_INT >= 33) activity.runOnUiThread { activity.setRecentsScreenshotEnabled(false) }
     }
