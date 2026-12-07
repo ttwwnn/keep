@@ -114,13 +114,17 @@ function App() {
       ),
     );
 
-  // Another pane of the tab on the screen takes the keyboard: the screen stays, with it in front.
+  // Another pane of the tab on the screen takes the keyboard: the screen stays, with it in front. What was open over
+  // the pane that had it (the search bar, the compose box) closes first, as back closes it, its history entry too:
+  // on a narrow screen that pane leaves the screen at once, before it could close it itself.
   const foca = (computador: string, painel: number) =>
-    setPilha((p) => {
-      const topo = p[p.length - 1];
-      if (topo.qual !== "aba" || topo.computador.id !== computador || topo.aba.id === painel) return p;
-      return [...p.slice(0, -1), { ...topo, aba: { ...topo.aba, id: painel } }];
-    });
+    void fechaSobrepostaAgora().then(() =>
+      setPilha((p) => {
+        const topo = p[p.length - 1];
+        if (topo.qual !== "aba" || topo.computador.id !== computador || topo.aba.id === painel) return p;
+        return [...p.slice(0, -1), { ...topo, aba: { ...topo.aba, id: painel } }];
+      }),
+    );
 
   // Where the keyboard has been, to step back and forth through (the palette's Voltar and Avançar): each tab and pane
   // shown, by computer, workspace and number; and the ones gone to last, for the palette's list.
@@ -913,7 +917,9 @@ function DoComputador({
           )}
         </Barra>
       }
-      terminal={ativa ? (
+      // The tab drawn once the list has answered (or failed): one opened before it, by a notification, would be drawn
+      // alone and then again with its panes, its terminal attached twice.
+      terminal={ativa ? (workspaces === null && erro === null ? <p class="vazio" role="status">Abrindo a aba…</p> : (
         <VistaDaAba
           // One view per tab: another pane of it taking the keyboard keeps every terminal of it as it is.
           key={JSON.stringify([ativa.workspace, doAtivo ? raiz(doAtivo.abas.filter((a) => !a.acabou), ativa.aba.id) : ativa.aba.id])}
@@ -931,7 +937,7 @@ function DoComputador({
           revelar={revelar && revelar.workspace === ativa.workspace ? { aba: revelar.aba, linha: revelar.linha } : null}
           revelou={(id) => setRevelar((r) => (r?.linha.id === id ? null : r))}
         />
-      ) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
+      )) : <p class="vazio">Escolha uma aba na barra lateral.</p>}
       overlays={
         <>
           {sobreposta && <div class="sombra-gaveta" aria-hidden="true" onClick={volta} />}

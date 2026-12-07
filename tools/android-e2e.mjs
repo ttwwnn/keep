@@ -805,15 +805,44 @@ async function pelaPagina() {
     }
     passo("o painel flutua, se guarda numa cápsula e volta à divisão, pelo keepd de lá");
 
-    // The tab with its two panes: on the phone, a row of them over the one with the keyboard.
+    const naPaleta = (texto) => tocaNoElemento(
+      `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText === ${JSON.stringify(texto)})`,
+      `“${texto}” na paleta`);
+    async function digitaNaPaleta(texto) {
+      await espera("o campo da paleta", `!!document.querySelector(".paleta input")`);
+      await avalia(`(() => {
+        const i = document.querySelector(".paleta input");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
+        i.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`);
+    }
+    const abrePaleta = () => tocaNoElemento(`document.querySelector('button[aria-label^="Paleta"]')`, "a lupa da paleta");
+    const abreABuscaNoPainel = async () => {
+      await abrePaleta();
+      await digitaNaPaleta("buscar neste");
+      await naPaleta("Buscar neste painel");
+      await espera("a barra de busca sobre o painel", `!document.querySelector(".paleta") && !!document.querySelector(".busca-no-painel input")`);
+    };
+
+    // The tab with its two panes: on the phone, a row of them over the one with the keyboard. A tap on the other one
+    // with the search bar open closes the bar, its history entry too: the bar opened again in the other pane stands
+    // where the first one stood (an entry left behind would put it one further, and a back would go nowhere).
     const faixa = `[...document.querySelectorAll(".faixa-de-paineis [role=tab]")]`;
     await espera("a faixa com os dois painéis da aba", `${faixa}.length === 2 && ${faixa}[1].getAttribute("aria-selected") === "true"`);
+    await abreABuscaNoPainel();
+    const comABarra = await avalia("history.length");
     await tocaNoElemento(`${faixa}[0]`, "o primeiro painel na faixa");
-    await espera("o primeiro painel com o teclado", `${faixa}[0].getAttribute("aria-selected") === "true" && ${naAba}`, 30);
+    await espera("o primeiro painel com o teclado, sem a barra", `${faixa}[0].getAttribute("aria-selected") === "true" && ${naAba} && !document.querySelector(".busca-no-painel")`, 30);
     await esperaNoHost("o celular no primeiro painel", comCelular(WORKSPACE, primeira.aba));
+    await abreABuscaNoPainel();
+    const deNovo = await avalia("history.length");
+    if (deNovo !== comABarra) throw new Error(`a barra fechada pela faixa deixou ${deNovo - comABarra} entrada(s) no histórico`);
+    await voltar();
+    await espera("a barra fechada pelo voltar, na mesma aba", `!document.querySelector(".busca-no-painel") && ${naAba}`);
     await tocaNoElemento(`${faixa}[1]`, "o segundo painel na faixa");
     await esperaNoHost("o celular de volta ao painel novo", comCelular(WORKSPACE, painel.aba), 30);
-    passo("a faixa sobre o terminal mostra os painéis da aba, e o toque passa o teclado de um para o outro");
+    passo("a faixa sobre o terminal mostra os painéis da aba, e o toque passa o teclado de um para o outro, fechando a barra de busca do que o tinha");
 
     // Wide, the split side by side, each pane its own terminal there at once; a floating one over it, and put away,
     // a capsule at its foot. The phone turned on its side (914 px across, the width the wide layout takes), as a
@@ -922,19 +951,6 @@ async function pelaPagina() {
     passo("Subir na lista põe o workspace acima do vizinho, neste celular");
 
     console.log("==> paleta e busca");
-    const naPaleta = (texto) => tocaNoElemento(
-      `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText === ${JSON.stringify(texto)})`,
-      `“${texto}” na paleta`);
-    async function digitaNaPaleta(texto) {
-      await espera("o campo da paleta", `!!document.querySelector(".paleta input")`);
-      await avalia(`(() => {
-        const i = document.querySelector(".paleta input");
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(texto)});
-        i.dispatchEvent(new Event("input", { bubbles: true }));
-        return true;
-      })()`);
-    }
-    const abrePaleta = () => tocaNoElemento(`document.querySelector('button[aria-label^="Paleta"]')`, "a lupa da paleta");
     const segunda = doHost().abas.find((a) => a.workspace === WORKSPACE && a.aba !== primeira.aba && String(a.aba) !== idGeral);
     execFileSync(KEEP, ["aba", "renomear", WORKSPACE, String(segunda.aba), "paleta-e2e"]);
     await espera("o nome novo na lista", `[...document.querySelectorAll(".linha .nome")].some((n) => n.innerText === "paleta-e2e")`);
