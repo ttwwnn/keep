@@ -336,4 +336,21 @@ mod tests {
         glass.remember("quick", false);
         assert!(!glass.is_transparent("quick"));
     }
+
+    /// Every platform's configuration leaves the first window to `open_main`: one that lists it without
+    /// `"create": false` (a platform file replaces the whole list) has Tauri make it before the setup, and the app
+    /// stops at its start with "a webview with label `main` already exists".
+    #[test]
+    fn no_configuration_makes_the_first_window_itself() {
+        for (name, text) in [
+            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+            ("tauri.macos.conf.json", include_str!("../tauri.macos.conf.json")),
+            ("tauri.windows.conf.json", include_str!("../tauri.windows.conf.json")),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(text).unwrap();
+            for window in config["app"]["windows"].as_array().into_iter().flatten() {
+                assert_eq!(window["create"], json!(false), "{name}: {}", window["label"]);
+            }
+        }
+    }
 }
