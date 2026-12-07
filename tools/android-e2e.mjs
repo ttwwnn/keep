@@ -1027,7 +1027,10 @@ async function pelaAcessibilidade() {
 
   console.log("==> a aba geral no APK assinado");
   const idGeral = criaGeral();
-  execFileSync(KEEP, ["estado", "estado do roteiro", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", idGeral]);
+  // Blocked ends with the command that said it (keepd's STATE_QUIET_MS): said by one that keeps running, as a script.
+  execFileSync(KEEP, ["enviar", WORKSPACE, idGeral, "--texto",
+    `${KEEP} estado "estado do roteiro" --nivel bloqueado --workspace ${WORKSPACE} --aba ${idGeral} && sleep 900`,
+    "--tecla", "enter"]);
   const geral = (ns) => ns.find((n) => n.ativo && n.classe.endsWith("Button") &&
     n.texto.toLowerCase().startsWith(WORKSPACE.toLowerCase()) && n.texto.includes("espera você"));
   const semDuplicata = (ns) => geral(ns) && abaVisivel(ns) && !ns.some((n) => n.texto.includes("Geral de teste"));
