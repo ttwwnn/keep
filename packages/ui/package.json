@@ -14,7 +14,8 @@
     "./copyModeView": "./copyModeView.ts",
     "./core": "./core.ts",
     "./passwords": "./passwords.ts",
-    "./email": "./email.ts"
+    "./email": "./email.ts",
+    "./usage": "./usage.ts"
   },
   "peerDependencies": {
     "preact": "^11.0.0"

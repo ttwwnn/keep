@@ -21,6 +21,9 @@ const RESPOSTA_MAX: usize = 256 << 10;
 ///
 /// And, for the sheet of the computer's devices and servers, its `keep host`: the devices paired with it and one let
 /// go, its named hosts, one named and one taken off.
+///
+/// And, for the computer's footer, what it last measured of the accounts' usage (`keep ia uso --cache`) and its memory
+/// (`keep restauro memoria`): readings only.
 pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
     let p = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     if (p(0) == "ia" && p(2) == "guardar") != com_entrada {
@@ -31,6 +34,9 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         ("ia", "email") if matches!(p(2), "contas" | "apagar" | "padrao" | "ligar" | "desligar" | "guardar") => 20,
         ("ia", "email") if p(2) == "testar" => 150,
         ("host", "aparelhos" | "revogar" | "ls" | "add" | "rm") => 10,
+        // The computer's footer: the accounts' usage as last measured (never a new measure from here) and its memory.
+        ("ia", "uso") if args.len() == 4 && p(2) == "--cache" && p(3) == "--json" => 15,
+        ("restauro", "memoria") if args.len() == 2 && p(2) == "" => 10,
         _ => return None,
     };
     Some(Duration::from_secs(segundos))
@@ -93,6 +99,14 @@ mod tests {
         for host in ["host aparelhos --json", "host revogar SHA256:x --json", "host ls --json", "host add a b@c --json", "host rm guardar --json"] {
             assert!(prazo(&palavras(host), false).is_some(), "{host}");
             assert!(prazo(&palavras(host), true).is_none(), "{host}");
+        }
+        // The footer's readings, and only those: a new measure, a switch of the order, another restauro, no.
+        for leitura in ["ia uso --cache --json", "restauro memoria"] {
+            assert!(prazo(&palavras(leitura), false).is_some(), "{leitura}");
+            assert!(prazo(&palavras(leitura), true).is_none(), "{leitura}");
+        }
+        for fora in ["ia uso --json", "ia uso --cache --json --medir", "ia ordem desligar claude:x --json", "restauro", "restauro adormecer", "restauro memoria --x"] {
+            assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }
         for fora in ["ia senha usar --nome=x -- sh", "ia email enviar --para=a@b", "ia contas excluir", "host parear", "host senha x y", "ls"] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");

@@ -5,11 +5,9 @@
 
 import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
+import { gigabytes } from "@keep/ui/usage";
 import { memoryMonitor, memoryNow, type Memory } from "../api";
 
-const GB = 1024 ** 3;
-const gigabytes = (bytes: number) =>
-  `${(bytes / GB).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
 
 /**
  * The last reading, kept past the sidebar: hidden and shown again, the sidebar draws the bar at once instead of

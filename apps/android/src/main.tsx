@@ -22,6 +22,7 @@ import { FolhaDeSenhas } from "./folhaDeSenhas";
 import { aspasDoShell } from "./arquivos";
 import { abaDesenhada } from "./paineis";
 import { pastaDaNova } from "./operacoes";
+import { Rodape } from "./rodape";
 import { GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
@@ -949,6 +950,7 @@ function DoComputador({
           <button disabled={reabrindo} onClick={() => void reabre()}>Reabrir a aba fechada</button>
         </div>
       )}
+      {workspaces && <Rodape computador={computador.id} />}
       {!ativa && (
         <>
           <p class="detalhe impressao-pequena">{computador.impressao}</p>

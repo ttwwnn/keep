@@ -986,3 +986,26 @@ async fn o_celular_pareia_outro_aparelho() {
     // This phone still gets in.
     conexao.pergunta(&["host".to_string(), "aparelhos".into(), "--json".into()], None).await.expect("aparelhos");
 }
+
+/// The computer's footer from the phone: its memory (`keep restauro memoria`, on the test's daemon) and the accounts'
+/// usage as last measured there (`keep ia uso --cache`, in the test's AI home); a new measure is not asked from here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_rodape_de_la() {
+    let servidor = Servidor::novo("rod");
+    servidor.workspace(&format!("teste-{}", std::process::id()));
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let pede = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let memoria = conexao.pergunta(&pede(&["restauro", "memoria"]), None).await.expect("a memória de lá");
+    let total = memoria["leitura"]["total"].as_u64().unwrap_or(0);
+    let disponivel = memoria["leitura"]["disponivel"].as_u64().unwrap_or(u64::MAX);
+    assert!(total > 0 && disponivel <= total, "{memoria}");
+    assert!(memoria["vivas"].is_u64(), "{memoria}");
+
+    let uso = conexao.pergunta(&pede(&["ia", "uso", "--cache", "--json"]), None).await.expect("o uso de lá");
+    assert_eq!(uso["ok"], true, "{uso}");
+    assert!(uso["linhas"].is_array(), "{uso}");
+    assert!(conexao.pergunta(&pede(&["ia", "uso", "--json"]), None).await.is_err(), "a new measure was asked from the phone");
+}
