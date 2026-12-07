@@ -938,8 +938,10 @@ function DoComputador({
               feito={(r) => void feito(r)}
             />
           )}
-          {paleta && workspaces && (
+          {paleta && (
             <Paleta
+              // Each mode its own: what was typed to find "Buscar em todas as abas" is not searched for.
+              key={paleta}
               computador={computador.id}
               modo={paleta}
               itens={[
@@ -949,11 +951,12 @@ function DoComputador({
                   historia.pode(-1, vivo),
                   historia.pode(1, vivo),
                 ),
-                ...abasDaPaleta(workspaces, recentes),
-                ...pastas(workspaces),
+                // Before the list came (or with it failing), the commands alone.
+                ...abasDaPaleta(workspaces ?? [], recentes),
+                ...pastas(workspaces ?? []),
               ]}
               nomeDaAba={(workspace, aba) => {
-                const w = workspaces.find((x) => x.nome === workspace);
+                const w = workspaces?.find((x) => x.nome === workspace);
                 const a = w?.abas.find((x) => x.id === aba);
                 return `${w ? rotuloDoWorkspace(w) : workspace} · ${a ? rotulo(a) : `aba ${aba}`}`;
               }}

@@ -963,7 +963,8 @@ async function pelaPagina() {
     await abrePaleta();
     await digitaNaPaleta("buscar em todas");
     await naPaleta("Buscar em todas as abas");
-    await espera("a paleta no modo de busca", `document.querySelector(".paleta input")?.placeholder === "Buscar em todas as abas"`);
+    await espera("a paleta no modo de busca, com o campo vazio (o que achou o comando não é buscado)",
+      `document.querySelector(".paleta input")?.placeholder === "Buscar em todas as abas" && document.querySelector(".paleta input").value === ""`);
     await digitaNaPaleta("achado-42");
     await espera("a linha achada, com o trecho marcado",
       `[...document.querySelectorAll(".paleta .linha-achada mark")].some((m) => m.innerText === "achado-42")`, 30);
