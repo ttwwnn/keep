@@ -181,12 +181,7 @@ pub fn carimbo_ms(d: &Value) -> u64 {
 /// As falas da conversa principal, da última para a primeira (`continued-in` também: o fim deste transcrito
 /// deixou de ser o fim da conversa). Lê o arquivo de trás para a frente, em blocos, e para quando `f` diz.
 pub fn falas_de_tras(caminho: &Path, mut f: impl FnMut(&Value) -> bool) {
-    let Ok(mut fh) = std::fs::File::open(caminho) else { return };
-    let Ok(tamanho) = fh.seek(SeekFrom::End(0)) else { return };
-    let mut pos = tamanho;
-    let mut resto: Vec<u8> = Vec::new();
-    let mut lidos = 0u64;
-    let mut visita = |linha: &[u8]| -> bool {
+    linhas_de_tras(caminho, |linha: &[u8]| -> bool {
         let tem_tipo = |t: &[u8]| linha.windows(t.len()).any(|w| w == t);
         if !tem_tipo(b"\"type\":\"user\"") && !tem_tipo(b"\"type\":\"assistant\"") && !tem_tipo(b"\"type\":\"continued-in\"") {
             return true;
@@ -210,29 +205,37 @@ pub fn falas_de_tras(caminho: &Path, mut f: impl FnMut(&Value) -> bool) {
             }
         }
         f(&d)
-    };
+    });
+}
+
+/// As linhas do arquivo, da última para a primeira: lê de trás para a frente, em blocos, até `f` dizer que basta ou
+/// até o teto de leitura. Devolve se leu até o começo do arquivo.
+pub fn linhas_de_tras(caminho: &Path, mut f: impl FnMut(&[u8]) -> bool) -> bool {
+    let Ok(mut fh) = std::fs::File::open(caminho) else { return false };
+    let Ok(tamanho) = fh.seek(SeekFrom::End(0)) else { return false };
+    let mut pos = tamanho;
+    let mut resto: Vec<u8> = Vec::new();
+    let mut lidos = 0u64;
     while pos > 0 && lidos < TETO_LEITURA {
         let n = BLOCO.min(pos);
         pos -= n;
         lidos += n;
         let mut bloco = vec![0u8; n as usize];
         if fh.seek(SeekFrom::Start(pos)).is_err() || fh.read_exact(&mut bloco).is_err() {
-            return;
+            return false;
         }
         bloco.extend_from_slice(&resto);
         let mut partes: Vec<&[u8]> = bloco.split(|b| *b == b'\n').collect();
         // a primeira parte pode ser o fim de uma linha que começa no bloco anterior
         let primeira = if pos > 0 { partes.remove(0).to_vec() } else { Vec::new() };
         for linha in partes.iter().rev() {
-            if !linha.is_empty() && !visita(linha) {
-                return;
+            if !linha.is_empty() && !f(linha) {
+                return false;
             }
         }
         resto = primeira;
     }
-    if pos == 0 && !resto.is_empty() {
-        visita(&resto);
-    }
+    pos == 0
 }
 
 /// A conversa parou no limite de uso da conta: a fala de erro que o Claude
@@ -568,11 +571,12 @@ pub fn id_codex_do_argv(argv: &[String]) -> Option<String> {
     argv.windows(2).find(|w| w[0] == "resume" && tela::e_uuid(&w[1])).map(|w| w[1].clone())
 }
 
-/// O id de `claude --resume <id>` numa linha de comando.
+/// O id de `claude --resume <id>` (`-r <id>`, `--resume=<id>`) numa linha de comando.
 pub fn id_claude_do_argv(argv: &[String]) -> Option<String> {
     argv.windows(2)
         .find(|w| (w[0] == "--resume" || w[0] == "-r") && tela::e_uuid(&w[1]))
         .map(|w| w[1].clone())
+        .or_else(|| argv.iter().find_map(|a| a.strip_prefix("--resume=").filter(|v| tela::e_uuid(v)).map(String::from)))
 }
 
 #[cfg(test)]

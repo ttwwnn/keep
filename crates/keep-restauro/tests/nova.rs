@@ -116,7 +116,7 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
     };
     let (ws2, tab2, _) = nova::abrir(&link).unwrap();
     assert_eq!(ws2, "W");
-    assert!(tela_tem("W", tab2, r#"args=["--deep-link-origin", "--prefill-b64=ZmHDp2E="]"#));
+    assert!(tela_tem("W", tab2, r#"args=["--settings", "{\"remoteControlAtStartup\":false}", "--deep-link-origin", "--prefill-b64=ZmHDp2E="]"#));
 
     // --sem-enter: digita e espera
     let espera = Pedido { workspace: Some("W".into()), pasta: proj.clone(), conteudo: Conteudo::Argumentos(vec!["--version".into()]), nome: None, sem_enter: true, para: None };

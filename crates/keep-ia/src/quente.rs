@@ -639,7 +639,7 @@ pub struct Preparada {
     pub pasta: PathBuf,
     pub conta: String,
     pub escolha: String,
-    /// A conta nunca abre o Remote Control: o Claude sobe com a trava (`remote_control::travar`).
+    /// A conta nunca abre o Remote Control: o Claude sobe com a trava (`remote_control::linha`).
     pub trava: bool,
 }
 

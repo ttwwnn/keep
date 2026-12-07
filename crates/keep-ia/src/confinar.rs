@@ -927,11 +927,8 @@ fn subcomando(args: &[String]) -> Option<&str> {
     args.iter().map(String::as_str).find(|a| !a.starts_with('-'))
 }
 
-/// O que o Claude Code lê para ficar sem a ferramenta Bash (a regra de
-/// permissão que a nega por inteiro).
-pub const CONFIGURACAO_SEM_BASH: &str = r#"{"permissions":{"deny":["Bash"]}}"#;
-
-/// O nome do arquivo com essa regra: quem lê a linha de um Claude que anda
+/// O nome do arquivo com a regra que deixa o Claude Code sem a ferramenta Bash (a permissão que a nega por inteiro,
+/// `configuracao_sem_bash`): quem lê a linha de um Claude que anda
 /// (para subi-lo de novo na aba) a reconhece por ele e a deixa de fora, senão a
 /// regra iria junto para um Claude que não está preso.
 pub const ARQUIVO_SEM_BASH: &str = "claude-sem-bash.json";
@@ -948,6 +945,27 @@ pub fn claude_sem_o_bash(args: &[String], configuracao: &str) -> Vec<String> {
     let mut v = vec!["--settings".to_string(), configuracao.to_string()];
     v.extend(args.iter().cloned());
     v
+}
+
+/// O que vai no arquivo da regra (`claude_sem_o_bash`): ela junto do que a linha já passava no `--settings`, que sai
+/// da linha. O Claude lê só o último `--settings`: sem isto, o da linha (o do Keep, que desliga o Remote Control na
+/// subida) apagaria a regra. Um que não se lê é erro: sem ele o Claude não sobe preso.
+// shortcut: o `--settings` da pessoa entra no arquivo do Keep, que o `linha::parametros` deixa de fora inteiro; ele não
+// segue para a próxima subida de um Claude preso no Windows. Separar as chaves se alguém passar `--settings` ali.
+pub fn configuracao_sem_bash(args: &[String]) -> Result<(String, Vec<String>), String> {
+    let (mut ajustes, resto) = crate::remote_control::ajustes_da_linha(args)?;
+    let permissoes = ajustes.entry("permissions").or_insert_with(|| serde_json::json!({}));
+    let negadas = permissoes
+        .as_object_mut()
+        .ok_or("o \"permissions\" do --settings não é um objeto")?
+        .entry("deny")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+        .ok_or("o \"permissions.deny\" do --settings não é uma lista")?;
+    if !negadas.iter().any(|n| n == "Bash") {
+        negadas.push("Bash".into());
+    }
+    Ok((serde_json::Value::Object(ajustes).to_string(), resto))
 }
 
 /// Como a linha sobe num workspace restrito: `Err` com o motivo quando o
@@ -1067,14 +1085,37 @@ pub fn cli(args: &[String]) -> i32 {
             return 1;
         }
     }
-    match args.split_first() {
-        Some((traco, resto)) if traco == "--" && resto.first().is_some_and(|p| abre_conversa_do_claude(p, &resto[1..])) => {
-            let mut linha = vec![traco.clone()];
-            linha.extend(crate::modelos::linha_com_modelo_ligado(resto));
-            crate::confinar_win::executar::cli(&linha)
-        }
-        _ => crate::confinar_win::executar::cli(args),
+    let Some((traco, resto)) = args.split_first().filter(|(t, _)| *t == "--") else {
+        return crate::confinar_win::executar::cli(args);
+    };
+    let Some((programa, depois)) = resto.split_first() else { return crate::confinar_win::executar::cli(args) };
+    let conversa = abre_conversa_do_claude(programa, depois);
+    let agents = Path::new(programa).file_stem().is_some_and(|n| n.eq_ignore_ascii_case("claude"))
+        && depois.first().is_some_and(|a| a == "agents");
+    if !conversa && !agents {
+        return crate::confinar_win::executar::cli(args);
     }
+    let mut linha = if conversa { crate::modelos::linha_com_modelo_ligado(resto) } else { resto.to_vec() };
+    // O Remote Control só pelo comando da pessoa (`remote_control`): a conversa sobe e volta sem ele.
+    let fixos = 1 + usize::from(agents);
+    match crate::remote_control::linha(&linha[fixos..], false) {
+        Ok(novos) => {
+            linha.truncate(fixos);
+            linha.extend(novos);
+        }
+        Err(e) => {
+            eprintln!("Keep: o Claude não sobe sem o ajuste do Remote Control: {e}.");
+            return 1;
+        }
+    }
+    if conversa {
+        if let Ok(aqui) = std::env::current_dir() {
+            crate::remote_control::sem_ponte_na_linha(&linha[1..], &aqui);
+        }
+    }
+    let mut tudo = vec![traco.clone()];
+    tudo.extend(linha);
+    crate::confinar_win::executar::cli(&tudo)
 }
 
 /// O `claude` (`claude.exe`, `claude.cmd`) com argumentos que abrem conversa.
@@ -1175,7 +1216,19 @@ mod testes {
             claude_sem_o_bash(&v(&["--effort", "max"]), r"C:\k\sem-bash.json"),
             v(&["--settings", r"C:\k\sem-bash.json", "--effort", "max"])
         );
-        assert!(!CONFIGURACAO_SEM_BASH.contains(' '));
+        // A regra vai junto do `--settings` da linha, que sai dela: o Claude lê só o último, e o do Keep desliga o
+        // Remote Control na subida.
+        let (sem_bash, resto) = configuracao_sem_bash(&v(&["--effort", "max"])).unwrap();
+        assert_eq!((sem_bash.as_str(), resto), (r#"{"permissions":{"deny":["Bash"]}}"#, v(&["--effort", "max"])));
+        let do_keep = v(&["--settings", r#"{"remoteControlAtStartup":false}"#, "--effort", "max"]);
+        let (sem_bash, resto) = configuracao_sem_bash(&do_keep).unwrap();
+        assert_eq!(sem_bash, r#"{"permissions":{"deny":["Bash"]},"remoteControlAtStartup":false}"#);
+        assert_eq!(resto, v(&["--effort", "max"]));
+        let da_pessoa = r#"{"permissions":{"deny":["WebFetch","Bash"],"allow":["Read"]},"a":1}"#;
+        let (sem_bash, _) = configuracao_sem_bash(&v(&["--settings", da_pessoa])).unwrap();
+        assert_eq!(sem_bash, r#"{"a":1,"permissions":{"allow":["Read"],"deny":["WebFetch","Bash"]}}"#, "sem a Bash duas vezes");
+        assert!(configuracao_sem_bash(&v(&["--settings", r#"{"permissions":[]}"#])).is_err());
+        assert!(configuracao_sem_bash(&v(&["--settings", "/nao/existe.json"])).is_err());
         assert!(linha_presa("codex", &v(&["agents"])).is_err());
         assert!(linha_presa("codex", &v(&["queue", "x"])).is_err());
         assert_eq!(linha_presa("/b/codex", &v(&["resume", "id"])).unwrap(), v(&["--no-daemon", "resume", "id"]));

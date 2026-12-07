@@ -635,7 +635,8 @@ pub(crate) fn iniciar_ja(ws: &str, aba: u32) -> Result<Value, String> {
         return Err(format!("{ws} já tem aba geral"));
     }
     let shell = crate::restaurar::espera_shell(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não mostrou o prompt do shell"))?;
-    let subida = keep_ia::linha::Subida { programa: "claude".into(), ..Default::default() };
+    // Pela função do shell da pessoa, quando há uma; sem o Remote Control mesmo sem ela (`keep_ia::remote_control`).
+    let subida = keep_ia::linha::Subida { programa: "claude".into(), args: keep_ia::remote_control::linha(&[], false)?, ..Default::default() };
     let texto = keep_ia::linha::linha(keep_ia::linha::sintaxe(&shell), &subida);
     if !keep_ia::trocar::digita(ws, aba, &texto, true).map_err(|r| r.json().to_string())? {
         return Err(format!("o comando não apareceu inteiro na aba {aba} de {ws}"));

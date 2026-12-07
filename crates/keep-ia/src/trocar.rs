@@ -640,12 +640,10 @@ fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], con
     let mut args = Vec::new();
     let programa = match d.motor() {
         Motor::Claude => {
-            args.extend(if remote_control::protegida(&d.conta) {
-                remote_control::travar(parametros).map_err(erro)?
-            } else {
-                parametros.to_vec()
-            });
+            // O Remote Control só pelo comando da pessoa: a conversa sobe e volta sem ele (`remote_control`).
+            args.extend(remote_control::linha(parametros, remote_control::protegida(&d.conta)).map_err(erro)?);
             if let Some(id) = ident {
+                remote_control::sem_ponte(id);
                 args.push("--resume".into());
                 args.push(id.into());
             }
@@ -968,9 +966,9 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     } else {
         hist.parametros.get(agente_alvo).cloned().or_else(do_mesmo).unwrap_or_default()
     };
-    // Sem como pôr a trava do Remote Control, a aba não sai do que roda nela.
-    if remote_control::protegida(&destino.conta) {
-        remote_control::travar(&parametros).map_err(erro)?;
+    // Sem como pôr o ajuste do Remote Control no Claude que sobe, a aba não sai do que roda nela.
+    if destino.motor() == Motor::Claude {
+        remote_control::linha(&parametros, remote_control::protegida(&destino.conta)).map_err(erro)?;
     }
     let homes_de = |motor: &str, conta: Option<&str>| -> Vec<PathBuf> {
         if motor == "claude" { vec![caminhos::claude()] } else { vec![home_codex(&contas, conta)] }

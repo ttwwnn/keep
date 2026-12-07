@@ -1,7 +1,11 @@
-//! Uma conta que nunca abre o Remote Control, num daemon do próprio teste, com a IA falsa do keep-ia (`cargo build -p
-//! keep-ia --examples`) como `claude`: o Claude que sobe nela leva a trava na linha; o que subiu noutra conta só entra
-//! nela reaberto, na mesma conversa, com a aba parada; a aba hibernada acorda com a trava; e a conversa parada no limite
-//! segue para o `keep continuar` depois de reaberta, como seguiria na troca a quente.
+//! O Remote Control num daemon do próprio teste, com a IA falsa do keep-ia (`cargo build -p keep-ia --examples`) como
+//! `claude`, que o liga e religa como o Claude Code 2.1.339 (`rc=ligado` na linha da subida). Com a preferência de
+//! ligá-lo em toda conversa no `settings.json`, como neste Mac até 07/12/2026: todo Claude que o Keep sobe vem sem ele
+//! (a aba nova, a troca que reabre, a aba que acorda, o `claude` digitado numa aba), o `/remote-control` digitado o
+//! liga, a troca a quente não o tira, e a conversa que o Keep reabre volta sem a ponte que tinha. Uma conta que nunca o
+//! abre: o Claude que sobe nela leva a trava na linha; o que subiu noutra conta só entra nela reaberto, na mesma
+//! conversa, com a aba parada; a aba hibernada acorda com a trava; e a conversa parada no limite segue para o `keep
+//! continuar` depois de reaberta, como seguiria na troca a quente.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -11,7 +15,9 @@ use keep_ia::trocar::{Pedido, trocar};
 use keep_ia::{daemon, quente, remote_control};
 use keep_restauro::{adormecer, continuar};
 
-const TRAVA: &str = r#""--settings", "{\"disableRemoteControl\":true}""#;
+/// O `--settings` que o Keep põe: o Remote Control desligado na subida, e na conta protegida também a trava.
+const SEM_RC: &str = r#""--settings", "{\"remoteControlAtStartup\":false}""#;
+const TRAVA: &str = r#""--settings", "{\"disableRemoteControl\":true,\"remoteControlAtStartup\":false}""#;
 
 fn do_lado(nome: &str) -> Option<PathBuf> {
     let p = std::env::current_exe().ok()?.parent()?.parent()?.join(nome);
@@ -59,6 +65,24 @@ fn pede(tab: u32, para: &str) -> Result<String, keep_ia::trocar::Recusa> {
     trocar(&Pedido { ws: "A".into(), aba: tab, para: para.into(), por: "teste".into(), ..Default::default() })
 }
 
+/// A última ponte do Remote Control gravada no transcrito da conversa: o id dela ("" depois de desfeita).
+fn ponte(casa: &Path, id: &str) -> Option<String> {
+    let t = std::fs::read_to_string(casa.join(".claude/projects/-falso").join(format!("{id}.jsonl"))).unwrap_or_default();
+    t.lines()
+        .rev()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .find(|v| v["type"] == "bridge-session")
+        .and_then(|v| v["bridgeSessionId"].as_str().map(str::to_string))
+}
+
+/// O `/remote-control` digitado na conversa da aba: liga a ponte, como o de verdade.
+fn liga_o_rc(tab: u32, casa: &Path) {
+    digita(tab, "/remote-control");
+    assert!(tela_tem(tab, "/remote-control is active", 10), "o comando da pessoa liga");
+    let (id, _) = aba(tab);
+    assert!(ponte(casa, &id).is_some_and(|p| !p.is_empty()), "a ponte gravada");
+}
+
 fn digita(tab: u32, texto: &str) {
     assert!(keep_ia::trocar::digita("A", tab, texto, true).unwrap(), "{texto}");
 }
@@ -89,6 +113,8 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
     conta(&casa, "ana", "u-1", "G");
     conta(&casa, "bia", "u-2", "F");
     std::fs::write(casa.join(".claude/contas/.ordem"), "claude:ana\nclaude:bia\n").unwrap();
+    // A preferência de abrir o Remote Control em toda conversa ("Enable Remote Control for all sessions"), ligada.
+    std::fs::write(casa.join(".claude/settings.json"), r#"{"remoteControlAtStartup":true}"#).unwrap();
     // SAFETY: o único teste deste arquivo; nada mais lê o ambiente ao mesmo tempo.
     unsafe {
         std::env::set_var("KEEP_IA_TESTE_ARMAZEM", "arquivo");
@@ -118,22 +144,27 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
     });
     std::mem::forget(server);
     unsafe { std::env::set_var("KEEP_SOCKET", &sock) };
+    // Toda aba nova sobe sem o Remote Control, com a preferência ligada.
     let abre = |para: &str| {
         let t = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 160, 48).unwrap();
         assert!(tela_tem(t, "$", 15), "o prompt");
         pede(t, para).unwrap();
         assert!(tela_tem(t, "Pronto.", 15));
+        assert!(ultima_subida(t).contains("rc=desligado"), "{}", ultima_subida(t));
         t
     };
 
-    // ---- sem lista, nada muda: sobe sem a trava e troca a quente
+    // ---- sem lista: sobe sem o Remote Control nem a trava, o comando da pessoa o liga e a troca a quente não o tira
     let t = abre("claude:ana");
-    assert!(!ultima_subida(t).contains("settings"), "{}", ultima_subida(t));
+    let s = ultima_subida(t);
+    assert!(s.contains(&sem_espaco(&format!("args=[{SEM_RC}]"))), "{s}");
     let (id, c) = aba(t);
     assert_eq!(c, "claude:ana");
+    liga_o_rc(t, &casa);
     assert!(pede(t, "claude:bia").unwrap().contains("sem sair do Claude"));
     assert!(pede(t, "claude:ana").unwrap().contains("sem sair do Claude"));
-    assert_eq!(subidas(t), 1);
+    assert_eq!(subidas(t), 1, "o Claude com o Remote Control segue o mesmo");
+    assert!(ponte(&casa, &id).is_some_and(|p| !p.is_empty()));
 
     // ---- a bia protegida: quem subiu na ana, sem a trava, não entra nela com a aba ocupada
     remote_control::mudar("claude:bia", true).unwrap();
@@ -164,14 +195,17 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
     assert!(tela_tem(t, "Feito: rascunho", 10));
     assert_eq!(subidas(t), 0, "nada saiu da aba (a tela foi limpa antes)");
 
-    // ---- parada, ela sai e volta na mesma conversa, com a trava e na conta
+    // ---- parada, ela sai e volta na mesma conversa, com a trava e na conta, e sem a ponte que a pessoa ligou
     let feito = pede(t, "claude:bia").unwrap();
     assert!(feito.starts_with("retomou a conversa"), "{feito}");
     assert!(tela_tem(t, "Pronto.", 15));
     let s = ultima_subida(t);
     assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "--resume", "{id}"]"#))), "{s}");
-    assert!(s.contains("conta=F"), "{s}");
+    assert!(s.contains("conta=F") && s.contains("rc=desligado"), "{s}");
+    assert_eq!(ponte(&casa, &id).as_deref(), Some(""), "a reaberta volta sem a ponte");
     assert_eq!(aba(t), (id.clone(), "claude:bia".into()));
+    digita(t, "/remote-control");
+    assert!(tela_tem(t, "Remote Control is disabled", 10), "na conta protegida, nem pelo comando");
     // Com a trava, daí em diante é a quente, para sair e para voltar.
     let antes = subidas(t);
     for para in ["claude:ana", "claude:bia"] {
@@ -194,12 +228,15 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
     );
     digita(p, &linha);
     assert!(tela_tem(p, "Pronto.", 15));
+    // Subiu fora do Keep (o programa direto, com a preferência ligada): com o Remote Control.
+    assert!(ultima_subida(p).contains("rc=ligado"), "{}", ultima_subida(p));
     let (id_p, _) = aba(p);
     pede(p, "claude:bia").unwrap();
     assert!(tela_tem(p, "--resume", 15) && tela_tem(p, "Pronto.", 15));
     let s = ultima_subida(p);
-    let junto = r#""--settings", "{\"a\":1,\"disableRemoteControl\":true}", "--effort", "max", "--model", "opus", "--resume""#;
-    assert!(s.contains(&sem_espaco(&format!(r#"args=[{junto}, "{id_p}"]"#))), "{s}");
+    let junto = r#""--settings", "{\"a\":1,\"disableRemoteControl\":true,\"remoteControlAtStartup\":false}", "--effort", "max", "--model", "opus", "--resume""#;
+    assert!(s.contains(&sem_espaco(&format!(r#"args=[{junto}, "{id_p}"]"#))) && s.contains("rc=desligado"), "{s}");
+    assert_eq!(ponte(&casa, &id_p).as_deref(), Some(""));
 
     // ---- a conversa parada no limite, reaberta, ainda é desta abertura para o continuar; a de antes dela, não
     let l = abre("claude:ana");
@@ -228,13 +265,28 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
     };
     let s = dorme_e_acorda(t);
     assert!(s.contains(&sem_espaco(&format!(r#"args=[{TRAVA}, "--resume", "{id}"]"#))) && s.contains("conta=F"), "{s}");
+    // Numa conta comum, a pessoa ligou o Remote Control: a aba acorda sem ele, e sem a ponte gravada.
     let n = abre("claude:ana");
+    liga_o_rc(n, &casa);
+    let (id_n, _) = aba(n);
     let s = dorme_e_acorda(n);
-    assert!(!s.contains("settings") && s.contains("conta=G"), "{s}");
+    assert!(s.contains(&sem_espaco(&format!(r#"args=[{SEM_RC}, "--resume", "{id_n}"]"#))), "{s}");
+    assert!(s.contains("conta=G") && s.contains("rc=desligado"), "{s}");
+    assert_eq!(ponte(&casa, &id_n).as_deref(), Some(""));
+    // A troca que reabre a conversa na mesma conta: o mesmo.
+    liga_o_rc(n, &casa);
+    let reaberta = Pedido { ws: "A".into(), aba: n, para: "claude:ana".into(), por: "teste".into(), reabrir: true, ..Default::default() };
+    let antes = subidas(n);
+    assert!(trocar(&reaberta).unwrap().starts_with("retomou a conversa"));
+    let subiu = daemon::espera(Duration::from_secs(15), Duration::from_millis(100), || (subidas(n) > antes).then_some(()));
+    assert!(subiu.is_some() && tela_tem(n, "Pronto.", 15));
+    let s = ultima_subida(n);
+    assert!(s.contains(&sem_espaco(&format!(r#"args=[{SEM_RC}, "--resume", "{id_n}"]"#))) && s.contains("rc=desligado"), "{s}");
+    assert_eq!(ponte(&casa, &id_n).as_deref(), Some(""));
     // Travada e trocada a quente para a ana, ela acorda na ana sem a trava.
     pede(t, "claude:ana").unwrap();
     let s = dorme_e_acorda(t);
-    assert!(!s.contains("settings") && s.contains("conta=G"), "{s}");
+    assert!(s.contains(&sem_espaco(SEM_RC)) && !s.contains("disableRemoteControl") && s.contains("conta=G"), "{s}");
 
     // ---- pela função do shell (`keep ia rodar`): a conta da aba, o servidor do Remote Control e o --settings torto
     if let Some(keep) = do_lado("keep") {
@@ -244,7 +296,21 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
         let roda = |resto: &str| format!("{} ia rodar -- {claude} {resto}", keep.display());
         digita(r, &format!("KEEP_IA_ESCOLHA=claude:ana {}", roda("--effort max")));
         assert!(tela_tem(r, "Pronto.", 15));
-        assert!(!ultima_subida(r).contains("settings") && ultima_subida(r).contains("conta=G"), "{}", ultima_subida(r));
+        let s = ultima_subida(r);
+        assert!(s.contains(&sem_espaco(&format!(r#"args=[{SEM_RC}, "--effort", "max"]"#))), "{s}");
+        assert!(s.contains("conta=G") && s.contains("rc=desligado"), "{s}");
+        // A pessoa liga o Remote Control, sai e retoma a conversa pela função do shell: ela volta sem a ponte.
+        liga_o_rc(r, &casa);
+        let (id_r, _) = aba(r);
+        digita(r, "/exit");
+        assert!(tela_tem(r, "Resume this session", 10));
+        digita(r, "clear");
+        digita(r, &format!("KEEP_IA_ESCOLHA=claude:ana {}", roda(&format!("--effort max --resume {id_r}"))));
+        assert!(tela_tem(r, "Pronto.", 15));
+        let s = ultima_subida(r);
+        assert!(s.contains(&sem_espaco(&format!(r#"args=[{SEM_RC}, "--effort", "max", "--resume", "{id_r}"]"#))), "{s}");
+        assert!(s.contains("rc=desligado"), "{s}");
+        assert_eq!(ponte(&casa, &id_r).as_deref(), Some(""));
         digita(r, "/exit");
         assert!(tela_tem(r, "Resume this session", 10));
         digita(r, "clear");
@@ -291,11 +357,18 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
             assert!(tela_tem(r, "Resume this session", 10));
             digita(r, "clear");
         }
-        // Sem conta na lista, como veio.
+        // Sem conta na lista, fora de uma aba como veio; numa aba, sem o Remote Control na subida.
         remote_control::mudar("claude:bia", false).unwrap();
         digita(r, &format!("KEEP_WORKSPACE= {}", roda("agents -x")));
         assert!(tela_tem(r, "Pronto.", 15));
         assert!(ultima_subida(r).contains(r#"args=["agents","-x"]"#), "{}", ultima_subida(r));
+        digita(r, "/exit");
+        assert!(tela_tem(r, "Resume this session", 10));
+        digita(r, "clear");
+        digita(r, &roda("agents -x"));
+        assert!(tela_tem(r, "Pronto.", 15));
+        let s = ultima_subida(r);
+        assert!(s.contains(&sem_espaco(&format!(r#"args=["agents", {SEM_RC}, "-x"]"#))), "{s}");
         remote_control::mudar("claude:bia", true).unwrap();
         digita(r, "/exit");
     } else {

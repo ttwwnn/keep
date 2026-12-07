@@ -269,6 +269,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     assert!(tela_tem("N", unica, "$", 15));
     geral::iniciar("N", unica).unwrap();
     assert!(tela_tem("N", unica, "Pronto.", 15), "o Claude subiu na aba");
+    assert!(tela_tem("N", unica, r#"args=["--settings", "{\"remoteControlAtStartup\":false}"]"#, 5), "sem o Remote Control");
     assert!(geral::listar().unwrap()["abas"].as_array().unwrap().iter().any(|g| g["workspace"] == "N" && g["aba"] == unica));
     assert!(geral::iniciar("N", unica).unwrap_err().contains("já tem aba geral"));
     assert!(geral::iniciar("A", antiga).unwrap_err().contains("não é a única aba"));

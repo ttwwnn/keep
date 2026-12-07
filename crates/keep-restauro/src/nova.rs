@@ -198,18 +198,22 @@ pub fn abrir(p: &Pedido) -> Result<(String, u32, String), String> {
     let tab = crate::daemon::nova_aba(&ws, Some(&pasta.to_string_lossy()), cols, rows, 0, 0)?;
     let shell = crate::restaurar::espera_shell(&ws, tab).ok_or_else(|| format!("a aba {tab} de {ws} não mostrou o prompt do shell"))?;
     let args = argumentos_do_claude(&p.conteudo, arquivo.as_deref());
+    // Não deixar uma aba vazia se o preparo falhou. Só a que acabamos de criar, antes de digitar algo.
+    let fecha_a_vazia = |_: &String| {
+        if daemon::listar().is_ok_and(|r| r.exato && r.daemon == lista.daemon && r.aba(&ws, tab).is_some_and(|a| !a.info.busy)) {
+            let _ = daemon::fecha_aba(&ws, tab);
+        }
+    };
     let s = match &conta {
         Some(c) => {
             let conta = if p.para.is_none() && c.engine == Motor::Claude { keep_ia::abas::SEGUIR_ORDEM.into() } else { c.order_key.clone() };
             let ia = Ia { agente: c.engine.programa().into(), conta, parametros: args, ..Ia::default() };
-            crate::restaurar::subida_na_conta(&ws, tab, &ia, Some(c), None, "subida de aba nova (keep nova)").inspect_err(|_| {
-                // Não deixar uma aba vazia se o preparo falhou. Só a que acabamos de criar, antes de digitar algo.
-                if daemon::listar().is_ok_and(|r| {
-                    r.exato && r.daemon == lista.daemon && r.aba(&ws, tab).is_some_and(|a| !a.info.busy)
-                }) {
-                    let _ = daemon::fecha_aba(&ws, tab);
-                }
-            })?
+            crate::restaurar::subida_na_conta(&ws, tab, &ia, Some(c), None, "subida de aba nova (keep nova)").inspect_err(fecha_a_vazia)?
+        }
+        // Pela função do shell da pessoa, quando há uma; a conversa sem o Remote Control mesmo sem ela.
+        None if keep_ia::rodar::modo("claude", &args) == keep_ia::rodar::Modo::Completo => {
+            let args = keep_ia::remote_control::linha(&args, false).inspect_err(fecha_a_vazia)?;
+            Subida { programa: "claude".into(), args, ..Subida::default() }
         }
         None => Subida { programa: "claude".into(), args, ..Subida::default() },
     };
