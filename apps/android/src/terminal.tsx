@@ -195,19 +195,20 @@ export function TelaDaAba({
     // What this pane opened over itself, forgotten when it goes (and only that: another pane may have one open).
     let sobreposta: (() => void) | null = null;
     const sobrepoe = (fecha: () => void) => {
+      if (!abreSobreposta(fecha)) return false;
       sobreposta = fecha;
-      abreSobreposta(fecha);
+      return true;
     };
     const abreABusca = () => {
       if (!comFoco.current || !mostrando.current) return;
       solta();
-      sobrepoe(() => {
+      const abriu = sobrepoe(() => {
         setBusca(null);
         acoes.current?.largaBusca();
         // The keyboard back here only if this pane still has it (another one may have taken it meanwhile).
         if (comFoco.current) term.focus();
       });
-      setBusca({ texto: "", achou: null });
+      if (abriu) setBusca({ texto: "", achou: null });
     };
     window.addEventListener(BUSCAR_NO_PAINEL, abreABusca);
     claro.addEventListener("change", mudouOTema);
@@ -335,11 +336,11 @@ export function TelaDaAba({
               abreABusca();
             } else if (t.acao === "compor") {
               solta();
-              sobrepoe(() => {
+              const abriu = sobrepoe(() => {
                 setCompondo(false);
                 if (comFoco.current) term.focus();
               });
-              setCompondo(true);
+              if (abriu) setCompondo(true);
             } else if (t.acao === "colar") {
               // What is pasted goes as it is: a Ctrl or Alt lit before it is let go.
               solta();
@@ -347,11 +348,11 @@ export function TelaDaAba({
             } else if (term.hasSelection()) {
               void copia(term.getSelection()).then(() => term.clearSelection(), avisaPorUmTempo);
             } else {
-              sobrepoe(() => {
+              const abriu = sobrepoe(() => {
                 setCopiando(null);
                 if (comFoco.current) term.focus();
               });
-              setCopiando(textoDaTela(term));
+              if (abriu) setCopiando(textoDaTela(term));
             }
             break;
           case "joystick":

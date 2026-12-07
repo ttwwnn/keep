@@ -34,6 +34,19 @@ test("a aba fechada leva junto as telas dela do topo, gaveta incluída, nunca a 
   expect(quantasSaem(["aba A"], dela)).toBe(0);
 });
 
+test("com uma aberta, outra não abre nem põe entrada no histórico: um voltar fecha a que está aberta", () => {
+  const entradas: unknown[] = [];
+  vi.stubGlobal("history", { pushState: (e: unknown) => entradas.push(e) });
+  let fechou = 0;
+  expect(abreSobreposta(() => fechou++)).toBe(true);
+  expect(abreSobreposta(() => (fechou = -1))).toBe(false);
+  expect(entradas).toHaveLength(1);
+  expect(fechaSobreposta()).toBe(true);
+  expect(fechou).toBe(1);
+  expect(temSobreposta()).toBe(false);
+  vi.unstubAllGlobals();
+});
+
 test("o painel que some esquece só o que ele abriu: o voltar ainda fecha o que o outro painel abriu", () => {
   vi.stubGlobal("history", { pushState() {} });
   let fechou = false;

@@ -19,9 +19,13 @@ export function quantasSaem<T>(pilha: T[], dela: (t: T) => boolean): number {
   return n;
 }
 
-export function abreSobreposta(f: () => void) {
+/** False, and nothing done, while one is open: a second entry in the history would outlive the one back closing both
+ *  (the Buscar key tapped again with the search bar open). */
+export function abreSobreposta(f: () => void): boolean {
+  if (fecha) return false;
   fecha = f;
   history.pushState(null, "");
+  return true;
 }
 
 /** Called on every popstate: true when it closed one, and the screen stays. */
