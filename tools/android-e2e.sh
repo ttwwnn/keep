@@ -62,6 +62,8 @@ acabar() {
             node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).daemon.pid)}catch{}})')
         [ -n "$pid" ] && [ "$pid" -gt 1 ] && kill "$pid" 2>/dev/null || true
     fi
+    # The Codex's own daemon (its app server, a copy of it in the test's home for it) outlives the Codex.
+    pkill -f "${T##*/}/codex-real/" 2>/dev/null || true
     if [ -n "$EMULADOR_PID" ] && [ -z "${KEEP_E2E_MANTER:-}" ]; then
         "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || kill "$EMULADOR_PID" 2>/dev/null || true
     fi
@@ -195,6 +197,27 @@ if [ -n "$ZOXIDE" ]; then
     mkdir -p "$PASTA_ZOXIDE"
     "$ZOXIDE" add "$PASTA_ZOXIDE"
 fi
+# The Claude Code and the Codex of this Mac, as they are, for their own questions in a tab: each started by a script of
+# the test's, with a clean environment (nothing of this one's: no account of a tab, no socket), in a folder, a home and
+# a configuration of the test's (a Codex key that is no key). Neither spends a token: the Claude is not trusted with the
+# folder, and the Codex's only command is a local one. Without them here, the test says so and goes on.
+CLAUDE_DE_VERDADE= CODEX_DE_VERDADE=
+LIMPO="env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8"
+if CLAUDE=$(command -v claude); then
+    mkdir -p "$T/claude-real" "$T/casa-claude" "$T/pasta-claude"
+    printf '{"theme":"dark","hasCompletedOnboarding":true}\n' >"$T/claude-real/.claude.json"
+    CLAUDE_DE_VERDADE="$T/claude-real.sh"
+    printf 'cd %s && exec %s HOME=%s TERM="$TERM" CLAUDE_CONFIG_DIR=%s CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 %s\n' \
+        "$T/pasta-claude" "$LIMPO" "$T/casa-claude" "$T/claude-real" "$CLAUDE" >"$CLAUDE_DE_VERDADE"
+fi
+if CODEX=$(command -v codex); then
+    mkdir -p "$T/codex-real" "$T/casa-codex" "$T/pasta-codex"
+    printf '{"OPENAI_API_KEY":"sk-teste-sem-valor","tokens":null,"last_refresh":null}\n' >"$T/codex-real/auth.json"
+    chmod 600 "$T/codex-real/auth.json"
+    CODEX_DE_VERDADE="$T/codex-real.sh"
+    printf 'cd %s && exec %s HOME=%s TERM="$TERM" CODEX_HOME=%s %s\n' \
+        "$T/pasta-codex" "$LIMPO" "$T/casa-codex" "$T/codex-real" "$CODEX" >"$CODEX_DE_VERDADE"
+fi
 # A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
 unset KEEP_WORKSPACE CLAUDECODE
 WORKSPACE="e2e-$RANDOM$RANDOM"
@@ -244,7 +267,8 @@ sleep 1
 xcrun swiftc -O -o "$T/le-qr" tools/le-qr.swift
 ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
     MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" \
-    PASTA_ZOXIDE="$PASTA_ZOXIDE" node tools/android-e2e.mjs
+    PASTA_ZOXIDE="$PASTA_ZOXIDE" CLAUDE_DE_VERDADE="$CLAUDE_DE_VERDADE" CODEX_DE_VERDADE="$CODEX_DE_VERDADE" \
+    node tools/android-e2e.mjs
 
 echo "==> o computador depois"
 wait "$PAREAR_PID" || true

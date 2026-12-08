@@ -1284,6 +1284,90 @@ async function pelaPagina() {
     await espera("as opções fora, com a pergunta respondida", `!document.querySelector(".pergunta")`);
     passo("a pergunta no pé da aba vira botões sobre a barra, e No leva o ponteiro uma opção abaixo e aperta Enter: ^[[B");
 
+    console.log("==> as perguntas de verdade");
+    // The Claude Code and the Codex of this Mac in the tab, each started by a script of tools/android-e2e.sh with a
+    // clean environment, in a folder, a home and a configuration of the test's: the questions they draw become the
+    // buttons, and the buttons answer them. Neither spends a token: the Claude is not trusted with the folder, and the
+    // Codex's key is no key, for a local command. Their wording is read from their own screens: what is checked after
+    // each answer is what the computer sees and what they keep, not a sentence of theirs.
+    {
+      const { CLAUDE_DE_VERDADE, CODEX_DE_VERDADE } = process.env;
+      const doCelular = () => {
+        const abas = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas
+          .filter((a) => a.workspace === WORKSPACE && a.clientes > 0 && String(a.aba) !== idGeral);
+        if (abas.length !== 1) throw new Error(`o celular não está numa aba só: ${JSON.stringify(abas.map((a) => a.aba))}`);
+        return abas[0];
+      };
+      const aba = String(doCelular().aba);
+      async function esperaIa(descricao, teste, segundos = 15) {
+        const fim = Date.now() + segundos * 1000;
+        let ia;
+        while (Date.now() < fim) {
+          ia = doCelular().ia;
+          if (teste(ia)) return;
+          await dorme(500);
+        }
+        throw new Error(`${segundos} s sem ${descricao}: ${JSON.stringify(ia)}`);
+      }
+      const opcoes = `JSON.stringify([...document.querySelectorAll(".pergunta .opcao")].map((b) => b.textContent))`;
+      const opcao = (comeco) =>
+        `[...document.querySelectorAll(".pergunta .opcao")].find((b) => b.textContent.startsWith(${JSON.stringify(comeco)}))`;
+      // On the phone's narrow tab a line of theirs wraps anywhere: compared without spaces, over the rows joined.
+      const naTela = (texto) =>
+        `[...document.querySelectorAll(".xterm-rows > div")].map((l) => l.textContent).join("").replace(/\\s+/g, "").includes(${JSON.stringify(texto.replace(/\s+/g, ""))})`;
+
+      if (CLAUDE_DE_VERDADE) {
+        execFileSync(KEEP, ["enviar", WORKSPACE, aba, "--texto", `sh ${CLAUDE_DE_VERDADE}`, "--tecla", "enter"]);
+        await espera("a confiança na pasta do Claude Code em botões", `${opcoes} === '["No, exit","Yes, I trust this folder"]'`, 90);
+        await esperaIa("o Claude Code esperando, para o computador", (ia) => ia?.programa === "claude" && ia.estado === "esperando");
+        // A question drawn a moment ago takes no tap: read first.
+        await dorme(1000);
+        await tocaNoElemento(opcao("No, exit"), "a opção “No, exit”");
+        await espera("as opções fora, com a pergunta respondida", `!document.querySelector(".pergunta")`);
+        await esperaIa("o Claude Code fora da aba", (ia) => ia?.programa !== "claude", 30);
+        const config = JSON.parse(readFileSync(join(dirname(CLAUDE_DE_VERDADE), "claude-real", ".claude.json"), "utf8"));
+        if (Object.values(config.projects ?? {}).some((p) => p.hasTrustDialogAccepted)) throw new Error("o Claude Code confiou na pasta");
+        passo("o Claude Code de verdade pergunta se confia na pasta, em botões; “No, exit”, tocado, o fecha sem confiar nela");
+      } else {
+        console.log("    (sem o Claude Code neste Mac: a pergunta dele de verdade não é conferida)");
+      }
+
+      if (CODEX_DE_VERDADE) {
+        execFileSync(KEEP, ["enviar", WORKSPACE, aba, "--texto", `sh ${CODEX_DE_VERDADE}`, "--tecla", "enter"]);
+        await esperaIa("o Codex na aba, para o computador", (ia) => ia?.programa === "codex", 60);
+        await espera("o Codex aberto na aba", naTela("OpenAI Codex"), 90);
+        await dorme(1000);
+        // The command, and its Enter once the list of commands has it: an Enter with it would send the text to the
+        // model as a message (which the key that is no key never gets to).
+        execFileSync(KEEP, ["enviar", WORKSPACE, aba, "--texto", "/permissions"]);
+        await dorme(2000);
+        execFileSync(KEEP, ["enviar", WORKSPACE, aba, "--tecla", "enter"]);
+        await espera("as permissões do Codex em botões", `${opcoes}.includes("Approve for me")`, 30);
+        await esperaIa("o Codex esperando, para o computador", (ia) => ia?.programa === "codex" && ia.estado === "esperando");
+        const antes = await avalia(opcoes);
+        await dorme(1000);
+        await tocaNoElemento(opcao("Approve for me"), "a opção “Approve for me”");
+        // The list closed, and the choice on the screen: “Approve for me” only, the option the tap was for.
+        await espera("a permissão escolhida no Codex",
+          `!document.querySelector(".pergunta") && !${naTela("Update Model Permissions")} && ${naTela("Approve for me")} && !${naTela("Ask for approval")}`, 30);
+        passo(`o Codex de verdade mostra as permissões (/permissions) em botões (${JSON.parse(antes).map((o) => o.split(/\s{2,}/)[0]).join(", ")}); “Approve for me”, tocado, leva o ponteiro uma opção abaixo e a escolhe`);
+        for (let vez = 0; vez < 3 && doCelular().ia?.programa === "codex"; vez++) {
+          for (let i = 0; i < 2; i++) {
+            execFileSync(KEEP, ["enviar", WORKSPACE, aba, "--tecla", "ctrl-c"]);
+            await dorme(500);
+          }
+          for (let i = 0; i < 20 && doCelular().ia?.programa === "codex"; i++) await dorme(500);
+        }
+        await esperaIa("o Codex fora da aba", (ia) => ia?.programa !== "codex", 5);
+        // Its own daemon (its app server, a copy of it in the test's home for it) outlives it.
+        try {
+          execFileSync("pkill", ["-f", `${basename(dirname(CODEX_DE_VERDADE))}/codex-real/`]);
+        } catch {}
+      } else {
+        console.log("    (sem o Codex neste Mac: a pergunta dele de verdade não é conferida)");
+      }
+    }
+
     console.log("==> trabalho nas abas");
     // What the sheet does is done there: each step is read back from the computer's own `keep ls --json`.
     const doHost = () => JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" }));

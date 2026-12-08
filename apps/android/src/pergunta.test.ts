@@ -234,6 +234,70 @@ describe("a pergunta no pé da tela", () => {
   });
 });
 
+describe("as perguntas de verdade de hoje", () => {
+  it("a confiança na pasta do Claude Code 2.1.339 e as permissões do Codex 0.173, como o keepd as mostra", () => {
+    // Read with `keep ver` from a tab of 80 columns: a fresh Claude Code in a folder it was never in, and the Codex's
+    // /permissions (tools/android-e2e.mjs answers both, the real programs, in the emulator).
+    const confianca = [
+      "sh-3.2$ claude",
+      "",
+      "─".repeat(80),
+      " Accessing workspace:",
+      "",
+      " /Users/ana/www/vendas",
+      "",
+      " Quick safety check: Is this a project you created or one you trust? (Like your",
+      " own code, a well-known open source project, or work from your team). If not,",
+      " take a moment to review what's in this folder first.",
+      "",
+      " Claude Code'll be able to read, edit, and execute files here.",
+      "",
+      " Security guide",
+      "",
+      " ❯ No, exit",
+      "   Yes, I trust this folder",
+      "",
+      " Enter to confirm · Esc to cancel",
+      "",
+    ];
+    const claude = perguntaNaTela(confianca);
+    expect(claude).toMatchObject({ opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }], ponteiro: 0 });
+    expect(claude?.contexto).toContain("Quick safety check");
+    const permissoes = [
+      "  /permissions - choose what Codex is allowed to do",
+      "  /model - choose what model and reasoning effort to use",
+      "  /review - review any changes and find issues",
+      "",
+      "",
+      "  Update Model Permissions",
+      "",
+      "",
+      "› 1. Ask for approval  Read and edit workspace files and run commands, with",
+      "                       approval required for internet access or edits outside",
+      "                       the workspace",
+      "  2. Approve for me    Only ask for actions detected as potentially unsafe",
+      "  3. Full Access       Use with caution: Codex can edit files outside this",
+      "                       workspace and access the internet without approval",
+      "  4. Read Only         Read workspace files, with approval required for edits or",
+      "                       internet access",
+      "",
+      "  enter select · esc back",
+      "",
+    ];
+    expect(perguntaNaTela(permissoes)).toEqual({
+      titulo: "Update Model Permissions",
+      contexto: expect.any(String),
+      opcoes: [
+        { texto: "Ask for approval  Read and edit workspace files and run commands, with approval required for internet access or edits outside the workspace" },
+        { texto: "Approve for me    Only ask for actions detected as potentially unsafe" },
+        { texto: "Full Access       Use with caution: Codex can edit files outside this workspace and access the internet without approval" },
+        { texto: "Read Only         Read workspace files, with approval required for edits or internet access" },
+      ],
+      ponteiro: 0,
+    });
+  });
+});
+
 describe("o toque que responde", () => {
   const q = { titulo: "Do you want to proceed?", contexto: "", opcoes: [{ texto: "Yes" }, { texto: "No" }], ponteiro: 0 };
   const outra = { ...q, titulo: "Do you want to create x.txt?" };
