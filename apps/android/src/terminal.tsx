@@ -13,9 +13,12 @@ import { keysOf } from "@keep/ui/copyMode";
 import {
   copyModeKey,
   copyModeStatus,
+  dragTo,
   endCopyMode,
+  holdAt,
   inCopyMode,
   pressCopyKey,
+  rollHeld,
   startCopyMode,
   type TermView,
 } from "@keep/ui/copyModeView";
@@ -104,6 +107,10 @@ export const POR_NA_ABA = "keep-por-na-aba";
 export const ABRIR_CAMINHO = "keep-abrir-caminho";
 /** How long the computer has to say a tapped path is there before the tap is let go. */
 const ESPERA_DO_CAMINHO = 5000;
+/** How long a finger stays still on the terminal before it chooses text (copy mode, from where it is held). */
+const SEGURAR_MS = 450;
+/** How often the screen rolls a line under a finger held past its top or foot, choosing text. */
+const BORDA_MS = 80;
 
 /** The keys of copy mode on a phone, over the keyboard's place: what each shows, the vim keys it presses
  *  (`keysOf`), and what a screen reader says. A finger on the terminal puts the cursor there. */
@@ -586,6 +593,36 @@ export function TelaDaAba({
     let dedo: { x: number; y: number; rolando: boolean; v: number; t: number; naTela: boolean } | null = null;
     /** The touches so far: a path's answer is for the last one. */
     let toques = 0;
+    // A finger held still on the text chooses from there (copy mode), and moved without leaving, to where it is; past
+    // the screen's top or foot, the screen rolls a line at a time while it stays there.
+    let segura = 0;
+    let arrasto: { x: number; y: number } | null = null;
+    let borda = 0;
+    let bordaPara: -1 | 0 | 1 = 0;
+    const paraABorda = () => {
+      clearInterval(borda);
+      borda = 0;
+      bordaPara = 0;
+    };
+    const naBorda = (para: -1 | 0 | 1) => {
+      if (para === bordaPara) return;
+      paraABorda();
+      if (para === 0) return;
+      bordaPara = para;
+      borda = window.setInterval(() => {
+        if (!arrasto || !rollHeld(naCopia, para, arrasto.x, arrasto.y)) paraABorda();
+        else setEstadoDaCopia(copyModeStatus(naCopia));
+      }, BORDA_MS);
+    };
+    const segurou = (x: number, y: number) => {
+      segura = 0;
+      if (!dedo || dedo.rolando || pinca) return;
+      if (!inCopyMode(naCopia)) abreACopia();
+      if (!inCopyMode(naCopia)) return;
+      holdAt(naCopia, x, y);
+      arrasto = { x, y };
+      setEstadoDaCopia(copyModeStatus(naCopia));
+    };
     // The line's height, measured once a gesture (a layout read at every move made each one wait for the last frame),
     // and the part of a line the finger went that has not rolled one yet.
     let linha = 16;
@@ -676,15 +713,37 @@ export function TelaDaAba({
         resto = 0;
         roda = 0;
       }
+      clearTimeout(segura);
+      segura = 0;
+      arrasto = null;
+      paraABorda();
+      if (dedo?.naTela) {
+        const { x, y } = dedo;
+        segura = window.setTimeout(() => segurou(x, y), SEGURAR_MS);
+      }
       // shortcut: no pinch on the computer's size (its font is the one that fits), until a zoom of that view is asked for.
       if (e.touches.length !== 2 || grade) return;
       pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
       e.stopPropagation();
     };
     const move = (e: TouchEvent) => {
+      if (arrasto && e.touches.length === 1) {
+        // Choosing: the finger takes the cursor along, and the history stays put.
+        e.preventDefault();
+        const { clientX, clientY } = e.touches[0];
+        arrasto = { x: clientX, y: clientY };
+        naBorda(dragTo(naCopia, clientX, clientY));
+        setEstadoDaCopia(copyModeStatus(naCopia));
+        return;
+      }
       if (dedo && e.touches.length === 1) {
         const { clientX, clientY } = e.touches[0];
         const dy = dedo.y - clientY;
+        // A finger that moved is not held: it rolls, or it was a tap.
+        if (segura && Math.hypot(dedo.x - clientX, dy) >= 8) {
+          clearTimeout(segura);
+          segura = 0;
+        }
         // A touch that hardly moves stays a tap.
         if (!dedo.rolando && Math.abs(dy) < 8) return;
         e.preventDefault();
@@ -728,6 +787,17 @@ export function TelaDaAba({
       );
     };
     const termina = (e: TouchEvent) => {
+      clearTimeout(segura);
+      segura = 0;
+      if (arrasto) {
+        // The stretch stays chosen, for Copiar or the mode's keys.
+        if (e.touches.length === 0) {
+          arrasto = null;
+          paraABorda();
+          dedo = null;
+        }
+        return;
+      }
       const solto = e.changedTouches[0];
       if (dedo?.naTela && !dedo.rolando && e.touches.length === 0 && e.changedTouches.length === 1 && e.timeStamp - dedo.t < 500 &&
           Math.hypot(solto.clientX - dedo.x, solto.clientY - dedo.y) < 10) {
@@ -753,6 +823,8 @@ export function TelaDaAba({
     return () => {
       paraAInercia();
       cancelAnimationFrame(rodaQuadro);
+      clearTimeout(segura);
+      paraABorda();
       fechada = true;
       terminal.current = null;
       acoes.current = null;

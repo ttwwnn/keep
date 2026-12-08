@@ -330,6 +330,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   acima e abaixo, Seleção, Linhas e Bloco, Copiar (o trecho vai para a área de transferência do Android, marcado como
   sensível) e Sair. Um teclado ligado ao celular usa as teclas do vim direto. Nenhuma tecla chega ao programa da aba
   enquanto o modo está ligado, e o voltar do Android sai dele.
+  - **Arrastar para escolher** (desde a 0.3.220): o dedo parado no texto do terminal por meio segundo liga o modo de
+    cópia, se não estava, e começa ali uma seleção por caractere; movido sem soltar, ele leva o cursor, e o trecho vai
+    de onde foi segurado até onde está. Na borda de cima ou de baixo (ou além dela), a tela rola uma linha a cada
+    80 ms enquanto ele fica lá, e o trecho cresce junto. Solto, o trecho fica escolhido para Copiar ou para as teclas
+    do modo. O dedo que se move antes do meio segundo rola o histórico, como sempre, e o toque rápido num caminho
+    ainda abre a folha dele.
 - **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code ou
   (desde a 0.3.209) um Codex: o `keep` de lá lê a transcrição da conversa (a do Codex, achada pelo nome que a linha de
   status dele dá à conversa, como os apps a acham: `keep_ia::tela::conversa_do_codex` e `keep_conversa::codex_source`) (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
@@ -460,6 +466,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    e os workspaces recolhidos de cada computador vão para um arquivo que o núcleo grava antes de responder (acima,
    "Preferências guardadas na hora"), e a página os recoloca no `localStorage` ao abrir: tirar o app dos recentes logo
    depois de mudar algo não perde mais a mudança.
+20. **Arrastar para escolher** (0.3.220): o dedo segurado no terminal liga o modo de cópia e escolhe, movido, o
+   trecho até onde está, com a tela rolando na borda (acima, "Arrastar para escolher"). As funções do arrasto ficam no
+   modo de cópia comum (`packages/ui/copyModeView.ts`: `holdAt`, `dragTo`, `rollHeld`).
 
 ## Compilar e instalar
 
@@ -536,6 +545,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     navegador);
   - o caminho tocado: o caminho de um arquivo que existe, escrito pelo shell, tocado, abre a folha dele com as quatro
     ações; o de um que não existe, tocado, não abre nada;
+  - o dedo segurado no terminal e arrastado: o trecho entre os dois pontos de uma linha que o shell escreveu, e Copiar
+    o leva à área de transferência; arrastado além do topo, a tela rola com ele, e o trecho vem do histórico até onde
+    foi segurado;
   - a caixa de composição: o teclado do Android escreve nela, o voltar a fecha e devolve o terminal, e o rascunho volta
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe
@@ -584,8 +596,6 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- Arrastar o dedo para escolher o trecho no terminal: o modo de cópia põe o cursor onde o dedo toca e escolhe com as
-  teclas dele, e Copiar, sem nada escolhido, abre o texto da aba para as alças do Android.
 - Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta
   aparece inteira com os botões (aprovar sem ver o que se aprova não é oferecido).
 - As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir
