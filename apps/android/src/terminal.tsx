@@ -21,6 +21,7 @@ import {
 } from "@keep/ui/copyModeView";
 import "@xterm/xterm/css/xterm.css";
 import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
+import { caminhoTocado } from "./caminhos";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
@@ -96,6 +97,11 @@ export const MODO_DE_COPIA = "keep-modo-de-copia";
 /** The event that types a text into the pane with the keyboard, as a paste (a file's path from the conversation's
  *  files): its `detail` is the text. */
 export const POR_NA_ABA = "keep-por-na-aba";
+/** The event that opens the sheet of a file or folder of the computer whose path was tapped in a tab: its `detail` is
+ *  `{ computador, workspace, aba, caminho, pasta }`. */
+export const ABRIR_CAMINHO = "keep-abrir-caminho";
+/** How long the computer has to say a tapped path is there before the tap is let go. */
+const ESPERA_DO_CAMINHO = 5000;
 
 /** The keys of copy mode on a phone, over the keyboard's place: what each shows, the vim keys it presses
  *  (`keysOf`), and what a screen reader says. A finger on the terminal puts the cursor there. */
@@ -131,6 +137,8 @@ interface Props {
   revelar?: Revelar | null;
   /** Told once the line was shown: the request is spent. */
   revelou?: (id: number) => void;
+  /** Where the tab's shell is on the computer, as its list says; empty when it does not say. */
+  pasta?: string;
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
@@ -159,8 +167,10 @@ function mostraLinha(term: Terminal, ir: Revelar) {
 }
 
 export function TelaDaAba({
-  computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null, revelou,
+  computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null, revelou, pasta = "",
 }: Props) {
+  const pastaDaAba = useRef(pasta);
+  pastaDaAba.current = pasta;
   const caixa = useRef<HTMLDivElement>(null);
   const mostrando = useRef(visivel);
   mostrando.current = visivel;
@@ -569,7 +579,9 @@ export function TelaDaAba({
     // One finger up or down rolls the history: xterm.js 6 does not roll on touch. A line per line's height the finger
     // went, and on after it leaves, slowing down as a native list does; in a full-screen program (no history there),
     // as a wheel, which xterm hands it as it would a mouse's.
-    let dedo: { x: number; y: number; rolando: boolean; v: number; t: number } | null = null;
+    let dedo: { x: number; y: number; rolando: boolean; v: number; t: number; naTela: boolean } | null = null;
+    /** The touches so far: a path's answer is for the last one. */
+    let toques = 0;
     // The line's height, measured once a gesture (a layout read at every move made each one wait for the last frame),
     // and the part of a line the finger went that has not rolled one yet.
     let linha = 16;
@@ -645,8 +657,16 @@ export function TelaDaAba({
     const distancia = (e: TouchEvent) =>
       Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     const comeca = (e: TouchEvent) => {
+      toques++;
       paraAInercia();
-      dedo = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp } : null;
+      dedo = e.touches.length === 1
+        ? {
+            x: e.touches[0].clientX, y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp,
+            // On the terminal's text itself: what lies over it inside the pane (the compose box, the question's
+            // buttons, the search bar) is not the text under it.
+            naTela: !!term.element?.contains(e.target as Node),
+          }
+        : null;
       if (dedo) {
         linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
         resto = 0;
@@ -666,7 +686,7 @@ export function TelaDaAba({
         e.preventDefault();
         // The finger's speed, smoothed over the last moves: what the history slides on with when it leaves.
         const v = dy / Math.max(1, e.timeStamp - dedo.t);
-        dedo = { x: clientX, y: clientY, rolando: true, v: dedo.rolando ? 0.7 * v + 0.3 * dedo.v : v, t: e.timeStamp };
+        dedo = { ...dedo, x: clientX, y: clientY, rolando: true, v: dedo.rolando ? 0.7 * v + 0.3 * dedo.v : v, t: e.timeStamp };
         if (term.buffer.active.type !== "normal") {
           rodaEm = { x: clientX, y: clientY };
           rodaPx(dy);
@@ -682,7 +702,33 @@ export function TelaDaAba({
         reajusta();
       }
     };
+    // A tap on a path the tab printed, of a file or folder that is there on the computer, opens its sheet (as one of
+    // the conversation's files): asked of the computer's keep, so it opens a moment after the tap. A long press is not
+    // a tap, and an answer that comes after another touch, or late, is not opened: the person has moved on.
+    const tocouNoCaminho = (x: number, y: number) => {
+      const vez = toques;
+      const desde = performance.now();
+      const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      if (!tela || term.cols === 0 || term.rows === 0) return;
+      const caixaDaTela = tela.getBoundingClientRect();
+      const coluna = Math.floor(((x - caixaDaTela.left) / caixaDaTela.width) * term.cols);
+      const linhaDaTela = Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows);
+      if (coluna < 0 || coluna >= term.cols || linhaDaTela < 0 || linhaDaTela >= term.rows) return;
+      const buffer = term.buffer.active;
+      void caminhoTocado(computador, buffer, term.cols, buffer.viewportY + linhaDaTela, coluna, pastaDaAba.current).then(
+        (achado) => {
+          if (!achado || fechada || toques !== vez || performance.now() - desde > ESPERA_DO_CAMINHO) return;
+          window.dispatchEvent(new CustomEvent(ABRIR_CAMINHO, { detail: { computador, workspace, aba, ...achado } }));
+        },
+        () => {},
+      );
+    };
     const termina = (e: TouchEvent) => {
+      const solto = e.changedTouches[0];
+      if (dedo?.naTela && !dedo.rolando && e.touches.length === 0 && e.changedTouches.length === 1 && e.timeStamp - dedo.t < 500 &&
+          Math.hypot(solto.clientX - dedo.x, solto.clientY - dedo.y) < 10) {
+        tocouNoCaminho(dedo.x, dedo.y);
+      }
       if (dedo?.rolando && e.touches.length === 0) {
         const naRoda = term.buffer.active.type !== "normal";
         if (Math.abs(dedo.v) > 0.2) desliza(Math.max(-VELOCIDADE_MAX, Math.min(VELOCIDADE_MAX, dedo.v)), naRoda);
@@ -717,6 +763,10 @@ export function TelaDaAba({
       if (inCopyMode(naCopia)) endCopyMode(naCopia);
       vistaDaCopia.current = null;
       document.removeEventListener("visibilitychange", reajusta);
+      el.removeEventListener("touchstart", comeca, { capture: true });
+      el.removeEventListener("touchmove", move, { capture: true });
+      el.removeEventListener("touchend", termina, { capture: true });
+      el.removeEventListener("touchcancel", termina, { capture: true });
       aberta?.fecha();
       term.dispose();
       if (protegida) void protege(term, false).catch(() => {});

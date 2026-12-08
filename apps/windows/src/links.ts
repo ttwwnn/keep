@@ -9,13 +9,12 @@
 // underlined for nothing.
 
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import type { IBuffer, IDisposable, ILink, Terminal } from "@xterm/xterm";
+import type { IDisposable, ILink, Terminal } from "@xterm/xterm";
 import { around, indexAt, rangeOf, reachesEdge as reachesEdgeOf, type Logical } from "@keep/ui/lines";
 import * as api from "./api";
 import {
   flatten,
-  FOLDER_REACH,
-  foldersNamed,
+  foldersNear,
   pathTokens,
   runsWhenOpened,
   tokenAt,
@@ -44,20 +43,6 @@ export interface LinkEnv {
 const DOUBLE_CLICK_MS = 500;
 /** How far a press may move and still be a click. */
 const CLICK_SLOP = 4;
-
-// ---------------------------------------------------------------- the screen as lines (@keep/ui/lines)
-
-/** The folders the rows within `FOLDER_REACH` of buffer line `y` name, where a bare file name on it may be. */
-function foldersNear(buffer: IBuffer, y: number, where: Where): string[] {
-  const rows: string[] = [];
-  const first = Math.max(0, y - FOLDER_REACH);
-  for (let i = first; i <= y + FOLDER_REACH; i++) {
-    const line = buffer.getLine(i);
-    if (!line) break;
-    rows.push(line.translateToString(true));
-  }
-  return foldersNamed(rows, y - first, where);
-}
 
 // ---------------------------------------------------------------- opening
 

@@ -5,60 +5,14 @@
 //! and asks here which spelling exists. It opens only what it found, and
 //! only the kinds of address a person means to open by clicking.
 
-use std::sync::mpsc;
-use std::time::Duration;
-
-use serde::Serialize;
-
-/// One group's first spelling that is there.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Hit {
-    /// Which spelling of the group it is.
-    pub index: usize,
-    pub path: String,
-    /// A folder; a file otherwise.
-    pub dir: bool,
-}
-
-/// What the file system is given for a whole question. A share that does not
-/// answer must not hold the window: its words just are not links.
-const ASK_FOR: Duration = Duration::from_millis(2000);
-
-// Which paths are on another machine, and which are devices: the core's, shared with the conversation's files
-// (crates/keep-conversa), where the tests of both live.
-pub(crate) use keep_conversa::{is_device_name, is_network_path};
-
-/// `Some(true)` for a folder, `Some(false)` for a file, `None` for neither.
-fn kind(path: &str) -> Option<bool> {
-    if path.is_empty() || is_network_path(path) || (cfg!(windows) && is_device_name(path)) {
-        return None;
-    }
-    let meta = std::fs::metadata(path).ok()?;
-    if meta.is_dir() {
-        Some(true)
-    } else if meta.is_file() {
-        Some(false)
-    } else {
-        None
-    }
-}
-
-fn first(group: &[String]) -> Option<Hit> {
-    group
-        .iter()
-        .enumerate()
-        .find_map(|(index, path)| kind(path).map(|dir| Hit { index, path: path.clone(), dir }))
-}
+// Which of the paths the terminal prints are there, and which are on another machine: the core's (crates/keep-conversa),
+// shared with the conversation's files and with the `keep` that answers the Android app, where the tests of both live.
+pub(crate) use keep_conversa::is_network_path;
+pub use keep_conversa::PathHit as Hit;
 
 /// For each group of spellings of one path, the first that exists.
 pub fn find(groups: Vec<Vec<String>>) -> Vec<Option<Hit>> {
-    let count = groups.len();
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(groups.iter().map(|group| first(group)).collect::<Vec<_>>());
-    });
-    receiver.recv_timeout(ASK_FOR).unwrap_or_else(|_| vec![None; count])
+    keep_conversa::find_paths(groups)
 }
 
 /// A test run is not to open anything on the machine it runs on: with
@@ -113,14 +67,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_on_another_machine_is_never_asked_about() {
-        // The rule is the core's (keep-conversa, with its cases); here, that `kind` keeps to it.
-        for net in ["\\\\10.0.0.66\\share\\relatorio.pdf", "//10.0.0.66/share/relatorio.pdf"] {
-            assert_eq!(kind(net), None, "{net}");
-        }
-    }
-
-    #[test]
     fn only_pages_mail_and_ftp_are_opened() {
         for url in ["https://example.com/a", "HTTP://x.org", "mailto:a@b.c", "ftp://files.x.org/a"] {
             assert!(is_openable(url), "{url}");
@@ -128,27 +74,5 @@ mod tests {
         for url in ["file:///C:/x.exe", "ms-msdt:/id", "javascript:alert(1)", "ssh://host", "tel:+5511999990000", "C:\\x.exe", ""] {
             assert!(!is_openable(url), "{url}");
         }
-    }
-
-    #[test]
-    fn the_first_spelling_that_is_there_wins() {
-        let dir = std::env::temp_dir().join(format!("keep-paths-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("sub dir")).unwrap();
-        std::fs::write(dir.join("a.txt"), b"").unwrap();
-        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
-
-        let hits = find(vec![
-            vec![at("missing.txt"), at("a.txt"), at("sub dir")],
-            vec![at("sub dir")],
-            vec![at("nope"), at("also-nope")],
-            vec![],
-            vec![String::new()],
-        ]);
-        assert_eq!(hits[0], Some(Hit { index: 1, path: at("a.txt"), dir: false }));
-        assert_eq!(hits[1], Some(Hit { index: 0, path: at("sub dir"), dir: true }));
-        assert_eq!(hits[2], None);
-        assert_eq!(hits[3], None);
-        assert_eq!(hits[4], None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -17,6 +17,7 @@
     "./email": "./email.ts",
     "./usage": "./usage.ts",
     "./urls": "./urls.ts",
+    "./paths": "./paths.ts",
     "./lines": "./lines.ts",
     "./themes/ghostty": "./themes/ghostty.ts",
     "./themes/catalog.json": "./themes/catalog.json",

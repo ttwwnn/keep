@@ -126,6 +126,13 @@ export interface ArquivosDaConversa {
 }
 export const arquivos = (id: string, workspace: string, aba: number) =>
   chama<ArquivosDaConversa>(id, "aba.arquivos", { workspace, aba });
+/** Which of the paths given are on the computer (`keep caminhos`), in their order: a file's or folder's, or null; and
+ *  the home there, for the `~` of one. */
+export interface CaminhosDeLa {
+  casa: string;
+  achados: ({ caminho: string; pasta: boolean } | null)[];
+}
+export const caminhos = (id: string, lista: string[]) => chama<CaminhosDeLa>(id, "caminhos", { caminhos: lista });
 
 /** The tabs closed last there, still held, back where they were; null when there are none. */
 export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });

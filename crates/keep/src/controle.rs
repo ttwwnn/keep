@@ -389,6 +389,19 @@ fn arquivo_json(i: &keep_conversa::Item) -> Value {
     })
 }
 
+/// Which of the paths given are here, a file or a folder (`keep-conversa`, the check of the Windows app's links), for
+/// an app elsewhere that makes links of the paths a tab prints: the Android one, through SSH. Each is asked alone; the
+/// caller spells a path every way it may have been meant and keeps the first that is here. The home goes with it, for
+/// the `~` the caller opens.
+pub(crate) fn caminhos(e: &Value) -> Resposta {
+    let grupos = e["caminhos"].as_array().into_iter().flatten().map(|c| vec![c.as_str().unwrap_or_default().to_string()]).collect();
+    let achados: Vec<Value> = keep_conversa::find_paths(grupos)
+        .into_iter()
+        .map(|h| h.map_or(Value::Null, |h| json!({ "caminho": h.path, "pasta": h.dir })))
+        .collect();
+    Ok((json!({ "ok": true, "casa": keep_conversa::home(), "achados": achados }), 0))
+}
+
 /// The files of the conversation of the Claude Code or the Codex in a tab, read from its transcript here
 /// (`keep-conversa`, the same reader as the apps' panel): the ones the person sent, the ones the conversation made for
 /// them, and this computer's Downloads. Codex's is found by the name its status line gives the conversation, as the

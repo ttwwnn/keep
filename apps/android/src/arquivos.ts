@@ -12,6 +12,21 @@ export function aspasDoShell(caminho: string): string {
 /** The file's name as the computer has it: its name and, when it has one, its type. */
 export const nomeInteiro = (a: ArquivoDaConversa) => (a.tipo ? `${a.nome}.${a.tipo}` : a.nome);
 
+/** A file or folder of the computer known by its path alone (one tapped in a tab), as the sheet of the conversation's
+ *  files shows one: its name and type from the path, as the computer's reader splits them. */
+export function arquivoDoCaminho(caminho: string, pasta: boolean): ArquivoDaConversa {
+  const nome = caminho.split(/[\\/]/).filter(Boolean).pop() ?? caminho;
+  const ponto = pasta ? -1 : nome.lastIndexOf(".");
+  return {
+    caminho,
+    nome: ponto > 0 ? nome.slice(0, ponto) : nome,
+    tipo: ponto > 0 ? nome.slice(ponto + 1).toLowerCase() : "",
+    modificadoMs: 0,
+    tamanho: 0,
+    pasta,
+  };
+}
+
 /** A size people read: bytes up to a thousand, then KB, MB, GB with one decimal under ten. */
 export function tamanhoLegivel(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;

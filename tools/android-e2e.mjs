@@ -391,7 +391,10 @@ async function pelaPagina() {
         p = q;
       }
       // Something over it would take the tap: said, not tapped through.
-      if (!p.acerta) throw new Error(`o toque em ${descricao} cairia em “${p.sob}”, que está por cima`);
+      if (!p.acerta) {
+        const registro = await avalia(`JSON.stringify({ toques: window.__caminhos?.slice(-24), avisos: window.__avisos?.slice(-6) })`).catch(() => "?");
+        throw new Error(`o toque em ${descricao} cairia em “${p.sob}”, que está por cima; o registro da página: ${registro}`);
+      }
       const r = await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
       if (!r.error) return;
       if (!/out of bounds/i.test(r.error.message) || tentativa === 20) {
@@ -929,6 +932,64 @@ async function pelaPagina() {
     passo("um endereço em texto, quebrado em mais de uma linha, tocado na segunda, abre inteiro no navegador");
     await digita("clear");
 
+    console.log("==> o caminho tocado");
+    // A path the shell printed, of a file that is there on the computer, tapped: the sheet of the conversation's files
+    // opens on it, as the computer's keep says it is there (`keep caminhos`); one that is not there stays text.
+    const tocado = join(dirname(MARCA), "caminho-e2e.txt");
+    writeFileSync(tocado, "caminho\n");
+    const semArquivo = join(dirname(MARCA), "nao-existe-e2e.txt");
+    /** A tap in the middle of the row that begins with `comeco`. */
+    const tocaNaLinha = async (comeco) => {
+      const linha = `[...document.querySelectorAll(".xterm-rows > div")].find((d) => d.innerText.startsWith(${JSON.stringify(comeco)}))`;
+      await espera(`a linha ${comeco} na tela`, `!!${linha}`);
+      const p = await avalia(`(() => { const r = document.createRange(); r.selectNodeContents(${linha}); const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+      await manda("Input.synthesizeTapGesture", { x: p.x, y: p.y, gestureSourceType: "touch" });
+      return p;
+    };
+    // What the taps and the network did, for a failure to say (the page keeps it for the steps after this one).
+    await avalia(`(() => {
+      window.__caminhos = [];
+      const nota = (o) => window.__caminhos.push({ ...o, em: Date.now() });
+      document.addEventListener("touchstart", (e) => nota({ e: "start", alvo: e.target.className, n: e.touches.length, x: Math.round(e.touches[0]?.clientX), y: Math.round(e.touches[0]?.clientY) }), true);
+      document.addEventListener("touchend", (e) => nota({ e: "end", n: e.changedTouches.length }), true);
+      window.addEventListener("keep-abrir-caminho", (e) => nota({ e: "abrir", d: e.detail }));
+      // A network change drops the connection on purpose, and the tabs come back over a new one.
+      window.addEventListener("online", () => nota({ e: "online" }));
+      navigator.connection?.addEventListener("change", () => nota({ e: "rede", tipo: navigator.connection.type }));
+      return true;
+    })()`);
+    await avalia(anotaAvisos);
+    await digita(`clear; echo ${semArquivo}; echo ${tocado}`);
+    // The bar over the terminal (a connection being made again) would take the tap.
+    await espera("a aba conectada, sem aviso por cima", `!document.querySelector(".aviso")?.innerText`, 60);
+    await tocaNaLinha(semArquivo);
+    await dorme(4000);
+    if (await avalia(`!!document.querySelector(".folha")`)) {
+      throw new Error(`o toque num caminho que não existe abriu uma folha: ${await avalia(`document.querySelector(".folha").innerText`)}`);
+    }
+    await espera("a aba conectada, sem aviso por cima", `!document.querySelector(".aviso")?.innerText`, 60);
+    const ponto = await tocaNaLinha(tocado);
+    try {
+      await espera("a folha do caminho tocado, com o que se faz com ele",
+        `document.querySelector("#folha-titulo")?.innerText === "caminho-e2e.txt" && document.querySelector(".folha .detalhe")?.innerText === ${JSON.stringify(tocado)} && ["Abrir no celular", "Compartilhar", "Pôr o caminho na aba", "Copiar o caminho"].every((t) => [...document.querySelectorAll(".folha button")].some((b) => b.textContent.trim() === t))`, 20);
+    } catch (e) {
+      // What the tap landed on, from it up to the page.
+      const sob = await avalia(`(() => { const nomes = []; for (let n = document.elementFromPoint(${ponto.x}, ${ponto.y}); n; n = n.parentElement) nomes.push(n.tagName + "." + [...n.classList].join(".")); return nomes.join(" < "); })()`);
+      throw new Error(`${e.message}; o toque em (${ponto.x}, ${ponto.y}) caiu em ${sob}; ${await avalia("JSON.stringify(window.__caminhos)")}; avisos: ${await avalia("JSON.stringify(window.__avisos)")}`);
+    }
+    await voltar();
+    await espera("a folha fechada e a aba de pé", `!document.querySelector(".folha") && !!document.querySelector(".xterm-rows")`);
+    // And the tab takes the keyboard again.
+    await digita("echo depois-da-folha");
+    try {
+      await espera("o que se digita depois da folha, na aba", `document.querySelector(".xterm-rows").innerText.includes("\\ndepois-da-folha")`, 15);
+    } catch (e) {
+      const estado = await avalia(`JSON.stringify({ ativo: document.activeElement?.className, inertes: [...document.querySelectorAll("[inert]")].map((n) => n.className), areas: document.querySelectorAll(".xterm-helper-textarea").length, valor: document.querySelector(".xterm-helper-textarea")?.value, aviso: document.querySelector(".aviso")?.innerText ?? null, copia: !!document.querySelector(".modo-de-copia, .copia"), tela: document.querySelector(".xterm-rows").innerText.slice(0, 300) })`);
+      throw new Error(`${e.message}; ${estado}`);
+    }
+    passo("um caminho que o shell escreveu, de um arquivo que existe no computador, tocado, abre a folha dele (abrir ou compartilhar no celular, o caminho na aba ou copiado); um que não existe fica texto; fechada a folha, a aba recebe o teclado de novo");
+    await digita("clear");
+
     console.log("==> a pinça");
     const antesDaPinca = await confereGrade("antes");
     const c = await avalia(meio(`document.querySelector(".terminal")`));
@@ -1021,7 +1082,11 @@ async function pelaPagina() {
     const noArquivos = await esperaTela(`o ${ANEXO_NOME} nos Downloads do app Arquivos`, (ns) => ns.find((n) => n.texto === ANEXO_NOME), 60);
     adb("shell", "input", "swipe", String(noArquivos.x), String(noArquivos.y), String(noArquivos.x), String(noArquivos.y), "1000");
     tocaEm(await esperaTela("Compartilhar, com o arquivo escolhido", (ns) => ns.find((n) => /^(Share|Compartilhar)$/i.test(n.texto)), 30));
-    tocaEm(await esperaTela("o Keep entre os apps do Compartilhar", (ns) => ns.find((n) => n.texto === "Keep"), 60));
+    // Android may skip the chooser and bring Keep up at once (the only app that takes it, or the one chosen before):
+    // then there is nothing to tap. Keep's own page is named Keep too, and a tap in its middle lands on a tab's text.
+    const noCompartilhar = await esperaTela("o Keep entre os apps do Compartilhar, ou já na frente",
+      (ns) => ns.find((n) => n.texto === "Keep" && n.pacote !== PACOTE) ?? (ns.some((n) => n.pacote === PACOTE) && { naFrente: true }), 60);
+    if (!noCompartilhar.naFrente) tocaEm(noCompartilhar);
     await esperaFrente("o Keep de volta, com o que foi compartilhado", PACOTE, 30);
     await tocaNaTecla("Compor");
     await escreveNaCaixa("cp ");
@@ -1798,7 +1863,7 @@ function nos() {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, desfaz(v)]));
     const [x1, y1, x2, y2] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
-    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true" };
+    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", pacote: a.package ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true" };
   });
 }
 
