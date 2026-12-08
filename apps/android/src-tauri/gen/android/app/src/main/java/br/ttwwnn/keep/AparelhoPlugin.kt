@@ -97,6 +97,8 @@ class AvisoArgs {
     var aba: Int = 0
     lateinit var titulo: String
     lateinit var texto: String
+    /** A question waits on the person: "Responder" opens its sheet in the app, over the list. */
+    var pergunta: Boolean = false
 }
 
 /**
@@ -516,7 +518,8 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** News in a tab: its name, the computer's, and what kind of thing happened, never what the tab says. One per
      *  tab, the next replacing it; on the lock screen only that a tab has news, unless the person lets the system
-     *  show more. Tapped, it opens the tab. */
+     *  show more. Tapped, it opens the tab. A question also has "Responder", which opens its sheet in the app (the
+     *  tab's screen and the options): nothing is approved from the notification, where what is asked is not seen. */
     @Command
     fun avisa(invoke: Invoke) {
         val a = invoke.parseArgs(AvisoArgs::class.java)
@@ -531,6 +534,10 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         val abre = abreAAba(a.computador, a.workspace, a.aba, a.titulo)
         val toque = PendingIntent.getActivity(
             contexto, 0, abre, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val responde = PendingIntent.getActivity(
+            contexto, 0, abreAAba(a.computador, a.workspace, a.aba, a.titulo, responder = true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val publica = NotificationCompat.Builder(contexto, Avisos.CANAL_ABAS)
             .setSmallIcon(R.drawable.ic_aviso)
@@ -548,25 +555,28 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publica)
+            .apply { if (a.pergunta) addAction(0, "Responder", responde) }
             .build()
         NotificationManagerCompat.from(contexto).notify("${a.computador}/${a.workspace}", a.aba, aviso)
         invoke.resolve()
     }
 
     /** What opens a tab straight away, from a notification or the launcher's shortcut: this install's secret with it,
-     *  so that no other app's intent opens one. */
-    private fun abreAAba(computador: String, workspace: String, aba: Int, nome: String): Intent =
+     *  so that no other app's intent opens one. With `responder`, the question's sheet instead of the tab. */
+    private fun abreAAba(computador: String, workspace: String, aba: Int, nome: String, responder: Boolean = false): Intent =
         Intent(activity.applicationContext, MainActivity::class.java)
             .setAction(Avisos.ABRE)
-            // Each tab's intent its own: the data tells them apart, so that one's does not take another's extras.
+            // Each tab's intent its own, and its "Responder" another: the data tells them apart, so that one's does not
+            // take another's extras.
             .setData(
-                Uri.Builder().scheme("keep").authority("aba")
+                Uri.Builder().scheme("keep").authority(if (responder) "responder" else "aba")
                     .appendPath(computador).appendPath(workspace).appendPath(aba.toString()).build()
             )
             .putExtra("computador", computador)
             .putExtra("workspace", workspace)
             .putExtra("aba", aba)
             .putExtra("nome", nome)
+            .putExtra("responder", responder)
             .putExtra("senha", Avisos.senha(activity.applicationContext))
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
@@ -591,16 +601,20 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** The tab a tapped notification's intent opens; none for an intent of another kind, or without this install's
-     *  secret. */
+     *  secret. Its "Responder" takes the notification away, as a tap on it does: the question is being seen to. */
     private fun abaDe(intent: Intent?): JSObject? {
         if (intent?.action != Avisos.ABRE || intent.getStringExtra("senha") != Avisos.senha(activity)) return null
         val computador = intent.getStringExtra("computador") ?: return null
         val workspace = intent.getStringExtra("workspace") ?: return null
+        if (intent.getBooleanExtra("responder", false)) {
+            NotificationManagerCompat.from(activity).cancel("$computador/$workspace", intent.getIntExtra("aba", 0))
+        }
         return JSObject().apply {
             put("computador", computador)
             put("workspace", workspace)
             put("aba", intent.getIntExtra("aba", 0))
             put("nome", intent.getStringExtra("nome") ?: "")
+            put("responder", intent.getBooleanExtra("responder", false))
         }
     }
 

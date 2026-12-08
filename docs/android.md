@@ -272,6 +272,20 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
     título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
     que ficou no fim do histórico.
+- **Responder sem abrir a aba** (desde a 0.3.223). Na lista do computador, a aba que espera você (uma pergunta do
+  Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
+  você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta
+  (o keepd de lá a repinta, com as cores; mais alta e com a letra maior que na paleta, e arrastada para o lado quando
+  é mais larga que o celular, para que um comando comprido seja lido até o fim), e, embaixo, as opções da pergunta
+  como botões, lidas nesse mesmo retrato: o que se aprova é o que se vê.
+  - Tocado, um botão escolhe como os botões sobre a barra de teclas (uma seta por vez, cada uma depois que a tela a
+    mostra, e o Enter só com o ponteiro na opção), e as teclas vão pelo `keep enviar` de lá, que entra na aba com o
+    tamanho dela: o celular não anexa à aba, que não muda de tamanho.
+  - A tela é lida de novo a cada 2 s e antes de cada toque: a pergunta que mudou desde que os botões apareceram não é
+    respondida, nem a desenhada há menos de meio segundo. Respondida, a folha fecha; "Abrir a aba" leva à aba, para o
+    que a folha não responde.
+  - A notificação continua sem o conteúdo da aba, e nada se aprova nela: o "Responder" só abre a folha (com o
+    segredo desta instalação, como o toque no aviso) e tira o aviso da gaveta.
 - **Trabalho nas abas.** O ⋯ de cada aba e painel da lista, o de cada workspace e o do topo da aba aberta (ou o
   toque longo numa linha) abrem uma folha de ações, por cima de tudo; o voltar a fecha. Tudo é feito no computador:
   pela API do `keep` de lá (`keep api chamar` com a entrada em JSON pela entrada padrão, conferida lá contra o esquema
@@ -484,6 +498,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 22. **Paleta: prévia e pastas do zoxide** (0.3.239): a aba em que a paleta está mostra a tela dela, com as cores
    (acima, "Paleta e busca"), e as pastas que o zoxide do computador conhece abrem um workspace nelas, pelo
    `keep pastas`, método novo da API (o leitor do zoxide do app do Windows, movido para `crates/keep-conversa`).
+23. **Responder sem abrir a aba** (0.3.223): "Responder" na linha da aba que espera e na notificação abre uma folha
+   com a tela da aba e as opções da pergunta, lidas no mesmo retrato (acima, "Responder sem abrir a aba"); as teclas
+   vão pelo `keep enviar` de lá, sem anexar o celular à aba.
 
 ## Compilar e instalar
 
@@ -533,7 +550,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   prompt do shell embaixo); as guardas do toque (o toque
   duplo, a pergunta já respondida, o ponteiro movido, que não a muda, e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
   a seta que a tela não mostra, a pergunta que muda ou some (também para uma igual, de outro comando), a tela apagada
-  no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta).
+  no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta; e a escolha de
+  longe, pela lista, com a tela lida e as teclas mandadas pelo computador, cada uma esperada antes da seguinte, e sem
+  Enter depois de uma tecla que ele não aceitou).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - as teclas da barra e o texto maior, mudados logo antes de o processo acabar (morto na hora, como acaba quando o app
     sai dos recentes, só que antes: assim o `localStorage` sozinho perde a mudança sempre), lidos de novo no app aberto
@@ -584,6 +603,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - a ordem dos workspaces: a lista segue a barra do Mac de teste (o `windows.json` do `KEEP_STATE_DIR` do teste),
     arrastar um workspace pela alça e Subir na lista o movem lá (o `windows.json` e o `keep ls --json` do computador
     conferidos), e a ordem mudada no computador (`keep workspace mover`) volta à lista;
+  - responder pela lista: o script da pergunta numa aba em que o celular não está, que diz esperar você; o
+    "Responder" da linha dela abre a folha com a tela da aba e as opções, sem o celular anexar à aba (o computador não
+    o vê nela), e No chega à aba como a seta e o Enter (`^[[B`), pelo `keep enviar` de lá; respondida, a folha fecha;
   - os painéis da aba: a faixa mostra os dois painéis, e o toque passa o teclado (o computador vê o celular anexado
     ao escolhido); no celular, o flutuante por cima do painel da divisão, na fração que o keepd guarda, cada um
     anexado, o toque ao lado dele passa o teclado ao de baixo e o toque na barra dele o traz de volta, guardado ele
@@ -598,7 +620,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
     plano de pé; com o app atrás pelo voltar da tela inicial (o mesmo processo e o serviço de pé, sem acabar a
     atividade), o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
-    notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; o app tirado dos
+    notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; com o app atrás
+    pelo Home e a pergunta numa aba nova que diz esperar você, o "Responder" da notificação abre a folha da pergunta
+    sobre a lista, Yes chega à aba como o Enter, e a notificação sai da gaveta; o app tirado dos
     recentes (a mesma remoção da tarefa que a tela de recentes pede ao Android) termina o processo, sem cair (nenhuma
     linha fatal dele no `logcat`), para o serviço, e o `keep estado` dado depois não vira notificação; aberto de novo, os avisos voltam sozinhos, com a chave ligada; desligados, o serviço
     para.
@@ -618,8 +642,6 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta
-  aparece inteira com os botões (aprovar sem ver o que se aprova não é oferecido).
 - As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir
   das telas deles que o `keep` do computador já lê.
 - Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço

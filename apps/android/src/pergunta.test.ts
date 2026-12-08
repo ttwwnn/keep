@@ -393,4 +393,27 @@ describe("a escolha pela tela", () => {
     expect(await escolhe(quebrada, 2, daVolta.ve, daVolta.manda, normal, ja)).toBe(false);
     expect(daVolta.teclas).not.toContain("\r");
   });
+
+  it("de longe, pela lista: a tela lida e as teclas mandadas pelo computador, cada uma esperada", async () => {
+    // As the list answers: the screen read by the daemon's preview, the keys by `keep enviar`, by their names; each
+    // answer comes later, and the next key only once the one before is done.
+    const longe = tela(p);
+    let emCurso = 0;
+    const devagar = <T,>(f: () => T) => {
+      emCurso++;
+      return new Promise<T>((ok) => setTimeout(() => (emCurso--, ok(f())), 5));
+    };
+    const nomes: string[] = [];
+    const manda = (t: string) => {
+      if (emCurso > 0) throw new Error("uma tecla antes da anterior acabar");
+      nomes.push(t);
+      return devagar(() => longe.manda(t === "baixo" ? "\x1b[B" : t === "cima" ? "\x1b[A" : t));
+    };
+    const pelaLista = (s: "A" | "B") => (s === "B" ? "baixo" : "cima");
+    expect(await escolhe(p, 2, () => devagar(longe.ve), manda, pelaLista, ja)).toBe(true);
+    expect(nomes).toEqual(["baixo", "baixo", "\r"]);
+    // A key the computer did not take: no Enter after it.
+    const recusada = tela(p);
+    expect(await escolhe(p, 1, () => devagar(recusada.ve), () => devagar(() => false), pelaLista, ja)).toBe(false);
+  });
 });

@@ -8,7 +8,7 @@ import { FocusHistory } from "@keep/ui/focusHistory";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
-import { abaDoAviso, abasDoWorkspace, detalhe, estadoDaGeral, ponto } from "./estado";
+import { abaDoAviso, abasDoWorkspace, atividade, detalhe, estadoDaGeral, ponto } from "./estado";
 import { type Ordem, antesDe, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
 import { type Arrastando, arrastaWorkspace } from "./arrasto";
 import { VistaDaAba } from "./vista";
@@ -18,6 +18,7 @@ import { ABRIR_CAMINHO, BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revela
 import { ouveRecebidos, quantosRecebidos, recebe, recebidoNaoLido } from "./compor";
 import { FolhaDeAparelhos } from "./folhaDeAparelhos";
 import { FolhaDeArquivos } from "./folhaDeArquivos";
+import { FolhaDaResposta } from "./folhaDaResposta";
 import { FolhaDeEmail } from "./folhaDeEmail";
 import { FolhaDeSenhas } from "./folhaDeSenhas";
 import { arquivoDoCaminho, aspasDoShell } from "./arquivos";
@@ -59,6 +60,18 @@ const avisosLigados = () => localStorage.getItem(AVISOS) === "1";
 const ATUALIZA_MS = 5000;
 const volta = () => history.back();
 
+/** A question to answer without opening its tab, asked for by a notification's "Responder": each its own `id`, and
+ *  each sheet opened once, also with the computer's screen made again (another computer's in between). */
+interface PedidoDeResposta {
+  id: number;
+  computador: string;
+  workspace: string;
+  aba: number;
+  nome: string;
+}
+let pedidosDeResposta = 0;
+let pedidoAtendido = 0;
+
 function App() {
   // The screens one is in, the last on top: Android's back takes one off (history.back, popstate).
   const [pilha, setPilha] = useState<Tela[]>([{ qual: "inicio" }]);
@@ -91,12 +104,20 @@ function App() {
   // (AparelhoPlugin.kt).
   const topo = useRef(tela);
   topo.current = tela;
+  // Its "Responder" opens the question's sheet over the computer's list (or over a tab of it already on the screen),
+  // not the tab.
+  const [resposta, setResposta] = useState<PedidoDeResposta | null>(null);
   useEffect(() => {
     const abre = async (a: Abertura | null) => {
       if (!a) return;
       const computador = (await api.computadores()).find((c) => c.id === a.computador);
       const t = topo.current;
       if (!computador) return;
+      if (a.responder) {
+        if (!((t.qual === "computador" || t.qual === "aba") && t.computador.id === computador.id)) vai({ qual: "computador", computador });
+        setResposta({ id: ++pedidosDeResposta, computador: computador.id, workspace: a.workspace, aba: a.aba, nome: a.nome });
+        return;
+      }
       if (t.qual === "aba" && t.computador.id === computador.id && t.workspace === a.workspace && t.aba.id === a.aba) return;
       vai({ qual: "aba", computador, workspace: a.workspace, aba: abaDoAviso(a.aba, a.nome) });
     };
@@ -216,6 +237,7 @@ function App() {
           key={tela.computador.id}
           computador={tela.computador}
           ativa={tela.qual === "aba" ? tela : null}
+          responder={resposta?.computador === tela.computador.id ? resposta : null}
           volta={volta}
           sai={(workspace, abas) => sai(tela.computador.id, workspace, abas)}
           foca={(painel) => foca(tela.computador.id, painel)}
@@ -609,6 +631,7 @@ const novoLembrete = (texto: string, reabrir: boolean): Lembrete => ({ texto, re
 function DoComputador({
   computador,
   ativa,
+  responder,
   volta,
   sai,
   foca,
@@ -622,6 +645,8 @@ function DoComputador({
 }: {
   computador: Computador;
   ativa: { workspace: string; aba: Aba; gaveta?: true } | null;
+  /** A notification's "Responder" for a tab of this computer. */
+  responder: PedidoDeResposta | null;
   volta: () => void;
   sai: (workspace: string, abas: number[] | null) => void;
   foca: (painel: number) => void;
@@ -712,6 +737,23 @@ function DoComputador({
     });
     setArquivosDe({ workspace, aba, inicial });
   };
+  // A question answered without opening its tab (folhaDaResposta.tsx): from the list's "Responder", or from a
+  // notification's; over everything, back closes it.
+  const [respondeEm, setRespondeEm] = useState<{ workspace: string; aba: number; nome: string } | null>(null);
+  const abreResposta = (workspace: string, aba: number, nome: string): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreResposta(workspace, aba, nome));
+    deOnde.current = document.activeElement as HTMLElement | null;
+    abreSobreposta(() => {
+      setRespondeEm(null);
+      devolveOFoco();
+    });
+    setRespondeEm({ workspace, aba, nome });
+  };
+  useEffect(() => {
+    if (!responder || responder.id <= pedidoAtendido) return;
+    pedidoAtendido = responder.id;
+    abreResposta(responder.workspace, responder.aba, responder.nome);
+  }, [responder?.id]);
   const abreArquivosAgora = useRef(abreArquivos);
   abreArquivosAgora.current = abreArquivos;
   useEffect(() => {
@@ -1081,6 +1123,12 @@ function DoComputador({
                   </button>
                 </h2>
                 {linhas.length > 0 && seta}
+                {!geral.acabou && atividade(geral) === "esperando" && (
+                  <button class="responder" aria-label={`Responder a ${nome}`} aria-haspopup="dialog"
+                    onClick={() => abreResposta(w.nome, geral.id, nome)}>
+                    Responder
+                  </button>
+                )}
                 {maisDoWorkspace}
               </div>
             ) : (
@@ -1109,6 +1157,12 @@ function DoComputador({
                         </span>
                       )}
                     </button>
+                    {!a.acabou && atividade(a) === "esperando" && (
+                      <button class="responder" aria-label={`Responder a ${rotulo(a)}`} aria-haspopup="dialog"
+                        onClick={() => abreResposta(w.nome, a.id, rotulo(a))}>
+                        Responder
+                      </button>
+                    )}
                     <button class="mais" aria-label={`Ações de ${rotulo(a)}`} aria-haspopup="dialog"
                       onClick={() => abreFolha({ tipo: "aba", workspace: w.nome, aba: a.id })}>
                       <MaisIcon />
@@ -1255,6 +1309,21 @@ function DoComputador({
                 void fechaSobrepostaAgora().then(() =>
                   window.dispatchEvent(new CustomEvent(POR_NA_ABA, { detail: aspasDoShell(caminho) })))}
               copiou={(texto) => setLembrete(novoLembrete(texto, false))}
+              fecha={volta}
+            />
+          )}
+          {respondeEm && (
+            <FolhaDaResposta
+              key={`${respondeEm.workspace}\u001f${respondeEm.aba}`}
+              computador={computador.id}
+              workspace={respondeEm.workspace}
+              aba={respondeEm.aba}
+              nome={respondeEm.nome}
+              abre={() => {
+                const { workspace, aba, nome } = respondeEm;
+                const daLista = workspaces?.find((w) => w.nome === workspace)?.abas.find((a) => a.id === aba);
+                void fechaSobrepostaAgora().then(() => abre(workspace, daLista ?? abaDoAviso(aba, nome)));
+              }}
               fecha={volta}
             />
           )}

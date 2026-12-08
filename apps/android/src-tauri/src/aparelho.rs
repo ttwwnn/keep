@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::{Assinador, Aviso};
+use keep_android_nucleo::{Assinador, Aviso, Novidade};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -247,6 +247,8 @@ struct AvisoJs<'a> {
     aba: u32,
     titulo: &'a str,
     texto: &'a str,
+    /// A question waits: the notification also offers "Responder", which opens its sheet, never answers by itself.
+    pergunta: bool,
 }
 
 /// A notification of news in a tab: its name and what kind of thing happened, never what it says. One per tab: the
@@ -259,17 +261,21 @@ pub fn avisa(app: &AppHandle, computador: &str, nome_do_computador: &str, aviso:
         aba: aviso.aba,
         titulo: &aviso.nome,
         texto: aviso.novidade.texto(),
+        pergunta: aviso.novidade == Novidade::EsperaVoce,
     };
     chama::<serde_json::Value>(app, "avisa", js).map(|_| ())
 }
 
-/// The tab a tapped notification opens: the computer's fingerprint, the workspace, the tab and its name.
+/// The tab a tapped notification opens: the computer's fingerprint, the workspace, the tab and its name; with
+/// `responder`, its "Responder": the question's sheet, not the tab.
 #[derive(Deserialize, Serialize)]
 pub struct Abertura {
     pub computador: String,
     pub workspace: String,
     pub aba: u32,
     pub nome: String,
+    #[serde(default)]
+    pub responder: bool,
 }
 
 #[derive(Deserialize)]

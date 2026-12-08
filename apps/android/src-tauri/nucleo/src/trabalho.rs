@@ -17,6 +17,7 @@ use crate::Erro;
 /// The API's methods the app calls there, and the `keep` that brought each: an older one reads `api` as the name of
 /// a workspace and opens one (`keep --version` is asked first, as `keep … --host` does).
 pub const METODOS: &[(&str, (u32, u32, u32))] = &[
+    ("enviar", (0, 3, 132)),
     ("aba.nova", (0, 3, 132)),
     ("aba.renomear", (0, 3, 132)),
     ("aba.mover", (0, 3, 132)),

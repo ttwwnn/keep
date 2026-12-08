@@ -175,12 +175,13 @@ const INTERVALO = 50;
  *  no tab to go to (`manda` false), or a pointer that does not get there gets no Enter: a line read as an option that
  *  is not one (an option without a number that wrapped) is never chosen, nor is the option next to it. True when the
  *  Enter went. Each key goes on its own: a program reading the keys as they come (Ink, in the Claude) may take two
- *  arrows in one read as one unknown key. */
+ *  arrows in one read as one unknown key. The screen may be read, and the keys sent, far away (from the list, by the
+ *  computer's `keep`): `tela` and `manda` may take their time. */
 export async function escolhe(
   p: Pergunta,
   n: number,
-  tela: () => Pergunta | null,
-  manda: (tecla: string) => boolean,
+  tela: () => Pergunta | null | Promise<Pergunta | null>,
+  manda: (tecla: string) => boolean | Promise<boolean>,
   seta: (s: "A" | "B") => string,
   espera: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms)),
 ): Promise<boolean> {
@@ -191,10 +192,10 @@ export async function escolhe(
     if (!mesma(q)) return false;
     if (q.ponteiro === n) return manda("\r");
     const antes = q.ponteiro;
-    if (!manda(seta(n > antes ? "B" : "A"))) return false;
+    if (!(await manda(seta(n > antes ? "B" : "A")))) return false;
     for (let vez = 0; vez < PRAZO / INTERVALO; vez++) {
       await espera(INTERVALO);
-      q = tela();
+      q = await tela();
       // Mid-drawing (erased, not yet drawn again), the screen may show no question for a moment: only a question on
       // it says where the pointer went.
       if (q !== null && (!mesma(q) || q.ponteiro !== antes)) break;
