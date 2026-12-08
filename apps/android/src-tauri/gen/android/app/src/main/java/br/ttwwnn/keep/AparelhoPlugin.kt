@@ -57,6 +57,11 @@ class DadosArgs {
 }
 
 @InvokeArg
+class LinkArgs {
+    lateinit var url: String
+}
+
+@InvokeArg
 class ProtegeArgs {
     var sim: Boolean = false
 }
@@ -427,6 +432,26 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve()
             } catch (e: android.content.ActivityNotFoundException) {
                 invoke.reject("nenhum app deste celular abre esse arquivo")
+            }
+        }
+    }
+
+    /** An address of the web in the browser Android has for it, in its own task: never in the app's page. Only http
+     *  and https: a program on the computer chooses what a link of the terminal points at. */
+    @Command
+    fun abreLink(invoke: Invoke) {
+        val uri = Uri.parse(invoke.parseArgs(LinkArgs::class.java).url)
+        if (uri.scheme?.lowercase() !in setOf("http", "https")) {
+            invoke.reject("só um link da web abre no navegador")
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.runOnUiThread {
+            try {
+                activity.startActivity(intent)
+                invoke.resolve()
+            } catch (e: android.content.ActivityNotFoundException) {
+                invoke.reject("nenhum navegador deste celular abre esse link")
             }
         }
     }

@@ -203,6 +203,8 @@ export const compartilhados = () => invoke<{ arquivos: Escolhido[]; erro: string
 export const baixaArquivo = (id: string, caminho: string, nome: string) => invoke<string>("baixa_arquivo", { id, caminho, nome });
 /** A file brought from a computer opened by the app the person picks (`ver`), or shared with one. */
 export const entregaArquivo = (caminho: string, ver: boolean) => invoke<void>("entrega_arquivo", { caminho, ver });
+/** An address of the web opened in the phone's browser. */
+export const abreLink = (url: string) => invoke<void>("abre_link", { url });
 /** A one-use code to pair another device with a computer (`keep host parear --pela-janela` there) and its QR: `lado`
  *  by `lado` modules, row by row, `1` dark. */
 export interface CodigoNovo {

@@ -18,7 +18,7 @@ import {
   type TermView,
 } from "@keep/ui/copyModeView";
 import "@xterm/xterm/css/xterm.css";
-import { anexa, cola, copia, protege, type Anexada } from "./api";
+import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
@@ -221,6 +221,10 @@ export function TelaDaAba({
       cursorBlink: true,
       scrollback: 10000,
       theme: claro.matches ? CLARO : ESCURO,
+      // A link a program draws behind its text (OSC 8; Claude Code's are), tapped: in the phone's browser. Without
+      // this, xterm.js asks with a dialog and opens it in the app's own page, which it takes the place of. Only http
+      // and https reach here (xterm.js's own rule without allowNonHttpProtocols).
+      linkHandler: { activate: (_e, url) => void abreLink(url).catch(avisaPorUmTempo) },
     });
     const ajuste = new FitAddon();
     term.loadAddon(ajuste);

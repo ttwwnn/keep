@@ -738,6 +738,52 @@ async function pelaPagina() {
     passo(`a rolagem desliza: ${rolagem}`);
     await digita("clear");
 
+    console.log("==> o link da web");
+    // A link a program draws behind its text (OSC 8, as Claude Code draws its own), tapped: Android's browser opens
+    // it, with no dialog, and the app's page stays the app's. A script of the page that goes to the web goes there too.
+    /** Whether Android started an activity to view `caminho` of example.com since the log was cleared, and which. */
+    const abriuNoNavegador = (caminho) => {
+      const log = adb("logcat", "-d", "-s", "ActivityTaskManager:I");
+      return log.split("\n").find((l) => /START u0 \{act=android\.intent\.action\.VIEW/.test(l) && l.includes(`https://example.com/`) &&
+        (l.includes(caminho) || l.includes("example.com/...")));
+    };
+    /** What the page answers, or that it does not: a dialog of its JavaScript (xterm.js's own, before the fix) holds
+     *  it, and the inspector with it. */
+    const respondeA = (expressao) =>
+      Promise.race([avalia(expressao).catch((e) => `nenhuma: ${e.message}`), dorme(5000).then(() => "a página não responde (um diálogo a segura)")]);
+    async function esperaNavegador(descricao, caminho) {
+      const fim = Date.now() + 20000;
+      let aberto;
+      while (Date.now() < fim && !(aberto = abriuNoNavegador(caminho))) await dorme(300);
+      if (!aberto) {
+        let naTela = "?";
+        try {
+          adb("shell", "uiautomator", "dump", "/sdcard/keep-e2e-tela.xml");
+          naTela = adb("shell", "cat", "/sdcard/keep-e2e-tela.xml").match(/text="[^"]+"/g)?.slice(0, 4).join(" ") ?? "";
+        } catch {}
+        throw new Error(`20 s sem o navegador do Android abrir ${descricao}; na frente está ${daFrente() || "nada"}; a página: ${await respondeA(`document.querySelector(".aviso")?.innerText ?? "sem aviso"`)}; na tela: ${naTela}`);
+      }
+      adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+      await esperaFrente("o Keep de volta", PACOTE);
+      await dorme(1000);
+      const pagina = await respondeA(`location.host + " " + !!document.querySelector(".xterm-rows")`);
+      if (pagina !== "tauri.localhost true") throw new Error(`a página do app foi trocada por ${descricao}: ${pagina}`);
+      return aberto.match(/cmp=([^/\s}]+)/)?.[1] ?? "?";
+    }
+    adb("logcat", "-c");
+    await digita(String.raw`clear; printf '\033]8;;https://example.com/keep-e2e-link\033\\link-da-web\033]8;;\033\\\n'`);
+    const linhaDoLink = `[...document.querySelectorAll(".xterm-rows > div")].find((d) => d.innerText.trim() === "link-da-web")`;
+    await espera("o link na tela", `!!${linhaDoLink}`);
+    const noLink = await avalia(`(() => { const r = document.createRange(); r.selectNodeContents(${linhaDoLink}); const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    // Not waited for to the end: a dialog the tap opens holds the page, and the tap's answer with it.
+    await Promise.race([manda("Input.synthesizeTapGesture", { x: noLink.x, y: noLink.y, gestureSourceType: "touch" }), dorme(3000)]);
+    const navegador = await esperaNavegador("o link tocado", "keep-e2e-link");
+    adb("logcat", "-c");
+    await avalia(`void (location.href = "https://example.com/keep-e2e-guarda")`);
+    await esperaNavegador("o endereço da web que a página tentou abrir", "keep-e2e-guarda");
+    passo(`o link tocado abre no navegador do Android (${navegador}), sem pergunta, e a página do app continua a do app; um endereço da web que a página tente abrir vai para lá também`);
+    await digita("clear");
+
     console.log("==> a pinça");
     const antesDaPinca = await confereGrade("antes");
     const c = await avalia(meio(`document.querySelector(".terminal")`));
