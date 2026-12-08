@@ -89,6 +89,9 @@ pub enum Erro {
     SoSenha,
     /// The password given, or the one kept, did not log in.
     SenhaRecusada,
+    /// The password kept does not open on this device (its Keystore key gone, the file brought from another one):
+    /// the page asks for it again.
+    SenhaPerdida,
     /// The bridge there did not answer: no `keep` there, the shell's startup files writing too much…
     Ponte(String),
     /// The daemon there said no: a tab that ended, a workspace not found.
@@ -106,9 +109,10 @@ impl std::fmt::Display for Erro {
                  no meio; nada foi enviado. Se a chave do computador mudou de verdade, pareie de novo"
             ),
             Erro::Recusado => write!(f, "o computador não aceitou a chave deste aparelho; pareie de novo"),
-            // The page knows these two by their first words (api.ts, `pedeSenha`).
+            // The page knows these three by their words (api.ts).
             Erro::SoSenha => write!(f, "este computador só aceita senha: entre com a senha dele"),
             Erro::SenhaRecusada => write!(f, "o computador recusou a senha"),
+            Erro::SenhaPerdida => write!(f, "este aparelho não abriu a senha guardada deste computador: digite-a de novo"),
             Erro::Ponte(e) => write!(f, "{e}"),
             Erro::Keepd(e) => write!(f, "o Keep de lá disse: {e}"),
             Erro::Outro(e) => write!(f, "{e}"),

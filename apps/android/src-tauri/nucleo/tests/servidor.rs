@@ -1239,6 +1239,7 @@ async fn o_computador_que_so_aceita_senha() {
 
     // It takes no key, not even the code's: the app asks the person for the password, and the code is still good.
     assert_eq!(parear(&codigo, chave.clone(), "Telefone de teste", None).await.unwrap_err(), Erro::SoSenha);
+    assert!(la.chaves.load(Ordering::SeqCst) > 0, "o servidor não contou a chave do código");
     assert_eq!(parear(&codigo, chave.clone(), "Telefone de teste", Some("outra")).await.unwrap_err(), Erro::SenhaRecusada);
     let computador =
         parear(&codigo, chave.clone(), "Telefone de teste", Some("senha-de-teste")).await.expect("o pareamento pela senha");
@@ -1254,7 +1255,8 @@ async fn o_computador_que_so_aceita_senha() {
     let linha = linha_de_chave(&chave.blob(), "keep-aparelho:Telefone-de-teste").unwrap();
     assert_eq!(std::fs::read_to_string(servidor.dir.join("authorized_keys")).unwrap(), format!("restrict {linha}\n"));
 
-    // Every login after is the password's.
+    // Every login after is the password's, and no key is offered to it: it said it takes none.
+    let chaves = la.chaves.load(Ordering::SeqCst);
     let conexao = Conexao::nova(computador.clone(), chave.clone());
     let workspaces = confere_o_daemon(&conexao, &servidor, pid).await;
     let aba = aba_de(&workspaces, &workspace);
@@ -1264,6 +1266,18 @@ async fn o_computador_que_so_aceita_senha() {
     aberta.escreve(b"echo marca-$((40+2))\r".to_vec());
     eventos.ate(15, |_, t| t.contains("marca-42")).await;
     aberta.fecha();
+    assert_eq!(la.chaves.load(Ordering::SeqCst), chaves, "a chave do aparelho foi oferecida a quem só aceita senha");
+
+    // A password kept that does not open on this device (the Keystore's key gone, the file from another phone): the
+    // person is asked for it again, and nothing is tried there meanwhile.
+    let perdido = Computador { senha: Some(b"de outro aparelho".to_vec()), ..computador.clone() };
+    let sem_ela = Conexao::nova(perdido.clone(), chave.clone());
+    let tentativas = la.tentativas.load(Ordering::SeqCst);
+    assert_eq!(sem_ela.lista().await.unwrap_err(), Erro::SenhaPerdida);
+    assert_eq!(sem_ela.lista().await.unwrap_err(), Erro::SenhaPerdida);
+    assert_eq!(la.tentativas.load(Ordering::SeqCst), tentativas, "uma senha foi tentada sem a guardada");
+    let de_novo = nova_senha(&perdido, chave.clone(), "senha-de-teste").await.expect("a senha dada de novo");
+    assert_eq!(chave.abre(de_novo.senha.as_ref().unwrap()).unwrap(), b"senha-de-teste");
 
     // The password changed there: the connection says so, once. Asked again (the list and the notifications ask
     // every few seconds), it does not try the old one again: an sshd with PAM locks the account after a few.

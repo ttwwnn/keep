@@ -22,6 +22,8 @@ pub struct SoSenha {
     pub senha: Arc<Mutex<String>>,
     /// The passwords it was given, right or wrong.
     pub tentativas: Arc<AtomicUsize>,
+    /// The keys offered to it, every one refused: it says it takes none, as such an sshd does, but a client may try.
+    pub chaves: Arc<AtomicUsize>,
 }
 
 /// The server on `ouvinte`, with the host key in `chave_do_host` (an OpenSSH private key file), asking for `senha` as
@@ -37,6 +39,7 @@ pub fn sobe(
     let porta = ouvinte.local_addr().unwrap().port();
     let senha = Arc::new(Mutex::new(senha.to_string()));
     let tentativas = Arc::new(AtomicUsize::new(0));
+    let chaves = Arc::new(AtomicUsize::new(0));
     let config = Arc::new(server::Config {
         methods: MethodSet::from(&[metodo][..]),
         keys: vec![russh::keys::load_secret_key(chave_do_host, None).unwrap()],
@@ -44,16 +47,22 @@ pub fn sobe(
         auth_rejection_time_initial: Some(Duration::ZERO),
         ..Default::default()
     });
-    let mut porteiro = Porteiro { senha: Arc::clone(&senha), tentativas: Arc::clone(&tentativas), ambiente: Arc::new(ambiente) };
+    let mut porteiro = Porteiro {
+        senha: Arc::clone(&senha),
+        tentativas: Arc::clone(&tentativas),
+        chaves: Arc::clone(&chaves),
+        ambiente: Arc::new(ambiente),
+    };
     tokio::spawn(async move {
         let _ = porteiro.run_on_socket(config, &ouvinte).await;
     });
-    SoSenha { porta, senha, tentativas }
+    SoSenha { porta, senha, tentativas, chaves }
 }
 
 struct Porteiro {
     senha: Arc<Mutex<String>>,
     tentativas: Arc<AtomicUsize>,
+    chaves: Arc<AtomicUsize>,
     ambiente: Arc<Vec<(String, String)>>,
 }
 
@@ -64,6 +73,7 @@ impl server::Server for Porteiro {
         SessaoPorSenha {
             senha: Arc::clone(&self.senha),
             tentativas: Arc::clone(&self.tentativas),
+            chaves: Arc::clone(&self.chaves),
             ambiente: Arc::clone(&self.ambiente),
             canais: HashMap::new(),
         }
@@ -73,6 +83,7 @@ impl server::Server for Porteiro {
 struct SessaoPorSenha {
     senha: Arc<Mutex<String>>,
     tentativas: Arc<AtomicUsize>,
+    chaves: Arc<AtomicUsize>,
     ambiente: Arc<Vec<(String, String)>>,
     /// Channels open and not yet asked to run anything.
     canais: HashMap<ChannelId, Channel<server::Msg>>,
@@ -90,6 +101,11 @@ impl server::Handler for SessaoPorSenha {
 
     async fn auth_password(&mut self, _: &str, senha: &str) -> Result<server::Auth, Self::Error> {
         Ok(self.confere(senha.as_bytes()))
+    }
+
+    async fn auth_publickey_offered(&mut self, _: &str, _: server::PublicKeyOffer<'_>) -> Result<server::Auth, Self::Error> {
+        self.chaves.fetch_add(1, Ordering::SeqCst);
+        Ok(server::Auth::reject())
     }
 
     async fn auth_keyboard_interactive<'a>(

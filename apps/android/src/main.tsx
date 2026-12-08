@@ -626,7 +626,9 @@ function CampoDeSenha({ valor, muda }: { valor: string; muda: (v: string) => voi
 
 /** The password of a computer paired by its password, once the one kept is refused (it changed there): the core
  *  stops trying the old one, and this is how the connection comes back. Kept out of screenshots, as the pairing is. */
-function NovaSenha({ computador, entrou }: { computador: Computador; entrou: () => void }) {
+/** The password kept for a computer paired by its password, given again: refused there (changed), or not opened on
+ *  this device (`perdida`). */
+function NovaSenha({ computador, perdida, entrou }: { computador: Computador; perdida: boolean; entrou: () => void }) {
   const [senha, setSenha] = useState("");
   const [fazendo, setFazendo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -655,10 +657,17 @@ function NovaSenha({ computador, entrou }: { computador: Computador; entrou: () 
         void entra();
       }}
     >
-      <p>
-        A senha de <strong>{computador.usuario}</strong> em {computador.nome} mudou? Digite a nova; o app não tenta
-        mais a antiga, para a conta não ser bloqueada.
-      </p>
+      {perdida ? (
+        <p>
+          Este aparelho não abriu a senha de <strong>{computador.usuario}</strong> em {computador.nome} que tinha
+          guardado. Digite-a de novo.
+        </p>
+      ) : (
+        <p>
+          A senha de <strong>{computador.usuario}</strong> em {computador.nome} mudou? Digite a nova; o app não tenta
+          mais a antiga, para a conta não ser bloqueada.
+        </p>
+      )}
       <CampoDeSenha valor={senha} muda={setSenha} />
       <button class="principal" type="submit" disabled={fazendo || !senha}>
         {fazendo ? "Entrando…" : "Entrar"}
@@ -1157,9 +1166,10 @@ function DoComputador({
       }
     >
       {erro && <p class="erro" role="status">{erro}</p>}
-      {erro && computador.senha && api.senhaRecusada(erro) && (
+      {erro && computador.senha && (api.senhaRecusada(erro) || api.senhaPerdida(erro)) && (
         <NovaSenha
           computador={computador}
+          perdida={api.senhaPerdida(erro)}
           entrou={() => {
             setErro(null);
             void recarrega.current();

@@ -78,12 +78,14 @@ export const parear = (texto: string, senha?: string) => invoke<Computador>("par
 /** Another password for a computer paired by its password, once the one kept is refused: kept only if it logs in. */
 export const novaSenha = (id: string, senha: string) => invoke<Computador>("nova_senha", { id, senha });
 
-/** The core's errors about a password, known by their words (nucleo/src/lib.rs, `Erro::SoSenha` and
- *  `Erro::SenhaRecusada`). */
+/** The core's errors about a password, known by their words (nucleo/src/lib.rs, `Erro::SoSenha`,
+ *  `Erro::SenhaRecusada` and `Erro::SenhaPerdida`). */
 export const SO_SENHA = "só aceita senha";
 export const SENHA_RECUSADA = "recusou a senha";
+export const SENHA_PERDIDA = "não abriu a senha guardada";
 export const soSenha = (e: unknown) => String(e).includes(SO_SENHA);
 export const senhaRecusada = (e: unknown) => String(e).includes(SENHA_RECUSADA);
+export const senhaPerdida = (e: unknown) => String(e).includes(SENHA_PERDIDA);
 export const esquecer = (id: string) => invoke<void>("esquecer", { id });
 /** The workspaces and tabs there, with what each one is doing (`keep ls --json` there). */
 export const abas = (id: string) => invoke<Lista>("abas", { id });

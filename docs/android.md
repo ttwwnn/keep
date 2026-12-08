@@ -98,7 +98,9 @@ de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo m
   senha da conta: o app a guarda cifrada por uma chave AES-256-GCM que nasce no Keystore (`keep-senhas`) e nunca sai
   dele, e só a abre para entrar. Recusada uma vez (ela mudou lá), não é tentada de novo até a pessoa dar outra: a
   lista, as abas e os avisos perguntam a cada poucos segundos, e um sshd com PAM bloqueia a conta depois de algumas
-  falhas (o `faillock`), como o `fail2ban` e as penalidades do sshd barram o endereço.
+  falhas (o `faillock`), como o `fail2ban` e as penalidades do sshd barram o endereço. Pelo mesmo motivo, o login
+  pergunta antes o que o servidor aceita, e a chave do aparelho só vai a um que aceite chaves. A guardada que o
+  aparelho não abre mais (a chave do Keystore apagada) é pedida de novo, como a recusada.
 - **Tela protegida.** A tela de parear (que mostra o código) e o terminal enquanto ele pede uma senha (a linha do
   cursor termina em `password:`, `senha:`, `passphrase` e parecidos) ligam o `FLAG_SECURE`: nada de captura de
   tela nem de gravação. A miniatura do app na lista de recentes não é tirada.
@@ -523,8 +525,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    ambiente limpo e uma configuração do teste, e responde às perguntas deles pelos botões (abaixo, "Testes").
 25. **Um APK para todo celular** (0.3.241): a biblioteca do app também para `armeabi-v7a` e `x86_64`, e a de 64 bits
    alinhada a 16 KB, no arquivo e no zip (abaixo, "Compilar e instalar"), conferidas pelo `tools/android-abis.sh`.
-26. **Servidor que só aceita senha** (0.3.237): o pareamento pela senha da conta (acima, "Parear") e a senha selada
-   pelo Keystore (acima, "Segurança"), com a nova pedida na lista quando a guardada é recusada.
+26. **Servidor que só aceita senha** (0.3.242): o pareamento pela senha da conta (acima, "Parear") e a senha selada
+   pelo Keystore (acima, "Segurança"), com a nova pedida na lista quando a guardada é recusada ou não abre.
 
 ## Compilar e instalar
 
@@ -556,8 +558,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
   computador sem o Keep; o computador cujo sshd só aceita senha (um servidor russh do teste, pela senha e pelo pedido
   do PAM): sem a senha, o pareamento diz que ela falta, a errada é recusada e a certa pareia, guardada só selada, e
-  entra a cada conexão; trocada lá, ela é recusada uma vez e não é tentada de novo (nem pela lista, nem por uma aba)
-  até a nova, que só fica depois de entrar; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
+  entra a cada conexão sem oferecer a chave do aparelho; a guardada que não abre é pedida de novo, sem tentativa lá;
+  trocada lá, ela é recusada uma vez e não é tentada de novo (nem pela lista, nem por uma aba) até a nova, que só
+  fica depois de entrar; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
   um acima do limite recusado sem deixar nada lá; o envio parado, largado pelo vigia; e o arquivo que lá não cabe (uma
   pasta onde ele iria), que volta logo, com o que o computador disse, em vez de esperar espaço num canal já fechado;
   e a lista do `keep ls --json` de lá: sem o daemon de lá, dito (e nenhum daemon subido), e, com ele, o `keep estado`
