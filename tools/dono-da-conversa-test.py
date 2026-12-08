@@ -146,6 +146,7 @@ def main():
         print("OK")
     finally:
         subprocess.run([*TMUX, "kill-server"], capture_output=True)
+        time.sleep(3)  # o Claude grava o transcrito ao sair: a pasta dele sai depois
         for s in sonos:
             s.kill()
         shutil.rmtree(cwd, ignore_errors=True)
