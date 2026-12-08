@@ -141,6 +141,15 @@ pub fn cli(args: &[String]) -> i32 {
                     Err(r) => eprintln!("Keep: não deu para preparar o login desta aba ({}); o Claude sobe como antes.", r.motivo),
                 }
             }
+            // A conversa retomada no armazém da aba volta na conta dele sem a pergunta do Claude Code de copiá-la
+            // (`dono_da_conversa`). Um dono que o Keep não tem fica, e a pergunta é da pessoa.
+            let pasta = std::env::var_os(crate::quente::VAR).map(std::path::PathBuf::from);
+            let da_aba = pasta.filter(|p| crate::quente::registro_da_pasta(p).is_some());
+            if let (Some(id), Some(pasta)) = (crate::sessoes::id_claude_do_argv(&args), da_aba) {
+                if let Err(e) = crate::dono_da_conversa::passar(&id, &pasta) {
+                    eprintln!("Keep: a conversa não passou para a conta desta aba ({e}); o Claude pergunta se a copia.");
+                }
+            }
         }
         travar = trava.unwrap_or_else(do_login);
     }

@@ -48,6 +48,11 @@
 //! - Com `FALSA_EXIT_MUDO=1`, o `/exit` enviado não faz nada e a caixa volta vazia, como na aba em que a pergunta da
 //!   saída era fechada a cada minuto.
 //!
+//! O dono da conversa como no 2.1.339 (08/12/2026), com `FALSA_DONO=1`: o primeiro pedido grava no transcrito a linha
+//! `session-owner` da conta do login (a do perfil do token); retomada com o último dono noutra conta, a conversa para
+//! na pergunta "This session belongs to another account" (qualquer tecla sai); e o Claude aberto guarda o dono: depois
+//! de o login mudar de conta por baixo, o pedido não sai ("so nothing was sent").
+//!
 //! O Remote Control como no 2.1.339 (07/12/2026), dito no fim da linha da subida (`rc=ligado`/`rc=desligado`): liga
 //! ao subir com `remoteControlAtStartup` (o do último `--settings`, senão o do `settings.json`); na retomada, religa a
 //! ponte gravada no transcrito (a última linha `bridge-session` com id), com a chave desligada ou não; o
@@ -185,6 +190,27 @@ mod falsa {
             },
             _ => "-".into(),
         }
+    }
+
+    /// A conta e a organização do login em que este Claude roda agora, como o de verdade as sabe: as gravadas no
+    /// login, senão as do perfil do token.
+    fn dono_do_login() -> Option<keep_ia::dono_da_conversa::Dono> {
+        use keep_ia::contas::credencial::{self, Lido};
+        let local = match std::env::var("CLAUDE_SECURESTORAGE_CONFIG_DIR") {
+            Ok(d) if !d.is_empty() => credencial::local_fixa(std::path::Path::new(&d)),
+            _ => credencial::local_global(),
+        };
+        let Lido::Ok(v) = credencial::ler(&local) else { return None };
+        let texto = |v: &serde_json::Value, k: &str| v.pointer(k).and_then(|x| x.as_str()).map(str::to_string);
+        let oauth = v.get("claudeAiOauth")?;
+        let (conta, organizacao) = match (texto(oauth, "/accountUuid"), texto(oauth, "/organizationUuid")) {
+            (Some(c), Some(o)) => (c, o),
+            _ => {
+                let p = keep_ia::contas::donos::perfil(&texto(oauth, "/accessToken")?)?;
+                (texto(&p, "/account/uuid")?, texto(&p, "/organization/uuid").unwrap_or_default())
+            }
+        };
+        Some(keep_ia::dono_da_conversa::Dono { conta, organizacao, via: "login".into() })
     }
 
     /// Os rascunhos de feedback desta conversa na fila, onde o Claude os guarda (`<config>/feedback/drafts`).
@@ -368,6 +394,23 @@ mod falsa {
         if !codex && retomada.is_some() && var("FALSA_CONFIANCA") == "1" && !confia(&mut out) {
             let _ = std::fs::remove_file(&sessao);
             return;
+        }
+        let com_dono = !codex && var("FALSA_DONO") == "1";
+        let mut dono = if com_dono { keep_ia::dono_da_conversa::dono_em(&transcrito) } else { None };
+        if let Some(d) = dono.as_ref().filter(|_| retomada.is_some()) {
+            if dono_do_login().is_some_and(|login| login.conta != d.conta) {
+                let _ = write!(
+                    out,
+                    "This session belongs to another account\r\n  Started as    {}\r\n  Logged in as  your current account\r\n  \
+                     ❯ Exit Claude Code\r\n    Change login\r\n    Copy to your current account and continue\r\n  \
+                     Enter to confirm · Esc to exit\r\n",
+                    d.conta
+                );
+                let _ = out.flush();
+                let _ = std::io::stdin().read(&mut [0u8; 1]);
+                let _ = std::fs::remove_file(&sessao);
+                return;
+            }
         }
         let resto: Vec<&String> = argv.iter().skip(1).collect();
         let (rc_barrado, rc_ao_subir) = if codex { (true, false) } else { remote_control(&argv[1..]) };
@@ -641,6 +684,21 @@ mod falsa {
                         // transcrito, como o de verdade grava: a fala da pessoa e a resposta.
                         outro => {
                             let conta = conta_no_armazem();
+                            let login = if com_dono { dono_do_login() } else { None };
+                            if let (Some(d), Some(l)) = (&dono, &login) {
+                                if d.conta != l.conta {
+                                    caixa(&mut out, "\r\n∷ This session belongs to another account, so nothing was sent. Send a message to choose which account to use.");
+                                    continue;
+                                }
+                            }
+                            if let Some(l) = login.filter(|_| dono.is_none()) {
+                                let linha = serde_json::json!({"type": "session-owner", "accountUuid": l.conta,
+                                    "organizationUuid": l.organizacao, "via": "login", "sessionId": id});
+                                if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&transcrito) {
+                                    let _ = writeln!(f, "{linha}");
+                                }
+                                dono = Some(l);
+                            }
                             if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&transcrito) {
                                 let quando = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
                                 let pessoa = serde_json::json!({"type": "user", "timestamp": quando, "message": {"role": "user", "content": outro}});

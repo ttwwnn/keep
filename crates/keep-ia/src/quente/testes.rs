@@ -235,6 +235,39 @@ fn trocar_regrava_o_armazem_do_claude_aberto_sem_tocar_nos_donos() {
     });
 }
 
+/// A conversa gravada numa conta (o `session-owner` do Claude Code 2.1.339) não troca a quente para outra: o Claude
+/// aberto pararia o próximo pedido. A que é da conta de destino, ou ainda sem dono, troca a quente como antes.
+#[test]
+fn a_conversa_de_outra_conta_so_troca_reaberta() {
+    let c = casa("dono-quente");
+    duas_contas(&c);
+    let shell = Filho::novo(&[]);
+    let p = preparar("T", shell.pid(), Some("claude:ana"), None, "teste").unwrap();
+    let pasta = p.pasta.to_string_lossy().into_owned();
+    let claude = Filho::claude(&c, &[(VAR, &pasta)]);
+    let id = "9e2fff2d-f449-4d5f-998f-1b3495689c61";
+    let sessoes = caminhos::claude().join("sessions");
+    std::fs::create_dir_all(&sessoes).unwrap();
+    std::fs::write(sessoes.join(format!("{}.json", claude.pid())), format!(r#"{{"pid":{},"sessionId":"{id}"}}"#, claude.pid()))
+        .unwrap();
+    let projeto = caminhos::claude().join("projects/-p");
+    std::fs::create_dir_all(&projeto).unwrap();
+    let transcrito = projeto.join(format!("{id}.jsonl"));
+    std::fs::write(&transcrito, "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"oi\"}}\n").unwrap();
+    let lista = contas::listar(true);
+    let t = |para: &str| trocar_processo(claude.pid(), shell.pid(), "T", 1, para, None, &lista, "teste");
+    // Sem dono gravado: a quente.
+    assert_eq!(t("claude:bia").unwrap(), Feito::Trocou("claude:bia".into()));
+    // A conversa da Bia não vai para a Ana a quente, e o armazém fica na Bia.
+    let dono = |conta: &str| format!(r#"{{"type":"session-owner","accountUuid":"{conta}","organizationUuid":"o","via":"login","sessionId":"{id}"}}"#);
+    std::fs::write(&transcrito, dono("u-2") + "\n").unwrap();
+    let r = t("claude:ana").unwrap_err();
+    assert_eq!(r.motivo, REABRIR, "{r:?}");
+    assert!(r.detalhe.contains(id), "{r:?}");
+    assert_eq!(acesso(&p.pasta), "F");
+    assert_eq!(t("claude:bia").unwrap(), Feito::Ja("claude:bia".into()), "a conta dela");
+}
+
 #[test]
 fn a_escolha_guarda_de_onde_veio_e_quando_so_quando_muda() {
     let _c = casa("origem-da-escolha");

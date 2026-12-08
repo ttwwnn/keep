@@ -5,7 +5,9 @@
 //!
 //! De uma conta do Claude para outra com o Claude aberto, nada sai: o
 //! armazém de login da aba é regravado com o acesso da conta nova
-//! (`quente.rs`), e o mesmo Claude passa a falar por ela.
+//! (`quente.rs`), e o mesmo Claude passa a falar por ela — salvo com a
+//! conversa gravada noutra conta, que o Claude Code 2.1.339 não leva: ela sai
+//! e volta na conta nova, já passada para ela (`dono_da_conversa`).
 //!
 //! Porte do `keep-ia trocar` do kit. A aba é digitada pelo daemon (como a
 //! pessoa digitaria); a conta vai no ambiente da linha que sobe a IA — o
@@ -23,7 +25,7 @@ use crate::historico::{self, Origem};
 use crate::linha::{self, Subida};
 use crate::sessoes::{self, SessaoClaude};
 use crate::tela::{self, Estado, Programa};
-use crate::{caminhos, codex_daemon, contexto, processos, programas, quente, remote_control, uso};
+use crate::{caminhos, codex_daemon, contexto, dono_da_conversa, processos, programas, quente, remote_control, uso};
 
 /// Por que não trocou: o motivo (para o app decidir) e o que dizer.
 #[derive(Clone, Debug, PartialEq)]
@@ -1182,11 +1184,20 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     s.pasta = pasta_de_partida(&a, anterior_claude.as_deref());
     // O Claude sobe no armazém da aba (só o acesso da conta): a próxima troca
     // de conta nele é a quente. Sem como prepará-lo, sobe como antes.
+    let mut sem_passar: Option<String> = None;
     if destino.motor() == Motor::Claude {
         if let Some(v) = vinc {
             if let Ok(pr) = quente::preparar(&p.ws, v.shell, Some(&destino.escolha), Some(&destino.conta), &p.por) {
                 s.definir.retain(|(n, _)| n != quente::VAR);
                 s.definir.insert(0, (quente::VAR.into(), pr.pasta.to_string_lossy().into_owned()));
+                // A conversa volta na conta da aba sem a pergunta do Claude Code de copiá-la para ela.
+                if let Some(id) = ident.as_deref() {
+                    sem_passar = match dono_da_conversa::passar(id, &pr.pasta) {
+                        Ok(dono_da_conversa::Passagem::Fica) => Some("ela é de uma conta que o Keep não tem".into()),
+                        Err(e) => Some(e),
+                        Ok(_) => None,
+                    };
+                }
             }
         }
     }
@@ -1215,6 +1226,9 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     }
     if contexto_arq.is_some() {
         feito.push_str(" com o contexto da tarefa anterior");
+    }
+    if let Some(porque) = sem_passar {
+        feito.push_str(&format!("; a conversa não passou para esta conta ({porque}), e o Claude pergunta se a copia"));
     }
     Ok(feito)
 }
@@ -1465,6 +1479,117 @@ mod ponta_a_ponta {
                 None => std::env::remove_var("SHELL"),
             }
             std::env::remove_var("PS1");
+        }
+    }
+
+    /// A conversa do Claude 2.1.339 tem dono (pedido de 08/12/2026: a aba trocada de conta parava em "This session
+    /// belongs to another account" até alguém responder). Sem conversa gravada, a troca é a quente; com ela, o Claude sai
+    /// e volta na mesma conversa, já passada para a conta nova, sem a pergunta; trabalhando, a aba espera ficar livre. A
+    /// sincronização leva sozinha a aba que segue a ordem, e ela responde na conta nova. Sem o Keep, a pergunta aparece.
+    #[test]
+    fn a_conversa_muda_de_conta_sem_a_pergunta_do_claude() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let keep = falsa.parent().unwrap().parent().unwrap().join("keep");
+        assert!(keep.is_file(), "compile o launcher: cargo build -p keep -p keep-ia --examples --bins");
+        let c = casa("dono");
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let _fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        c.ordem(&["claude:ana", "claude:bia"]);
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_IA_KEEP_BIN", &keep);
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            std::env::set_var("FALSA_DONO", "1");
+        }
+        let ana_cheia = Arc::new(AtomicBool::new(false));
+        let cheia = Arc::clone(&ana_cheia);
+        let _uso = crate::uso::testes::servidor(move |p| match p.token.as_str() {
+            "G" if cheia.load(Ordering::SeqCst) => (200, vec![], r#"{"five_hour":{"utilization":10},"seven_day":{"utilization":100}}"#.into()),
+            _ => (200, vec![], r#"{"five_hour":{"utilization":1},"seven_day":{"utilization":2}}"#.into()),
+        });
+        let _ = contas::listar(true); // os donos ficam em cache
+        let _ = crate::uso::medir(false, None);
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+        let p = |para: &str| Pedido { ws: "T".into(), aba: tab, para: para.into(), ..Default::default() };
+        let tela = || daemon::tela("T", tab).unwrap_or_default();
+        let pergunta = "belongs to another account";
+
+        assert_eq!(trocar(&p("claude:ana")).unwrap(), "abriu conversa nova na IA·1");
+        assert!(tela_tem("T", tab, "conta=G"), "{}", tela());
+        // Nenhum pedido ainda, nenhum dono: a quente, como antes, e a conversa nasce na Bia.
+        assert_eq!(trocar(&p("claude:bia")).unwrap(), "passou para a IA·2 sem sair do Claude");
+        assert!(digita("T", tab, "um", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: um, conta=F"), "{}", tela());
+        let antes = ia_da_aba(tab);
+        let id = antes.conversa.clone().expect("a conversa da sessão anotada");
+        assert_eq!(dono_da_conversa::dono(&id).map(|d| d.conta).as_deref(), Some("u-2"));
+
+        // Com a conversa da Bia, a Ana a recebe reaberta: o Claude sai pelo sinal e volta nela, já da Ana, sem pergunta.
+        assert_eq!(trocar(&p("claude:ana")).unwrap(), "retomou a conversa na IA·1");
+        assert!(tela_tem("T", tab, &format!("id={id} conta=G")), "{}", tela());
+        let depois = ia_da_aba(tab);
+        assert_ne!(depois.pid, antes.pid, "reaberta");
+        assert_eq!(depois.conversa.as_deref(), Some(id.as_str()), "a mesma conversa, não uma cópia");
+        assert_eq!(dono_da_conversa::dono(&id).map(|d| (d.conta, d.organizacao)), Some(("u-1".into(), "org-u-1".into())));
+        assert!(digita("T", tab, "dois", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: dois, conta=G"), "{}", tela());
+        assert!(!tela().contains(pergunta), "{}", tela());
+
+        // Trabalhando, a aba não troca a quente (o pedido em curso pararia) nem é interrompida: espera ficar livre.
+        assert!(digita("T", tab, "/trabalhar", true).unwrap());
+        assert!(tela_tem("T", tab, "esc to interrupt"));
+        let tela_antes = tela();
+        assert_eq!(trocar(&p("claude:bia")).unwrap_err().motivo, "ocupada");
+        assert_eq!(tela(), tela_antes, "a troca digitou na aba");
+        tecla("T", tab, b"\x1b").unwrap();
+        assert!(tela_tem("T", tab, "Interrompido"));
+
+        // Sozinha: a aba segue a ordem, a Ana chega ao limite, e a sincronização a leva para a Bia; ela responde lá.
+        assert_eq!(trocar(&p("claude:ordem")).unwrap(), "passou para a IA·1 sem sair do Claude (seguindo a ordem)");
+        ana_cheia.store(true, Ordering::SeqCst);
+        let _ = crate::uso::medir(false, Some("claude:ana"));
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
+        assert_eq!(r["alteradas"][0]["feito"], "retomou a conversa na IA·2 (seguindo a ordem)", "{r}");
+        assert!(tela_tem("T", tab, &format!("id={id} conta=F")), "{}", tela());
+        assert!(digita("T", tab, "tres", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: tres, conta=F"), "{}", tela());
+        assert!(!tela().contains(pergunta), "{}", tela());
+        let seguindo = ia_da_aba(tab);
+        assert_eq!((seguindo.conta.as_str(), seguindo.atual.as_deref()), ("claude:ordem", Some("claude:bia")));
+        assert_eq!(dono_da_conversa::dono(&id).map(|d| d.conta).as_deref(), Some("u-2"));
+
+        // Sem o Keep, a mesma conversa retomada noutra conta (o login global, da Ana) para na pergunta do Claude.
+        assert!(digita("T", tab, "/exit", true).unwrap());
+        assert!(tela_tem("T", tab, &format!("claude --resume {id}")), "{}", tela());
+        let mao = format!("env -u CLAUDE_SECURESTORAGE_CONFIG_DIR {} --resume {id}", bin.join("claude").display());
+        assert!(digita("T", tab, &mao, true).unwrap());
+        assert!(tela_tem("T", tab, "This session belongs to another account"), "{}", tela());
+        tecla("T", tab, b"\x1b").unwrap();
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+            std::env::remove_var("FALSA_DONO");
         }
     }
 

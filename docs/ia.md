@@ -297,6 +297,26 @@ assim que o cache de login venceu e a aba ficou livre.
   da pasta, relido quando muda) e, sem refresh, nunca tenta renovar nem grava o login. Provado em
   12/10/2026 com o Claude Code 2.1.296: a conta mudou em até 30 s, sem /exit, e um acesso inválido no
   armazém, regravado com um válido, deixou a mesma sessão voltar.
+- A conversa tem dono desde o Claude Code 2.1.339 (pedido de 08/12/2026: a aba trocada de conta parava em "This
+  session belongs to another account" até alguém responder). O transcrito guarda a linha `session-owner` (conta,
+  organização, `via: "login"`), e vale a última. Retomada noutra conta, a conversa para na pergunta ("Exit Claude
+  Code", "Change login", "Copy to your current account and continue" e depois "Continue"/"Go Back", com "Go Back"
+  marcado; a cópia é outra conversa, de outro id), e o `--fork-session` não a evita. Com o Claude aberto, o dono fica
+  na memória dele: depois de o armazém mudar de conta, o pedido não sai ("so nothing was sent"). Por isso
+  (`dono_da_conversa`, 0.3.219):
+  - toda retomada que o Keep faz no armazém de uma aba (a troca, a restauração, a aba hibernada que acorda e o
+    `claude --resume <id>` digitado na aba, pelo `keep ia rodar`) acrescenta ao transcrito, antes de subir, a linha
+    de dono da conta do armazém (conta e organização do login dele; sem elas, as do perfil): a conversa volta na
+    conta, no mesmo id, sem pergunta. Só de uma conta do Claude que o Keep tem e de um login; a de outro dono fica,
+    e a pergunta é da pessoa. O `--continue`, a lista do `--resume` sem id e a função `claude` do PowerShell
+    (Windows) não passam por aqui;
+  - a troca de conta do Claude aberto com a conversa gravada noutra conta não é a quente (`quente::REABRIR`): sai
+    pelo sinal e volta na mesma conversa, já passada para a conta nova; trabalhando, a aba espera ficar livre
+    (`ocupada`, e a sincronização tenta de novo). O Claude ainda sem conversa troca a quente, e a conversa nasce na
+    conta nova. A rodada de `espalhar` também não muda a conta de um armazém com um Claude assim;
+  - provado com o Claude Code de verdade entre duas contas: `tools/dono-da-conversa-test.py` (a pergunta sem o Keep;
+    pelo `keep ia rodar`, nenhuma, e o pedido sai pela conta nova). Teste: `cargo test -p keep-ia dono` (o Claude
+    falso com `FALSA_DONO=1` faz o mesmo que o 2.1.339).
 - A ponte do Chrome já conectada conserva a autenticação anterior até reconectar. Toda mudança
   de dono, manual ou pela ordem, marca `chrome_pendente_desde` no armazém da aba. A rodada de
   `renovar` aguarda pelo menos 32 s e envia `/mcp reconnect claude-in-chrome` quando a mesma aba
@@ -829,7 +849,8 @@ estavam em branco, e a conversa da worktree acordava fora dela.
 ### Trocar
 
 `trocar` (aba, para): de uma conta do Claude para outra com o Claude aberto, a troca a quente (acima):
-nada sai, nada é digitado, vale com a aba trabalhando. Nos outros casos, confere a tela (trabalhando,
+nada sai, nada é digitado, vale com a aba trabalhando — salvo com a conversa gravada noutra conta, que sai e volta
+nela (o dono da conversa, acima). Nos outros casos, confere a tela (trabalhando,
 diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; conversa do Claude com
 rascunho de feedback na fila = `rascunho-de-feedback`, porque o Claude pergunta por ele ao sair, e enviar ou
 descartar é da pessoa), sai do programa
@@ -1030,7 +1051,8 @@ do Claude com folga da fila em que uma aba pode rodar (ver "Folga" acima), e a a
 ordem; com o Claude aberto e nenhuma conta com folga, a aba fica na conta em que está (`quente::conta_da_ordem`).
 `sincronizar` (o app chama a cada 30 s): a aba que segue a ordem e está numa conta que não pode trabalhar (no
 limite, login recusado, parada na tela de limite, acima do teto, desligada) vai para a primeira do Claude com folga
-da fila, descendo por ela — com o Claude aberto num armazém de aba, a quente e mesmo trabalhando; sem ele, quando está livre;
+da fila, descendo por ela — com o Claude aberto num armazém de aba, a quente e mesmo trabalhando (com a conversa
+gravada noutra conta, reaberta quando a aba fica livre); sem ele, quando está livre;
 com o Claude aberto no login global, nunca (`claude-global`) —; a que está numa conta abaixo dela, e que ainda
 trabalha, sobe para ela depois de 2 min sem uso e com o cache da conversa vencido (última fala há 1 h: o cache é de cada
 conta, e subir antes relê a conversa inteira sem ele, até US$ 7 numa conversa grande; medido em 28/11/2026). Com a fila

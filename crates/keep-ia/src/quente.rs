@@ -10,6 +10,12 @@
 //! Claude de verdade: a statusLine passou de uma conta para a outra sem
 //! /exit, e um token inválido no armazém voltou a funcionar ao ser regravado.
 //!
+//! Desde o Claude Code 2.1.339 a conversa gravada tem dono, que o Claude
+//! aberto guarda: com ela noutra conta, a troca não é a quente (o próximo
+//! pedido pararia em "This session belongs to another account"), e a
+//! conversa entra na conta nova reaberta, já passada para ela
+//! (`dono_da_conversa`). O Claude ainda sem conversa troca a quente.
+//!
 //! Um dono por conta: a pasta fixa da conta (ou o
 //! login global, sem o kit) guarda a credencial inteira, e só a renovação do
 //! Keep a renova (`renovar.rs`). A cada rodada dela, o acesso de cada dono é
@@ -941,6 +947,18 @@ pub fn trocar_processo(
             ),
         ));
     }
+    // A conversa gravada noutra conta: o Claude aberto guarda o dono dela, e a conta nova pararia o próximo pedido em
+    // "This session belongs to another account" (`dono_da_conversa`). Ela entra na conta nova reaberta, já passada para
+    // ela; o Claude ainda sem conversa troca a quente.
+    if let Some(id) = crate::dono_da_conversa::aberta_de_outra(pid, &alvo.key) {
+        return Err(Recusa::nova(
+            REABRIR,
+            format!(
+                "A conversa desta aba ({id}) é de outra conta, e o Claude aberto não a leva para a {}: ela entra nela reaberta.",
+                rotulo_em(lista, &alvo.order_key)
+            ),
+        ));
+    }
     let f = fonte_renovando(alvo).ok_or_else(|| {
         Recusa::nova(
             "precisa-login",
@@ -1250,10 +1268,14 @@ fn espalha_um(r: &mut Registro, lista: &[Conta]) -> Result<Passo, String> {
         }
     })?;
     let trocou = alvo.key != r.dono;
-    if trocou && remote_control::protegida(alvo) {
+    if trocou {
         let abertos = usos().remove(&normal(&r.pasta)).unwrap_or_default();
-        if abertos.iter().any(|pid| !remote_control::travado(*pid)) {
+        if remote_control::protegida(alvo) && abertos.iter().any(|pid| !remote_control::travado(*pid)) {
             return Err(format!("a {} não abre o Remote Control: a conversa só entra nela reaberta", rotulo_em(lista, &alvo.order_key)));
+        }
+        // O Claude aberto numa conversa de outra conta pararia no próximo pedido (`dono_da_conversa`).
+        if abertos.iter().any(|pid| crate::dono_da_conversa::aberta_de_outra(*pid, &alvo.key).is_some()) {
+            return Err(format!("a conversa da aba só entra na {} reaberta", rotulo_em(lista, &alvo.order_key)));
         }
     }
     let f = fonte(alvo).ok_or_else(|| format!("a conta {} está sem login em dia", rotulo_em(lista, &alvo.order_key)))?;

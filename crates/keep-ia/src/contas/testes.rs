@@ -43,6 +43,7 @@ impl Drop for Casa {
             "KEEP_IA_KEEP_BIN",
             "KEEP_IA_TESTE_ARMAZEM",
             "KEEP_SOCKET",
+            "FALSA_DONO",
             "USER",
         ] {
             // SAFETY: a trava garante um teste por vez mexendo no ambiente.
@@ -209,7 +210,7 @@ pub fn perfis(mapa: &[(&str, &str, &str)]) {
                 .to_string();
             let resposta = match donos.get(&token) {
                 Some((u, e)) => {
-                    let corpo = format!(r#"{{"account":{{"uuid":"{u}","email_address":"{e}"}}}}"#);
+                    let corpo = format!(r#"{{"account":{{"uuid":"{u}","email_address":"{e}"}},"organization":{{"uuid":"org-{u}"}}}}"#);
                     format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}", corpo.len())
                 }
                 None => "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),

@@ -19,8 +19,10 @@
 //!
 //! Com o Claude aberto num armazém de aba (`quente.rs`), a troca é a quente:
 //! nada é digitado e a conversa segue no mesmo processo — por isso ela vale
-//! com a aba trabalhando. O Claude aberto no login global (de antes da
-//! troca a quente) fica com a ordem global.
+//! com a aba trabalhando. Com a conversa já gravada noutra conta (o dono dela,
+//! no Claude Code 2.1.339: `dono_da_conversa`), a aba sai e volta nela na
+//! conta nova quando fica livre (a ocupada espera a próxima rodada). O Claude
+//! aberto no login global (de antes da troca a quente) fica com a ordem global.
 //!
 //! O app chama a cada 30 s. No máximo 3 abas por rodada; uma aba que
 //! recusou a troca espera um pouco antes de ser tentada de novo. Com um
