@@ -343,6 +343,11 @@ pub(crate) fn subida_na_conta(
         if !conta.e(&preparada.conta) {
             return Err("o login desta aba não pôde mudar para a conta escolhida".into());
         }
+        // A conversa volta na conta da aba sem a pergunta do Claude Code de copiá-la para ela; sem como passá-la, a
+        // pergunta fica para a pessoa.
+        if let Some(id) = conversa {
+            let _ = keep_ia::dono_da_conversa::passar(id, &preparada.pasta);
+        }
         (p, vec![(keep_ia::quente::VAR.into(), preparada.pasta.to_string_lossy().into_owned())], preparada.trava)
     };
     subida(ws, ia, programa.to_string_lossy().into_owned(), conversa, definir, trava)

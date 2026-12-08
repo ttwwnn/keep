@@ -19,6 +19,7 @@ pub mod conta_da_aba;
 pub mod contas;
 pub mod contexto;
 pub mod daemon;
+pub mod dono_da_conversa;
 pub mod email;
 pub mod excluir;
 pub mod geral;
