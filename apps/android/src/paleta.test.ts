@@ -49,6 +49,17 @@ describe("as abas e as pastas", () => {
       ["Nova aba em site", "site"],
     ]);
   });
+
+  test("as do zoxide de lá depois, cada uma num workspace com o nome dela, sem as que já estão na lista", () => {
+    const doZoxide = ["/p/api", "/home/ana/www/vendas", "/x/Site", "/", "/home/ana/www/vendas", "/home/ana/notas"];
+    expect(pastas(lista, doZoxide).map((i) => [i.rotulo, i.tipo === "pasta" && i.workspace, i.tipo === "pasta" && i.pasta])).toEqual([
+      ["Nova aba em api", "api", "/p/api"],
+      ["Nova aba em site", "site", "/p/site"],
+      // /p/api, a tab's already; /x/Site, the workspace "site" there; "/", no name; vendas, once.
+      ["Novo workspace em vendas", "vendas", "/home/ana/www/vendas"],
+      ["Novo workspace em notas", "notas", "/home/ana/notas"],
+    ]);
+  });
 });
 
 describe("o que se digita", () => {

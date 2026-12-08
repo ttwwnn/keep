@@ -18,7 +18,8 @@
 //!
 //! The core's, shared: the Windows app's panel reads it in place, and `keep api
 //! chamar arquivos` reads it on the computer for an app elsewhere (the Android
-//! one, through SSH).
+//! one, through SSH). So are the folders zoxide knows (`zoxide`), the Windows
+//! app's picker's and `keep pastas`'s.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -28,6 +29,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
+
+pub mod zoxide;
 
 /// A file as its row shows it: the name without its extension, the extension as its type, when it last
 /// changed (milliseconds since 1970), how big it is.

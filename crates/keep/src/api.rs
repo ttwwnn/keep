@@ -648,6 +648,33 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             },
         },
         Metodo {
+            nome: "pastas",
+            resumo: "As pastas aonde a pessoa vai neste computador, as de mais visitas e mais recentes primeiro, como o zoxide as guarda: onde um app noutro aparelho abre uma aba nova (o do Android, pelo SSH).",
+            linha: "keep pastas",
+            posicoes: &[],
+            entrada: objeto(json!({}), &[]),
+            saida: objeto(
+                json!({
+                    "ok": sim(),
+                    "pastas": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "description": "Os caminhos, cada um uma vez, na ordem do zoxide; vazia sem o zoxide aqui.",
+                        "items": { "type": "string" },
+                    },
+                }),
+                &["ok", "pastas"],
+            ),
+            pedido: json!({}),
+            resposta: json!({ "ok": true, "pastas": ["/Users/ana/keep", "/Users/ana/www/vendas"] }),
+            notas: &[
+                "O `zoxide query --list` daqui, sem shell: procurado no PATH e onde os instaladores o põem. Sem ele, ou sem resposta em 1,5 s, a lista vem vazia.",
+                "No máximo 200 pastas, como no seletor do app do Windows, que lê as mesmas.",
+            ],
+            faz: controle::pastas,
+            texto: |v| v["pastas"].as_array().into_iter().flatten().map(|p| format!("{}\n", p.as_str().unwrap_or_default())).collect(),
+        },
+        Metodo {
             nome: "estado",
             resumo: "Rodado dentro de uma aba: diz o que ela está fazendo, mostrado na aba e na barra lateral. Com workspace e aba, o de outra.",
             linha: "keep estado TEXTO... [--nivel parado|trabalhando|bloqueado|concluido] [--workspace W --aba A] | keep estado --limpar",
@@ -1419,6 +1446,8 @@ mod testes {
         // A list of words: one an item, blanks and all.
         assert_eq!(linha("caminhos", &["/a b/c.txt", "~/x"]), Ok(json!({ "caminhos": ["/a b/c.txt", "~/x"] })));
         assert_eq!(linha("caminhos", &[]), Err(USO));
+        assert_eq!(linha("pastas", &[]), Ok(json!({})));
+        assert_eq!(linha("pastas", &["/x"]), Err(USO));
         // What it does not take.
         assert_eq!(linha("ver", &["w"]), Err(USO));
         assert_eq!(linha("ver", &["w", "1", "3"]), Err(USO));

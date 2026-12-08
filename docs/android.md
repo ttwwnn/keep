@@ -319,7 +319,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   acha, sem acento nem caixa, os comandos (os da aba na tela só com uma nela: buscar neste painel, dividir, flutuar,
   guardar, voltar à divisão, renomear, aba nova, fechar; e buscar em todas as abas, reabrir, novo workspace, voltar e
   avançar e as teclas da barra), as abas do computador (as visitadas por último primeiro) e as pastas em que as abas
-  dele trabalham (uma aba nova lá). **Buscar em todas as abas** pergunta ao keepd de lá (`ClientMsg::Search`, pela
+  dele trabalham (uma aba nova lá). Desde a 0.3.239, também as pastas que o zoxide de lá conhece (`keep pastas`, o
+  leitor do seletor do Windows, em `crates/keep-conversa`; as mais visitadas primeiro), cada uma aberta como o
+  computador a abre: um workspace com o nome dela, nela (a que tem o nome de um workspace de lá fica de fora, como
+  lá). E a aba em que a paleta está (a primeira que o texto acha, ou a das setas de um teclado ligado) mostra a sua
+  tela embaixo do campo, com as cores, como a prévia ao lado da lista do computador: o keepd de lá a manda como
+  repintaria um terminal (`ClientMsg::PreviewVt`, pela ponte), um terminal que só se olha a desenha na grade da aba, e
+  a última linha escrita fica à vista (`packages/ui/preview.ts`, que era do Windows). **Buscar em todas as abas** pergunta ao keepd de lá (`ClientMsg::Search`, pela
   ponte) pela tela e pelo histórico de cada aba, quando o dedo para de digitar; cada linha achada, com o trecho
   marcado, abre a aba dela, rolada até a linha e com a linha marcada por um instante (a mesma localização do app do
   Windows, contada a partir da linha mais nova: `packages/ui/hits.ts` e `reveal.ts`). **Buscar neste painel** (também
@@ -475,6 +481,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    divisão, onde o keepd os guarda, com a barra que os move, o canto que os redimensiona e os botões (acima, "Os
    painéis da aba"). A busca no painel e o modo de cópia já eram desenhados por cima do terminal desde as partes 2 e 3
    da fatia B.
+22. **Paleta: prévia e pastas do zoxide** (0.3.239): a aba em que a paleta está mostra a tela dela, com as cores
+   (acima, "Paleta e busca"), e as pastas que o zoxide do computador conhece abrem um workspace nelas, pelo
+   `keep pastas`, método novo da API (o leitor do zoxide do app do Windows, movido para `crates/keep-conversa`).
 
 ## Compilar e instalar
 
@@ -505,8 +514,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   volta à divisão (e a aba sozinha que o keepd não deixa flutuar), solto e juntado a outra aba, a aba nomeada movida
   a outro workspace com o nome, fechada com o painel e reaberta com os mesmos números, o workspace renomeado, fechado
   inteiro e reaberto, e um método que o app não chama, recusado sem ir ao computador; a versão do `keep` de lá
-  perguntada uma vez por conexão; e a busca em todas as abas, que acha a linha que uma aba escreveu, com o trecho, e
-  nada para um texto que nenhuma tem. As regras do vigia têm testes de unidade (a primeira olhada, o
+  perguntada uma vez por conexão; a busca em todas as abas, que acha a linha que uma aba escreveu, com o trecho, e
+  nada para um texto que nenhuma tem; a prévia de uma aba, com a cor em que ela escreveu e a grade dela (e vazia para
+  uma que não existe); e as pastas do zoxide de lá (`keep pastas`, num banco do zoxide só do teste), as mais visitadas
+  primeiro. As regras do vigia têm testes de unidade (a primeira olhada, o
   turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
@@ -578,6 +589,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     anexado, o toque ao lado dele passa o teclado ao de baixo e o toque na barra dele o traz de volta, guardado ele
     devolve o teclado ao de baixo, e o guardado escolhido na faixa fica por cima enquanto tem o teclado; na largura, os dois lado a lado, anexados ao mesmo tempo, o flutuante por cima na fração que o
     keepd guarda, guardado numa cápsula ao pé, mostrado de novo pela cápsula e de volta à divisão;
+  - a paleta: a pasta que o zoxide de lá conhece (num banco só do teste, nunca o seu) abre o workspace com o nome
+    dela, nela; a aba que a paleta vai abrir mostra a tela dela, com a linha verde que ela escreveu à vista; a aba
+    achada pelo nome se abre, Voltar e Avançar vão pelos lugares, e a linha achada em todas as abas abre a aba nela;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - a fonte do Android maior e de volta, com o app na frente numa lista: a atividade não é refeita (nada dela no
     registro de eventos do Android), a lista fica na tela, e o processo é o mesmo;
@@ -615,7 +629,5 @@ Lista viva; cada fatia tira daqui o que fez.
   num aparelho real.
 - Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
   com o dedo.
-- A prévia da aba na paleta (o app do computador mostra a tela dela ao lado da lista) e as pastas recentes do
-  computador além das que as abas dele usam (o zoxide de lá não é lido: seria um comando de shell).
 - Servidor que só aceita senha (o app entra só pela chave do Keystore).
 - APK para `armeabi-v7a` e `x86_64` (celulares de 32 bits e o emulador em PCs Intel).

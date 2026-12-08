@@ -93,7 +93,7 @@ fn run() -> Result<()> {
         // In JSON, for a script: the daemon is asked, never started. Each is a method of `api`, read from the
         // command line by the method's own schema.
         Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(api::cli("ls", &args[1..])),
-        Some(comando @ ("ver" | "enviar" | "esperar" | "estado" | "dividir" | "rodar" | "quem" | "caminhos")) => {
+        Some(comando @ ("ver" | "enviar" | "esperar" | "estado" | "dividir" | "rodar" | "quem" | "caminhos" | "pastas")) => {
             std::process::exit(api::cli(comando, &args[1..]))
         }
         Some("aba") => std::process::exit(api::aba(&args[1..])),

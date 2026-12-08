@@ -90,18 +90,29 @@ export function abas(workspaces: Workspace[], recentes: string[]): Item[] {
   return [...todas.filter((i) => lugar(i) >= 0).sort((a, b) => lugar(a) - lugar(b)), ...todas.filter((i) => lugar(i) < 0)];
 }
 
-/** The folders the computer's tabs work in, each once, to open a new tab there (in the workspace of the first tab
- *  that works in it). */
-export function pastas(workspaces: Workspace[]): Item[] {
+/** The folders to open a new tab in: the ones the computer's tabs work in, each once (in the workspace of the first
+ *  tab that works in it); then the ones zoxide knows there (`doZoxide`, `keep pastas`, the most visited first), each
+ *  opened as the computer's apps open one: a workspace of its own, named after it. One named as a workspace there is
+ *  is left out, as they leave it out: that workspace is in the list already. */
+export function pastas(workspaces: Workspace[], doZoxide: readonly string[] = []): Item[] {
+  const nome = (pasta: string) => pasta.split("/").filter(Boolean).pop() ?? "";
   const vistas = new Map<string, string>();
   for (const w of workspaces) for (const a of w.abas) if (!a.acabou && a.pasta && !vistas.has(a.pasta)) vistas.set(a.pasta, w.nome);
-  return [...vistas].map(([pasta, workspace]) => ({
+  const itens: Item[] = [...vistas].map(([pasta, workspace]) => ({
     tipo: "pasta",
     workspace,
     pasta,
-    rotulo: `Nova aba em ${pasta.split("/").filter(Boolean).pop() ?? pasta}`,
+    rotulo: `Nova aba em ${nome(pasta) || pasta}`,
     detalhe: pasta,
   }));
+  const existentes = new Set(workspaces.map((w) => w.nome.toLowerCase()));
+  for (const pasta of doZoxide) {
+    const workspace = nome(pasta);
+    if (!workspace || vistas.has(pasta) || existentes.has(workspace.toLowerCase())) continue;
+    vistas.set(pasta, workspace);
+    itens.push({ tipo: "pasta", workspace, pasta, rotulo: `Novo workspace em ${workspace}`, detalhe: pasta });
+  }
+  return itens;
 }
 
 /** Lower case, without accents: "Pré" is found by "pre". */

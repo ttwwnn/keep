@@ -1,11 +1,13 @@
 // The palette on the screen (docs/android.md, "Paleta e busca"): what can be done, the tabs to go to and the folders to open one
-// in, found by what is typed (paleta.ts); and, asked for, every tab's screen and history searched by the daemon of
-// the computer, each line found a way to the place it is in. Over everything; back closes it.
+// in, found by what is typed (paleta.ts), with the screen of the tab it would go to (previaDaAba.tsx); and, asked
+// for, every tab's screen and history searched by the daemon of the computer, each line found a way to the place it
+// is in. Over everything; back closes it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import type { Achado } from "./api";
 import { type Item, filtra } from "./paleta";
+import { PreviaDaAba } from "./previaDaAba";
 
 /** What was chosen: an item of the list, or a line found in a tab. */
 export type Escolha = Item | { tipo: "achado"; achado: Achado; rotulo: string };
@@ -55,6 +57,7 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
       ? (achados ?? []).map((achado) => ({ tipo: "achado", achado, rotulo: nomeDaAba(achado.workspace, achado.aba) }))
       : filtra(itens, texto);
   const atual = Math.min(em, Math.max(0, lista.length - 1));
+  const naVez = lista[atual];
 
   const teclas = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -95,6 +98,7 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
         {modo === "busca" && achados === null && texto.trim() && !erro && (
           <p class="detalhe" role="status">Buscando em todas as abas…</p>
         )}
+        {naVez?.tipo === "aba" && <PreviaDaAba computador={computador} workspace={naVez.workspace} aba={naVez.aba} />}
         <ul class="paleta-lista" id="paleta-lista" role="listbox">
           {lista.map((item, n) => (
             <li key={chave(item, n)} id={`paleta-${n}`} role="option" aria-selected={n === atual}>

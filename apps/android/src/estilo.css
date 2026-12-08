@@ -1124,6 +1124,18 @@ button.perigo-cheio {
   flex: none;
 }
 
+/* The screen of the tab the palette would go to, as the computer's apps show it beside their list: its left part,
+   its last written rows; under the field, where the keyboard leaves it in view. Only looked at. */
+.paleta-previa {
+  flex: none;
+  height: min(30vh, 220px);
+  overflow: hidden;
+  padding: 4px 6px;
+  border: 1px solid var(--vidro);
+  border-radius: 8px;
+  pointer-events: none;
+}
+
 .paleta-lista {
   flex: 1;
   min-height: 0;

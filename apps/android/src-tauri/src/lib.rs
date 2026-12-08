@@ -399,6 +399,13 @@ async fn busca(id: String, texto: String, limite: u32, estado: State<'_, Estado>
         .collect())
 }
 
+/// A tab's screen there with its colours, and the grid it is held on: the palette's picture of it.
+#[tauri::command]
+async fn previa(id: String, workspace: String, aba: u32, estado: State<'_, Estado>) -> Result<keep_android_nucleo::Previa, String> {
+    let conexao = estado.conexao(&id)?;
+    conexao.previa(&workspace, aba).await.map_err(|e| e.to_string())
+}
+
 /// What came back of the tabs closed last there.
 #[derive(Serialize)]
 struct ReabertaJs {
@@ -762,6 +769,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             preferencias,
             prefere,
+            previa,
             computadores,
             le_codigo,
             parear,
