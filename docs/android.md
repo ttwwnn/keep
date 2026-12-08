@@ -144,6 +144,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   um passo da roda por linha que o dedo andou (o Claude Code e o Codex movem uma linha por passo), juntados num envio
   por quadro, e o deslize depois de soltar manda os passos também. Até 0.3.209 o dedo andava três linhas para um
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
+- **O tamanho da aba.** O keepd ajusta cada aba ao menor cliente que a olha. Enquanto o computador olha a aba (a
+  janela do app ou outro cliente), o celular não diz o tamanho dele (anexa com 0×0, que o keepd não conta) e desenha a
+  aba no tamanho do computador, com a fonte menor até caber (até 8 px; além disso, o resto fica a um dedo para o
+  lado); a pinça não muda a fonte nesse modo. Sozinho na aba, o celular dá o tamanho dele, como antes. O núcleo
+  pergunta pelos clientes da aba a cada 3 s: o computador que vem olhar retoma o tamanho dele (o celular anexa de
+  novo, sem tamanho), e o que sai devolve a aba ao celular. Até 0.3.210, a janela do Mac encolhia para a largura do
+  celular enquanto a mesma aba estava aberta nele.
 - **Links da web.** Um toque num link que o programa desenha atrás do texto (OSC 8, como os do Claude Code) abre o
   endereço no navegador do Android, na tarefa dele, sem pergunta; só http e https. A página do app nunca sai de
   `tauri.localhost`: o `on_navigation` do plugin `aparelho` recusa qualquer outra navegação dela e entrega ao
@@ -477,6 +484,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - a rolagem num programa de tela cheia que pega a roda (`tools/android-e2e-tela-cheia.py`, pelo mouse como o Claude
     Code e pelas setas como o Codex): cada arremesso do dedo manda ao programa ao menos um passo por linha que o dedo
     andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
+  - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40
+    (`tools/android-e2e-cliente.py`, como a janela do app do Mac), o celular abre a mesma aba, mostra uma linha de 100
+    colunas numa linha só e sai dela sem que o `keep ls` veja outro tamanho; sozinho, o celular a deixa no dele, e o
+    computador que volta a olhar retoma os 120×40;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo
     que o `cat -v` lá recebe (`^[x^A^[[D`); o Ctrl-D da barra fecha o `cat`; o joystick para a esquerda leva o
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da

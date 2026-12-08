@@ -238,6 +238,8 @@ export const enviaArquivo = (id: string, caminho: string, nome: string) =>
 
 export type EventoAba =
   | { tipo: "anexada"; aba: number }
+  /** The size the screen is drawn at from now on: the computer's, while it looks at the tab too; 0×0 for the phone's own. */
+  | { tipo: "grade"; cols: number; rows: number }
   | { tipo: "tela"; dados: Uint8Array }
   | { tipo: "saida"; dados: Uint8Array }
   | { tipo: "caiu"; motivo: string }
@@ -264,6 +266,11 @@ export function decodifica(mensagem: ArrayBuffer | Uint8Array | number[]): Event
       return { tipo: "acabou" };
     case 6:
       return { tipo: "erro", motivo: texto() };
+    case 7: {
+      if (corpo.length < 4) return null;
+      const d = new DataView(corpo.buffer, corpo.byteOffset, 4);
+      return { tipo: "grade", cols: d.getUint16(0), rows: d.getUint16(2) };
+    }
     default:
       return null;
   }

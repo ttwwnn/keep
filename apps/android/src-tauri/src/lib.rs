@@ -545,6 +545,7 @@ mod tipo {
     pub const CAIU: u8 = 4;
     pub const ACABOU: u8 = 5;
     pub const ERRO: u8 = 6;
+    pub const GRADE: u8 = 7;
 }
 
 fn quadro(tipo: u8, corpo: &[u8]) -> InvokeResponseBody {
@@ -571,6 +572,7 @@ async fn anexa(
     let aberta = conexao.anexa(&workspace, aba, cols, rows, move |e| {
         let _ = eventos.send(match e {
             Evento::Anexada(tab) => quadro(tipo::ANEXADA, &tab.to_be_bytes()),
+            Evento::Grade(cols, rows) => quadro(tipo::GRADE, &[cols.to_be_bytes(), rows.to_be_bytes()].concat()),
             Evento::Tela(b) => quadro(tipo::TELA, &b),
             Evento::Saida(b) => quadro(tipo::SAIDA, &b),
             Evento::Caiu(motivo) => quadro(tipo::CAIU, motivo.as_bytes()),

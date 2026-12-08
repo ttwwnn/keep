@@ -15,12 +15,15 @@ describe("decodifica", () => {
     expect(decodifica([4, ...motivo])).toEqual({ tipo: "caiu", motivo: "a conexão caiu" });
     expect(decodifica([5])).toEqual({ tipo: "acabou" });
     expect(decodifica([6, ...motivo])).toEqual({ tipo: "erro", motivo: "a conexão caiu" });
+    expect(decodifica([7, 0, 160, 0, 48])).toEqual({ tipo: "grade", cols: 160, rows: 48 });
+    expect(decodifica([7, 0, 0, 0, 0])).toEqual({ tipo: "grade", cols: 0, rows: 0 });
   });
 
   it("ignora o que não entende", () => {
     expect(decodifica([])).toBeNull();
     expect(decodifica([9, 1])).toBeNull();
     expect(decodifica([1, 0, 0])).toBeNull();
+    expect(decodifica([7, 0, 160])).toBeNull();
   });
 });
 

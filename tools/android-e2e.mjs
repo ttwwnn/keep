@@ -6,7 +6,7 @@
 // reads the screen as Android's accessibility reads it; xterm.js keeps its rows out of that, so what is typed there
 // shows by what it does on the computer: a file written by the tab.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -501,6 +501,67 @@ async function pelaPagina() {
     await voltar();
     await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
     passo("o título da aba geral é a única linha de cabeçalho, mostra os três estados e abre a sessão certa");
+
+    console.log("==> o tamanho da aba no computador");
+    // The computer's window on a tab (the keep client in a terminal of 120×40, as the macOS app's surface runs it)
+    // keeps its size while the phone opens the same tab, and after the phone leaves it: the phone draws the computer's
+    // size instead of narrowing it to its own. Alone on a tab, the phone sizes it; a computer that comes to look takes
+    // it back. Until 0.3.210 the daemon fitted the tab to the phone, the smallest viewer, and the Mac drew a narrow
+    // column of it.
+    const cliente = new URL("./android-e2e-cliente.py", import.meta.url).pathname;
+    const tamanhoDaGeral = () => {
+      const t = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find(
+        (a) => a.workspace === WORKSPACE && a.aba === Number(idGeral))?.tamanho;
+      return t ? `${t.colunas}x${t.linhas}` : "";
+    };
+    const esperaOTamanho = async (descricao, teste, segundos = 15) => {
+      for (let i = 0; i < segundos * 10; i++) {
+        if (teste()) return;
+        await dorme(100);
+      }
+      throw new Error(`no computador, não veio: ${descricao} (a geral está em ${tamanhoDaGeral()})`);
+    };
+    const abreOMac = () => spawn("python3", [cliente, KEEP, WORKSPACE, idGeral, "120", "40"], { stdio: "ignore" });
+    let mac = abreOMac();
+    try {
+      await esperaOTamanho("a janela do computador na geral", () => tamanhoDaGeral() === "120x40");
+      const vistos = new Set();
+      const amostra = setInterval(() => vistos.add(tamanhoDaGeral()), 100);
+      try {
+        await tocaNoElemento(geral, "abrir no celular a aba geral que o computador mostra");
+        await espera("a geral no celular, no tamanho do computador",
+          `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
+        // A line of 100 columns fits in one row of the phone's screen: it draws the computer's 120.
+        await digita("printf '%0100d\\n' 0");
+        await espera("a linha de 100 colunas numa linha só do celular",
+          `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100))`);
+        // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
+        await dorme(4000);
+        await voltar();
+        await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+        await dorme(1000);
+      } finally {
+        clearInterval(amostra);
+      }
+      vistos.delete("");
+      if (vistos.size !== 1 || !vistos.has("120x40")) {
+        throw new Error(`o celular mudou o tamanho da aba que o computador mostra: ${JSON.stringify([...vistos])}`);
+      }
+      // The computer gone, the phone alone sizes the tab; the computer back, it takes its size back.
+      mac.kill();
+      await tocaNoElemento(geral, "abrir a geral sozinho no celular");
+      await espera("a geral no tamanho do celular", `!!document.querySelector(".xterm-rows") && !document.querySelector(".terminal.na-grade")`, 30);
+      await esperaOTamanho("a geral no tamanho do celular", () => !["", "120x40"].includes(tamanhoDaGeral()));
+      const doCelular = tamanhoDaGeral();
+      mac = abreOMac();
+      await esperaOTamanho("o tamanho de volta ao computador que veio olhar", () => tamanhoDaGeral() === "120x40", 15);
+      await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
+      await voltar();
+      await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+      passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${doCelular}, e o computador que volta a olhar retoma o tamanho dele`);
+    } finally {
+      mac.kill();
+    }
 
     console.log("==> a aba");
     const abreAAba = async () => {
