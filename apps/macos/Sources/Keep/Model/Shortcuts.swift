@@ -3,7 +3,7 @@ import Foundation
 /// A key and the modifiers held with it, as the shortcuts file spells it (docs/atalhos.md): `shift+cmd+d`.
 ///
 /// Pure, and the same grammar the Windows app and the core read: the three run the cases in
-/// apps/windows/src/atalhos.cases.json (here, tools/atalhos-test.sh).
+/// packages/ui/atalhos.cases.json (here, tools/atalhos-test.sh).
 struct Chord: Hashable {
     /// In the order they are written.
     enum Modifier: String, CaseIterable { case ctrl, alt, shift, cmd }
@@ -159,7 +159,7 @@ extension Command {
 /// The key each of the palette's commands answers to: its own, unless the person chose another, or none.
 ///
 /// What is chosen comes from `atalhos.json` (docs/atalhos.md; `ShortcutsFile` reads and writes it). Pure: the
-/// defaults, the reading and the writing are checked against apps/windows/src/atalhos.cases.json.
+/// defaults, the reading and the writing are checked against packages/ui/atalhos.cases.json.
 struct Shortcuts: Equatable {
     /// The app's own keys, as the file spells them. "" is none: closing never had one (see `swallowUnwantedKeys`).
     static let defaults: [Command: String] = [

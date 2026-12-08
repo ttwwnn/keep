@@ -1,12 +1,12 @@
 //! A shortcut in text, as docs/atalhos.md writes it and the two apps read it: the same reading and the same refusals,
-//! proved against the same cases (`apps/windows/src/atalhos.cases.json`), whose commands and refused keys are also
+//! proved against the same cases (`packages/ui/atalhos.cases.json`), whose commands and refused keys are also
 //! the data read here, so the three readers never keep lists of their own.
 
 use std::sync::OnceLock;
 
 use serde_json::Value;
 
-const CASOS: &str = include_str!("../../../../apps/windows/src/atalhos.cases.json");
+const CASOS: &str = include_str!("../../../../packages/ui/atalhos.cases.json");
 
 fn dados() -> &'static Value {
     static DADOS: OnceLock<Value> = OnceLock::new();

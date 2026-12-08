@@ -1,7 +1,7 @@
 // The keyboard's model on the Mac — the shortcuts file's grammar, what a command's key may not be, how a key is drawn
 // (apps/macos/Sources/Keep/Model/Shortcuts.swift) and the window's focus history (Model/FocusHistory.swift), compiled
 // on their own by tools/atalhos-test.sh — through the cases the Windows app and the core run too
-// (apps/windows/src/atalhos.cases.json and focusHistory.cases.json), and then what only the Mac does with them:
+// (packages/ui/atalhos.cases.json and focusHistory.cases.json), and then what only the Mac does with them:
 // reading and writing its atalhos.json.
 import Foundation
 
@@ -22,7 +22,7 @@ func load(_ path: String) -> [String: Any] {
 }
 
 let arguments = CommandLine.arguments
-let shortcuts = load(arguments.count > 1 ? arguments[1] : "apps/windows/src/atalhos.cases.json")
+let shortcuts = load(arguments.count > 1 ? arguments[1] : "packages/ui/atalhos.cases.json")
 let history = load(arguments.count > 2 ? arguments[2] : "apps/windows/src/focusHistory.cases.json")
 
 func parsed(_ text: String) -> Chord? { (try? Chord.parse(text)) ?? nil }

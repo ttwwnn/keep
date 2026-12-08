@@ -1671,3 +1671,14 @@ catálogo dos temas (`themes/catalog.json` e o leitor `themes/ghostty.ts`) mudou
 - [x] Windows: o mesmo catálogo e as mesmas cores; `npx vitest run` e `tsc` passam.
 - [x] Mac: nada muda (o Mac lê os temas do Ghostty).
 
+## Atalhos de teclado e config.lua no celular (0.3.205)
+
+Fatia E, parte 2, do plano do Android: as teclas padrão dos comandos num teclado físico ligado ao celular e o sinal
+de `config.lua` inválido no rodapé. A tabela dos atalhos (`atalhos.cases.json`) mudou de `apps/windows/src` para
+`packages/ui`, de onde o Windows, o núcleo (`include_str!` em `crates/keep/src/lua/atalhos.rs`), o roteiro do Mac
+(`tools/atalhos-test.sh`) e o Android a leem.
+
+- [x] Núcleo comum: só o caminho da tabela; `cargo test -p keep` passa com ela no lugar novo.
+- [x] Windows: as mesmas teclas; `npx vitest run` e `tsc` passam.
+- [x] Mac: `tools/atalhos-test.sh` lê a tabela no lugar novo.
+

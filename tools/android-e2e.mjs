@@ -7,7 +7,7 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
@@ -1428,6 +1428,15 @@ async function pelaPagina() {
     const textoDaRam = await avalia(`document.querySelector(".rodape .memoria .detalhe").innerText`);
     if (!/^\d+,\d GB \/ \d+,\d GB$/.test(textoDaRam)) throw new Error(`a RAM não diz quanto de quanto: ${textoDaRam}`);
     passo(`o rodapé do computador: a RAM de lá (${textoDaRam}, ${naBarra}% na barra, ${doNucleo.toFixed(0)}% no núcleo)`);
+    // A config.lua with a mistake there (the test's): the footer says so, in the core's words; fixed, it goes.
+    const configLua = join(process.env.XDG_CONFIG_HOME, "keep", "config.lua");
+    mkdirSync(dirname(configLua), { recursive: true });
+    writeFileSync(configLua, 'keep.ao("nada", 3)\n');
+    const avisoDoLua = `(document.querySelector('.rodape [role=alert]')?.innerText ?? "")`;
+    await espera("o problema do config.lua no rodapé", `${avisoDoLua}.includes("config.lua") && ${avisoDoLua}.includes("não há esse evento")`, 45);
+    rmSync(configLua);
+    await espera("o aviso do config.lua fora", `!${avisoDoLua}.includes("config.lua")`, 45);
+    passo("o rodapé diz o que há de errado no config.lua do computador, nas palavras do keep lua conferir, e o aviso sai com ele certo");
 
     await abreAAba();
 
@@ -1512,6 +1521,25 @@ async function pelaPagina() {
     await espera("o tema e a fonte de volta", `!localStorage.getItem("keep.tema") && localStorage.getItem("keep.fonte") === "13"`);
     await voltar();
     passo("Aparência: o Dracula do catálogo e o texto de 14 px chegam ao terminal; de volta ao tema do celular e ao padrão");
+
+    console.log("==> os atalhos de um teclado");
+    // A keyboard plugged into the phone: Ctrl+Shift+Alt+P opens the palette, and Ctrl+= makes the text bigger, as on
+    // the computer (the table packages/ui/atalhos.cases.json), before the terminal gets the keys.
+    const peloTeclado = async (code, key, mods) => {
+      for (const type of ["rawKeyDown", "keyUp"]) {
+        await manda("Input.dispatchKeyEvent", { type, code, key, modifiers: mods, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
+      }
+    };
+    await espera("a lista", `!!document.querySelector(".workspace")`);
+    await peloTeclado("KeyP", "P", 2 | 1 | 8);
+    await espera("a paleta aberta pelo teclado", `!!document.querySelector(".paleta")`);
+    await voltar();
+    await espera("a paleta fechada", `!document.querySelector(".paleta")`);
+    await peloTeclado("Equal", "=", 2);
+    await espera("o texto maior pelo teclado", `localStorage.getItem("keep.fonte") === "14"`);
+    await peloTeclado("Minus", "-", 2);
+    await espera("o texto de volta pelo teclado", `localStorage.getItem("keep.fonte") === "13"`);
+    passo("um teclado ligado ao celular: Ctrl+Shift+Alt+P abre a paleta e Ctrl+= e Ctrl+- mudam o texto, como no computador");
   } finally {
     inspecao.fecha();
   }

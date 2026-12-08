@@ -37,6 +37,8 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         // The computer's footer: the accounts' usage as last measured (never a new measure from here) and its memory.
         ("ia", "uso") if args.len() == 4 && p(2) == "--cache" && p(3) == "--json" => 15,
         ("restauro", "memoria") if args.len() == 2 && p(2) == "" => 10,
+        // What is wrong with the computer's config.lua, as its own Lua (shut off from everything) finds it.
+        ("lua", "conferir") if args.len() == 3 && p(2) == "--json" => 15,
         // And its switches: an account (or its Fable) on or off, one place up or down in the order, a skill on or off,
         // and the Jev's credit as last measured, each in the one shape the computer's footer asks it.
         ("ia", "ordem" | "automacao" | "jev") if do_rodape(args) => 20,
@@ -156,11 +158,11 @@ mod tests {
             assert!(prazo(&palavras(host), true).is_none(), "{host}");
         }
         // The footer's readings, and only those: a new measure, a switch of the order, another restauro, no.
-        for leitura in ["ia uso --cache --json", "restauro memoria"] {
+        for leitura in ["ia uso --cache --json", "restauro memoria", "lua conferir --json"] {
             assert!(prazo(&palavras(leitura), false).is_some(), "{leitura}");
             assert!(prazo(&palavras(leitura), true).is_none(), "{leitura}");
         }
-        for fora in ["ia uso --json", "ia uso --cache --json --medir", "restauro", "restauro adormecer", "restauro memoria --x"] {
+        for fora in ["ia uso --json", "ia uso --cache --json --medir", "restauro", "restauro adormecer", "restauro memoria --x", "lua rodar", "lua conferir /tmp/x.lua --json"] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }
         // The footer's switches, each in its one shape.

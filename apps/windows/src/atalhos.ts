@@ -11,7 +11,7 @@
 // same on an ABNT2 layout; on a Mac, where the app is only developed, ⌘
 // stands in for Ctrl, as it does there.
 
-import cases from "./atalhos.cases.json";
+import cases from "@keep/ui/atalhos.cases.json";
 import type { CommandId } from "./commands";
 import { COMMAND_OF, shortcut, typedWithAltGr, type Chord, type KeyLike } from "./keys";
 
