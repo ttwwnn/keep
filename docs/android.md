@@ -139,8 +139,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   nenhum, como no cliente `keep`; uma faixa sobre o terminal diz que a conexão caiu e por quê.
 - **Rolagem do histórico.** Um dedo para cima ou para baixo no terminal rola o histórico, acompanhando o dedo pixel a
   pixel entre as linhas; solto com velocidade, o histórico segue deslizando e para sozinho em cerca de um segundo, como
-  uma lista do Android, e assenta na linha mais próxima. Um toque durante o deslize o para. Num programa de tela cheia,
-  o dedo vira a roda do mouse, como antes.
+  uma lista do Android, e assenta na linha mais próxima. Um toque durante o deslize o para. Num programa de tela cheia
+  (o Claude Code, o Codex, o `less`), o dedo vira a roda do mouse, que o programa recebe e com que redesenha a tela:
+  um passo da roda por linha que o dedo andou (o Claude Code e o Codex movem uma linha por passo), juntados num envio
+  por quadro, e o deslize depois de soltar manda os passos também. Até 0.3.209 o dedo andava três linhas para um
+  passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
 - **Links da web.** Um toque num link que o programa desenha atrás do texto (OSC 8, como os do Claude Code) abre o
   endereço no navegador do Android, na tarefa dele, sem pergunta; só http e https. A página do app nunca sai de
   `tauri.localhost`: o `on_navigation` do plugin `aparelho` recusa qualquer outra navegação dela e entrega ao
@@ -471,6 +474,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     campo do terminal sem sugestões do teclado (o `inputType` que o `dumpsys input_method` mostra);
   - a proteção de tela ligada no código e no pedido de senha, e desligada depois;
   - o Wi-Fi desligado e o modo avião, com a aba de volta e a tela como era;
+  - a rolagem num programa de tela cheia que pega a roda (`tools/android-e2e-tela-cheia.py`, pelo mouse como o Claude
+    Code e pelas setas como o Codex): cada arremesso do dedo manda ao programa ao menos um passo por linha que o dedo
+    andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo
     que o `cat -v` lá recebe (`^[x^A^[[D`); o Ctrl-D da barra fecha o `cat`; o joystick para a esquerda leva o
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da
