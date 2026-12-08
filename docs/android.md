@@ -510,7 +510,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    vão pelo `keep enviar` de lá, sem anexar o celular à aba.
 24. **As perguntas de verdade** (só o teste): o roteiro do emulador abre na aba o Claude Code e o Codex deste Mac, com o
    ambiente limpo e uma configuração do teste, e responde às perguntas deles pelos botões (abaixo, "Testes").
-25. **Um APK para todo celular** (0.3.236): a biblioteca do app também para `armeabi-v7a` e `x86_64`, e a de 64 bits
+25. **Um APK para todo celular** (0.3.241): a biblioteca do app também para `armeabi-v7a` e `x86_64`, e a de 64 bits
    alinhada a 16 KB, no arquivo e no zip (abaixo, "Compilar e instalar"), conferidas pelo `tools/android-abis.sh`.
 
 ## Compilar e instalar
@@ -526,7 +526,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - Páginas de 16 KB: o Android 15 e os seguintes podem rodar com páginas de memória de 16 KB, onde uma biblioteca
   alinhada a 4 KB não carrega. A de 64 bits sai alinhada a 16 KB (`apps/android/src-tauri/build.rs`; o NDK 27 ainda
   alinha a 4 KB), e o `zipalign -P 16` a põe no zip numa divisa de 16 KB, porque o Android a lê do APK como está.
-  Até a 0.3.223, a de `arm64-v8a` saía a 4 KB.
+  Até a 0.3.240, a de `arm64-v8a` saía a 4 KB.
 - `tools/android-abis.sh <apk> <abi>...` lê a biblioteca de cada ABI como o Android vai carregá-la: a classe e a
   máquina certas, os 16 KB nos 64 bits e no zip, e só as bibliotecas do NDK como dependências. O `android-build.sh` o
   roda em todo APK que faz.

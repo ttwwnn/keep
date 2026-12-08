@@ -8,7 +8,7 @@
 #   tools/android-build.sh --debug    # dist/Keep-<versão>-debug.apk: the debug key, the WebView open to the
 #                                     # inspector (tools/android-e2e.sh drives it); never published
 #
-# Each APK's libraries are read before it is kept (tools/android-abis.sh).
+# Each APK's libraries are read before it is kept (tools/android-abis.sh): one that fails never lands in dist/.
 #
 # The release key lives only on this Mac, outside the repository and its history: ~/.local/share/keep-android/
 # assinatura.jks, its password in the login Keychain (service keep-android-assinatura). The first release build makes
@@ -34,6 +34,8 @@ BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 # The Keep's version, from the one place every PR raises it (as crates/keep-proto/build.rs reads it).
 VERSAO=$(node -p 'require("./apps/windows/package.json").version')
 mkdir -p dist
+# Made and read under a name of its own, and put in its place only once read whole.
+trap 'rm -f "dist/Keep-$VERSAO-debug.apk.novo" "dist/Keep-$VERSAO.apk.novo" "dist/Keep-$VERSAO.apk.novo.alinhado" "dist/Keep-$VERSAO.apk.novo.idsig"' EXIT
 
 (
     cd apps/android
@@ -43,9 +45,11 @@ mkdir -p dist
 SAIDA=apps/android/src-tauri/gen/android/app/build/outputs/apk/universal
 
 if [ -n "$DEBUG" ]; then
-    cp "$SAIDA/debug/app-universal-debug.apk" "dist/Keep-$VERSAO-debug.apk"
-    tools/android-abis.sh "dist/Keep-$VERSAO-debug.apk" "${ABIS[@]}"
-    echo "OK: dist/Keep-$VERSAO-debug.apk"
+    APK="dist/Keep-$VERSAO-debug.apk"
+    cp "$SAIDA/debug/app-universal-debug.apk" "$APK.novo"
+    tools/android-abis.sh "$APK.novo" "${ABIS[@]}"
+    mv "$APK.novo" "$APK"
+    echo "OK: $APK"
     exit 0
 fi
 
@@ -69,11 +73,13 @@ KEEP_ASSINATURA=$(security find-generic-password -a "$USER" -s "$SERVICO" -w)
 export KEEP_ASSINATURA
 
 APK="dist/Keep-$VERSAO.apk"
+NOVO="$APK.novo"
 # Each library at a 16 KB boundary in the zip: Android maps it from the APK as it is, on phones of 16 KB pages too.
-"$BT/zipalign" -f -P 16 4 "$SAIDA/release/app-universal-release-unsigned.apk" "$APK.alinhado"
-"$BT/apksigner" sign --ks "$LOJA" --ks-pass env:KEEP_ASSINATURA --ks-key-alias keep --out "$APK" "$APK.alinhado"
-rm -f "$APK.alinhado" "$APK.idsig"
-"$BT/apksigner" verify --print-certs "$APK" | grep -E 'Signer #1 certificate (DN|SHA-256)'
-tools/android-abis.sh "$APK" "${ABIS[@]}"
+"$BT/zipalign" -f -P 16 4 "$SAIDA/release/app-universal-release-unsigned.apk" "$NOVO.alinhado"
+"$BT/apksigner" sign --ks "$LOJA" --ks-pass env:KEEP_ASSINATURA --ks-key-alias keep --out "$NOVO" "$NOVO.alinhado"
+rm -f "$NOVO.alinhado" "$NOVO.idsig"
+"$BT/apksigner" verify --print-certs "$NOVO" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+tools/android-abis.sh "$NOVO" "${ABIS[@]}"
+mv "$NOVO" "$APK"
 (cd dist && shasum -a 256 "Keep-$VERSAO.apk" > "Keep-$VERSAO.apk.sha256")
 echo "OK: $APK ($(cut -d' ' -f1 "$APK.sha256"))"
