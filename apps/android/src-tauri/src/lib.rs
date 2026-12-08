@@ -622,6 +622,12 @@ async fn protege(sim: bool, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::protege(&app, sim)).await.map_err(|e| e.to_string())?
 }
 
+/// The launcher's shortcuts to the tabs opened last.
+#[tauri::command]
+async fn atalhos_do_icone(abas: Vec<aparelho::AbaDoAtalho>, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::atalhos(&app, &abas)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn copia(texto: String, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::copia(&app, texto)).await.map_err(|e| e.to_string())?
@@ -748,7 +754,8 @@ pub fn run() {
             flutua,
             busca,
             parear_outro,
-            parear_outro_para
+            parear_outro_para,
+            atalhos_do_icone
         ])
         .run(tauri::generate_context!())
         .expect("o app não abriu");

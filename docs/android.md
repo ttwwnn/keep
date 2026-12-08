@@ -402,6 +402,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    nova aba, novo workspace, reabrir, Aparência, texto maior e menor), lidas da mesma tabela que o Mac, o núcleo e o
    Windows seguem (`packages/ui/atalhos.cases.json`); Ctrl+Shift+Alt+P abre a paleta e F2 renomeia. E o rodapé diz o
    que há de errado no `config.lua` do computador, nas palavras do `keep lua conferir`.
+18. **Personalização, parte 3** (0.3.206): a **vista rápida** do celular. Um toque longo no ícone do Keep mostra as
+   abas abertas por último (até quatro, a última primeiro), e cada atalho leva direto à sua aba, pelo mesmo caminho
+   da notificação (com o segredo desta instalação, que nenhum outro app tem). Duas vistas do Keep ao mesmo tempo
+   ficam de fora: o Android divide a tela entre apps, e o app é uma atividade só, com uma WebView.
 
 ## Compilar e instalar
 

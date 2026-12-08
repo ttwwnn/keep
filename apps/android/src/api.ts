@@ -225,6 +225,9 @@ export function parearOutro(id: string, fim: (f: FimDoPareamento) => void) {
   canal.onmessage = fim;
   return invoke<CodigoNovo>("parear_outro", { id, fim: canal });
 }
+/** The launcher's shortcuts (a long press on Keep's icon): these tabs, the last opened first, each straight to it. */
+export const atalhosDoIcone = (abas: { computador: string; workspace: string; aba: number; nome: string }[]) =>
+  invoke<void>("atalhos_do_icone", { abas });
 /** The code shown given up: gone there once this resolves. */
 export const parearOutroPara = () => invoke<void>("parear_outro_para");
 /** The chosen file sent to the computer as `keep cp` sends one: its path there. */

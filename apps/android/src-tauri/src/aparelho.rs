@@ -175,6 +175,25 @@ pub struct Vigiando {
     pub frente: bool,
 }
 
+/// A tab of the launcher's shortcuts: the computer's fingerprint, the workspace, the tab and its name.
+#[derive(Deserialize, Serialize)]
+pub struct AbaDoAtalho {
+    computador: String,
+    workspace: String,
+    aba: u32,
+    nome: String,
+}
+
+#[derive(Serialize)]
+struct Atalhos<'a> {
+    abas: &'a [AbaDoAtalho],
+}
+
+/// The launcher's shortcuts (a long press on Keep's icon): these tabs, each straight to it (AparelhoPlugin.atalhos).
+pub fn atalhos(app: &AppHandle, abas: &[AbaDoAtalho]) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "atalhos", Atalhos { abas }).map(|_| ())
+}
+
 pub fn vigiando(app: &AppHandle) -> Result<Vigiando, String> {
     chama::<Vigiando>(app, "vigiando", ())
 }

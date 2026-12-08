@@ -26,7 +26,7 @@ import { Rodape } from "./rodape";
 import { atalhoDe } from "./atalhos";
 import { FONTE_MAX, FONTE_MIN, GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
 import { FONTE_PADRAO, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDosTemas, temaEscolhido } from "./aparencia";
-import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDoWorkspace } from "./trabalho";
+import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDaAba, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
 import "./estilo.css";
 
@@ -151,11 +151,22 @@ function App() {
   const historico = useRef(new FocusHistory<string>());
   const [recentes, setRecentes] = useState<string[]>([]);
   const aqui = tela.qual === "aba" ? `${tela.computador.id}\u001f${tela.workspace}\u001f${tela.aba.id}` : null;
+  // The tabs' names as last seen, for the launcher's shortcuts to the tabs opened last.
+  const nomes = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!aqui) return;
+    if (!aqui || tela.qual !== "aba") return;
     historico.current.visit(aqui);
+    nomes.current.set(aqui, rotuloDaAba(tela.aba));
     setRecentes((r) => [aqui, ...r.filter((x) => x !== aqui)].slice(0, 50));
   }, [aqui]);
+  useEffect(() => {
+    if (!recentes.length) return;
+    const abas = recentes.slice(0, 4).map((r) => {
+      const [computador, workspace, aba] = r.split("\u001f");
+      return { computador, workspace, aba: Number(aba), nome: nomes.current.get(r) ?? "" };
+    });
+    void api.atalhosDoIcone(abas).catch(() => {});
+  }, [recentes]);
 
   // The tab on the screen: news of it is no news while the app is in front.
   const vista = tela.qual === "aba" ? { id: tela.computador.id, workspace: tela.workspace, aba: tela.aba.id } : null;

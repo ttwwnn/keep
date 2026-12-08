@@ -1682,3 +1682,12 @@ de `config.lua` inválido no rodapé. A tabela dos atalhos (`atalhos.cases.json`
 - [x] Windows: as mesmas teclas; `npx vitest run` e `tsc` passam.
 - [x] Mac: `tools/atalhos-test.sh` lê a tabela no lugar novo.
 
+## Atalhos do ícone no celular (0.3.206)
+
+Fatia E, parte 3, do plano do Android: o equivalente móvel do painel rápido, nos atalhos do ícone do Keep (as abas
+abertas por último). Tudo é do app do Android (o `ShortcutManager` do sistema).
+
+- [x] Núcleo comum: nada muda.
+- [x] Windows: nada muda (o painel rápido do Windows segue com o atalho global).
+- [x] Mac: nada muda (o terminal rápido do Mac segue).
+

@@ -1540,6 +1540,16 @@ async function pelaPagina() {
     await peloTeclado("Minus", "-", 2);
     await espera("o texto de volta pelo teclado", `localStorage.getItem("keep.fonte") === "13"`);
     passo("um teclado ligado ao celular: Ctrl+Shift+Alt+P abre a paleta e Ctrl+= e Ctrl+- mudam o texto, como no computador");
+
+    console.log("==> os atalhos do ícone");
+    // A long press on Keep's icon lists the tabs opened last (the phone's quick view of a tab): the test's are there,
+    // as dynamic shortcuts of the app, each straight to its tab.
+    const atalhos = adb("shell", "dumpsys", "shortcut");
+    const doKeep = atalhos.split(/ShortcutInfo \{/).filter((x) => x.includes(`packageName=${PACOTE}`) && /flags=[^,]*Dyn/.test(x));
+    if (!doKeep.some((x) => x.includes(`/${WORKSPACE}/`))) {
+      throw new Error(`os atalhos do ícone não têm as abas abertas: ${doKeep.map((x) => x.slice(0, 160)).join(" | ") || "nenhum"}`);
+    }
+    passo(`os atalhos do ícone do Keep trazem as abas abertas por último (${doKeep.length})`);
   } finally {
     inspecao.fecha();
   }
