@@ -62,6 +62,15 @@ export function abaDesenhada(doWorkspace: Aba[], painel: number): AbaDesenhada |
   return { raiz: r, arvore, flutuantes, guardados, todos: [...de(leaves(arvore)), ...flutuantes, ...guardados] };
 }
 
+/** On a phone, the pane of the split drawn under the floating ones: the one with the keyboard when it is in the split,
+ *  else the one of the split it was on last (`antes`), else the split's first. */
+export function baseNoCelular(desenho: AbaDesenhada, focado: number, antes: number | null): number {
+  const daDivisao = leaves(desenho.arvore);
+  if (daDivisao.includes(focado)) return focado;
+  if (antes !== null && daDivisao.includes(antes)) return antes;
+  return firstLeaf(desenho.arvore);
+}
+
 /** A length on the tab's area: a share of its side plus pixels (what the dividers take). */
 export interface Medida {
   f: number;

@@ -306,7 +306,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - **Os painéis da aba.** A aba aberta mostra os painéis dela como o computador os desenha (`packages/ui/panes.ts`,
   a mesma árvore do app do Windows, porto do `PaneTree` do Mac): o `keep ls --json` de lá diz de que lado cada painel
   saiu (`direcao`; de um `keep` mais antigo, à direita). No celular, uma faixa sobre o terminal lista os painéis da aba
-  (os flutuantes e os guardados marcados), e o toque passa o teclado ao escolhido; o terminal é só o dele. Com largura
+  (os flutuantes e os guardados marcados), e o toque passa o teclado ao escolhido; embaixo fica um painel da divisão
+  (o que tem o teclado, ou aquele em que ele esteve por último), e os flutuantes ficam por cima dele, como na largura
+  (desde a 0.3.238; antes, só o painel com o teclado, e os flutuantes apenas na faixa). Com largura
   (tablet, celular deitado ou dobrável aberto), a divisão aparece inteira, lado a lado ou um sobre o outro, cada painel
   um terminal anexado ao mesmo tempo, no tamanho dele; a divisória se move com o dedo (a fração fica nesta tela,
   enquanto a aba está aberta, como no computador). O painel flutuante fica por cima, na fração da aba que o keepd
@@ -469,6 +471,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 20. **Arrastar para escolher** (0.3.237): o dedo segurado no terminal liga o modo de cópia e escolhe, movido, o
    trecho até onde está, com a tela rolando na borda (acima, "Arrastar para escolher"). As funções do arrasto ficam no
    modo de cópia comum (`packages/ui/copyModeView.ts`: `holdAt`, `dragTo`, `rollHeld`).
+21. **Flutuantes no celular** (0.3.238): na tela estreita, os painéis flutuantes ficam por cima de um painel da
+   divisão, onde o keepd os guarda, com a barra que os move, o canto que os redimensiona e os botões (acima, "Os
+   painéis da aba"). A busca no painel e o modo de cópia já eram desenhados por cima do terminal desde as partes 2 e 3
+   da fatia B.
 
 ## Compilar e instalar
 
@@ -568,7 +574,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     arrastar um workspace pela alça e Subir na lista o movem lá (o `windows.json` e o `keep ls --json` do computador
     conferidos), e a ordem mudada no computador (`keep workspace mover`) volta à lista;
   - os painéis da aba: a faixa mostra os dois painéis, e o toque passa o teclado (o computador vê o celular anexado
-    ao escolhido); na largura, os dois lado a lado, anexados ao mesmo tempo, o flutuante por cima na fração que o
+    ao escolhido); no celular, o flutuante por cima do painel da divisão, na fração que o keepd guarda, cada um
+    anexado, o toque ao lado dele passa o teclado ao de baixo e o toque na barra dele o traz de volta, guardado ele
+    devolve o teclado ao de baixo, e o guardado escolhido na faixa fica por cima enquanto tem o teclado; na largura, os dois lado a lado, anexados ao mesmo tempo, o flutuante por cima na fração que o
     keepd guarda, guardado numa cápsula ao pé, mostrado de novo pela cápsula e de volta à divisão;
   - o voltar do Android, o backup desligado, e o leitor de QR, que abre e fecha sem erro;
   - a fonte do Android maior e de volta, com o app na frente numa lista: a atividade não é refeita (nada dela no
@@ -610,6 +618,4 @@ Lista viva; cada fatia tira daqui o que fez.
 - A prévia da aba na paleta (o app do computador mostra a tela dela ao lado da lista) e as pastas recentes do
   computador além das que as abas dele usam (o zoxide de lá não é lido: seria um comando de shell).
 - Servidor que só aceita senha (o app entra só pela chave do Keystore).
-- Busca no histórico, modo de cópia e painéis flutuantes desenhados por cima da aba (os flutuantes aparecem como
-  painéis da lista).
 - APK para `armeabi-v7a` e `x86_64` (celulares de 32 bits e o emulador em PCs Intel).

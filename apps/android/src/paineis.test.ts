@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Aba } from "./api";
-import { DIVISORIA, abaDesenhada, dispoe } from "./paineis";
+import { DIVISORIA, abaDesenhada, baseNoCelular, dispoe } from "./paineis";
 import { abaDoAviso } from "./estado";
 
 const aba = (id: number, painel_de: number | null = null, mais: Partial<Aba> = {}): Aba => ({
@@ -79,5 +79,30 @@ describe("a divisão disposta na área da aba", () => {
     expect(a.w.f + b.w.f).toBe(1);
     expect(a.w.px + DIVISORIA + b.w.px).toBe(0);
     expect(b.x).toEqual({ f: 0.5, px: meia });
+  });
+});
+
+describe("no celular, o painel da divisão sob os flutuantes", () => {
+  const quadro: [number, number, number, number] = [1500, 1500, 7000, 7000];
+  const abas = [
+    aba(1),
+    aba(2, 1, { direcao: "direita" }),
+    aba(3, 1, { direcao: "abaixo", flutua: { modo: "mostrado", quadro } }),
+    aba(4, 1, { direcao: "abaixo", flutua: { modo: "guardado", quadro } }),
+  ];
+
+  test("o da divisão com o teclado fica embaixo", () => {
+    expect(baseNoCelular(abaDesenhada(abas, 2)!, 2, 1)).toBe(2);
+  });
+
+  test("com o teclado num flutuante ou num guardado, o da divisão em que ele esteve por último", () => {
+    expect(baseNoCelular(abaDesenhada(abas, 3)!, 3, 2)).toBe(2);
+    expect(baseNoCelular(abaDesenhada(abas, 4)!, 4, 2)).toBe(2);
+  });
+
+  test("sem um da divisão antes (ou um que saiu dela), o primeiro da divisão", () => {
+    expect(baseNoCelular(abaDesenhada(abas, 3)!, 3, null)).toBe(1);
+    expect(baseNoCelular(abaDesenhada(abas, 3)!, 3, 4)).toBe(1);
+    expect(baseNoCelular(abaDesenhada(abas, 3)!, 3, 99)).toBe(1);
   });
 });
