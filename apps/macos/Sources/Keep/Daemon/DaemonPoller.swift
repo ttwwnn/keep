@@ -475,7 +475,9 @@ final class ClaudeModeWatcher {
                         canType: activity == .done,
                         hasDraft: activity == .done && ClaudeStatusReader.promptHoldsDraft(
                             onScreen: screen,
-                            coloured: { try? Daemon.colouredPreview(workspace: id.workspace, tab: id.root) }))
+                            coloured: { try? Daemon.colouredPreview(workspace: id.workspace, tab: id.root) }),
+                        context: file.context,
+                        cacheCold: file.cacheExpires.map { $0 < Date().timeIntervalSince1970 } ?? false)
                 }
             }
             // The folder the question is about is where Claude Code runs now,

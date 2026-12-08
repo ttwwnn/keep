@@ -1,5 +1,6 @@
 // The bar under a Claude Code or Codex conversation: the model and the effort
-// it runs with — both change with a click — and how many agents it has going.
+// it runs with — both change with a click —, how big Claude Code's context is
+// (and whether its prompt cache has run out), and how many agents it has going.
 // A port of ClaudeStatusBar.swift in the macOS app.
 //
 // A change walks the program's own picker by keys (pickers.ts): Claude Code's
@@ -11,6 +12,8 @@
 
 import {
   agentsLabel,
+  contextLabel,
+  contextTip,
   effortChoices,
   effortLabel,
   menuNote,
@@ -95,6 +98,18 @@ export function AiStatusBar(props: { workspace: string; root: number; pane: numb
           >
             {effortLabel(status.effort)} ▾
           </button>
+        </>
+      )}
+      {status.context != null && (
+        <>
+          <span class="ai-dot">·</span>
+          <span
+            class={`ai-context ${status.cacheCold ? "cold" : ""}`}
+            data-chip="context"
+            title={contextTip(status.cacheCold ?? false)}
+          >
+            {contextLabel(status.context, status.cacheCold ?? false)}
+          </span>
         </>
       )}
       {status.agents !== null && (

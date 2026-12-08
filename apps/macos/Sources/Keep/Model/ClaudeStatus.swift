@@ -30,6 +30,12 @@ struct ClaudeStatus: Hashable {
     var hasDraft: Bool = false
     /// Codex's name for the conversation, off its status line: what finds its files (`ChatFilesReader.codexSource`).
     var thread: String? = nil
+    /// The tokens Claude Code sends again with each answer (its last request: input, cache read, cache written),
+    /// off its status line; nil before the first answer, and in Codex.
+    var context: Int? = nil
+    /// The prompt cache had run out (`prompt_cache.expires_at` gone by): the next answer writes the whole context
+    /// into it again, which costs far more than reading it.
+    var cacheCold: Bool = false
 }
 
 enum ClaudeStatusReader {
@@ -39,10 +45,14 @@ enum ClaudeStatusReader {
             ?? (NSHomeDirectory() as NSString).appendingPathComponent(".local/state/keep/claude")
     }
 
-    /// The model and the effort the tab whose shell is `shellPid` last
-    /// reported, or nil when it has not (Claude Code not started yet, an old
-    /// version, or the status line not set up).
-    static func read(shellPid: UInt32) -> (modelID: String, modelName: String, effort: String?)? {
+    /// What a status file says: the model, the effort, the context and when the prompt cache runs out (seconds
+    /// since 1970).
+    typealias File = (modelID: String, modelName: String, effort: String?, context: Int?, cacheExpires: Double?)
+
+    /// What the tab whose shell is `shellPid` last reported, or nil when it
+    /// has not (Claude Code not started yet, an old version, or the status
+    /// line not set up).
+    static func read(shellPid: UInt32) -> File? {
         guard shellPid > 0 else { return nil }
         let path = (directory as NSString).appendingPathComponent("\(shellPid).json")
         guard let data = FileManager.default.contents(atPath: path) else { return nil }
@@ -68,7 +78,7 @@ enum ClaudeStatusReader {
         return all.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
     }
 
-    static func parse(_ data: Data) -> (modelID: String, modelName: String, effort: String?)? {
+    static func parse(_ data: Data) -> File? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let model = json["model"] as? [String: Any]
         else { return nil }
@@ -76,7 +86,26 @@ enum ClaudeStatusReader {
         let display = (model["display_name"] as? String) ?? id
         guard !id.isEmpty || !display.isEmpty else { return nil }
         let effort = (json["effort"] as? [String: Any])?["level"] as? String
-        return (id, shortName(display), effort)
+        let usage = (json["context_window"] as? [String: Any])?["current_usage"] as? [String: Any]
+        let context = usage.map { u in
+            ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+                .reduce(0) { $0 + ((u[$1] as? NSNumber)?.intValue ?? 0) }
+        }
+        let expires = ((json["prompt_cache"] as? [String: Any])?["expires_at"] as? NSNumber)?.doubleValue
+        return (id, shortName(display), effort, context.flatMap { $0 > 0 ? $0 : nil }, expires)
+    }
+
+    /// `contexto 73 mil`, with `, cache vencido` once the prompt cache has run out.
+    static func contextLabel(_ tokens: Int, cold: Bool) -> String {
+        let size = tokens < 1000 ? "\(tokens)" : "\(Int((Double(tokens) / 1000).rounded())) mil"
+        return "contexto \(size)" + (cold ? ", cache vencido" : "")
+    }
+
+    /// What the context label says when the pointer rests on it.
+    static func contextTip(cold: Bool) -> String {
+        (cold ? "O cache venceu: a próxima resposta grava o contexto inteiro de novo, bem mais caro que relê-lo. " : "")
+            + "Tokens que a conversa relê a cada resposta. Ela compacta sozinha perto do teto (autoCompactWindow); "
+            + "/compact resume agora e /clear começa do zero."
     }
 
     /// `Opus 5.5 (1M context)` as `Opus 5.5 (1M)`.

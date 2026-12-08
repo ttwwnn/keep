@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # The bar under a Claude Code conversation: the model and the effort it runs
-# with, how many agents it has going, and a click on either of the first two
-# to change it.
+# with, how big its context is, how many agents it has going, and a click on
+# either of the first two to change it.
 #
 # The tab's program poses as Claude Code: it draws the prompt box and the list
 # of agents the way Claude Code does, leaves the status line's file for its
@@ -108,7 +108,11 @@ def status():
     for pid in pids:
         with open(os.path.join(os.environ["KEEP_STATUS_DIR"], "%d.json" % pid), "w") as f:
             json.dump({"model": {"id": model[0], "display_name": model[1]}, "effort": {"level": effort},
-                       "transcript_path": os.environ["KEEP_BAR_TRANSCRIPT"], "session_id": "teste-da-barra"}, f)
+                       "transcript_path": os.environ["KEEP_BAR_TRANSCRIPT"], "session_id": "teste-da-barra",
+                       "context_window": {"current_usage": {"input_tokens": 2, "output_tokens": 1202,
+                                                            "cache_creation_input_tokens": 3064,
+                                                            "cache_read_input_tokens": 69531}},
+                       "prompt_cache": {"ttl": "1h", "expires_at": 1}}, f)
 drawing, resized = False, False
 def draw():
     global drawing, resized
@@ -279,6 +283,7 @@ done
 check "the model" "Opus 5.5 (1M) ▾" "$(bar claude-model title)"
 check "the effort" "esforço xhigh ▾" "$(bar claude-effort title)"
 check "the agents" "3 agentes" "$(bar claude-agents value)"
+check "the context, its cache run out long ago" "contexto 73 mil, cache vencido" "$(bar claude-context value)"
 
 for _ in $(seq 20); do [ -n "$(bar usage-jev-spending frame)" ] && break; sleep 0.5; done
 check "the spending and credit button are in the footer" yes \

@@ -1724,3 +1724,17 @@ o app troca essa peça pela diferença do fim do campo, olhada também no keyup 
 - [ ] Windows: o mesmo xterm.js, sem a troca. Lacuna sem fatia: o teclado de toque do Windows com sugestões passaria
   pelo mesmo caminho, e nenhum caso foi relatado.
 - [x] Mac: nada muda (o terminal do Mac não é o xterm.js).
+
+## Contexto na barra da conversa (0.3.217)
+
+A barra embaixo da conversa do Claude Code mostra, depois do esforço, o tamanho do contexto que cada resposta relê
+("contexto 73 mil": entrada, cache gravado e cache lido do último pedido, `context_window.current_usage` da
+statusLine) e acrescenta "cache vencido", em laranja, quando o `prompt_cache.expires_at` já passou: a próxima resposta
+grava o contexto inteiro de novo, bem mais caro que relê-lo. A dica do rótulo lembra o `/compact` e o `/clear`. Sem
+pedido ainda (conversa nova) ou no Codex, o rótulo não aparece.
+
+- [x] Núcleo comum: nada muda (a statusLine já gravava o JSON inteiro).
+- [x] Mac: `ClaudeStatus.swift` e `ClaudeStatusBar.swift` (`claude-context`); `tools/status-test.sh --sabotage` e
+  `tools/status-bar-test.sh` conferem.
+- [x] Windows: `aiStatus.ts` e `ui/AiStatusBar.tsx` (`data-chip="context"`); `npx vitest run` e `tsc` passam.
+- [ ] Android: o celular não tem a barra da conversa. Lacuna sem fatia.
