@@ -486,6 +486,11 @@ textarea {
   padding: 0 4px;
 }
 
+/* The computer's size, wider than the phone even at the smallest font: the rest a finger away to the side. */
+.terminal.na-grade {
+  overflow-x: auto;
+}
+
 .aviso {
   position: absolute;
   top: 0;

@@ -25,6 +25,8 @@ pub(crate) const ESPERA_PONTE: Duration = Duration::from_secs(20);
 /// The first wait before a dropped tab is asked for again, and the longest: each one doubles.
 const ESPERA_MIN: Duration = Duration::from_secs(1);
 const ESPERA_MAX: Duration = Duration::from_secs(10);
+/// How often an open tab's viewers are asked for: whether the computer came to look at it, or left it to the phone.
+const OLHA_OS_OUTROS: Duration = Duration::from_secs(3);
 /// What the remote shell's startup files may write before the bridge's mark, as `keep` allows.
 const RUIDO_MAX: usize = 64 * 1024;
 
@@ -286,6 +288,14 @@ impl Conexao {
         }
     }
 
+    /// A tab's size and how many viewers it has (this phone's attach among them, once made); none when it cannot be
+    /// told.
+    async fn grade(&self, workspace: &str, aba: u32) -> Option<(u16, u16, u32)> {
+        let (_, workspaces) = self.lista().await.ok()?;
+        let t = workspaces.iter().find(|w| w.name == workspace)?.tabs.iter().find(|t| t.id == aba)?;
+        Some((t.cols, t.rows, t.clients))
+    }
+
     /// One message to the daemon there, on a bridge of its own (the daemon takes one question per connection), and
     /// its answer; an error it gave is an `Erro::Keepd`. Never starts the daemon there.
     pub async fn pede(&self, msg: &ClientMsg) -> Result<ServerMsg, Erro> {
@@ -403,6 +413,9 @@ impl Conexao {
 pub enum Evento {
     /// The daemon put the attach on this tab (the same one, after a drop).
     Anexada(u32),
+    /// The size the screen is drawn at from now on: another viewer's (the computer's window), which the phone draws
+    /// as it is, or (0, 0) for the phone's own. Said before the `Tela` drawn at it.
+    Grade(u16, u16),
     /// The tab's whole screen, its history included: painted over whatever was there.
     Tela(Vec<u8>),
     /// What the tab wrote since.
@@ -446,6 +459,12 @@ impl Aba {
 
 /// The open tab's task: attach, relay, and when the channel drops, attach again (backing off from 1 s to 10 s, at
 /// once when the network changes) until the tab ends, the computer refuses this device, or the `Aba` goes.
+///
+/// The daemon fits a tab to the smallest viewer looking at it, so a phone that told its size would narrow the
+/// computer's window on the same tab. While another viewer looks at the tab, the phone tells none (0×0, which the
+/// daemon does not count) and draws the size that one set (`Evento::Grade`); alone on it, it tells its own. The
+/// viewers are asked for every few seconds: a computer that comes to look takes the size back, by an attach made
+/// again; one that leaves gives it to the phone.
 async fn segura(
     c: Conexao,
     workspace: String,
@@ -458,13 +477,23 @@ async fn segura(
     let mut espera = ESPERA_MIN;
     loop {
         rede.mark_unchanged();
+        // Another viewer's size, when one looks: what this attach draws at.
+        let mut segue = match tamanho {
+            (0, _) | (_, 0) => None,
+            _ => c.grade(&workspace, aba).await.filter(|g| g.2 > 0).map(|g| (g.0, g.1)),
+        };
         let motivo = match c.ponte(true).await {
             Err(Erro::Recusado) => return aviso(Evento::Erro(Erro::Recusado)),
-            Err(e) => e.to_string(),
+            Err(e) => Some(e.to_string()),
             Ok(Ponte { mut leitor, escrita, sessao: _sessao }) => {
-                let pedido = ClientMsg::Attach { workspace: workspace.clone(), tab: aba, cols: tamanho.0, rows: tamanho.1 };
+                let (cols, rows) = if segue.is_some() { (0, 0) } else { tamanho };
+                let pedido = ClientMsg::Attach { workspace: workspace.clone(), tab: aba, cols, rows };
+                aviso(Evento::Grade(segue.map_or(0, |g| g.0), segue.map_or(0, |g| g.1)));
+                let mut olha = tokio::time::interval(OLHA_OS_OUTROS);
+                olha.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                olha.tick().await;
                 match envia(&escrita, &pedido).await {
-                    Err(e) => e.to_string(),
+                    Err(e) => Some(e.to_string()),
                     Ok(()) => loop {
                         tokio::select! {
                             quadro = leitor.quadro() => match quadro {
@@ -474,25 +503,34 @@ async fn segura(
                                 }
                                 Ok(Some(ServerMsg::Repaint(tela))) => {
                                     espera = ESPERA_MIN;
+                                    // Drawn again whole after the other viewer changed the size: at the size it set.
+                                    if segue.is_some() {
+                                        if let Some(g) = c.grade(&workspace, aba).await.map(|g| (g.0, g.1)).filter(|g| Some(*g) != segue) {
+                                            segue = Some(g);
+                                            aviso(Evento::Grade(g.0, g.1));
+                                        }
+                                    }
                                     aviso(Evento::Tela(tela));
                                 }
                                 Ok(Some(ServerMsg::Output(bytes))) => aviso(Evento::Saida(bytes)),
                                 Ok(Some(ServerMsg::Ended)) => return aviso(Evento::Acabou),
                                 Ok(Some(ServerMsg::Error(e))) => return aviso(Evento::Erro(Erro::Keepd(e))),
                                 Ok(Some(_)) => {}
-                                Ok(None) => break leitor.explica(&c.0.computador.nome).to_string(),
-                                Err(e) => break e.to_string(),
+                                Ok(None) => break Some(leitor.explica(&c.0.computador.nome).to_string()),
+                                Err(e) => break Some(e.to_string()),
                             },
                             pedido = pedidos.recv() => match pedido {
                                 Some(Pedido::Entrada(bytes)) => {
                                     if let Err(e) = envia(&escrita, &ClientMsg::Input(bytes)).await {
-                                        break e.to_string();
+                                        break Some(e.to_string());
                                     }
                                 }
                                 Some(Pedido::Tamanho(cols, rows)) => {
                                     tamanho = (cols, rows);
-                                    if let Err(e) = envia(&escrita, &ClientMsg::Resize { cols, rows }).await {
-                                        break e.to_string();
+                                    if segue.is_none() {
+                                        if let Err(e) = envia(&escrita, &ClientMsg::Resize { cols, rows }).await {
+                                            break Some(e.to_string());
+                                        }
                                     }
                                 }
                                 Some(Pedido::Fecha) | None => {
@@ -500,12 +538,28 @@ async fn segura(
                                     return;
                                 }
                             },
-                            _ = rede.changed() => break "a rede deste aparelho mudou".to_string(),
+                            _ = olha.tick(), if tamanho.0 > 0 && tamanho.1 > 0 => {
+                                let Some((_, _, vendo)) = c.grade(&workspace, aba).await else { continue };
+                                if segue.is_some() && vendo <= 1 {
+                                    // Alone on it now: the phone's own size.
+                                    segue = None;
+                                    aviso(Evento::Grade(0, 0));
+                                    if let Err(e) = envia(&escrita, &ClientMsg::Resize { cols: tamanho.0, rows: tamanho.1 }).await {
+                                        break Some(e.to_string());
+                                    }
+                                } else if segue.is_none() && vendo >= 2 {
+                                    // Someone else looks: attached again without a size, to draw at theirs.
+                                    let _ = escrita.close().await;
+                                    break None;
+                                }
+                            }
+                            _ = rede.changed() => break Some("a rede deste aparelho mudou".to_string()),
                         }
                     },
                 }
             }
         };
+        let Some(motivo) = motivo else { continue };
         aviso(Evento::Caiu(motivo));
         // The wait, with what is typed meanwhile thrown away and the size kept; a network change cuts it short.
         let ate = tokio::time::sleep(espera);

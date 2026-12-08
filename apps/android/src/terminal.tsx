@@ -25,7 +25,7 @@ import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
-import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { FONTE, FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { MUDOU, coresDoTema, fonteAtual, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
@@ -370,6 +370,19 @@ export function TelaDaAba({
     // A screen of another width wraps the lines again, and nothing is written to it: read again.
     term.onResize(conferePergunta);
 
+    // While the computer looks at the tab too, the size its window set (the core tells it, `grade`): drawn as it is,
+    // never told the phone's, so the computer's window is never narrowed to the phone's. The font gets smaller until
+    // the screen fits, down to FONTE_MIN; past it, the rest is a finger away to the side.
+    let grade: [number, number] | null = null;
+    const aplicaGrade = ([cols, rows]: [number, number]) => {
+      const fonte = fonteAtual();
+      if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
+      const cabe = ajuste.proposeDimensions();
+      const escala = cabe ? Math.min(cabe.cols / cols, cabe.rows / rows, 1) : 1;
+      const menor = Math.max(FONTE_MIN, Math.floor(fonte * escala));
+      if (menor !== fonte) term.options.fontSize = menor;
+      if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
+    };
     const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
     // False with no tab to write to yet.
     const manda = (dados: string) => {
@@ -519,6 +532,12 @@ export function TelaDaAba({
         case "erro":
           setAviso({ texto: e.motivo, fim: true });
           break;
+        case "grade":
+          grade = e.cols > 0 && e.rows > 0 ? [e.cols, e.rows] : null;
+          caixa.current?.classList.toggle("na-grade", grade !== null);
+          if (!grade) term.options.fontSize = fonteAtual();
+          reajusta();
+          break;
         case "anexada":
           break;
       }
@@ -532,7 +551,10 @@ export function TelaDaAba({
     );
 
     const reajusta = () => {
-      if (mostrando.current) ajuste.fit();
+      if (mostrando.current) {
+        if (grade) aplicaGrade(grade);
+        else ajuste.fit();
+      }
       const [c, r] = tamanho();
       aberta?.tamanho(c, r);
     };
@@ -630,7 +652,8 @@ export function TelaDaAba({
         resto = 0;
         roda = 0;
       }
-      if (e.touches.length !== 2) return;
+      // shortcut: no pinch on the computer's size (its font is the one that fits), until a zoom of that view is asked for.
+      if (e.touches.length !== 2 || grade) return;
       pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
       e.stopPropagation();
     };
