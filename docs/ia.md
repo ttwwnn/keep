@@ -1149,6 +1149,14 @@ min seguidos (a carência recomeça se a conversa voltar). Registro cuja pasta j
 pode estar desmontado fica). Depois de renomear a pasta dos projetos (mesmo só na caixa), o `indexar`
 refaz as chaves das decisões pelo caminho canônico, e nenhuma decisão se perde.
 
+A conversa do Codex numa aba é a do travamento da thread que a tela segura ou a do `resume <id>` da linha de
+comando. Desde o 0.159 a tela é só cliente do daemon do Codex (salvo a confinada, com `--no-daemon`), e quem segura
+o travamento é ele: aí vale a única conversa de cima que o daemon tem carregada (`thread/loaded/list`,
+`thread/read`) na pasta da tela, se ela é a única tela do Codex nessa pasta; na dúvida, nenhuma. Sem isso, a
+conversa do Codex nunca entrava no histórico das abas, nunca era vista fechar, e as worktrees dela ficavam para
+sempre ("a conversa dona não foi vista fechar numa aba do Keep"). Conversa carregada no daemon (aberta numa tela, ou
+num turno que seguiu depois do `/quit`) conta como viva na varredura, e o subagente carregado segura a de cima.
+
 ## Botões do Jev, do Ponytail, do PR-Agent e das skills
 
 No Mac e no Windows, **Skills** começa recolhida abaixo do **Consumo de IA**. Ao expandir, aparece uma

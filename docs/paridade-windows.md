@@ -1738,3 +1738,17 @@ pedido ainda (conversa nova) ou no Codex, o rótulo não aparece.
   `tools/status-bar-test.sh` conferem.
 - [x] Windows: `aiStatus.ts` e `ui/AiStatusBar.tsx` (`data-chip="context"`); `npx vitest run` e `tsc` passam.
 - [ ] Android: o celular não tem a barra da conversa. Lacuna sem fatia.
+
+## Conversa do Codex com o daemon nas worktrees (0.3.218)
+
+Com o Codex 0.159 ou mais novo, a tela é cliente do daemon, e o travamento da thread fica com ele: o núcleo não
+achava a conversa do Codex numa aba, ela nunca era vista fechar, e as worktrees dela ficavam para sempre. Agora ele
+pergunta ao daemon as conversas carregadas e fica com a única de cima na pasta da tela, se ela é a única tela do Codex
+nessa pasta; na varredura das órfãs, conversa carregada conta como viva.
+
+- [x] Núcleo comum: `codex_daemon::carregadas`, `worktrees/abas.rs` (`thread_pelo_daemon`) e `worktrees/orfas.rs`
+  (`rodando`); `cargo test -p keep-ia`, com sabotagem.
+- [x] Mac: nada muda no app.
+- [ ] Windows: o cliente do daemon do Codex é só unix (no Windows, só a tela), e a conversa do Codex com o daemon segue
+  sem ser achada lá. Lacuna sem fatia.
+- [x] Android: nada muda (quem fecha a aba e varre as worktrees é o computador).
