@@ -13,6 +13,8 @@ import {
   claudeRenameCommand,
   claudeStatus,
   codexEffortFor,
+  contextLabel,
+  contextTip,
   codexModelNamed,
   codexPromptIsEmpty,
   codexStatus,
@@ -44,7 +46,7 @@ describe("the status file", () => {
     const got = parseStatusFile(
       file({ id: "claude-opus-5-5[1m]", display_name: "Opus 5.5 (1M context)" }, { level: "xhigh" }),
     );
-    expect(got).toEqual({ modelId: "claude-opus-5-5[1m]", modelName: "Opus 5.5 (1M)", effort: "xhigh", conversation: null });
+    expect(got).toEqual({ modelId: "claude-opus-5-5[1m]", modelName: "Opus 5.5 (1M)", effort: "xhigh", conversation: null, context: null, cacheExpires: null });
   });
 
   it("names the conversation the files panel reads: its transcript and its id, both or neither", () => {
@@ -64,8 +66,8 @@ describe("the status file", () => {
   });
 
   it("the id stands in for a missing name, and the name for a missing id", () => {
-    expect(parseStatusFile(file({ id: "claude-x" }))).toEqual({ modelId: "claude-x", modelName: "claude-x", effort: null, conversation: null });
-    expect(parseStatusFile(file({ display_name: "X" }))).toEqual({ modelId: "", modelName: "X", effort: null, conversation: null });
+    expect(parseStatusFile(file({ id: "claude-x" }))).toEqual({ modelId: "claude-x", modelName: "claude-x", effort: null, conversation: null, context: null, cacheExpires: null });
+    expect(parseStatusFile(file({ display_name: "X" }))).toEqual({ modelId: "", modelName: "X", effort: null, conversation: null, context: null, cacheExpires: null });
   });
 
   it("says nothing for what is not a model", () => {
@@ -78,6 +80,26 @@ describe("the status file", () => {
     expect(parseStatusFile(JSON.stringify({ model: "opus" }))).toBeNull();
   });
 
+  it("the context is what the last request sent, and the cache says when it runs out", () => {
+    // As Claude Code 2.1.339 wrote it on 08/12/2026.
+    const got = parseStatusFile(
+      JSON.stringify({
+        model: { id: "claude-opus-5-5" },
+        context_window: {
+          total_input_tokens: 999999,
+          used_percentage: 7,
+          current_usage: { input_tokens: 2, output_tokens: 1202, cache_creation_input_tokens: 3064, cache_read_input_tokens: 69531 },
+        },
+        prompt_cache: { ttl: "1h", expires_at: 1796759645 },
+      }),
+    );
+    expect(got?.context).toBe(72597);
+    expect(got?.cacheExpires).toBe(1796759645);
+    const none = parseStatusFile(JSON.stringify({ model: { id: "m" }, context_window: { current_usage: null } }));
+    expect(none?.context).toBeNull();
+    expect(none?.cacheExpires).toBeNull();
+  });
+
   it("a byte order mark, as PowerShell 5 writes, does not hide it", () => {
     expect(parseStatusFile("\uFEFF" + file({ id: "a", display_name: "A" }))?.modelId).toBe("a");
   });
@@ -85,6 +107,31 @@ describe("the status file", () => {
   it("shortens the context in the name", () => {
     expect(shortModelName("Opus 5.5 (1M context)")).toBe("Opus 5.5 (1M)");
     expect(shortModelName("Sonnet 5.5")).toBe("Sonnet 5.5");
+  });
+});
+
+describe("the context in the bar", () => {
+  const file = { modelId: "m", modelName: "M", effort: null, context: 72597, cacheExpires: 1796759645 };
+
+  it("the cache has run out once its time has gone by", () => {
+    expect(claudeStatus(file, "", "done", 1796759644_000)?.cacheCold).toBe(false);
+    expect(claudeStatus(file, "", "done", 1796759646_000)?.cacheCold).toBe(true);
+    expect(claudeStatus({ ...file, cacheExpires: null }, "", "done", 1796759646_000)?.cacheCold).toBe(false);
+    expect(claudeStatus(file, "", "done")?.context).toBe(72597);
+  });
+
+  it("says it in thousands, and the cache once it ran out", () => {
+    expect(contextLabel(72597, false)).toBe("contexto 73 mil");
+    expect(contextLabel(512, false)).toBe("contexto 512");
+    expect(contextLabel(400_400, true)).toBe("contexto 400 mil, cache vencido");
+    expect(contextTip(true).startsWith("O cache venceu")).toBe(true);
+    expect(contextTip(false)).not.toContain("venceu");
+  });
+
+  it("a change of context or of the cache is a change of the bar", () => {
+    const a = claudeStatus(file, "", "done", 0)!;
+    expect(sameStatus(a, { ...a, context: 80000 })).toBe(false);
+    expect(sameStatus(a, { ...a, cacheCold: true })).toBe(false);
   });
 });
 
@@ -161,6 +208,8 @@ describe("the status of a Claude Code pane", () => {
       canType: true,
       hasDraft: false,
       conversation: null,
+      context: null,
+      cacheCold: false,
     });
   });
 

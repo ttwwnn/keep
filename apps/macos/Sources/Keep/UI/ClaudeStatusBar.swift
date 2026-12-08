@@ -2,7 +2,9 @@ import AppKit
 
 /// The bar at the foot of a Claude Code or Codex conversation: the model and
 /// the effort it runs with, both of which can be changed by clicking them,
-/// and how many agents it has going (Claude Code lists them; Codex does not).
+/// how big Claude Code's context is (and whether its prompt cache has run
+/// out), and how many agents it has going (Claude Code lists them; Codex does
+/// not).
 ///
 /// Changing one types into the conversation — the slash command in Claude
 /// Code, Codex's own picker in Codex — so it only offers to when the turn is
@@ -27,7 +29,9 @@ final class ClaudeStatusBar: NSView {
     private let modelButton = ClaudeStatusBar.chip(id: "claude-model")
     private let effortButton = ClaudeStatusBar.chip(id: "claude-effort")
     private let agentsLabel = NSTextField(labelWithString: "")
+    private let contextLabel = NSTextField(labelWithString: "")
     private let effortDot = ClaudeStatusBar.dot()
+    private let contextDot = ClaudeStatusBar.dot()
     private let agentsDot = ClaudeStatusBar.dot()
     private let rule = NSBox()
     /// At the bar's right end, under the side the panel opens on.
@@ -41,6 +45,9 @@ final class ClaudeStatusBar: NSView {
         agentsLabel.font = Self.font
         agentsLabel.textColor = .secondaryLabelColor
         agentsLabel.setAccessibilityIdentifier("claude-agents")
+        contextLabel.font = Self.font
+        contextLabel.textColor = .secondaryLabelColor
+        contextLabel.setAccessibilityIdentifier("claude-context")
         modelButton.target = self
         modelButton.action = #selector(showModels(_:))
         effortButton.target = self
@@ -55,7 +62,9 @@ final class ClaudeStatusBar: NSView {
         filesButton.setAccessibilityIdentifier("claude-files")
         filesButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(filesButton)
-        let stack = NSStackView(views: [modelButton, effortDot, effortButton, agentsDot, agentsLabel])
+        let stack = NSStackView(views: [
+            modelButton, effortDot, effortButton, contextDot, contextLabel, agentsDot, agentsLabel,
+        ])
         stack.orientation = .horizontal
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -106,13 +115,20 @@ final class ClaudeStatusBar: NSView {
         self.status = status
         isHidden = status == nil
         guard let status else { return }
-        for label in [agentsLabel, effortDot, agentsDot] { label.font = Self.font }
+        for label in [agentsLabel, contextLabel, effortDot, contextDot, agentsDot] { label.font = Self.font }
         modelButton.attributedTitle = title(status.modelName)
         modelButton.toolTip = "Modelo: \(status.modelID). Clique para trocar."
         effortButton.isHidden = status.effort == nil
         effortDot.isHidden = status.effort == nil
         effortButton.attributedTitle = title("esforço \(status.effort ?? "")")
         effortButton.toolTip = "Esforço de raciocínio. Clique para trocar."
+        contextLabel.isHidden = status.context == nil
+        contextDot.isHidden = status.context == nil
+        if let tokens = status.context {
+            contextLabel.stringValue = ClaudeStatusReader.contextLabel(tokens, cold: status.cacheCold)
+            contextLabel.textColor = status.cacheCold ? .systemOrange : .secondaryLabelColor
+            contextLabel.toolTip = ClaudeStatusReader.contextTip(cold: status.cacheCold)
+        }
         agentsLabel.isHidden = status.agents == nil
         agentsDot.isHidden = status.agents == nil
         // Claude Code's transcript, or Codex's rollout, found by the conversation's name (`ChatFilesReader`).

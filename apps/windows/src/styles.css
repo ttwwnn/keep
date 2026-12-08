@@ -1641,9 +1641,15 @@ button {
   color: var(--ink-faint);
 }
 
-.ai-agents {
+.ai-agents,
+.ai-context {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The prompt cache ran out: the next answer writes the whole context again. */
+.ai-context.cold {
+  color: var(--attention);
 }
 
 /* "Arquivos", at the bar's far end: lit while the panel is open. */

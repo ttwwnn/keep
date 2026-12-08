@@ -23,6 +23,22 @@ check("no effort", plain?.effort, nil)
 check("not a status", ClaudeStatusReader.parse(Data("{}".utf8)) == nil, true)
 check("not json", ClaudeStatusReader.parse(Data("x".utf8)) == nil, true)
 
+// The context: what the last request sent (input, cache written, cache read), as Claude Code 2.1.339 wrote it on
+// 08/12/2026; and when its prompt cache runs out.
+let withContext = #"{"model":{"id":"claude-opus-5-5"},"context_window":{"total_input_tokens":999999,"used_percentage":7,"current_usage":{"input_tokens":2,"output_tokens":1202,"cache_creation_input_tokens":3064,"cache_read_input_tokens":69531}},"prompt_cache":{"ttl":"1h","expires_at":1796759645}}"#
+let ctx = ClaudeStatusReader.parse(Data(withContext.utf8))
+check("context: input, cache written and cache read, not the output", ctx?.context, 72597)
+check("cache: when it runs out", ctx?.cacheExpires, 1796759645)
+check("no context before the first answer", plain?.context, nil)
+check("no context in a null usage",
+      ClaudeStatusReader.parse(Data(#"{"model":{"id":"x"},"context_window":{"current_usage":null}}"#.utf8))?.context, nil)
+check("no cache said", plain?.cacheExpires, nil)
+check("label: thousands", ClaudeStatusReader.contextLabel(72597, cold: false), "contexto 73 mil")
+check("label: under a thousand", ClaudeStatusReader.contextLabel(512, cold: false), "contexto 512")
+check("label: cache run out", ClaudeStatusReader.contextLabel(400_400, cold: true), "contexto 400 mil, cache vencido")
+check("tip: the cost of a cold cache first", ClaudeStatusReader.contextTip(cold: true).hasPrefix("O cache venceu"), true)
+check("tip: warm says nothing of it", ClaudeStatusReader.contextTip(cold: false).contains("venceu"), false)
+
 // Where Claude Code works: where it is now first, then where it started and the folders added; a relative name or a
 // repeat is dropped.
 let dirs = #"{"cwd":"/a/b","workspace":{"current_dir":"/a/b","project_dir":"/c","added_dirs":["/d","rel","/c"]}}"#

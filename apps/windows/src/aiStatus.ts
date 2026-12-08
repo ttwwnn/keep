@@ -1,5 +1,6 @@
 // The bar under a Claude Code or Codex conversation: the model and the effort
-// it runs with, how many agents it has going, and what a click may change.
+// it runs with, how big Claude Code's context is (and whether its prompt cache
+// has run out), how many agents it has going, and what a click may change.
 //
 // A port of ClaudeStatus.swift in the macOS app (apps/macos/Sources/Keep/Model).
 // Everything here is a pure function of text (a status file, a screen, Codex's
@@ -46,6 +47,10 @@ export interface AiStatus {
   conversation?: Conversation | null;
   /** Codex's name for the conversation, off its status line: what finds its rollout for the files panel (`codex_chat`). */
   thread?: string | null;
+  /** The tokens Claude Code sends again with each answer (its last request); null before the first answer, and in Codex. */
+  context?: number | null;
+  /** The prompt cache had run out: the next answer writes the whole context into it again, far dearer than reading it. */
+  cacheCold?: boolean;
 }
 
 /** A Claude Code conversation: its transcript (`transcript_path`) and its id (`session_id`). */
@@ -113,6 +118,10 @@ export interface ClaudeFile {
   modelName: string;
   effort: string | null;
   conversation?: Conversation | null;
+  /** Input, cache written and cache read of the last request (`context_window.current_usage`); null when not said. */
+  context?: number | null;
+  /** When the prompt cache runs out, in seconds since 1970 (`prompt_cache.expires_at`); null when not said. */
+  cacheExpires?: number | null;
 }
 
 /** `Opus 5.5 (1M context)` as `Opus 5.5 (1M)`. */
@@ -140,6 +149,14 @@ export function parseStatusFile(text: string): ClaudeFile | null {
   const display = typeof model.display_name === "string" ? model.display_name : id;
   if (id === "" && display === "") return null;
   const level = record(root.effort)?.level;
+  const usage = record(record(root.context_window)?.current_usage);
+  const tokens = usage
+    ? ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(
+        (sum, key) => sum + (typeof usage[key] === "number" ? (usage[key] as number) : 0),
+        0,
+      )
+    : 0;
+  const expires = record(root.prompt_cache)?.expires_at;
   const transcript = root.transcript_path;
   const session = root.session_id;
   const conversation =
@@ -151,6 +168,8 @@ export function parseStatusFile(text: string): ClaudeFile | null {
     modelName: shortModelName(display),
     effort: typeof level === "string" && level ? level : null,
     conversation,
+    context: tokens > 0 ? tokens : null,
+    cacheExpires: typeof expires === "number" ? expires : null,
   };
 }
 
@@ -159,6 +178,7 @@ export function claudeStatus(
   file: ClaudeFile | null,
   screen: string,
   activity: ClaudeActivity | undefined,
+  now = Date.now(),
 ): AiStatus | null {
   if (!file) return null;
   return {
@@ -170,6 +190,8 @@ export function claudeStatus(
     canType: activity === "done",
     hasDraft: activity === "done" && !claudePromptIsEmpty(screen),
     conversation: file.conversation ?? null,
+    context: file.context ?? null,
+    cacheCold: file.cacheExpires != null && file.cacheExpires * 1000 < now,
   };
 }
 
@@ -360,7 +382,9 @@ export function sameStatus(a: AiStatus | undefined, b: AiStatus | undefined): bo
     a.hasDraft === b.hasDraft &&
     a.conversation?.transcript === b.conversation?.transcript &&
     a.conversation?.session === b.conversation?.session &&
-    (a.thread ?? null) === (b.thread ?? null)
+    (a.thread ?? null) === (b.thread ?? null) &&
+    (a.context ?? null) === (b.context ?? null) &&
+    (a.cacheCold ?? false) === (b.cacheCold ?? false)
   );
 }
 
@@ -466,6 +490,21 @@ export function menuNote(status: AiStatus, picking = false): string | null {
 
 /** `esforço high` — the chip's text. */
 export const effortLabel = (effort: string) => `esforço ${effort}`;
+
+/** `contexto 73 mil`, with `, cache vencido` once the prompt cache has run out. */
+export function contextLabel(tokens: number, cold: boolean): string {
+  const size = tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)} mil`;
+  return `contexto ${size}${cold ? ", cache vencido" : ""}`;
+}
+
+/** What the context label says when the pointer rests on it. */
+export function contextTip(cold: boolean): string {
+  return (
+    (cold ? "O cache venceu: a próxima resposta grava o contexto inteiro de novo, bem mais caro que relê-lo. " : "") +
+    "Tokens que a conversa relê a cada resposta. Ela compacta sozinha perto do teto (autoCompactWindow); " +
+    "/compact resume agora e /clear começa do zero."
+  );
+}
 
 /** `1 agente`, `3 agentes`. */
 export const agentsLabel = (n: number) => (n === 1 ? "1 agente" : `${n} agentes`);
