@@ -1757,3 +1757,28 @@ nessa pasta; na varredura das órfãs, conversa carregada conta como viva.
 - [ ] Windows: o cliente do daemon do Codex é só unix (no Windows, só a tela), e a conversa do Codex com o daemon segue
   sem ser achada lá. Lacuna sem fatia.
 - [x] Android: nada muda (quem fecha a aba e varre as worktrees é o computador).
+
+## Ordem dos workspaces pelo celular e `keep workspace mover` (0.3.224)
+
+A lista do app do Android vem na ordem da barra lateral do Mac, a mesma pela qual a fila da memória abre (quem está
+acima abre primeiro), e o celular a muda lá, não numa cópia sua: arrastando o workspace pela alça do cabeçalho, ou por
+Subir e Descer na lista. No núcleo, `keep workspace mover W [--antes OUTRO]` (método `workspace.mover`) põe o workspace
+no `windows.json` do app do Mac, sob a trava do estado, com cada workspace na sua janela; o `keep ls --json` lista os
+workspaces nessa ordem e diz `ordemDoApp`. O app do Mac relê o arquivo a cada 2 s e não grava por cima do que outro
+escreveu antes de ler.
+
+- [x] Núcleo comum: `cargo test -p keep-restauro` (a fila segue o `windows.json` mudado; duas janelas; sem o arquivo, a
+  ordem do keepd e a recusa), `cargo test -p keep` (a linha de comando e a tabela da API) e `tools/controle-test.sh`
+  (sem o app, recusa; com ele, `ls`, o arquivo, a fila de `keep restauro fila` e o método da API seguem o movido; outro
+  keepd que não o do app é recusado sem tocar no arquivo do app).
+- [x] Mac: `WindowStateStore` (`readIfChanged`, gravação condicionada ao carimbo lido) e `Session` (adota a ordem de
+  fora); `tools/state-test.sh` (sabotada a condição, o teste cai) e `tools/workspace-order-test.sh` (no KeepDev, o
+  movido de fora aparece na barra sem ser sobrescrito, e o Move Up da barra chega ao `windows.json` e ao `keep ls`;
+  sabotada a adoção, 6 das 10 conferências caem).
+- [ ] Windows: o `keep workspace mover` só grava a barra do app do Mac. O app do Windows guarda a ordem da barra no
+  `state.json` dele; num computador Windows, a lista do celular vem na ordem do keepd e não se move daqui. Lacuna sem
+  fatia.
+- [x] Android: a lista na ordem do computador, o arrasto (`arrasto.ts`, sobre o `drag.ts` e o `reorder.ts` do Windows,
+  agora em `packages/ui`) e Subir e Descer pelo `workspace.mover`; a ordem dos workspaces guardada no aparelho saiu.
+  `tools/android-test.sh` e `tools/android-e2e.sh` (a lista segue o `windows.json` escrito ao contrário; o arrasto
+  pela alça e o Subir na lista chegam ao arquivo e ao `keep ls` de lá; o movido no computador volta à lista).

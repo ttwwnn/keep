@@ -291,7 +291,8 @@ button.perigo {
   grid-column: 2;
 }
 
-.workspace h2 {
+.workspace h2,
+.drag-ghost h2 {
   margin: 0;
   min-width: 0;
   font-size: 14px;
@@ -310,6 +311,44 @@ button.perigo {
 
 .cabecalho-workspace h2 {
   flex: 1;
+}
+
+/* The handle a workspace is carried by (arrasto.ts): the finger on it moves the workspace, not the list. */
+.alca {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 44px;
+  color: var(--tinta-fraca);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The others slide aside for the carried one; let go, they stop where they are (no transition then, so the new order
+   does not slide back). Where it was picked up it stays, dimmed, in the place it would land. */
+.sidebar-list.moving .workspace {
+  transition: transform 140ms ease-out;
+}
+
+.workspace.levado {
+  opacity: 0.35;
+}
+
+/* A copy of its header hangs from the finger. */
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  margin: 0 !important;
+  pointer-events: none;
+  opacity: 0.92;
+  border-radius: 10px;
+  background-color: var(--fundo);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
 }
 
 .dobra-workspace,

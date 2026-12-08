@@ -191,7 +191,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                     "abas": { "type": "array", "items": aba_da_lista(), "description": "Cada aba e painel, na ordem do keepd." },
                     "workspaces": {
                         "type": "array",
-                        "description": "Cada workspace, na ordem do keepd, com o nome que o app mostra para ele.",
+                        "description": "Cada workspace, na ordem da barra lateral do app (a que a fila da memória segue; sem app, a do keepd), com o nome que o app mostra para ele.",
                         "items": objeto(
                             json!({
                                 "workspace": texto("O workspace: o nome dele no Keep."),
@@ -200,8 +200,12 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                             &["workspace", "nome"],
                         ),
                     },
+                    "ordemDoApp": {
+                        "type": "boolean",
+                        "description": "A ordem de `workspaces` é a da barra lateral do app do Mac, que `workspace.mover` muda; false: a do keepd (ou a do app do Windows, que não se muda daqui).",
+                    },
                 }),
-                &["ok", "daemon", "abas", "workspaces"],
+                &["ok", "daemon", "abas", "workspaces", "ordemDoApp"],
             ),
             pedido: json!({}),
             resposta: json!({
@@ -213,6 +217,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                     "comando": "zsh", "clientes": 1, "estadoDaAba": null, "ia": null, "codigoDeSaida": 0, "saidas": 3,
                 }],
                 "workspaces": [{ "workspace": "keep", "nome": "Keep" }],
+                "ordemDoApp": true,
             }),
             notas: &["A linha de comando sem `--json` (`keep ls`) é a lista para gente, e sobe o daemon."],
             faz: controle::ls,
@@ -506,6 +511,41 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             ],
             faz: controle::workspace_renomear,
             texto: nada,
+        },
+        Metodo {
+            nome: "workspace.mover",
+            resumo: "Muda a ordem dos workspaces na barra lateral do app do Mac, a que a fila da memória segue: o workspace logo antes de outro, ou no fim.",
+            linha: "keep workspace mover W [--antes OUTRO]",
+            posicoes: &["workspace"],
+            entrada: objeto(
+                json!({
+                    "workspace": ws(),
+                    "antes": {
+                        "type": ["string", "null"],
+                        "minLength": 1,
+                        "maxLength": NOME_MAX,
+                        "description": "O workspace que fica logo depois dele; sem ele, ou null, vai para o fim.",
+                    },
+                }),
+                &["workspace"],
+            ),
+            saida: objeto(
+                json!({
+                    "ok": sim(),
+                    "workspace": texto("O workspace: o nome dele no Keep."),
+                    "ordem": { "type": "array", "items": { "type": "string" }, "description": "Os workspaces na ordem nova, a de `keep ls --json`." },
+                }),
+                &["ok", "workspace", "ordem"],
+            ),
+            pedido: json!({ "workspace": "deploy", "antes": "keep" }),
+            resposta: json!({ "ok": true, "workspace": "deploy", "ordem": ["deploy", "keep", "notas"] }),
+            notas: &[
+                "A ordem é a da barra lateral do app do Keep no Mac (o `windows.json` dele), que a fila da memória segue: quem está acima abre primeiro quando a memória libera. O app a relê e mostra em segundos, e `keep ls --json` a diz na hora (`ordemDoApp`), também quando a pessoa reordena no app.",
+                "Com mais de uma janela, cada workspace fica na janela dele, e a ordem muda dentro dela. Um workspace que nenhuma janela mostra entra na janela de `antes` (sem ele, na última).",
+                "Sem o app do Mac neste computador, o erro é `sem-app`, e a ordem é a do keepd.",
+            ],
+            faz: controle::workspace_mover,
+            texto: |v| v["ordem"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|w| format!("{w}\n")).collect(),
         },
         Metodo {
             nome: "aba.arquivos",
@@ -973,13 +1013,14 @@ pub fn aba(args: &[String]) -> i32 {
     }
 }
 
-/// `keep workspace renomear …`.
+/// `keep workspace renomear …` and `keep workspace mover …`.
 pub fn workspace(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
-        Some(sub @ "renomear") => cli(&format!("workspace.{sub}"), &args[1..]),
+        Some(sub @ ("renomear" | "mover")) => cli(&format!("workspace.{sub}"), &args[1..]),
         _ => {
             let json = quer_json(args);
-            controle::conclui(json, Err(falha(USO, "uso", "uso: keep workspace renomear W NOME… (keep help)")), nada)
+            let uso = "uso: keep workspace renomear W NOME… | keep workspace mover W [--antes OUTRO] (keep help)";
+            controle::conclui(json, Err(falha(USO, "uso", uso)), nada)
         }
     }
 }
@@ -1371,6 +1412,9 @@ mod testes {
         assert_eq!(linha("aba.renomear", &["w", "1", ""]), Ok(json!({ "workspace": "w", "aba": 1, "nome": "" })));
         assert_eq!(linha("workspace.renomear", &["api", "Back", "end"]), Ok(json!({ "workspace": "api", "nome": "Back end" })));
         assert_eq!(linha("workspace.renomear", &["api"]), Err(USO));
+        assert_eq!(linha("workspace.mover", &["api", "--antes", "keep"]), Ok(json!({ "workspace": "api", "antes": "keep" })));
+        assert_eq!(linha("workspace.mover", &["api"]), Ok(json!({ "workspace": "api" })));
+        assert_eq!(linha("workspace.mover", &[]), Err(USO));
         assert_eq!(linha("aba.mover", &["w", "3", "--junto", "1", "--abaixo"]), Ok(json!({ "workspace": "w", "aba": 3, "junto": 1, "direcao": "abaixo" })));
         // A list of words: one an item, blanks and all.
         assert_eq!(linha("caminhos", &["/a b/c.txt", "~/x"]), Ok(json!({ "caminhos": ["/a b/c.txt", "~/x"] })));

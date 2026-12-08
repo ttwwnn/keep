@@ -87,9 +87,20 @@ enum KeepStateFile {
         } catch { report(error, file: file); return false }
     }
 
+    /// `value` over `file` only if nobody else wrote it since `stamp`, checked
+    /// under the lock the other writers take: the file as written, or nil.
+    static func write<T: Encodable>(_ value: T, to file: URL, unchangedSince stamp: FileStamp) -> FileStamp? {
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return try replace(encoder.encode(value), at: file, unchangedSince: stamp)
+        } catch { report(error, file: file); return nil }
+    }
+
+    @discardableResult
     private static func replace(_ proposed: Data, at file: URL, recovering: Bool = false,
                                 namesExcept: Set<String>? = nil, workspace: String? = nil,
-                                expected: Data? = nil) throws {
+                                expected: Data? = nil, unchangedSince: FileStamp? = nil) throws -> FileStamp {
         let folder = file.deletingLastPathComponent()
         try validateConnection(socket: Daemon.socketPath, directory: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -97,6 +108,9 @@ enum KeepStateFile {
         guard lock >= 0 else { throw Failure(message: "Não foi possível proteger a gravação do estado.") }
         defer { flock(lock, LOCK_UN); close(lock) }
         guard flock(lock, LOCK_EX) == 0 else { throw Failure(message: "Estado em uso; gravação cancelada.") }
+        if let unchangedSince, FileStamp(of: file) != unchangedSince {
+            throw Failure(message: "Estado gravado por outro processo; relido antes de gravar de novo.")
+        }
         var data = proposed
         if FileManager.default.fileExists(atPath: file.path) {
             let old = try Data(contentsOf: file)
@@ -129,6 +143,7 @@ enum KeepStateFile {
         defer { try? handle.close() }
         try handle.synchronize()
         try synchronize(folder)
+        return FileStamp(of: file)
     }
 
     private static func synchronize(_ folder: URL) throws {
@@ -606,10 +621,18 @@ struct WindowRecord: Codable, Equatable {
 /// a reboot that meant workspaces put back by a script landed in no window's
 /// list and out of sight. The frames are still read live whenever it is
 /// written, so there is no second copy to keep in step.
+///
+/// The order of each window's workspaces is also written from outside —
+/// `keep workspace mover`, which the phone asks for — because it is the
+/// order the memory's queue opens by, and the phone moves the same list
+/// rather than a copy of its own. So a file somebody else wrote is read back
+/// on the next poll (`readIfChanged`), and never written over before it is.
 @MainActor
 final class WindowStateStore {
     private(set) var records: [Int: WindowRecord]
     private let file: URL
+    /// The file as this store last read or wrote it.
+    private var stamp: FileStamp
 
     init(directory: URL? = nil) {
         let dir = directory ?? stateDirectory()
@@ -617,6 +640,28 @@ final class WindowStateStore {
         records = KeepStateFile.read(file).flatMap {
             try? JSONDecoder().decode([Int: WindowRecord].self, from: $0)
         } ?? [:]
+        stamp = FileStamp(of: file)
+    }
+
+    /// `list` with the names `order` has put in that order, in the places
+    /// they hold in it; the names `order` does not have stay where they are.
+    static func arranged(_ list: [String], by order: [String]) -> [String] {
+        let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        var sorted = list.filter { rank[$0] != nil }.sorted { rank[$0]! < rank[$1]! }.makeIterator()
+        return list.map { rank[$0] != nil ? sorted.next()! : $0 }
+    }
+
+    /// What somebody else wrote since this store last read or wrote the
+    /// file; nil when nobody did, or it does not read.
+    func readIfChanged() -> [Int: WindowRecord]? {
+        let now = FileStamp(of: file)
+        guard now != stamp else { return nil }
+        stamp = now
+        guard let data = KeepStateFile.read(file),
+              let fresh = try? JSONDecoder().decode([Int: WindowRecord].self, from: data)
+        else { return nil }
+        records = fresh
+        return fresh
     }
 
     /// The slots to open, lowest first. Slot 0 is always among them: the app
@@ -640,11 +685,10 @@ final class WindowStateStore {
         let written = FileStamp(of: file).modified ?? .distantPast
         let stale = written < (Daemon.startedAt ?? .distantPast)
         guard records != newRecords || stale else { return }
+        // Not over a write of somebody else's this store has not read: the
+        // next poll takes it in, and the arrangement it makes is written then.
+        guard let now = KeepStateFile.write(newRecords, to: file, unchangedSince: stamp) else { return }
         records = newRecords
-        write()
-    }
-
-    private func write() {
-        KeepStateFile.write(records, to: file)
+        stamp = now
     }
 }

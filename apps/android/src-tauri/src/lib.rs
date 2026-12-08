@@ -199,11 +199,15 @@ impl From<&Flutua> for FlutuaJs {
     }
 }
 
-/// A computer's list: its workspaces, and when its daemon started (the tab numbers are that daemon's).
+/// A computer's list: its workspaces, in the order of the app's sidebar there, and when its daemon started (the tab
+/// numbers are that daemon's).
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ListaJs {
     workspaces: Vec<WorkspaceJs>,
     inicio: u64,
+    /// Whether that order is the Mac app's, which `workspace.mover` changes.
+    ordem_do_app: bool,
 }
 
 #[derive(Serialize)]
@@ -215,8 +219,13 @@ struct WorkspaceJs {
     abas: Vec<AbaJs>,
 }
 
-/// The tabs, in the daemon's order, under their workspaces.
-fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>, dados: &HashMap<String, String>) -> Vec<WorkspaceJs> {
+/// The tabs, in the daemon's order, under their workspaces, in `ordem` (those it does not name after, in the daemon's).
+fn workspaces_js(
+    abas: Vec<AbaVista>,
+    gerais: &HashMap<String, u32>,
+    dados: &HashMap<String, String>,
+    ordem: &[String],
+) -> Vec<WorkspaceJs> {
     let mut workspaces: Vec<WorkspaceJs> = Vec::new();
     for a in abas {
         let dito = a.estado_da_aba.as_ref();
@@ -245,6 +254,7 @@ fn workspaces_js(abas: Vec<AbaVista>, gerais: &HashMap<String, u32>, dados: &Has
             }),
         }
     }
+    workspaces.sort_by_key(|w| ordem.iter().position(|o| *o == w.nome).unwrap_or(usize::MAX));
     workspaces
 }
 
@@ -253,7 +263,11 @@ async fn abas(id: String, estado: State<'_, Estado>) -> Result<ListaJs, String> 
     let conexao = estado.conexao(&id)?;
     let (lida, gerais) = tokio::join!(conexao.lista_viva(), conexao.gerais());
     let lida = lida.map_err(|e| e.to_string())?;
-    Ok(ListaJs { workspaces: workspaces_js(lida.abas, &gerais, &lida.nomes), inicio: lida.inicio_ms })
+    Ok(ListaJs {
+        workspaces: workspaces_js(lida.abas, &gerais, &lida.nomes, &lida.ordem),
+        inicio: lida.inicio_ms,
+        ordem_do_app: lida.ordem_do_app,
+    })
 }
 
 /// A method of the API there (one of the core's `METODOS`: make, name, move, split and close tabs, name

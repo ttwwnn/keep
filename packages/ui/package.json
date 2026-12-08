@@ -8,6 +8,8 @@
     "./layout": "./layout.ts",
     "./panes": "./panes.ts",
     "./focusHistory": "./focusHistory.ts",
+    "./drag": "./drag.ts",
+    "./reorder": "./reorder.ts",
     "./hits": "./hits.ts",
     "./reveal": "./reveal.ts",
     "./copyMode": "./copyMode.ts",

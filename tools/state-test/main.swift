@@ -73,5 +73,35 @@ names.setTab(automatic, to: nil)
 check(names.tab(automatic) == nil, "clearing the preserved name restores automatic titles")
 }
 
+// The windows' file: the order of a window's workspaces written from outside (`keep workspace mover`, which the
+// phone asks for) is read back on the next look, and the app's own write does not go over it before that.
+try MainActor.assumeIsolated {
+let windowsDir = root.appendingPathComponent("windows")
+let windowsFile = windowsDir.appendingPathComponent("windows.json")
+func record(_ names: [String]) -> WindowRecord {
+    WindowRecord(x: 1, y: 2, width: 300, height: 200, workspaces: names, showing: names, tab: nil)
+}
+func onDisk() -> [String]? {
+    (try? JSONDecoder().decode([Int: WindowRecord].self, from: Data(contentsOf: windowsFile)))?[0]?.workspaces
+}
+let windows = WindowStateStore(directory: windowsDir)
+windows.save([0: record(["a", "b", "c"])])
+check(onDisk() == ["a", "b", "c"] && windows.readIfChanged() == nil, "the app's own write is not somebody else's")
+var outside = try JSONSerialization.jsonObject(with: Data(contentsOf: windowsFile)) as! [String: Any]
+var first = outside["0"] as! [String: Any]
+first["workspaces"] = ["c", "a", "b"]
+outside["0"] = first
+try JSONSerialization.data(withJSONObject: outside, options: [.sortedKeys]).write(to: windowsFile, options: .atomic)
+// What the app changed before it looked: a workspace made in the window.
+windows.save([0: record(["a", "b", "c", "d"])])
+check(onDisk() == ["c", "a", "b"], "an order written from outside is not written over before the app reads it")
+check(windows.readIfChanged()?[0]?.workspaces == ["c", "a", "b"], "and the app reads it on its next look")
+check(windows.readIfChanged() == nil, "once")
+let arranged = WindowStateStore.arranged(["a", "b", "d", "c"], by: ["c", "a", "b"])
+check(arranged == ["c", "a", "d", "b"], "the window's list takes that order, what the file does not name kept in place")
+windows.save([0: record(arranged)])
+check(onDisk() == ["c", "a", "d", "b"] && windows.readIfChanged() == nil, "then the app writes its list again")
+}
+
 print("\(cases - failures)/\(cases) ok")
 exit(failures == 0 ? 0 : 1)

@@ -250,6 +250,59 @@ check "a workspace nobody has: 3" 3 "$(code "$KEEP" workspace renomear nenhum x)
 check "a name with a line break: 2" 2 "$(code "$KEEP" workspace renomear r "$(printf 'a\nb')")"
 check "no verb: 2" 2 "$(code "$KEEP" workspace)"
 
+say "workspace mover: the order of the Mac app's sidebar, which the memory's queue opens by"
+ws_ordem() { field "$("$KEEP" ls --json)" "','.join(w['workspace'] for w in j['workspaces'])+'|'+str(j['ordemDoApp'])"; }
+KEEPD_ORDEM=$(field "$("$KEEP" ls --json)" "','.join(w['workspace'] for w in j['workspaces'])")
+check "no sidebar of the app: the daemon's order, which nothing here moves" "$KEEPD_ORDEM|False" "$(ws_ordem)"
+out=$("$KEEP" workspace mover r --json); status=$?
+check "so moving one fails: 1" "sem-app|1" "$(field "$out" "j['erro']")|$status"
+check "and makes no sidebar of its own" "no" "$([ -e "$KEEP_STATE_DIR/windows.json" ] && echo yes || echo no)"
+# The sidebar as the Mac app writes it: the daemon's workspaces backwards, and one it has not got back yet, which keeps
+# its place there.
+python3 - "$KEEP_STATE_DIR/windows.json" "$KEEPD_ORDEM" <<'PY'
+import json, sys
+nomes = sys.argv[2].split(",")[::-1]
+janela = {"x": 10, "y": 20, "width": 800, "height": 600, "workspaces": nomes + ["velho"], "showing": nomes,
+          "tab": {"workspace": nomes[0], "root": 1}}
+json.dump({"0": janela}, open(sys.argv[1], "w"), sort_keys=True)
+PY
+ORDEM=$(python3 -c 'import sys; print(",".join(sys.argv[1].split(",")[::-1]))' "$KEEPD_ORDEM")
+PRIMEIRO=${ORDEM%%,*}
+ULTIMO=${ORDEM##*,}
+check "with it, ls lists the workspaces as the sidebar shows them" "$ORDEM|True" "$(ws_ordem)"
+# The memory's queue, as `keep nova` leaves it: a new tab of the last workspace asked before one of the first.
+mkdir -p "$WORK/restauro"
+python3 - "$WORK/restauro/fila.json" "$ULTIMO" "$PRIMEIRO" <<'PY'
+import json, sys
+def nova(ws, desde):
+    return {"desde_ms": desde, "item": {"tipo": "nova", "pedido": {"workspace": ws, "pasta": "/tmp", "conteudo": {"Pedido": "x"},
+            "nome": "de " + ws, "sem_enter": False}}}
+json.dump({"itens": [nova(sys.argv[2], 1), nova(sys.argv[3], 2)]}, open(sys.argv[1], "w"))
+PY
+fila() { KEEP_RESTAURO_ESTADO=$WORK/restauro "$KEEP" restauro fila | python3 -c 'import json,sys; print(",".join(f["workspace"] for f in json.load(sys.stdin)["fila"]))'; }
+check "the queue opens the one above first" "$PRIMEIRO,$ULTIMO" "$(fila)"
+out=$("$KEEP" workspace mover "$ULTIMO" --antes "$PRIMEIRO" --json); status=$?
+ESPERADA=$ULTIMO,$(python3 -c 'import sys; print(",".join(sys.argv[1].split(",")[:-1]))' "$ORDEM")
+check "moved before another: the order it answers" "0|$ESPERADA" "$status|$(field "$out" "','.join(j['ordem'])")"
+check "ls lists it so" "$ESPERADA|True" "$(ws_ordem)"
+check "the sidebar's file has it, the one not back yet in its place, the window as it was" \
+    "$ESPERADA,velho|10|800|$PRIMEIRO" \
+    "$(field "$(cat "$KEEP_STATE_DIR/windows.json")" "','.join(j['0']['workspaces'])+'|'+str(j['0']['x'])+'|'+str(j['0']['width'])+'|'+j['0']['tab']['workspace']")"
+check "and the queue opens that one first now" "$ULTIMO,$PRIMEIRO" "$(fila)"
+"$KEEP" workspace mover "$ULTIMO" >/dev/null
+check "with no other, it goes last" "$ORDEM|True" "$(ws_ordem)"
+check "the queue follows" "$PRIMEIRO,$ULTIMO" "$(fila)"
+check "before itself: 2" 2 "$(code "$KEEP" workspace mover r --antes r)"
+check "a workspace nobody has: 3" 3 "$(code "$KEEP" workspace mover nenhum)"
+check "before one nobody has: 3" 3 "$(code "$KEEP" workspace mover r --antes nenhum)"
+out=$("$KEEP" api chamar workspace.mover "{\"workspace\":\"$ULTIMO\",\"antes\":\"$PRIMEIRO\"}")
+check "the API's method, as the phone calls it" "True|$ESPERADA" "$(field "$out" "j['ok']")|$(ws_ordem | cut -d'|' -f1)"
+# A daemon of another socket than the app's, and no KEEP_STATE_DIR: the app's sidebar is about the app's own daemon.
+out=$(env -u KEEP_STATE_DIR HOME="$WORK/casa" KEEP_IA_HOME="$WORK/casa" "$KEEP" workspace mover r --json); status=$?
+check "another daemon than the app's: not moved in the app's sidebar" "sem-app|1" "$(field "$out" "j['erro']")|$status"
+check "nor listed in its order" "False" "$(field "$(env -u KEEP_STATE_DIR HOME="$WORK/casa" KEEP_IA_HOME="$WORK/casa" "$KEEP" ls --json)" "j['ordemDoApp']")"
+check "and no file of the app's is made" "no" "$([ -e "$WORK/casa/Library/Application Support/Keep/windows.json" ] && echo yes || echo no)"
+
 say "aba arquivos"
 out=$("$KEEP" aba arquivos r 1 --json); status=$?
 check "a tab with no Claude conversation: none, and nothing listed" "0|None|0|0" "$status|$(field "$out" "j['conversa']")|$(field "$out" "len(j['feitos'])")|$(field "$out" "len(j['enviados'])")"
@@ -279,7 +332,7 @@ check "and the file it made" "$FEITO" "$(field "$("$KEEP" aba arquivos r 1 --jso
 
 say "api"
 out=$("$KEEP" api listar --json)
-check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','aba.arquivos','workspace.renomear','estado','quem'}")"
+check "listar: every method" "True" "$(field "$out" "{m['nome'] for m in j['metodos']} == {'ls','ver','enviar','esperar','rodar','dividir','aba.nova','aba.renomear','aba.mover','aba.fechar','aba.arquivos','workspace.renomear','workspace.mover','caminhos','estado','quem'}")"
 check "descrever: the input's schema" "True" "$(field "$("$KEEP" api descrever rodar --json)" "j['entrada']['required'] == ['workspace','aba','comando']")"
 out=$("$KEEP" api descrever nada --json); status=$?
 check "a method nobody has: 2" "metodo|2" "$(field "$out" "j['erro']")|$status"

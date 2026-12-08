@@ -9,7 +9,8 @@ import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, abasDoWorkspace, detalhe, estadoDaGeral, ponto } from "./estado";
-import { type Ordem, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
+import { type Ordem, antesDe, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
+import { type Arrastando, arrastaWorkspace } from "./arrasto";
 import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
@@ -576,6 +577,15 @@ function MaisIcon() {
   );
 }
 
+/** The handle a workspace is carried along the list by: two columns of dots. */
+function AlcaIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+      {[4, 9, 14].map((y) => [6.5, 11.5].map((x) => <circle key={`${x},${y}`} cx={x} cy={y} r="1.4" />))}
+    </svg>
+  );
+}
+
 /** The palette's mark: a magnifier, for what is found by typing. */
 function PaletaIcon() {
   return (
@@ -631,7 +641,14 @@ function DoComputador({
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
   const [inicio, setInicio] = useState(0);
   const [erro, setErro] = useState<string | null>(null);
-  // The order of the list moved on this phone, over the computer's (operacoes.ts, Ordem).
+  // The workspaces come in the order of the computer's sidebar, the one its memory's queue opens by; where that is the
+  // Mac app's, the phone moves them in it (`keep workspace mover`), never in a copy of its own. A move made here shows
+  // at once (`indo`) and stays until the computer answers, and moves run there one after the other, as made.
+  const [ordemDoApp, setOrdemDoApp] = useState(false);
+  const [indo, setIndo] = useState<string[] | null>(null);
+  const [arrastando, setArrastando] = useState<Arrastando | null>(null);
+  const movidas = useRef({ feitas: 0, fila: Promise.resolve() });
+  // The order of each workspace's tabs moved on this phone, over the computer's (operacoes.ts, Ordem).
   const chaveOrdem = `keep.ordem.${computador.id}`;
   const [ordem, setOrdem] = useState<Ordem>(() => ordemLida(localStorage.getItem(chaveOrdem), 0));
   useEffect(() => setOrdem(ordemLida(localStorage.getItem(chaveOrdem), inicio)), [inicio]);
@@ -774,6 +791,7 @@ function DoComputador({
         if (!vivo || meu !== pedido) return;
         setWorkspaces(lida.workspaces);
         setInicio(lida.inicio);
+        setOrdemDoApp(lida.ordemDoApp);
         setErro(null);
       } catch (e) {
         if (vivo && meu === pedido) setErro(String(e));
@@ -791,6 +809,22 @@ function DoComputador({
       recarrega.current = async () => {};
     };
   }, [computador.id]);
+
+  const mostrados = workspaces && (indo ? naOrdem(workspaces, (w) => w.nome, indo) : workspaces);
+  const moveWorkspace = (nome: string, antes: string | null) => {
+    const minha = ++movidas.current.feitas;
+    setIndo(antesDe((mostrados ?? []).map((w) => w.nome), nome, antes));
+    movidas.current.fila = movidas.current.fila.then(async () => {
+      try {
+        await api.moveWorkspace(computador.id, nome, antes);
+        await recarrega.current();
+      } catch (e) {
+        setLembrete(novoLembrete(String(e), false));
+      } finally {
+        if (movidas.current.feitas === minha) setIndo(null);
+      }
+    });
+  };
 
   // What a change in the sheet came to: the sheet closes, the screen moves when it must, and the list is asked again.
   const feito = async (r: Resultado) => {
@@ -970,6 +1004,7 @@ function DoComputador({
   const lista = (
     <SidebarFrame
       id="workspaces"
+      moving={arrastando !== null}
       inert={folha !== null || paleta !== null || arquivosDe !== null || folhaDeLa !== null}
       header={
         <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
@@ -987,7 +1022,7 @@ function DoComputador({
       {/* Each address is given seconds before the next: the wait is said, not left blank. */}
       {!workspaces && !erro && <p class="detalhe" role="status">Conectando a {computador.nome}…</p>}
       {workspaces?.length === 0 && <p class="vazio">Nenhum workspace aberto em {computador.nome}.</p>}
-      {workspaces && naOrdem(workspaces, (w) => w.nome, ordem.workspaces).map((w) => {
+      {mostrados?.map((w, i) => {
         const fechado = recolhidos.has(w.nome);
         const id = `abas-${encodeURIComponent(w.nome)}`;
         const nome = rotuloDoWorkspace(w);
@@ -1005,14 +1040,26 @@ function DoComputador({
             {!geral && <span class="nome">{nome}</span>}
           </SidebarDisclosure>
         );
+        // Carried by the finger along the list; the keyboard and the screen reader move it by the sheet's "Subir na
+        // lista" and "Descer na lista".
         const maisDoWorkspace = (
-          <button class="mais" aria-label={`Ações do workspace ${nome}`} aria-haspopup="dialog"
-            onClick={() => abreFolha({ tipo: "workspace", workspace: w.nome })}>
-            <MaisIcon />
-          </button>
+          <>
+            <button class="mais" aria-label={`Ações do workspace ${nome}`} aria-haspopup="dialog"
+              onClick={() => abreFolha({ tipo: "workspace", workspace: w.nome })}>
+              <MaisIcon />
+            </button>
+            {ordemDoApp && mostrados.length > 1 && (
+              <span class="alca" aria-hidden="true"
+                onPointerDown={(e) => arrastaWorkspace(e, w.nome, mostrados.map((x) => x.nome), setArrastando, moveWorkspace)}>
+                <AlcaIcon />
+              </span>
+            )}
+          </>
         );
+        const desliza = arrastando?.desliza[i];
         return (
-          <section key={w.nome} class="workspace">
+          <section key={w.nome} class={arrastando?.nome === w.nome ? "workspace levado" : "workspace"} data-workspace={w.nome}
+            style={desliza ? { transform: `translateY(${desliza}px)` } : undefined}>
             {geral ? (
               <div class="cabecalho-workspace">
                 <h2>
@@ -1141,14 +1188,16 @@ function DoComputador({
       overlays={
         <>
           {sobreposta && <div class="sombra-gaveta" aria-hidden="true" onClick={volta} />}
-          {folha && workspaces && (
+          {folha && mostrados && (
             <FolhaDeTrabalho
               computador={computador}
-              workspaces={workspaces}
+              workspaces={mostrados}
               pedido={folha}
               naTela={ativa && { workspace: ativa.workspace, aba: ativa.aba.id }}
               ordem={ordem}
               guardaOrdem={guardaOrdem}
+              ordemDoApp={ordemDoApp}
+              moveWorkspace={moveWorkspace}
               fecha={volta}
               feito={(r) => void feito(r)}
             />
