@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Flutua, Vigia};
+use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Flutua, Preferencias, Vigia};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
@@ -92,6 +92,8 @@ struct Estado {
     vendo: Mutex<Option<(String, String, u32)>>,
     /// The code shown to pair another device, while it is good: what gives it up, and its wait.
     pareando: tokio::sync::Mutex<Option<(tokio::sync::oneshot::Sender<()>, tauri::async_runtime::JoinHandle<()>)>>,
+    /// The page's preferences, on the disk as soon as one changes (the nucleo's preferencias.rs).
+    preferencias: Preferencias,
 }
 
 impl Estado {
@@ -116,6 +118,18 @@ fn le_guardados(arquivo: &PathBuf) -> Vec<Computador> {
     let Ok(texto) = std::fs::read(arquivo) else { return Vec::new() };
     let guardados: Vec<Guardado> = serde_json::from_slice(&texto).unwrap_or_default();
     guardados.into_iter().filter_map(Guardado::computador).collect()
+}
+
+/// The page's preferences as last changed; none when the file was never written (the page hands its own over).
+#[tauri::command]
+fn preferencias(estado: State<'_, Estado>) -> Option<std::collections::BTreeMap<String, String>> {
+    estado.preferencias.todas()
+}
+
+/// Preferences changed on the page (a null value takes one out), written before this answers.
+#[tauri::command]
+fn prefere(mudancas: Vec<(String, Option<String>)>, estado: State<'_, Estado>) -> Result<(), String> {
+    estado.preferencias.muda(mudancas)
 }
 
 #[tauri::command]
@@ -731,6 +745,7 @@ pub fn run() {
             let arquivo = pasta.join("computadores.json");
             let assinador = aparelho::assinador(app.handle());
             let conexoes = le_guardados(&arquivo).into_iter().map(|c| Conexao::nova(c, Arc::clone(&assinador))).collect();
+            let preferencias = Preferencias::abre(pasta.join("preferencias.json"));
             app.manage(Estado {
                 arquivo,
                 conexoes: Mutex::new(conexoes),
@@ -740,10 +755,13 @@ pub fn run() {
                 vigia: tokio::sync::Mutex::default(),
                 vendo: Mutex::default(),
                 pareando: tokio::sync::Mutex::default(),
+                preferencias,
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            preferencias,
+            prefere,
             computadores,
             le_codigo,
             parear,

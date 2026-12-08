@@ -12,12 +12,14 @@ mod conexao;
 mod envio;
 mod ia;
 mod parear_outro;
+mod preferencias;
 mod trabalho;
 mod vigia;
 
 pub use conexao::{Aba, Conexao, Evento, impressao_do_aparelho, parear};
 pub use envio::{LIMITE, nome_limpo};
 pub use parear_outro::{CodigoNovo, Fim, Pareando, qr_de};
+pub use preferencias::Preferencias;
 pub use trabalho::{METODOS, le_resposta, trecho_utf16, versao_dita};
 pub use vigia::{AbaVista, Aviso, Dito, Flutua, Ia, ListaViva, Novidade, Vigia};
 pub use keep_proto::pareamento::{Codigo, le_codigo};

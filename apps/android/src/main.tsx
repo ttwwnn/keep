@@ -29,6 +29,7 @@ import { FONTE_MAX, FONTE_MIN, GUARDADAS, PADRAO, guardadas, lidas } from "./tec
 import { FONTE_PADRAO, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDosTemas, temaEscolhido } from "./aparencia";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDaAba, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
+import { carrega, guarda } from "./preferencias";
 import "./estilo.css";
 
 type Tela =
@@ -53,7 +54,6 @@ window.addEventListener("online", mudouARede);
 /** Whether the person turned the notifications of the tabs on: they come back on with the app. */
 const AVISOS = "keep.avisos";
 const avisosLigados = () => localStorage.getItem(AVISOS) === "1";
-if (avisosLigados()) void api.vigia(true).catch(() => {});
 
 /** How often a computer's list asks again, while it is on the screen. */
 const ATUALIZA_MS = 5000;
@@ -335,7 +335,7 @@ function Avisos() {
         setErro("O Android não deixou o Keep notificar: libere em Ajustes > Apps > Keep > Notificações.");
       } else {
         await api.vigia(!ligado);
-        localStorage.setItem(AVISOS, ligado ? "0" : "1");
+        guarda(AVISOS, ligado ? "0" : "1");
         setLigado(!ligado);
       }
     } catch (e) {
@@ -362,7 +362,7 @@ function Avisos() {
 function Teclas({ volta }: { volta: () => void }) {
   const [texto, setTexto] = useState(guardadas());
   const salva = () => {
-    localStorage.setItem(GUARDADAS, texto.trim() || PADRAO);
+    guarda(GUARDADAS, texto.trim() || PADRAO);
     volta();
   };
   return (
@@ -654,7 +654,7 @@ function DoComputador({
   useEffect(() => setOrdem(ordemLida(localStorage.getItem(chaveOrdem), inicio)), [inicio]);
   const guardaOrdem = (o: Ordem) => {
     setOrdem(o);
-    localStorage.setItem(chaveOrdem, JSON.stringify(o));
+    guarda(chaveOrdem, JSON.stringify(o));
   };
   // The sheet of a tab's, a pane's or a workspace's actions, over everything; back closes it.
   const [folha, setFolha] = useState<Pedido | null>(null);
@@ -743,7 +743,7 @@ function DoComputador({
     const novos = new Set(recolhidos);
     if (!novos.delete(nome)) novos.add(nome);
     setRecolhidos(novos);
-    localStorage.setItem(chaveRecolhidos, JSON.stringify([...novos]));
+    guarda(chaveRecolhidos, JSON.stringify([...novos]));
   };
   const [compacto, setCompacto] = useState(() => matchMedia(COMPACT).matches);
   const modo = sidebarMode(compacto, ativa !== null, ativa?.gaveta === true);
@@ -1266,4 +1266,8 @@ function DoComputador({
   );
 }
 
-render(<App />, document.getElementById("app")!);
+// The preferences as last changed, before anything reads them (preferencias.ts).
+void carrega().finally(() => {
+  if (avisosLigados()) void api.vigia(true).catch(() => {});
+  render(<App />, document.getElementById("app")!);
+});
