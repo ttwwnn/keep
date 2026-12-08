@@ -751,17 +751,34 @@ async function pelaPagina() {
      *  it, and the inspector with it. */
     const respondeA = (expressao) =>
       Promise.race([avalia(expressao).catch((e) => `nenhuma: ${e.message}`), dorme(5000).then(() => "a página não responde (um diálogo a segura)")]);
-    async function esperaNavegador(descricao, caminho) {
+    /** The texts Android's accessibility reads on the screen now. */
+    const textosNaTela = () => {
+      try {
+        adb("shell", "uiautomator", "dump", "/sdcard/keep-e2e-tela.xml");
+        return adb("shell", "cat", "/sdcard/keep-e2e-tela.xml").match(/text="[^"]+"/g) ?? [];
+      } catch {
+        return [];
+      }
+    };
+    /** Android's browser opened `descricao` (`caminho` in the system's log; with `inteiro`, that whole address in the
+     *  browser's own bar), and the app, brought back, still has its own page: which browser. */
+    async function esperaNavegador(descricao, caminho, inteiro) {
       const fim = Date.now() + 20000;
       let aberto;
       while (Date.now() < fim && !(aberto = abriuNoNavegador(caminho))) await dorme(300);
       if (!aberto) {
-        let naTela = "?";
-        try {
-          adb("shell", "uiautomator", "dump", "/sdcard/keep-e2e-tela.xml");
-          naTela = adb("shell", "cat", "/sdcard/keep-e2e-tela.xml").match(/text="[^"]+"/g)?.slice(0, 4).join(" ") ?? "";
-        } catch {}
+        const naTela = textosNaTela().slice(0, 4).join(" ");
         throw new Error(`20 s sem o navegador do Android abrir ${descricao}; na frente está ${daFrente() || "nada"}; a página: ${await respondeA(`document.querySelector(".aviso")?.innerText ?? "sem aviso"`)}; na tela: ${naTela}`);
+      }
+      if (inteiro) {
+        let barra = [];
+        for (const ate = Date.now() + 15000; Date.now() < ate && !barra.some((t) => t.includes(inteiro)); ) {
+          await dorme(500);
+          barra = textosNaTela();
+        }
+        if (!barra.some((t) => t.includes(inteiro))) {
+          throw new Error(`o navegador não abriu o endereço inteiro de ${descricao} (${inteiro}); na tela: ${barra.slice(0, 4).join(" ")}`);
+        }
       }
       adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
       await esperaFrente("o Keep de volta", PACOTE);
@@ -782,6 +799,17 @@ async function pelaPagina() {
     await avalia(`void (location.href = "https://example.com/keep-e2e-guarda")`);
     await esperaNavegador("o endereço da web que a página tentou abrir", "keep-e2e-guarda");
     passo(`o link tocado abre no navegador do Android (${navegador}), sem pergunta, e a página do app continua a do app; um endereço da web que a página tente abrir vai para lá também`);
+    // An address written as plain text, long enough for the terminal to break it over rows, tapped on a row after its
+    // first: the whole address opens, not the piece on that row.
+    const emTexto = `https://example.com/keep-e2e-texto/${"x".repeat(70)}/fim`;
+    adb("logcat", "-c");
+    await digita(`clear; echo "veja ${emTexto}."`);
+    const linhaDoTexto = `[...document.querySelectorAll(".xterm-rows > div")].find((d) => d.innerText.startsWith("veja https://example.com/keep-e2e-texto"))`;
+    await espera("o endereço em texto na tela, em mais de uma linha", `!!${linhaDoTexto}?.nextElementSibling?.innerText.trim()`);
+    const noTexto = await avalia(`(() => { const r = document.createRange(); r.selectNodeContents(${linhaDoTexto}.nextElementSibling); const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    await Promise.race([manda("Input.synthesizeTapGesture", { x: noTexto.x, y: noTexto.y, gestureSourceType: "touch" }), dorme(3000)]);
+    await esperaNavegador("o endereço em texto tocado na segunda linha", "keep-e2e-texto", emTexto);
+    passo("um endereço em texto, quebrado em mais de uma linha, tocado na segunda, abre inteiro no navegador");
     await digita("clear");
 
     console.log("==> a pinça");

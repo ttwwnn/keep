@@ -146,6 +146,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   `tauri.localhost`: o `on_navigation` do plugin `aparelho` recusa qualquer outra navegação dela e entrega ao
   navegador a que vai para a web. Antes (até 0.3.206), o xterm.js perguntava num diálogo e abria o endereço na
   própria WebView, no lugar do Keep.
+  Desde a 0.3.208, também o endereço escrito como texto puro (o que o `gh` imprime de um PR, por exemplo): o mesmo
+  leitor do computador (`packages/ui/urls.ts`, com as linhas da tela de `packages/ui/lines.ts`) o remonta das linhas
+  em que o programa o quebrou, e o toque em qualquer uma delas abre o endereço inteiro. Só os da web: um `file:` é
+  um arquivo do computador.
 - **Barra de teclas.** Sobre o teclado, numa aba, uma linha de teclas que rola para o lado: de começo `Compor Esc Tab
   Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial (nomes: Compor, Esc, Tab,
   Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai como está escrito). Uma
@@ -472,7 +476,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     aba e Copiar tudo o copia, e o voltar fecha esse texto; dois dedos mudam a fonte; o tema troca com o do Android,
     com a aba aberta; e as teclas escritas em "Teclas da barra" são as da aba;
   - o link da web: um link OSC 8 tocado e um `location.href` da página para a web abrem no navegador do Android (o
-    `START` com `ACTION_VIEW` no log do sistema), e a página continua em `tauri.localhost`, com o terminal;
+    `START` com `ACTION_VIEW` no log do sistema), e a página continua em `tauri.localhost`, com o terminal; um
+    endereço em texto puro quebrado em mais de uma linha, tocado na segunda, abre inteiro (lido na barra do
+    navegador);
   - a caixa de composição: o teclado do Android escreve nela, o voltar a fecha e devolve o terminal, e o rascunho volta
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe

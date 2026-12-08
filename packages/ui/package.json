@@ -16,6 +16,8 @@
     "./passwords": "./passwords.ts",
     "./email": "./email.ts",
     "./usage": "./usage.ts",
+    "./urls": "./urls.ts",
+    "./lines": "./lines.ts",
     "./themes/ghostty": "./themes/ghostty.ts",
     "./themes/catalog.json": "./themes/catalog.json",
     "./atalhos.cases.json": "./atalhos.cases.json"
