@@ -564,9 +564,6 @@ Lista viva; cada fatia tira daqui o que fez.
   da barra, a fonte da pinça): o processo acaba com a atividade, e o Chromium grava o `localStorage` em lotes.
 - Arrastar o dedo para escolher o trecho no terminal: o modo de cópia põe o cursor onde o dedo toca e escolhe com as
   teclas dele, e Copiar, sem nada escolhido, abre o texto da aba para as alças do Android.
-- Os arquivos da conversa do Codex (os do Claude Code vêm): o nome da conversa do Codex sai da linha de status dele, na
-  tela, que o app do computador lê; o `keep aba arquivos` ainda não a lê. Abrir ou compartilhar no celular um arquivo
-  da conversa (baixá-lo do computador) é da fatia C.
 - Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta
   aparece inteira com os botões (aprovar sem ver o que se aprova não é oferecido).
 - As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir
