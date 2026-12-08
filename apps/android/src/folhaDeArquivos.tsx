@@ -1,7 +1,7 @@
-// The files of the Claude Code conversation in a tab (docs/android.md, "Arquivos da conversa"): read on the computer
-// by its own Keep (`keep aba arquivos`, the reader of the computer's apps' panel), the ones the conversation made for
-// the person first, then the ones the person sent it, then the computer's Downloads. A file's path goes into the tab,
-// as a drop of it on the computer's terminal does, or onto the phone's clipboard.
+// The files of the Claude Code or Codex conversation in a tab (docs/android.md, "Arquivos da conversa"): read on the
+// computer by its own Keep (`keep aba arquivos`, the reader of the computer's apps' panel), the ones the conversation
+// made for the person first, then the ones the person sent it, then the computer's Downloads. A file's path goes into
+// the tab, as a drop of it on the computer's terminal does, or onto the phone's clipboard.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
@@ -114,7 +114,8 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
           !erro && <p class="detalhe" role="status">Lendo a conversa em {nomeDoComputador}…</p>
         ) : lidos.conversa === null ? (
           <p class="detalhe" role="status">
-            Esta aba não tem conversa do Claude Code, ou ele ainda não respondeu nela.
+            Esta aba não tem conversa do Claude Code ou do Codex, ou a IA ainda não respondeu nela (o Codex dá nome à
+            conversa depois da primeira resposta).
           </p>
         ) : (
           <>

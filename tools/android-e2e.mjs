@@ -1348,6 +1348,39 @@ async function pelaPagina() {
     await espera("o caminho na aba", `${semFolha} && document.querySelector(".xterm-rows").innerText.includes("relatorio-e2e.pdf")`);
     execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--tecla", "ctrl-c"]);
     passo("Arquivos da conversa lê a transcrição do Claude da aba no computador; o arquivo vem ao celular para abrir ou compartilhar, e o caminho vai para a aba");
+    // A Codex in the same tab: a program by that name (cat, renamed, which shows a Codex screen and stays), its status
+    // line naming the conversation, and Codex's index and rollout in the test's Codex home (CODEX_HOME there).
+    const casaDoCodex = join(daConversa, "codex");
+    const sessaoDoCodex = "0199e2e0-0000-7000-8000-00000000c0de";
+    const doCodex = realpathSync(daConversa) + "/planilha-do-codex.csv";
+    writeFileSync(doCodex, "a,b\n");
+    const doDia = join(casaDoCodex, "sessions", "2026", "01", "01");
+    mkdirSync(doDia, { recursive: true });
+    writeFileSync(join(casaDoCodex, "session_index.jsonl"),
+      JSON.stringify({ id: sessaoDoCodex, thread_name: "Codex e2e", updated_at: "2026-01-01T00:00:00Z" }) + "\n");
+    // It added the file, and named it in its answer, as a Markdown link: what makes a file one it made for the person.
+    const doRollout = (item) => JSON.stringify({ timestamp: "2026-01-01T00:00:00.000Z", type: "event_msg", payload: { type: "item_completed", item } }) + "\n";
+    writeFileSync(join(doDia, `rollout-2026-01-01T00-00-00-${sessaoDoCodex}.jsonl`),
+      doRollout({ type: "FileChange", changes: { [doCodex]: { type: "add" } } }) +
+        doRollout({ type: "AgentMessage", content: [{ type: "text", text: `Pronto: [planilha-do-codex.csv](${doCodex})` }] }));
+    const telaDoCodex = join(daConversa, "tela-do-codex.txt");
+    // Codex fits its status line to the width, and the phone's is narrow: one that fits it.
+    writeFileSync(telaDoCodex, "• Pronto.\n\n› \n\n  o3 high · ~ · Codex e2e\n");
+    copyFileSync("/bin/cat", join(daConversa, "bin", "codex"));
+    execFileSync("codesign", ["-f", "-s", "-", join(daConversa, "bin", "codex")], { stdio: "ignore" });
+    chmodSync(join(daConversa, "bin", "codex"), 0o755);
+    execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--texto", `clear; ${daConversa}/bin/codex ${telaDoCodex} -`, "--tecla", "enter"]);
+    await esperaNoHost("o codex falso à frente da aba", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === segunda.aba && a.comando === "codex"));
+    await espera("a tela do Codex na aba", `document.querySelector(".xterm-rows").innerText.includes("o3 high · ~ · Codex e2e")`, 30);
+    await abrePaleta();
+    await digitaNaPaleta("arquivos");
+    await naPaleta("Arquivos da conversa");
+    await espera("o arquivo que o Codex fez, na folha",
+      `[...document.querySelectorAll(".folha .arquivo .nome")].some((n) => n.innerText === "planilha-do-codex.csv")`, 30);
+    await voltar();
+    await espera("a folha fechada", semFolha);
+    execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--tecla", "ctrl-c"]);
+    passo("e a do Codex, achada pelo nome que a linha de status dele dá à conversa");
 
     console.log("==> senhas e e-mail da IA");
     // The computer's own, asked of its `keep ia` (a home and a Keychain of the test's there): what the sheet keeps is

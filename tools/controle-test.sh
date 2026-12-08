@@ -31,6 +31,8 @@ require_scratch_socket
 # The names given to tabs (`keep aba nova --nome`, `keep aba renomear`) go where the app keeps them: here, a folder
 # of the script's own, never the app's.
 export KEEP_STATE_DIR=$WORK/app
+# A Codex conversation is looked up in Codex's home: here, the script's own, never yours.
+export CODEX_HOME=$WORK/codex
 VERSION=$(python3 -c 'import json; print(json.load(open("apps/windows/package.json"))["version"])')
 KEEP=$PWD/target/debug/keep
 PASSED=0
@@ -252,6 +254,28 @@ say "aba arquivos"
 out=$("$KEEP" aba arquivos r 1 --json); status=$?
 check "a tab with no Claude conversation: none, and nothing listed" "0|None|0|0" "$status|$(field "$out" "j['conversa']")|$(field "$out" "len(j['feitos'])")|$(field "$out" "len(j['enviados'])")"
 check "a tab nobody has: 3" 3 "$(code "$KEEP" aba arquivos r 99)"
+# A Codex in the tab (cat, renamed, which shows a Codex screen and stays): its conversation is the one its status line
+# names, in Codex's index and rollout.
+SESSAO=0199e2e0-0000-7000-8000-00000000c0de
+mkdir -p "$WORK/bin" "$CODEX_HOME/sessions/2026/01/01"
+cp /bin/cat "$WORK/bin/codex"
+# A copy of a system program keeps its signature for its old place, and the Mac kills it: signed again here.
+codesign -f -s - "$WORK/bin/codex" 2>/dev/null
+printf 'a,b\n' > "$WORK/planilha-do-codex.csv"
+FEITO=$(cd "$WORK" && pwd -P)/planilha-do-codex.csv
+printf '{"id":"%s","thread_name":"Conversa do Codex","updated_at":"2026-01-01T00:00:00Z"}\n' "$SESSAO" > "$CODEX_HOME/session_index.jsonl"
+# It added the file, and named it in its answer, as a Markdown link: what makes a file one it made for the person.
+{
+    printf '{"timestamp":"2026-01-01T00:00:00.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","changes":{"%s":{"type":"add"}}}}}\n' "$FEITO"
+    printf '{"timestamp":"2026-01-01T00:00:01.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":[{"type":"text","text":"Pronto: [planilha-do-codex.csv](%s)"}]}}}\n' "$FEITO"
+} > "$CODEX_HOME/sessions/2026/01/01/rollout-2026-01-01T00-00-00-$SESSAO.jsonl"
+printf '• Pronto.\n\n› \n\n  gpt-5.2-codex high · 100%% context left · ~/x · Conversa do Codex\n' > "$WORK/tela-do-codex"
+"$KEEP" enviar r 1 --texto "clear; $WORK/bin/codex $WORK/tela-do-codex -" --tecla enter >/dev/null
+check "the fake Codex in front of the tab" "codex" "$(until_eq codex of r 1 comando)"
+out=$(until_eq "$SESSAO" sh -c "\"$KEEP\" aba arquivos r 1 --json | python3 -c 'import json,sys; print((json.load(sys.stdin)[\"conversa\"] or {}).get(\"sessao\"))'")
+check "a Codex tab: the conversation its status line names" "$SESSAO" "$out"
+check "and the file it made" "$FEITO" "$(field "$("$KEEP" aba arquivos r 1 --json)" "','.join(f['caminho'] for f in j['feitos'])")"
+"$KEEP" enviar r 1 --tecla ctrl-c >/dev/null
 
 say "api"
 out=$("$KEEP" api listar --json)

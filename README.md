@@ -307,7 +307,7 @@ keep aba mover W A --para W2            # a aba (ou o painel, com os seus) para 
 keep aba mover W A --junto B [--abaixo] # o painel para junto de outro (--solta: aba só dele)
 keep aba fechar W A                     # como o app fecha: reabre-se em 1 minuto (⇧⌘T)
 keep workspace renomear W NOME          # o nome que os apps mostram (vazio: volta o dele)
-keep aba arquivos W A                   # os arquivos da conversa do Claude Code da aba
+keep aba arquivos W A                   # os arquivos da conversa do Claude Code ou do Codex da aba
 keep quem                               # versão, daemon, socket, usuário, computador, e a aba
                                         # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]

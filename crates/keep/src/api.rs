@@ -509,7 +509,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
         },
         Metodo {
             nome: "aba.arquivos",
-            resumo: "Os arquivos da conversa do Claude Code numa aba: os que a pessoa mandou, os que a conversa fez para ela, e os Downloads deste computador.",
+            resumo: "Os arquivos da conversa do Claude Code ou do Codex numa aba: os que a pessoa mandou, os que a conversa fez para ela, e os Downloads deste computador.",
             linha: "keep aba arquivos W A",
             posicoes: &["workspace", "aba"],
             entrada: objeto(json!({ "workspace": ws(), "aba": alvo_aba(ABA) }), &["workspace", "aba"]),
@@ -520,7 +520,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                     "aba": inteiro("A aba ou o painel."),
                     "conversa": {
                         "type": ["object", "null"],
-                        "description": "A conversa do Claude Code na aba (a transcrição e o id); null sem uma.",
+                        "description": "A conversa do Claude Code ou do Codex na aba (a transcrição e o id); null sem uma.",
                         "properties": { "transcricao": { "type": "string" }, "sessao": { "type": "string" } },
                         "required": ["transcricao", "sessao"],
                         "additionalProperties": false,
@@ -543,7 +543,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             }),
             notas: &[
                 "Lido na transcrição, neste computador, a cada pedido: as regras são as do painel de arquivos dos apps (o leitor é o mesmo).",
-                "Uma aba sem conversa do Claude Code (outro programa, um Claude que ainda não respondeu) diz `conversa` null, com as listas vazias. A conversa do Codex ainda não é lida aqui.",
+                "Uma aba sem conversa (outro programa, um Claude que ainda não respondeu, um Codex que ainda não deu nome à conversa) diz `conversa` null, com as listas vazias. A do Codex é achada pelo nome que a linha de status dele dá à conversa, no `session_index.jsonl` da casa do Codex (`CODEX_HOME`, ou `~/.codex`).",
             ],
             faz: controle::arquivos,
             texto: |v| {

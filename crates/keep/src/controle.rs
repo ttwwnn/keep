@@ -389,10 +389,11 @@ fn arquivo_json(i: &keep_conversa::Item) -> Value {
     })
 }
 
-/// The files of the conversation of the Claude Code in a tab, read from its transcript here (`keep-conversa`, the
-/// same reader as the apps' panel): the ones the person sent, the ones the conversation made for them, and this
-/// computer's Downloads. A tab with no Claude Code conversation (another program, a Claude that has not answered yet)
-/// has none.
+/// The files of the conversation of the Claude Code or the Codex in a tab, read from its transcript here
+/// (`keep-conversa`, the same reader as the apps' panel): the ones the person sent, the ones the conversation made for
+/// them, and this computer's Downloads. Codex's is found by the name its status line gives the conversation, as the
+/// apps find it. A tab with no conversation (another program, a Claude that has not answered yet, a Codex that has not
+/// named it yet) has none.
 pub(crate) fn arquivos(e: &Value) -> Resposta {
     let (daemon, lista, _) = listar()?;
     let (ws, t) = alvo_em(&lista, &nomes(), e, "aba")?;
@@ -404,11 +405,12 @@ pub(crate) fn arquivos(e: &Value) -> Resposta {
             .collect(),
         exato: daemon.pid != 0,
     };
-    let conversa = keep_ia::abas::agentes(&retrato)
-        .into_iter()
-        .find(|(w, aba, agente, _)| *w == ws && *aba == t.id && *agente == "claude")
-        .and_then(|(_, _, _, pid)| keep_ia::abas::conversa_do_claude(pid))
-        .filter(|(_, sessao)| keep_conversa::valid_session(sessao));
+    let conversa = match keep_ia::abas::agentes(&retrato).into_iter().find(|(w, aba, _, _)| *w == ws && *aba == t.id) {
+        Some((_, _, "claude", pid)) => keep_ia::abas::conversa_do_claude(pid),
+        Some((_, _, "codex", _)) => conversa_do_codex(&ws, t.id),
+        _ => None,
+    }
+    .filter(|(_, sessao)| keep_conversa::valid_session(sessao));
     let Some((transcricao, sessao)) = conversa else {
         let nada: Vec<Value> = Vec::new();
         return Ok((
@@ -435,6 +437,17 @@ pub(crate) fn arquivos(e: &Value) -> Resposta {
         }),
         0,
     ))
+}
+
+/// The rollout and the id of the Codex conversation in a tab: the name on the screen's status line, looked up in
+/// Codex's own index (`keep_conversa::codex_source`).
+fn conversa_do_codex(ws: &str, aba: u32) -> Option<(String, String)> {
+    let Ok(Some(ServerMsg::PreviewText(texto))) = pergunta(ClientMsg::Preview { workspace: ws.to_string(), tab: aba }) else {
+        return None;
+    };
+    let linhas: Vec<String> = texto.lines().map(str::to_string).collect();
+    let nome = keep_ia::tela::conversa_do_codex(&linhas)?;
+    keep_conversa::codex_source(&nome, &keep_conversa::codex_home())
 }
 
 // -------------------------------------------------------------- keep ver
