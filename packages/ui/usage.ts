@@ -479,11 +479,14 @@ export interface Memory {
   ceiling: number | null;
 }
 
-/** `keep restauro memoria`'s answer read; none when it measured nothing. */
+/**
+ * `keep restauro memoria`'s answer read; none when it measured nothing. The RAM in use is its `usado`, summed as the
+ * Mac's own bar sums it; an older core without it gives the total less the available, which on a Mac hardly moves.
+ */
 export function memoryOf(answer: Record<string, unknown>): Memory | null {
-  const l = answer.leitura as { total?: unknown; disponivel?: unknown } | undefined;
+  const l = answer.leitura as { total?: unknown; disponivel?: unknown; usado?: unknown } | undefined;
   if (!l || typeof l.total !== "number" || typeof l.disponivel !== "number" || l.total <= 0) return null;
-  const used = Math.max(0, l.total - l.disponivel);
+  const used = Math.min(l.total, Math.max(0, typeof l.usado === "number" ? l.usado : l.total - l.disponivel));
   const n = (v: unknown) => (typeof v === "number" ? v : null);
   return {
     used,

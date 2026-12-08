@@ -415,8 +415,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 13. **Rodapé, parte 1** (0.3.197): sob a lista do computador, o **rodapé** como o dos apps do computador: a memória
    RAM em uso lá (`keep restauro memoria`: o usado de quanto, âmbar de 75%, vermelho de 90%, e o aperto que o núcleo
    vê) e o **consumo de IA** de cada conta (`keep ia uso --cache`: IA·N, o plano, as janelas de 5 horas e da semana com
-   o quanto e quando reiniciam, desligada, no limite). Só leitura, relido a cada 30 s com a lista na tela; o celular
-   nunca pede uma medição nova. As regras de dizer o uso são as do Windows, agora em `packages/ui/usage.ts`.
+   o quanto e quando reiniciam, desligada, no limite). Só leitura, relido a cada 30 s com a lista na tela, e a memória
+   a cada 5 s; o celular nunca pede uma medição nova. O usado é o `usado` do núcleo (0.3.218), a soma do medidor do app
+   do Mac (memória de apps, fixa e comprimida): o total menos a disponível, que o celular mostrava antes, conta as
+   páginas inativas como livres, e no macOS ele quase não se move enquanto a barra do Mac sobe ou desce. As regras de dizer o uso são as do Windows, agora em `packages/ui/usage.ts`.
 14. **Rodapé, parte 2** (0.3.198): os **interruptores** do rodapé, como os do computador. Cada conta se liga e desliga
    (`keep ia ordem ligar|desligar`), a do Claude também no Fable (`--fable`), e sobe ou desce na ordem (`keep ia ordem
    mover`); as skills (Jev, Ponytail, PR Agent, Impeccable, Segurança, Engenharia, as instaladas lá) se ligam e

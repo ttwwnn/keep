@@ -2,7 +2,8 @@
 // memory in use there (`keep restauro memoria`), the AI accounts' usage as last measured there (`keep ia uso --cache`;
 // the phone never asks for a new measure), each account's switches (on, its Fable, its place in the order: `keep ia
 // ordem`), the skills' switches (`keep ia automacao`) and the Jev's credit as last measured (`keep ia jev --cache`).
-// Read again while the list is on the screen, and after each switch.
+// Read again while the list is on the screen, and after each switch: the memory every few seconds, as the Mac's bar
+// moves; the rest, which changes slowly, every 30 s.
 
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -30,6 +31,8 @@ import * as api from "./api";
 
 /** How often the footer is read again while the list shows it. */
 export const RELEITURA_MS = 30_000;
+/** And the memory, as often as the list (`keep restauro memoria` takes a few hundredths of a second there). */
+export const MEMORIA_MS = 5_000;
 
 /** The bar of one account's window, as the computer's footer words it. */
 export function rotuloDaJanela(rotulo: string, pct: number, volta: number | null, agora: number): string {
@@ -102,22 +105,25 @@ export function Rodape({ computador }: { computador: string }) {
   const [vez, setVez] = useState(0);
   useEffect(() => {
     let vivo = true;
-    const le = () => {
+    let vezes = 0;
+    const le = (tudo: boolean) => {
       if (document.hidden) return;
-      setAgora(Date.now());
       void api.ia(computador, ["restauro", "memoria"]).then((r) => vivo && setMemoria(memoryOf(r)), () => vivo && setMemoria(null));
+      if (!tudo) return;
+      setAgora(Date.now());
       void api.ia(computador, ["ia", "uso", "--cache", "--json"]).then((r) => vivo && setLinhas(usageLines(r)), () => vivo && setLinhas(null));
       void api.ia(computador, ["ia", "automacao", "--json"]).then((r) => vivo && setAutomacao(readAutomation(r)), () => {});
       void api.ia(computador, ["ia", "jev", "--cache", "--json"]).then((r) => vivo && setJev(readJev(r.jev)), () => {});
       void api.ia(computador, ["lua", "conferir", "--json"]).then((r) => vivo && setLua(problemasDoLua(r)), () => {});
     };
-    le();
-    const relogio = setInterval(le, RELEITURA_MS);
-    document.addEventListener("visibilitychange", le);
+    const visivel = () => le(true);
+    visivel();
+    const relogio = setInterval(() => le(++vezes % (RELEITURA_MS / MEMORIA_MS) === 0), MEMORIA_MS);
+    document.addEventListener("visibilitychange", visivel);
     return () => {
       vivo = false;
       clearInterval(relogio);
-      document.removeEventListener("visibilitychange", le);
+      document.removeEventListener("visibilitychange", visivel);
     };
   }, [computador, vez]);
 

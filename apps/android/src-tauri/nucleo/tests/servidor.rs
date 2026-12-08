@@ -93,7 +93,8 @@ impl Servidor {
              SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
              KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
              KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security \
-             KEEP_AUTHORIZED_KEYS={d}/authorized_keys KEEP_CHAVE_DO_HOST={d}/host.pub XDG_CONFIG_HOME={d}/config\n\
+             KEEP_AUTHORIZED_KEYS={d}/authorized_keys KEEP_CHAVE_DO_HOST={d}/host.pub XDG_CONFIG_HOME={d}/config \
+             KEEP_MEMORIA_TESTE={d}/memoria.json\n\
              LogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
@@ -1022,8 +1023,9 @@ async fn o_celular_pareia_outro_aparelho() {
     conexao.pergunta(&["host".to_string(), "aparelhos".into(), "--json".into()], None).await.expect("aparelhos");
 }
 
-/// The computer's footer from the phone: its memory (`keep restauro memoria`, on the test's daemon) and the accounts'
-/// usage as last measured there (`keep ia uso --cache`, in the test's AI home); a new measure is not asked from here.
+/// The computer's footer from the phone: its memory (`keep restauro memoria`, on the test's daemon, read from the
+/// test's file there), asked again, comes new, in use as the Mac's bar sums it; and the accounts' usage as last
+/// measured there (`keep ia uso --cache`, in the test's AI home); a new measure is not asked from here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn o_rodape_de_la() {
     let servidor = Servidor::novo("rod");
@@ -1033,11 +1035,21 @@ async fn o_rodape_de_la() {
     let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
     let pede = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
 
-    let memoria = conexao.pergunta(&pede(&["restauro", "memoria"]), None).await.expect("a memória de lá");
-    let total = memoria["leitura"]["total"].as_u64().unwrap_or(0);
-    let disponivel = memoria["leitura"]["disponivel"].as_u64().unwrap_or(u64::MAX);
-    assert!(total > 0 && disponivel <= total, "{memoria}");
-    assert!(memoria["vivas"].is_u64(), "{memoria}");
+    // Two readings 30 s apart on this Mac (08/12): the total less the available hardly moved (5,1 → 5,3 GB), the
+    // Mac's bar went from 4,8 to 6,1 GB. Each `keep restauro memoria` there takes the next.
+    std::fs::write(
+        servidor.dir.join("memoria.json"),
+        r#"[{"totalMb":8192,"disponivelMb":2959,"usadoMb":4895},{"totalMb":8192,"disponivelMb":2724,"usadoMb":6195}]"#,
+    )
+    .unwrap();
+    let mut usados = Vec::new();
+    for _ in 0..2 {
+        let memoria = conexao.pergunta(&pede(&["restauro", "memoria"]), None).await.expect("a memória de lá");
+        assert_eq!(memoria["leitura"]["total"].as_u64(), Some(8192 << 20), "{memoria}");
+        assert!(memoria["vivas"].is_u64(), "{memoria}");
+        usados.push(memoria["leitura"]["usado"].as_u64().unwrap_or(0) >> 20);
+    }
+    assert_eq!(usados, [4895, 6195], "a memória lida de novo não veio nova");
 
     let uso = conexao.pergunta(&pede(&["ia", "uso", "--cache", "--json"]), None).await.expect("o uso de lá");
     assert_eq!(uso["ok"], true, "{uso}");
