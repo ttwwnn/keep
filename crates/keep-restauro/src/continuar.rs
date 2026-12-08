@@ -339,6 +339,19 @@ pub fn turno_parado_na_tela(t: &Tela) -> bool {
     })
 }
 
+/// Um gancho do Claude examina o pedido que acabou de sair da caixa ("✻ Doodling… (running UserPromptSubmit hooks…
+/// 0/3 · 0s)", no 2.1.339): a caixa fica vazia por uns segundos e, se o gancho bloquear o pedido, ele volta a ela.
+fn gancho_do_pedido(t: &Tela) -> bool {
+    let Some(caixa) = t.caixa else { return false };
+    // Só a linha do turno: da régua de cima da caixa para cima, até o pedido ecoado ou uma caixa anterior.
+    t.linhas[..caixa.saturating_sub(1)]
+        .iter()
+        .rev()
+        .take(6)
+        .take_while(|l| !l.trim_start().starts_with(['❯', '>', '─']))
+        .any(|l| l.contains("running UserPromptSubmit hook"))
+}
+
 /// Pode digitar? (sim, por quê, só falta o Enter).
 pub fn tela_segura(t: &Tela, erro: &Erro) -> (bool, String, bool) {
     let Some(caixa) = t.caixa else { return (false, "sem caixa de entrada à vista".into(), false) };
@@ -690,7 +703,22 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
         if !ociosa() {
             return Err("a pessoa voltou ao teclado".into());
         }
-        let antes = ler().ok_or("sem caixa de entrada à vista")?;
+        let mut antes = ler().ok_or("sem caixa de entrada à vista")?;
+        if !so_enter && gancho_do_pedido(&antes) {
+            // O que se digitasse agora se misturaria ao pedido que o gancho bloquear (08/12/2026: o aviso da aba geral
+            // entrou enquanto o Jev examinava o pedido da pessoa, e os dois ficaram juntos na caixa, nenhum enviado).
+            // Sai daqui com duas leituras seguidas sem o gancho: o pedido bloqueado já voltou à caixa.
+            let limite = std::time::Instant::now() + Duration::from_secs(30);
+            let mut livres = 0;
+            while livres < 2 {
+                if std::time::Instant::now() >= limite {
+                    return Err("um gancho do Claude ainda examina o pedido anterior".into());
+                }
+                std::thread::sleep(Duration::from_millis(400));
+                antes = ler().ok_or("sem caixa de entrada à vista")?;
+                livres = if gancho_do_pedido(&antes) { 0 } else { livres + 1 };
+            }
+        }
         let trabalhando = !turno_parado_na_tela(&antes);
         let prazo_caixa = Duration::from_secs(if trabalhando { 8 } else { 3 });
         let prazo_enter = Duration::from_secs(if trabalhando { 3 } else { 1 });
@@ -1190,5 +1218,24 @@ mod testes {
         // um "…" de texto cortado não é spinner; sem caixa à vista, nada se decide
         assert!(turno_parado_na_tela(&tela("     git status re…", "  ⏵⏵ bypass permissions on")));
         assert!(!turno_parado_na_tela(&ler_tela("Showing detailed transcript")));
+    }
+
+    #[test]
+    fn com_o_gancho_do_pedido_a_caixa_vazia_nao_esta_livre() {
+        // 2.1.339 com o Jev (08/12/2026): a caixa vazia enquanto o gancho examina o pedido; bloqueado, ele volta a ela
+        let linha = "─".repeat(40);
+        let tela = |acima: &str, caixa: &str| {
+            ler_tela(&format!("{acima}\n{linha}\n❯ {caixa}\n{linha}\n  ⏵⏵ bypass permissions on · esc to interrupt"))
+        };
+        let gancho = "✽ Metamorphosing… (running UserPromptSubmit hooks… 0/3 · 0s)";
+        let examina = tela(&format!("❯ faça uma análise rigorosa\n{gancho}\n                    ○ low · /effort"), "");
+        assert!(gancho_do_pedido(&examina));
+        // a linha do gancho que ficou acima do pedido ecoado ou de uma caixa anterior já não é a do turno
+        let devolvido = tela(
+            &format!("{gancho}\n❯ faça uma análise rigorosa\n∷ UserPromptSubmit operation blocked by hook:\n  Original prompt: faça"),
+            "faça uma análise rigorosa",
+        );
+        assert!(!gancho_do_pedido(&devolvido));
+        assert!(!gancho_do_pedido(&tela("● Pronto.\n✻ Pensando… (12s · esc to interrupt)", "")));
     }
 }

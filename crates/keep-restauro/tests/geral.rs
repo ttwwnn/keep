@@ -293,6 +293,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         ("repete", "claude"),
         ("recusa", "claude"),
         ("rascunho", "claude"),
+        ("gancho", "claude"),
     ] {
         let w = "Envio";
         let a = daemon::nova_aba(w, Some(&raiz.to_string_lossy()), 220, 30).unwrap();
@@ -307,6 +308,17 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         if modo == "atraso" {
             assert!(keep_ia::trocar::digita(w, a, "/trabalhar", true).unwrap());
             assert!(tela_tem(w, a, "esc to interrupt", 3));
+        }
+        if modo == "gancho" {
+            // 08/12/2026: com o pedido da pessoa no gancho do Jev, a caixa vazia; o aviso digitado nela se misturava
+            // ao pedido que voltava bloqueado. Agora ele espera o gancho e não digita sobre o pedido.
+            assert!(keep_ia::trocar::digita(w, a, "pedido no gancho", true).unwrap());
+            assert!(tela_tem(w, a, "running UserPromptSubmit hooks", 3));
+            let r = continuar::digitar(w, a, &mensagem, false, 0.0);
+            assert!(r.as_ref().is_err_and(|e| e.contains("a caixa já tem texto")), "{r:?}\n{}", daemon::tela(w, a).unwrap());
+            assert_eq!(continuar::ler_tela(&daemon::tela_vt(w, a).unwrap()).digitado, "pedido no gancho");
+            keep_ia::trocar::tecla(w, a, b"\r").unwrap(); // o reenvio do Jev
+            assert!(tela_tem(w, a, "● Feito: pedido no gancho", 5));
         }
         let r = continuar::digitar(w, a, &mensagem, false, 0.0);
         if modo == "recusa" {

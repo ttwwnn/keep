@@ -42,8 +42,9 @@
 //! - Com `FALSA_MENU_ENGOLE=1`, o primeiro Enter de uma linha com barra só fecha o menu de comandos, e o texto fica
 //!   na caixa, como no Claude que ainda subia ou com o Enter colado ao texto; o Backspace apaga.
 //! - Com `FALSA_ENVIO`, a caixa aceita colagem delimitada e reproduz os casos da regressão de envio:
-//!   `multilinha`, `marcador`, `atraso`, `repete` (engole um Enter), `recusa` (engole todos) ou `rascunho` (depois
-//!   do envio, a caixa recebe o pedido que um gancho bloqueou).
+//!   `multilinha`, `marcador`, `atraso`, `repete` (engole um Enter), `recusa` (engole todos), `rascunho` (depois
+//!   do envio, a caixa recebe o pedido que um gancho bloqueou) ou `gancho` (o primeiro pedido passa 1,5 s no gancho
+//!   UserPromptSubmit, com a caixa vazia, e volta a ela bloqueado, como no 2.1.339 com o Jev).
 //! - Com `FALSA_EXIT_MUDO=1`, o `/exit` enviado não faz nada e a caixa volta vazia, como na aba em que a pergunta da
 //!   saída era fechada a cada minuto.
 //!
@@ -396,6 +397,7 @@ mod falsa {
         let mut buf = String::new();
         let mut byte = [0u8; 1];
         let mut trabalhando = false;
+        let mut bloqueou = false;
         let engole = var("FALSA_MENU_ENGOLE") == "1";
         let mut menu_fechado = false;
         let mut agendadas: Vec<String> = Vec::new();
@@ -623,6 +625,17 @@ mod falsa {
                                 let _ = writeln!(f, "{fala}");
                             }
                             caixa(&mut out, &format!("\r\n  ⎿  {frase}"));
+                        }
+                        // O gancho examina o pedido com a caixa vazia (o que se tecla nesse meio-tempo fica para
+                        // depois) e o bloqueia: ele volta à caixa.
+                        outro if envio == "gancho" && !bloqueou => {
+                            bloqueou = true;
+                            caixa(&mut out, &format!("\r\n> {outro}\r\n✻ Pensando… (running UserPromptSubmit hooks… 0/1 · 0s)"));
+                            std::thread::sleep(std::time::Duration::from_millis(1500));
+                            buf = outro.to_string();
+                            caixa(&mut out, "\r\n∷ UserPromptSubmit operation blocked by hook:");
+                            let _ = write!(out, "{buf}");
+                            let _ = out.flush();
                         }
                         // A resposta diz o pedido: cada uma se acha na tela. A conversa anda também no
                         // transcrito, como o de verdade grava: a fala da pessoa e a resposta.
