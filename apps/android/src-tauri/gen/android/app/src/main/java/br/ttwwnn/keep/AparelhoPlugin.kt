@@ -21,6 +21,9 @@ import androidx.activity.result.ActivityResult
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.tauri.PermissionState
@@ -66,6 +69,19 @@ class TextoArgs {
 @InvokeArg
 class LigaArgs {
     var liga: Boolean = false
+}
+
+@InvokeArg
+class AbaDoAtalho {
+    lateinit var computador: String
+    lateinit var workspace: String
+    var aba: Int = 0
+    var nome: String = ""
+}
+
+@InvokeArg
+class AtalhosArgs {
+    var abas: Array<AbaDoAtalho> = emptyArray()
 }
 
 @InvokeArg
@@ -487,19 +503,7 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
         Avisos.canais(contexto)
-        val abre = Intent(contexto, MainActivity::class.java)
-            .setAction(Avisos.ABRE)
-            // Each tab's intent its own: the data tells them apart, so that one's does not take another's extras.
-            .setData(
-                Uri.Builder().scheme("keep").authority("aba")
-                    .appendPath(a.computador).appendPath(a.workspace).appendPath(a.aba.toString()).build()
-            )
-            .putExtra("computador", a.computador)
-            .putExtra("workspace", a.workspace)
-            .putExtra("aba", a.aba)
-            .putExtra("nome", a.titulo)
-            .putExtra("senha", Avisos.senha(contexto))
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val abre = abreAAba(a.computador, a.workspace, a.aba, a.titulo)
         val toque = PendingIntent.getActivity(
             contexto, 0, abre, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -521,6 +525,43 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             .setPublicVersion(publica)
             .build()
         NotificationManagerCompat.from(contexto).notify("${a.computador}/${a.workspace}", a.aba, aviso)
+        invoke.resolve()
+    }
+
+    /** What opens a tab straight away, from a notification or the launcher's shortcut: this install's secret with it,
+     *  so that no other app's intent opens one. */
+    private fun abreAAba(computador: String, workspace: String, aba: Int, nome: String): Intent =
+        Intent(activity.applicationContext, MainActivity::class.java)
+            .setAction(Avisos.ABRE)
+            // Each tab's intent its own: the data tells them apart, so that one's does not take another's extras.
+            .setData(
+                Uri.Builder().scheme("keep").authority("aba")
+                    .appendPath(computador).appendPath(workspace).appendPath(aba.toString()).build()
+            )
+            .putExtra("computador", computador)
+            .putExtra("workspace", workspace)
+            .putExtra("aba", aba)
+            .putExtra("nome", nome)
+            .putExtra("senha", Avisos.senha(activity.applicationContext))
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** The launcher's shortcuts (a long press on Keep's icon): the tabs opened last, each straight to its tab as a
+     *  tapped notification opens it; the phone's quick view of a tab, where the computer has a drop-down terminal. */
+    @Command
+    fun atalhos(invoke: Invoke) {
+        val args = invoke.parseArgs(AtalhosArgs::class.java)
+        val contexto = activity.applicationContext
+        val cabem = ShortcutManagerCompat.getMaxShortcutCountPerActivity(contexto).coerceIn(0, 4)
+        val lista = args.abas.take(cabem).map { a ->
+            val nome = a.nome.ifBlank { "${a.workspace} ${a.aba}" }
+            ShortcutInfoCompat.Builder(contexto, "${a.computador}/${a.workspace}/${a.aba}")
+                .setShortLabel(nome.take(25))
+                .setLongLabel("$nome · ${a.workspace}".take(45))
+                .setIcon(IconCompat.createWithResource(contexto, R.mipmap.ic_launcher))
+                .setIntent(abreAAba(a.computador, a.workspace, a.aba, nome))
+                .build()
+        }
+        ShortcutManagerCompat.setDynamicShortcuts(contexto, lista)
         invoke.resolve()
     }
 
