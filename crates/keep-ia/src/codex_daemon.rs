@@ -153,11 +153,16 @@ mod ws {
             self.envia(&json!({ "id": id, "method": metodo, "params": params }))?;
             let fim = Instant::now() + self.prazo;
             loop {
+                // Erro de conexão com outro tipo que o erro do daemon (`Other`): quem pergunta várias vezes para no
+                // primeiro.
                 let Some((op, carga)) = self.quadro(fim) else {
-                    return Err(std::io::Error::other(format!("o daemon não respondeu a {metodo}")));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        format!("o daemon não respondeu a {metodo}"),
+                    ));
                 };
                 if op == 8 {
-                    return Err(std::io::Error::other("o daemon fechou a conexão"));
+                    return Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "o daemon fechou a conexão"));
                 }
                 if op != 1 {
                     continue;
@@ -185,6 +190,62 @@ mod ws {
     }
 }
 
+/// Uma conversa que o daemon tem carregada: a pasta dela (vazia quando ele
+/// não disse) e, num subagente, a conversa de cima.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carregada {
+    pub id: String,
+    pub cwd: String,
+    pub pai: Option<String>,
+}
+
+/// As conversas que o daemon do Codex de `home` tem carregadas agora (`thread/loaded/list`): as abertas numa tela e
+/// as que seguem num turno depois do `/quit`. `None` quando não há como saber (sem daemon, sem resposta no prazo, no
+/// Windows).
+pub fn carregadas(home: &Path) -> Option<Vec<Carregada>> {
+    #[cfg(unix)]
+    {
+        use serde_json::{Value, json};
+        // O diálogo de fechar a aba pergunta isto dentro do prazo dele: o daemon responde em milissegundos.
+        let mut c = ws::Conexao::abre(home, std::time::Duration::from_secs(1)).ok()?;
+        let mut ids: Vec<String> = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let r = c.pede("thread/loaded/list", json!({ "cursor": cursor })).ok()?;
+            let data = r.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+            ids.extend(data.iter().filter_map(Value::as_str).map(str::to_string));
+            cursor = r.get("nextCursor").and_then(Value::as_str).map(str::to_string);
+            // Um cursor que não anda não prende a varredura.
+            if cursor.is_none() || data.is_empty() || ids.len() > 10_000 {
+                break;
+            }
+        }
+        let mut saida = Vec::new();
+        let mut lendo = true;
+        for id in ids {
+            // Sem a leitura (descarregou entre as duas perguntas, o daemon parou de responder), ela segue na lista sem
+            // pasta.
+            let mut t = None;
+            if lendo {
+                match c.pede("thread/read", json!({ "threadId": id })) {
+                    Ok(r) => t = r.get("thread").cloned(),
+                    Err(e) if e.kind() != std::io::ErrorKind::Other => lendo = false,
+                    Err(_) => {}
+                }
+            }
+            let texto =
+                |k: &str| t.as_ref().and_then(|t| t.get(k)).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+            saida.push(Carregada { cwd: texto("cwd").unwrap_or_default(), pai: texto("parentThreadId"), id });
+        }
+        Some(saida)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = home;
+        None
+    }
+}
+
 /// O turno da conversa `tid` no daemon do Codex de `home`, ou `None` quando
 /// não há como saber.
 pub fn turno(home: &Path, tid: &str) -> Option<Turno> {
@@ -207,6 +268,93 @@ pub fn turno(home: &Path, tid: &str) -> Option<Turno> {
     {
         let _ = (home, tid);
         None
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testes {
+    use super::*;
+    use serde_json::{Value, json};
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    /// A carga de um quadro do cliente, que vem mascarado.
+    fn le_quadro(s: &mut UnixStream) -> Option<Vec<u8>> {
+        let mut h = [0u8; 2];
+        s.read_exact(&mut h).ok()?;
+        let mut n = (h[1] & 0x7f) as usize;
+        if n == 126 {
+            let mut b = [0u8; 2];
+            s.read_exact(&mut b).ok()?;
+            n = u16::from_be_bytes(b) as usize;
+        }
+        let mut m = [0u8; 4];
+        s.read_exact(&mut m).ok()?;
+        let mut c = vec![0u8; n];
+        s.read_exact(&mut c).ok()?;
+        Some(c.iter().enumerate().map(|(i, b)| b ^ m[i % 4]).collect())
+    }
+
+    fn escreve(s: &mut UnixStream, v: &Value) {
+        let d = serde_json::to_vec(v).unwrap();
+        let mut q = vec![0x81u8];
+        if d.len() < 126 {
+            q.push(d.len() as u8);
+        } else {
+            q.push(126);
+            q.extend_from_slice(&(d.len() as u16).to_be_bytes());
+        }
+        q.extend_from_slice(&d);
+        s.write_all(&q).unwrap();
+    }
+
+    /// Um daemon do Codex de mentira em `home`, como o de verdade: o socket curto fora, o link dentro. Três conversas
+    /// carregadas em duas páginas; a terceira descarrega antes da leitura.
+    fn daemon(home: &Path, socket: &Path) {
+        std::fs::create_dir_all(home.join("app-server-control")).unwrap();
+        std::os::unix::fs::symlink(socket, home.join("app-server-control").join("app-server-control.sock")).unwrap();
+        let l = UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut s, _)) = l.accept() else { return };
+            let mut pedido = Vec::new();
+            let mut b = [0u8; 1];
+            while !pedido.ends_with(b"\r\n\r\n") && s.read_exact(&mut b).is_ok() {
+                pedido.push(b[0]);
+            }
+            s.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").unwrap();
+            while let Some(c) = le_quadro(&mut s) {
+                let m: Value = serde_json::from_slice(&c).unwrap();
+                let Some(id) = m.get("id").cloned() else { continue };
+                let p = &m["params"];
+                let r = match m["method"].as_str().unwrap_or("") {
+                    "thread/loaded/list" if p["cursor"].is_null() => json!({ "result": { "data": ["t1", "t2"], "nextCursor": "c2" } }),
+                    "thread/loaded/list" => json!({ "result": { "data": ["t3"], "nextCursor": null } }),
+                    "thread/read" => match p["threadId"].as_str() {
+                        Some("t1") => json!({ "result": { "thread": { "id": "t1", "cwd": "/p/a", "parentThreadId": null } } }),
+                        Some("t2") => json!({ "result": { "thread": { "id": "t2", "cwd": "/p/b", "parentThreadId": "t1" } } }),
+                        _ => json!({ "error": { "code": -32600, "message": "thread not loaded: t3" } }),
+                    },
+                    _ => json!({ "result": {} }),
+                };
+                let mut r = r;
+                r["id"] = id;
+                escreve(&mut s, &r);
+            }
+        });
+    }
+
+    #[test]
+    fn as_conversas_carregadas_vem_do_daemon_com_a_pasta_e_a_de_cima() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("codex");
+        daemon(&home, &d.path().join("d.sock"));
+        let c = |id: &str, cwd: &str, pai: Option<&str>| Carregada { id: id.into(), cwd: cwd.into(), pai: pai.map(Into::into) };
+        assert_eq!(
+            carregadas(&home),
+            Some(vec![c("t1", "/p/a", None), c("t2", "/p/b", Some("t1")), c("t3", "", None)]),
+            "as duas páginas; a que descarregou fica, sem pasta"
+        );
+        assert_eq!(carregadas(&d.path().join("sem-daemon")), None, "sem daemon não há como saber");
     }
 }
 

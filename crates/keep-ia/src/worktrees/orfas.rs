@@ -39,7 +39,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::abas::{abas_vivas, threads_do_codex};
+use super::abas::{abas_vivas, carregadas_em, home_do_codex, threads_do_codex};
 use super::ambiente::Ambiente;
 use super::codex;
 use super::dono::Decisao;
@@ -126,12 +126,16 @@ fn rodando(amb: &Ambiente, donas: &HashSet<String>, vivas: &[sessoes::SessaoViva
         return saida;
     }
     let eu = std::process::id();
+    // Desde o 0.159 a conversa aberta numa tela do Codex (ou num turno que seguiu depois do `/quit`) está carregada no
+    // daemon dele; o subagente carregado segura a de cima.
+    let mut homes: HashSet<std::path::PathBuf> = HashSet::from([amb.codex.clone()]);
     for p in crate::processos::todos() {
         if p.pid == eu {
             continue;
         }
         if e_codex(p.pid, &p.nome) {
             saida.extend(threads_do_codex(amb, p.pid).into_iter().filter(|t| donas.contains(t)));
+            homes.insert(home_do_codex(amb, p.pid));
         }
         if let Some(a) = crate::processos::argv(p.pid) {
             for id in donas {
@@ -139,6 +143,11 @@ fn rodando(amb: &Ambiente, donas: &HashSet<String>, vivas: &[sessoes::SessaoViva
                     saida.insert(id.clone());
                 }
             }
+        }
+    }
+    for home in homes {
+        for t in carregadas_em(&home).into_iter().flatten() {
+            saida.extend(std::iter::once(t.id).chain(t.pai).filter(|x| donas.contains(x)));
         }
     }
     saida

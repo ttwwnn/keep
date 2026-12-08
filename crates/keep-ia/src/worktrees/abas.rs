@@ -139,6 +139,9 @@ pub fn identifica(amb: &Ambiente, concha: u32, frente: u32, lista: &[Processo], 
         parte.agente = "codex";
         parte.pid = Some(p);
         parte.ids = threads_do_codex(amb, p);
+        if parte.ids.is_empty() {
+            parte.ids.extend(thread_pelo_daemon(amb, p, lista));
+        }
         return parte;
     }
     // O Claude sem sessão publicada (versão antiga, ou ainda abrindo).
@@ -157,7 +160,7 @@ pub fn identifica(amb: &Ambiente, concha: u32, frente: u32, lista: &[Processo], 
 /// comando. Uma por subagente também vale: a prova deles conta pela de cima.
 pub fn threads_do_codex(amb: &Ambiente, pid: u32) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
-    let home = processos::variavel(pid, "CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| amb.codex.clone());
+    let home = home_do_codex(amb, pid);
     let locks = std::fs::canonicalize(home.join("thread-writer-locks")).unwrap_or(home.join("thread-writer-locks"));
     for a in processos::arquivos_abertos(pid) {
         let real = std::fs::canonicalize(&a).unwrap_or(a);
@@ -179,6 +182,56 @@ pub fn threads_do_codex(amb: &Ambiente, pid: u32) -> Vec<String> {
         }
     }
     ids
+}
+
+/// O `CODEX_HOME` com que um processo do Codex roda.
+pub fn home_do_codex(amb: &Ambiente, pid: u32) -> PathBuf {
+    processos::variavel(pid, "CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| amb.codex.clone())
+}
+
+/// As conversas carregadas no daemon do Codex de `home`, perguntadas uma vez por processo.
+pub fn carregadas_em(home: &std::path::Path) -> Option<Vec<crate::codex_daemon::Carregada>> {
+    static VISTAS: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, Option<Vec<crate::codex_daemon::Carregada>>>>> =
+        std::sync::OnceLock::new();
+    let mut v = VISTAS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    v.entry(home.to_path_buf()).or_insert_with(|| crate::codex_daemon::carregadas(home)).clone()
+}
+
+/// Uma tela do Codex (ou o `codex exec`): o processo de cima de um Codex, que não é o daemon dele.
+fn e_tela_do_codex(pid: u32, lista: &[Processo]) -> bool {
+    if !e_programa(pid, lista, &Programa::Codex) {
+        return false;
+    }
+    let pai = lista.iter().find(|x| x.pid == pid).map(|x| x.ppid).unwrap_or(0);
+    if pai > 1 && e_programa(pai, lista, &Programa::Codex) {
+        return false;
+    }
+    !processos::argv(pid).is_some_and(|a| a.iter().any(|x| x == "app-server"))
+}
+
+/// A conversa de uma tela do Codex que não segura o travamento dela: desde o 0.159 quem a escreve é o daemon. Vale a
+/// única conversa de cima que o daemon tem carregada na pasta da tela, se ela é a única tela do Codex nessa pasta. A
+/// tela com `--no-daemon` (a confinada) escreve a própria conversa: o daemon não é dela.
+pub fn thread_pelo_daemon(amb: &Ambiente, pid: u32, lista: &[Processo]) -> Option<String> {
+    if processos::argv(pid).is_some_and(|a| a.iter().any(|x| x == "--no-daemon")) {
+        return None;
+    }
+    let pasta = processos::cwd(pid)?.to_string_lossy().into_owned();
+    let na_pasta = |p: u32| processos::cwd(p).is_some_and(|c| super::pastas::mesmo(&c.to_string_lossy(), &pasta));
+    let telas = lista.iter().filter(|x| e_tela_do_codex(x.pid, lista) && na_pasta(x.pid)).count();
+    escolhe_pela_pasta(&pasta, telas, &carregadas_em(&home_do_codex(amb, pid))?)
+}
+
+/// A regra de `thread_pelo_daemon`, sem processo nem daemon. Na dúvida (outra tela ou outra conversa na mesma pasta,
+/// uma carregada que não deu para ler), nenhuma.
+pub fn escolhe_pela_pasta(pasta: &str, telas: usize, carregadas: &[crate::codex_daemon::Carregada]) -> Option<String> {
+    if telas != 1 || carregadas.iter().any(|t| t.cwd.is_empty()) {
+        return None;
+    }
+    let mut achadas =
+        carregadas.iter().filter(|t| t.pai.is_none() && !t.cwd.is_empty() && super::pastas::mesmo(&t.cwd, pasta));
+    let uma = achadas.next()?;
+    achadas.next().is_none().then(|| uma.id.clone())
 }
 
 /// Os nomes que a pessoa deu às abas no app do macOS (`names.json`), se
@@ -531,6 +584,22 @@ mod testes {
                 }
             }
         });
+    }
+
+    #[test]
+    fn a_conversa_da_tela_do_codex_vem_do_daemon_so_sem_duvida() {
+        use crate::codex_daemon::Carregada;
+        let c = |id: &str, cwd: &str, pai: Option<&str>| Carregada { id: id.into(), cwd: cwd.into(), pai: pai.map(Into::into) };
+        let mut carregadas =
+            vec![c("t1", "/p/a", None), c("sub", "/p/a", Some("t1")), c("t2", "/p/b", None), c("t3", "/p/b", None)];
+        assert_eq!(escolhe_pela_pasta("/p/a", 1, &carregadas).as_deref(), Some("t1"), "o subagente não conta");
+        assert_eq!(escolhe_pela_pasta("/p/a/", 1, &carregadas).as_deref(), Some("t1"), "a barra no fim é a mesma pasta");
+        assert_eq!(escolhe_pela_pasta("/p/a", 2, &carregadas), None, "duas telas do Codex na pasta");
+        assert_eq!(escolhe_pela_pasta("/p/a", 0, &carregadas), None, "a tela não está entre as contadas");
+        assert_eq!(escolhe_pela_pasta("/p/b", 1, &carregadas), None, "duas conversas na pasta");
+        assert_eq!(escolhe_pela_pasta("/p/c", 1, &carregadas), None, "nenhuma conversa na pasta");
+        carregadas.push(c("t4", "", None));
+        assert_eq!(escolhe_pela_pasta("/p/a", 1, &carregadas), None, "a que não deu para ler pode ser a da tela");
     }
 
     #[test]
