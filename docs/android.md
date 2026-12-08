@@ -141,6 +141,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   pixel entre as linhas; solto com velocidade, o histórico segue deslizando e para sozinho em cerca de um segundo, como
   uma lista do Android, e assenta na linha mais próxima. Um toque durante o deslize o para. Num programa de tela cheia,
   o dedo vira a roda do mouse, como antes.
+- **Links da web.** Um toque num link que o programa desenha atrás do texto (OSC 8, como os do Claude Code) abre o
+  endereço no navegador do Android, na tarefa dele, sem pergunta; só http e https. A página do app nunca sai de
+  `tauri.localhost`: o `on_navigation` do plugin `aparelho` recusa qualquer outra navegação dela e entrega ao
+  navegador a que vai para a web. Antes (até 0.3.206), o xterm.js perguntava num diálogo e abria o endereço na
+  própria WebView, no lugar do Keep.
 - **Barra de teclas.** Sobre o teclado, numa aba, uma linha de teclas que rola para o lado: de começo `Compor Esc Tab
   Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial (nomes: Compor, Esc, Tab,
   Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai como está escrito). Uma
@@ -466,6 +471,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da
     aba e Copiar tudo o copia, e o voltar fecha esse texto; dois dedos mudam a fonte; o tema troca com o do Android,
     com a aba aberta; e as teclas escritas em "Teclas da barra" são as da aba;
+  - o link da web: um link OSC 8 tocado e um `location.href` da página para a web abrem no navegador do Android (o
+    `START` com `ACTION_VIEW` no log do sistema), e a página continua em `tauri.localhost`, com o terminal;
   - a caixa de composição: o teclado do Android escreve nela, o voltar a fecha e devolve o terminal, e o rascunho volta
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe

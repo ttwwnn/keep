@@ -674,6 +674,12 @@ async fn entrega_arquivo(caminho: String, ver: bool, app: AppHandle) -> Result<(
     tauri::async_runtime::spawn_blocking(move || aparelho::entrega(&app, &caminho, ver)).await.map_err(|e| e.to_string())?
 }
 
+/// A link the terminal shows, tapped: opened in the phone's browser, never in the app's page.
+#[tauri::command]
+async fn abre_link(url: String, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::abre_link(&app, &url)).await.map_err(|e| e.to_string())?
+}
+
 /// The file the picker copied to `caminho` sent to the computer `id` as `nome` (docs/android.md, "Caixa de
 /// composição"): its path there. The copy goes either way.
 #[tauri::command]
@@ -743,6 +749,7 @@ pub fn run() {
             compartilhados,
             baixa_arquivo,
             entrega_arquivo,
+            abre_link,
             envia_arquivo,
             pede_avisos,
             vigia,

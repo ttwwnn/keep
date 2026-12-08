@@ -11,7 +11,7 @@ use keep_android_nucleo::{Assinador, Aviso};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, TauriPlugin};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Url, Wry};
 
 #[cfg(target_os = "android")]
 struct Aparelho(tauri::plugin::PluginHandle<Wry>);
@@ -21,17 +21,46 @@ pub fn plugin() -> TauriPlugin<Wry> {
         .setup(|_app, _api| {
             #[cfg(target_os = "android")]
             {
-                use tauri::Manager;
                 _app.manage(Aparelho(_api.register_android_plugin("br.ttwwnn.keep", "AparelhoPlugin")?));
             }
             Ok(())
         })
+        // The page is the app's only: one of the web never takes its place (a link the terminal could not hand on,
+        // a script of the page's), and goes to the phone's browser instead.
+        .on_navigation(|webview, url| match navegacao(url, if cfg!(dev) { webview.config().build.dev_url.as_ref() } else { None }) {
+            Navegacao::Fica => true,
+            Navegacao::NoNavegador => {
+                // Not here: Android asks this on its main thread, which the browser's opening needs.
+                let (app, url) = (webview.app_handle().clone(), url.to_string());
+                std::thread::spawn(move || abre_link(&app, &url));
+                false
+            }
+            Navegacao::Recusada => false,
+        })
         .build()
+}
+
+/// Where a navigation of the page goes.
+enum Navegacao {
+    /// The app's own page (`http://tauri.localhost`, or the dev server's while developing).
+    Fica,
+    /// An address of the web: to the phone's browser, the app's page left as it is.
+    NoNavegador,
+    /// Anything else: nowhere.
+    Recusada,
+}
+
+fn navegacao(url: &Url, dev: Option<&Url>) -> Navegacao {
+    let mesma_origem = |o: &Url| o.origin() == url.origin();
+    match url.scheme() {
+        "http" | "https" if url.host_str() == Some("tauri.localhost") || dev.is_some_and(mesma_origem) => Navegacao::Fica,
+        "http" | "https" => Navegacao::NoNavegador,
+        _ => Navegacao::Recusada,
+    }
 }
 
 #[cfg(target_os = "android")]
 fn chama<T: DeserializeOwned>(app: &AppHandle, comando: &str, args: impl Serialize) -> Result<T, String> {
-    use tauri::Manager;
     app.state::<Aparelho>().0.run_mobile_plugin(comando, args).map_err(|e| e.to_string())
 }
 
@@ -146,6 +175,16 @@ struct Caminho<'a> {
 /// A file brought from a computer opened by the app the person picks (`ver`), or shared with one.
 pub fn entrega(app: &AppHandle, caminho: &str, ver: bool) -> Result<(), String> {
     chama::<serde_json::Value>(app, if ver { "abreArquivo" } else { "compartilhaArquivo" }, Caminho { caminho }).map(|_| ())
+}
+
+#[derive(Serialize)]
+struct Link<'a> {
+    url: &'a str,
+}
+
+/// An address of the web opened in the phone's browser (the one Android has for it), out of the app.
+pub fn abre_link(app: &AppHandle, url: &str) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "abreLink", Link { url }).map(|_| ())
 }
 
 #[derive(Serialize)]
