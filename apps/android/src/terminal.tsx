@@ -727,6 +727,14 @@ export function TelaDaAba({
       e.stopPropagation();
     };
     const move = (e: TouchEvent) => {
+      // The mode ended under the held finger (Android's back, a new size): the finger rolls again, from where it is.
+      if (arrasto && !inCopyMode(naCopia)) {
+        arrasto = null;
+        paraABorda();
+        if (dedo && e.touches.length === 1) {
+          dedo = { ...dedo, x: e.touches[0].clientX, y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp };
+        }
+      }
       if (arrasto && e.touches.length === 1) {
         // Choosing: the finger takes the cursor along, and the history stays put.
         e.preventDefault();

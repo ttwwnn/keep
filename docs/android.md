@@ -330,7 +330,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   acima e abaixo, Seleção, Linhas e Bloco, Copiar (o trecho vai para a área de transferência do Android, marcado como
   sensível) e Sair. Um teclado ligado ao celular usa as teclas do vim direto. Nenhuma tecla chega ao programa da aba
   enquanto o modo está ligado, e o voltar do Android sai dele.
-  - **Arrastar para escolher** (desde a 0.3.220): o dedo parado no texto do terminal por meio segundo liga o modo de
+  - **Arrastar para escolher** (desde a 0.3.237): o dedo parado no texto do terminal por meio segundo liga o modo de
     cópia, se não estava, e começa ali uma seleção por caractere; movido sem soltar, ele leva o cursor, e o trecho vai
     de onde foi segurado até onde está. Na borda de cima ou de baixo (ou além dela), a tela rola uma linha a cada
     80 ms enquanto ele fica lá, e o trecho cresce junto. Solto, o trecho fica escolhido para Copiar ou para as teclas
@@ -466,7 +466,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    e os workspaces recolhidos de cada computador vão para um arquivo que o núcleo grava antes de responder (acima,
    "Preferências guardadas na hora"), e a página os recoloca no `localStorage` ao abrir: tirar o app dos recentes logo
    depois de mudar algo não perde mais a mudança.
-20. **Arrastar para escolher** (0.3.220): o dedo segurado no terminal liga o modo de cópia e escolhe, movido, o
+20. **Arrastar para escolher** (0.3.237): o dedo segurado no terminal liga o modo de cópia e escolhe, movido, o
    trecho até onde está, com a tela rolando na borda (acima, "Arrastar para escolher"). As funções do arrasto ficam no
    modo de cópia comum (`packages/ui/copyModeView.ts`: `holdAt`, `dragTo`, `rollHeld`).
 

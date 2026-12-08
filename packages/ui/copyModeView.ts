@@ -29,6 +29,8 @@ interface Session {
   indicator: HTMLDivElement;
   done: (() => void)[];
   options: CopyOptions;
+  /** Where a finger held on a phone's screen was held (`holdAt`), in the window's pixels. */
+  heldY?: number;
 }
 
 const sessions = new Map<TermView, Session>();
@@ -202,15 +204,17 @@ export function holdAt(view: TermView, clientX: number, clientY: number): void {
   mode.cursor = cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length);
   mode.anchor = { ...mode.cursor };
   mode.selection = "chars";
+  session.heldY = clientY;
   draw(view, session);
 }
 
-/** Which way the screen rolls under a held finger at `y`: up (-1) within half a row of the screen's top or above it,
- *  down (1) likewise at its foot, else none. */
-export function edgeOf(y: number, box: { top: number; height: number }, rows: number): -1 | 0 | 1 {
+/** Which way the screen rolls under a finger held at `heldY` and now at `y`: up (-1) within half a row of the screen's
+ *  top or above it, down (1) likewise at its foot, else none; and only once the finger went half a row that way from
+ *  where it was held, so one held on the first or the last row chooses along it without the screen running off. */
+export function edgeOf(y: number, box: { top: number; height: number }, rows: number, heldY = y): -1 | 0 | 1 {
   const half = rows > 0 ? box.height / rows / 2 : 0;
-  if (y < box.top + half) return -1;
-  if (y > box.top + box.height - half) return 1;
+  if (y < box.top + half && y < heldY - half) return -1;
+  if (y > box.top + box.height - half && y > heldY + half) return 1;
   return 0;
 }
 
@@ -224,7 +228,7 @@ export function dragTo(view: TermView, clientX: number, clientY: number): -1 | 0
   const box = screen.getBoundingClientRect();
   mode.cursor = cellAt(clientX, clientY, box, mode.columns, view.term.rows, mode.top, mode.rows.length);
   draw(view, session);
-  return edgeOf(clientY, box, view.term.rows);
+  return edgeOf(clientY, box, view.term.rows, session.heldY);
 }
 
 /** A row more of the history (`way` -1) or of the screen's foot (1) for the held finger at a point: the screen rolls a

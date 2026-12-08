@@ -20,12 +20,23 @@ test("fora da tela, a célula da tela mais perto; nunca além das linhas que há
 });
 
 test("o dedo que escolhe texto rola a tela na borda: meia linha do topo ou do pé, ou além deles", () => {
-  // 20 rows of 10 px from y = 20: half a row is 5 px.
-  expect(edgeOf(24, caixa, 20)).toBe(-1);
-  expect(edgeOf(-30, caixa, 20)).toBe(-1);
-  expect(edgeOf(25, caixa, 20)).toBe(0);
-  expect(edgeOf(120, caixa, 20)).toBe(0);
-  expect(edgeOf(215, caixa, 20)).toBe(0);
-  expect(edgeOf(216, caixa, 20)).toBe(1);
-  expect(edgeOf(900, caixa, 20)).toBe(1);
+  // 20 rows of 10 px from y = 20: half a row is 5 px. Held in the middle.
+  expect(edgeOf(24, caixa, 20, 120)).toBe(-1);
+  expect(edgeOf(-30, caixa, 20, 120)).toBe(-1);
+  expect(edgeOf(25, caixa, 20, 120)).toBe(0);
+  expect(edgeOf(120, caixa, 20, 120)).toBe(0);
+  expect(edgeOf(215, caixa, 20, 120)).toBe(0);
+  expect(edgeOf(216, caixa, 20, 120)).toBe(1);
+  expect(edgeOf(900, caixa, 20, 120)).toBe(1);
+});
+
+test("o dedo segurado na primeira ou na última linha escolhe ao longo dela sem a tela rolar", () => {
+  // Held on the top half of the first row, and moved along it: no roll, until it goes half a row up.
+  expect(edgeOf(22, caixa, 20, 22)).toBe(0);
+  expect(edgeOf(20, caixa, 20, 22)).toBe(0);
+  expect(edgeOf(16, caixa, 20, 22)).toBe(-1);
+  // Likewise on the foot of the last.
+  expect(edgeOf(218, caixa, 20, 218)).toBe(0);
+  expect(edgeOf(223, caixa, 20, 218)).toBe(0);
+  expect(edgeOf(224, caixa, 20, 218)).toBe(1);
 });
