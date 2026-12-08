@@ -417,6 +417,44 @@ pub fn id_na_tela(linhas: &[String], agente: &str) -> Option<String> {
     r.captures_iter(&texto).last().map(|c| c[1].to_string())
 }
 
+// ----------------------------------------------------------------- a conversa do Codex
+
+/// O nome que o Codex (0.173) dá à conversa, escrito no rodapé debaixo da caixa, depois da pasta (`GPT-6-Astra xhigh
+/// · ~ · Recupere a conversa`): o que acha o arquivo dela (`keep_conversa::codex_source`). Nenhum antes de ele dar
+/// nome. A mesma leitura dos apps (Windows: `aiStatus.ts`, `readCodexModel`; Mac: `ClaudeStatus.swift`): vale o
+/// primeiro rodapé debaixo da última caixa, que é a linha que começa por `›` ou `»` sem ser uma opção numerada.
+pub fn conversa_do_codex(linhas: &[String]) -> Option<String> {
+    static RODAPE: OnceLock<Regex> = OnceLock::new();
+    static SEM_ESFORCO: OnceLock<Regex> = OnceLock::new();
+    static OPCAO: OnceLock<Regex> = OnceLock::new();
+    // `gpt-6.1-sol high · 100% context left`, `gpt-5.2-codex xhigh fast · 80% left · ~/proj`
+    let rodape = re(
+        r"(?i)^([A-Za-z][\w.:/-]*)\s+(?:minimal|low|medium|high|xhigh|max|ultra|none)(?:\s+fast)?(?:\s*·|\s{2,}|\s*$)",
+        &RODAPE,
+    );
+    // `gpt-4.1 · 100% context left`: um modelo sem esforço a dizer
+    let sem_esforco = re(r"(?i)^([A-Za-z][\w.:/-]*)\s*·\s*\d+% ", &SEM_ESFORCO);
+    let opcao = re(r"^[❯›»]\s*\d+[.)]\s+", &OPCAO);
+    let limpas: Vec<&str> = linhas.iter().map(|l| l.trim()).collect();
+    let caixa = limpas.iter().rposition(|l| (l.starts_with('›') || l.starts_with('»')) && !opcao.is_match(l))?;
+    for linha in &limpas[caixa + 1..] {
+        let Some(modelo) = rodape.captures(linha).or_else(|| sem_esforco.captures(linha)) else { continue };
+        // O nome de um modelo tem um algarismo ou um hífen (`gpt-5.1-codex-max`, `o3`).
+        if !modelo[1].chars().any(|c| c.is_ascii_digit() || c == '-') {
+            continue;
+        }
+        let partes: Vec<&str> = linha.split(" · ").collect();
+        let e_pasta = |p: &str| {
+            let b = p.as_bytes();
+            p.starts_with('~') || p.starts_with('/') || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+        };
+        let pasta = partes.iter().enumerate().position(|(i, p)| i > 0 && e_pasta(p))?;
+        let nome = partes[pasta + 1..].join(" · ");
+        return (!nome.is_empty()).then_some(nome);
+    }
+    None
+}
+
 // ----------------------------------------------------------------- limite
 
 /// O diálogo do Claude no limite: "What do you want to do? ❯ 1. Stop and wait
@@ -478,6 +516,26 @@ mod testes {
 
     fn l(texto: &str) -> Vec<String> {
         texto.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn o_nome_da_conversa_do_codex_vem_do_rodape() {
+        // Uma tela real do Codex 0.173 (02/12/2026): o nome depois da pasta.
+        let tela = l("• Pronto.\n\n› Ask Codex to do anything\n\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre MacLag\n  ← for agents · ? for shortcuts");
+        assert_eq!(conversa_do_codex(&tela).as_deref(), Some("Recupere a conversa sobre MacLag"));
+        // Um nome com " · " dentro, e a pasta do Windows.
+        let tela = l("›\nGPT-6-Astra max · C:\\Users\\ana · Uma conversa · com ponto");
+        assert_eq!(conversa_do_codex(&tela).as_deref(), Some("Uma conversa · com ponto"));
+        // Antes de o Codex dar nome: a pasta é a última coisa, ou nem ela aparece.
+        assert_eq!(conversa_do_codex(&l("›\ngpt-5.1-codex-max xhigh · 80% left · ~/proj")), None);
+        assert_eq!(conversa_do_codex(&l("›\ngpt-4.1 · 100% context left")), None);
+        // Sem a caixa, uma opção numerada não é ela, e o que o modelo não é não vira rodapé.
+        assert_eq!(conversa_do_codex(&l("GPT-6-Astra xhigh · ~ · Sem caixa")), None);
+        assert_eq!(conversa_do_codex(&l("› 1. Yes\nGPT-6-Astra xhigh · ~ · Numa pergunta")), None);
+        assert_eq!(conversa_do_codex(&l("›\nCodex high · ~ · Sem algarismo")), None);
+        // Vale o rodapé da última caixa.
+        let tela = l("›\nGPT-6-Astra xhigh · ~ · Antiga\n• Mais\n›\nGPT-6-Astra xhigh · ~ · Nova");
+        assert_eq!(conversa_do_codex(&tela).as_deref(), Some("Nova"));
     }
 
     #[test]

@@ -292,8 +292,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   acima e abaixo, Seleção, Linhas e Bloco, Copiar (o trecho vai para a área de transferência do Android, marcado como
   sensível) e Sair. Um teclado ligado ao celular usa as teclas do vim direto. Nenhuma tecla chega ao programa da aba
   enquanto o modo está ligado, e o voltar do Android sai dele.
-- **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code:
-  o `keep` de lá lê a transcrição da conversa (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
+- **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code ou
+  (desde a 0.3.209) um Codex: o `keep` de lá lê a transcrição da conversa (a do Codex, achada pelo nome que a linha de
+  status dele dá à conversa, como os apps a acham: `keep_ia::tela::conversa_do_codex` e `keep_conversa::codex_source`) (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
   agora no núcleo: `crates/keep-conversa`) e diz os arquivos que a conversa fez para a pessoa, os que a pessoa mandou
   e os Downloads do computador, com o tamanho e a data. Tocado, um arquivo oferece pôr o caminho dele na aba (como
   soltar o arquivo no terminal do computador; entre aspas quando o shell leria algo nele) ou copiá-lo.
