@@ -7,6 +7,8 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchDecorationOptions, type ISearchOptions } from "@xterm/addon-search";
 import { showLine } from "@keep/ui/reveal";
+import { around, rangeOf, reachesEdge } from "@keep/ui/lines";
+import { addressesIn } from "@keep/ui/urls";
 import { keysOf } from "@keep/ui/copyMode";
 import {
   copyModeKey,
@@ -231,6 +233,24 @@ export function TelaDaAba({
     const procura = new SearchAddon({ highlightLimit: 2000 });
     term.loadAddon(procura);
     const opcoesDaBusca = (): ISearchOptions => ({ decorations: claro.matches ? BUSCA_CLARA : BUSCA_ESCURA });
+    // The addresses written as plain text (as `gh` prints a pull request's), pieced back across the rows a program
+    // broke them over, as on the computer (@keep/ui/urls): a tap on one opens it in the phone's browser too. Only the
+    // web's: a `file:` one names a file of the computer.
+    term.registerLinkProvider({
+      provideLinks(y, callback) {
+        const { lines, row } = around(term.buffer.active, y - 1);
+        if (lines[row].text === "") return callback(undefined);
+        const links = addressesIn(lines.map((l) => l.text), row, (i) => reachesEdge(lines[i], term.cols))
+          .filter((hit) => /^https?:/i.test(hit.url))
+          .map((hit) => ({
+            range: rangeOf(lines, hit.pieces),
+            text: hit.url,
+            decorations: { underline: true, pointerCursor: false },
+            activate: () => void abreLink(hit.url).catch(avisaPorUmTempo),
+          }));
+        callback(links.length > 0 ? links : undefined);
+      },
+    });
     term.open(caixa.current!);
     terminal.current = term;
     // The keyboard hands each key as typed: no suggestions over the terminal and no word composed before it reaches

@@ -197,7 +197,7 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   quebrados em linhas pelo ajuste, com espaço escapado ou entre aspas, e com espaço solto num caminho com raiz (o
   `[file] ~/x/Nome com espaço.pptx` do Claude Code; no Mac desde a 0.3.70). Só vira link o que o sistema confirma
   (`find_paths`: 2 s no máximo, sem nomes de dispositivo). 26 testes; visto no app com eventos de mouse reais.
-- [x] Endereços web (`urls.ts`): https, http, ftp, mailto, `www.` e `file:` (que vira caminho), pontuação do fim
+- [x] Endereços web (`urls.ts`, em `packages/ui` desde a 0.3.208, com as linhas da tela em `lines.ts`, para o Android ler igual): https, http, ftp, mailto, `www.` e `file:` (que vira caminho), pontuação do fim
   da frase fora, link quebrado em até três linhas pela linha que vai até a borda, e o OSC 8 atrás do texto.
   17 testes; visto no app.
 - [x] Clique simples (500 ms depois do duplo clique, sem arrasto, painel já com o foco) ou Ctrl+clique abrem;

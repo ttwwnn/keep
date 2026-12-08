@@ -11,8 +11,9 @@
 // a program that wraps its own text (Claude Code does), or with the spaces
 // escaped by a backslash the way a dropped file arrives on a Mac.
 
-/** How paths are written where the shell runs: Windows' own, or POSIX's. */
-export type Flavor = "windows" | "posix";
+import type { Flavor, Piece } from "@keep/ui/urls";
+
+export type { Flavor, Piece };
 
 export interface Where {
   flavor: Flavor;
@@ -20,13 +21,6 @@ export interface Where {
   cwd: string;
   /** The person's home folder; empty when unknown. */
   home: string;
-}
-
-/** A run of one line of text, in UTF-16 units: `[start, end)`. */
-export interface Piece {
-  line: number;
-  start: number;
-  end: number;
 }
 
 export interface Candidate {
