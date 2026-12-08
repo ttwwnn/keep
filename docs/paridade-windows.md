@@ -1712,3 +1712,15 @@ núcleo do Android (`conexao.rs`), que faz a conexão SSH dele mesmo.
 - [x] Núcleo comum: nada muda.
 - [ ] Windows e Mac: o `keep <host>:<nome>` passa pelo ssh do sistema e mostra o erro dele, sem a dica do Tailscale.
   Lacuna sem fatia: lá o Tailscale costuma ficar ligado com o computador.
+
+## Sugestão do teclado no terminal, no celular (0.3.216)
+
+No app do Android, a sugestão do Gboard tocada sobre o terminal troca a palavra na aba em vez de colar de novo tudo o
+que foi digitado desde o último Enter. A falha é do xterm.js (`CompositionHelper._handleAnyTextareaChanges`, que manda
+o campo inteiro quando a mudança fora de composição não é um acréscimo no fim, e perde a que chega depois da olhada);
+o app troca essa peça pela diferença do fim do campo, olhada também no keyup da tecla (`apps/android/src/teclado.ts`).
+
+- [x] Núcleo comum: nada muda.
+- [ ] Windows: o mesmo xterm.js, sem a troca. Lacuna sem fatia: o teclado de toque do Windows com sugestões passaria
+  pelo mesmo caminho, e nenhum caso foi relatado.
+- [x] Mac: nada muda (o terminal do Mac não é o xterm.js).
