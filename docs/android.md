@@ -456,7 +456,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    abas abertas por último (até quatro, a última primeiro), e cada atalho leva direto à sua aba, pelo mesmo caminho
    da notificação (com o segredo desta instalação, que nenhum outro app tem). Duas vistas do Keep ao mesmo tempo
    ficam de fora: o Android divide a tela entre apps, e o app é uma atividade só, com uma WebView.
-19. **Preferências guardadas na hora** (0.3.219): a chave dos avisos, as teclas da barra, a fonte, o tema e a ordem
+19. **Preferências guardadas na hora** (0.3.236): a chave dos avisos, as teclas da barra, a fonte, o tema e a ordem
    e os workspaces recolhidos de cada computador vão para um arquivo que o núcleo grava antes de responder (acima,
    "Preferências guardadas na hora"), e a página os recoloca no `localStorage` ao abrir: tirar o app dos recentes logo
    depois de mudar algo não perde mais a mudança.

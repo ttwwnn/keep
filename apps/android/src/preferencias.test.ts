@@ -91,3 +91,18 @@ describe("carrega", () => {
     expect(armazem.tudo()).toEqual({ "keep.fonte": "15" });
   });
 });
+
+describe("quem grava no localStorage", () => {
+  it("só este módulo: uma chave gravada direto não iria ao arquivo, e a abertura seguinte a apagaria", () => {
+    const fontes = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./preferencias.ts"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    expect(Object.keys(fontes)).toContain("./main.tsx");
+    const diretas = Object.entries(fontes)
+      .filter(([, texto]) => /localStorage\s*\.\s*(setItem|removeItem|clear)\b|localStorage\s*\[/.test(texto))
+      .map(([arquivo]) => arquivo);
+    expect(diretas).toEqual([]);
+  });
+});
