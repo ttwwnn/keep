@@ -137,6 +137,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   1 s a 10 s entre as tentativas, e pede a mesma aba com o último tamanho. O keepd responde a todo anexo com a tela e
   o histórico, e o terminal do app é refeito a partir deles. As teclas digitadas durante a queda não vão a lugar
   nenhum, como no cliente `keep`; uma faixa sobre o terminal diz que a conexão caiu e por quê.
+- **Sem caminho até o computador.** Enquanto a primeira resposta não chega, a tela do computador diz "Conectando a
+  …" (cada endereço tem 5 s antes do próximo). Quando nenhum endereço responde, o computador tem um do Tailscale e o
+  celular não iria até ele pelo Tailscale (o endereço de saída que o sistema escolhe, perguntado a um soquete UDP sem
+  mandar nada, não é do 100.64.0.0/10), a falha começa por "o Tailscale deste celular está desligado: ligue-o para
+  chegar a … fora da rede dele". Rede móvel com NAT na mesma faixa só deixa a dica de fora.
 - **Rolagem do histórico.** Um dedo para cima ou para baixo no terminal rola o histórico, acompanhando o dedo pixel a
   pixel entre as linhas; solto com velocidade, o histórico segue deslizando e para sozinho em cerca de um segundo, como
   uma lista do Android, e assenta na linha mais próxima. Um toque durante o deslize o para. Num programa de tela cheia

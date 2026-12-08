@@ -4,6 +4,7 @@
 //! size said last, and the daemon there answers with the whole screen.
 
 use std::borrow::Cow;
+use std::net::{IpAddr, UdpSocket};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -105,8 +106,29 @@ async fn conecta(c: &Computador) -> Result<Handle<Cliente>, Erro> {
     match outra {
         Some((endereco, impressao)) => Err(Erro::ChaveDoHostMudou { endereco, impressao }),
         None if falhas.is_empty() => Err(Erro::SemRede(format!("{} não tem endereço", c.nome))),
-        None => Err(Erro::SemRede(falhas.join("; "))),
+        None => Err(Erro::SemRede(dica_do_tailscale(c, |e| pela_tailscale(e, c.porta)).into_iter().chain(falhas).collect::<Vec<_>>().join("; "))),
     }
+}
+
+/// Tailscale's addresses (100.64.0.0/10).
+fn e_da_tailscale(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(v) if v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]))
+}
+
+/// Whether this device would go to `endereco` through its own Tailscale: the address the system picks to leave from
+/// is one of Tailscale's. Nothing is sent: a UDP socket's connect only asks the routes.
+fn pela_tailscale(endereco: &str, porta: u16) -> bool {
+    let Ok(s) = UdpSocket::bind(("0.0.0.0", 0)) else { return false };
+    s.connect((endereco, porta)).is_ok() && s.local_addr().is_ok_and(|a| e_da_tailscale(a.ip()))
+}
+
+/// When no address answered: the computer has a Tailscale address and this device would not go to any of them through
+/// Tailscale, which is off here; out of the computer's network, that is the only way to it. A mobile network that
+/// hands out addresses of the same range (some carriers' NAT) only leaves the hint out.
+fn dica_do_tailscale(c: &Computador, pela: impl Fn(&str) -> bool) -> Option<String> {
+    let da_tailscale: Vec<&String> = c.enderecos.iter().filter(|e| e.parse().is_ok_and(e_da_tailscale)).collect();
+    (!da_tailscale.is_empty() && !da_tailscale.iter().any(|e| pela(e)))
+        .then(|| format!("o Tailscale deste celular está desligado: ligue-o para chegar a {} fora da rede dele", c.nome))
 }
 
 /// The connection, logged in with the device's key.
@@ -634,3 +656,39 @@ pub async fn parear(codigo: &Codigo, assinador: Arc<dyn Assinador>, nome_do_apar
     let disse = String::from_utf8_lossy(&erro).trim().trim_start_matches("keep: ").to_string();
     Err(Erro::Outro(if disse.is_empty() { "o computador não guardou a chave deste aparelho".into() } else { disse }))
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn computador(enderecos: &[&str]) -> Computador {
+        Computador {
+            nome: "estudio".into(),
+            usuario: "ana".into(),
+            porta: 22,
+            enderecos: enderecos.iter().map(|e| e.to_string()).collect(),
+            chave_do_host: Vec::new(),
+            keep: None,
+        }
+    }
+
+    #[test]
+    fn sem_o_tailscale_aqui_a_falha_diz_para_liga_lo() {
+        let os_dois = computador(&["100.99.7.10", "192.168.0.20"]);
+        let dica = dica_do_tailscale(&os_dois, |_| false).expect("a dica");
+        assert!(dica.contains("Tailscale") && dica.contains("estudio"), "{dica}");
+        // Tailscale on here: the computer itself did not answer, and the hint would mislead.
+        assert_eq!(dica_do_tailscale(&os_dois, |e| e == "100.99.7.10"), None);
+        // No Tailscale address to go to, or a name instead of one: nothing to say.
+        assert_eq!(dica_do_tailscale(&computador(&["192.168.0.20", "estudio.local"]), |_| false), None);
+        // 100.128.0.1 is past Tailscale's range.
+        assert_eq!(dica_do_tailscale(&computador(&["100.128.0.1"]), |_| false), None);
+        assert!(dica_do_tailscale(&computador(&["100.64.0.1"]), |_| false).is_some());
+    }
+
+    #[test]
+    fn a_rota_ao_proprio_computador_nao_e_a_do_tailscale() {
+        assert!(!pela_tailscale("127.0.0.1", 22));
+    }
+}
+
