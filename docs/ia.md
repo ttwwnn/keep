@@ -305,11 +305,11 @@ assim que o cache de login venceu e a aba ficou livre.
   na memória dele: depois de o armazém mudar de conta, o pedido não sai ("so nothing was sent"). Por isso
   (`dono_da_conversa`, 0.3.219):
   - toda retomada que o Keep faz no armazém de uma aba (a troca, a restauração, a aba hibernada que acorda e o
-    `claude --resume <id>` digitado na aba, pelo `keep ia rodar`) acrescenta ao transcrito, antes de subir, a linha
+    `claude --resume <id>` digitado na aba: no Mac pelo `keep ia rodar`, no Windows pelo `keep ia preparar
+    --conversa=<id>` que a função do PowerShell pede, 0.3.220) acrescenta ao transcrito, antes de subir, a linha
     de dono da conta do armazém (conta e organização do login dele; sem elas, as do perfil): a conversa volta na
     conta, no mesmo id, sem pergunta. Só de uma conta do Claude que o Keep tem e de um login; a de outro dono fica,
-    e a pergunta é da pessoa. O `--continue`, a lista do `--resume` sem id e a função `claude` do PowerShell
-    (Windows) não passam por aqui;
+    e a pergunta é da pessoa. O `--continue` e a lista do `--resume` sem id não passam por aqui;
   - a troca de conta do Claude aberto com a conversa gravada noutra conta não é a quente (`quente::REABRIR`): sai
     pelo sinal e volta na mesma conversa, já passada para a conta nova; trabalhando, a aba espera ficar livre
     (`ocupada`, e a sincronização tenta de novo). O Claude ainda sem conversa troca a quente, e a conversa nasce na
@@ -330,8 +330,9 @@ assim que o cache de login venceu e a aba ficou livre.
   Renovar o token da mesma conta não marca reconexão. Se o Claude já reiniciou depois da troca,
   a pendência é descartada; uma nova troca não é apagada pela conclusão da anterior.
   `keep ia reconectar-chrome --json` processa as mesmas pendências para diagnóstico.
-- `keep ia preparar --ws=<W> --shell=<pid> [--escolha=<chave>]` cria (ou atualiza) o armazém da aba
-  do shell e devolve a pasta. O shell é o dado ou o ancestral dele cujo pai é o keepd (um script na
+- `keep ia preparar --ws=<W> --shell=<pid> [--escolha=<chave>] [--conversa=<id>]` cria (ou atualiza) o armazém da aba
+  do shell e devolve a pasta; com `--conversa`, passa essa conversa para a conta do armazém (o dono da conversa,
+  acima), e o que não passou vem em `conversaNaoPassou`. O shell é o dado ou o ancestral dele cujo pai é o keepd (um script na
   aba acha a aba). Sem escolha, fica a que a aba já tinha, senão seguir a ordem. Quem chama: a função
   `claude` do shell (numa aba do Keep, sem a variável já posta: no Mac pelo `keep ia rodar`, e
   no Windows a que o keepd põe no PowerShell de cada aba; ver "A função `claude` do shell" abaixo), a
@@ -472,8 +473,9 @@ e o Claude fica de fora da renovação do armazém.
   (`crates/keepd/src/ai.ps1`, montado por `shellhook.rs`, junto do gancho do prompt):
   - `claude`, numa aba do Keep sem armazém posto (`KEEP_WORKSPACE` sim, `CLAUDE_SECURESTORAGE_CONFIG_DIR`
     não), pergunta `keep ia preparar --ws=<W> --shell=<pid do PowerShell> [--escolha=<KEEP_IA_ESCOLHA>]
-    --json` e, com a pasta na resposta, roda o Claude de verdade com a variável posta só naquela
-    subida (tirada ao sair, também no Ctrl+C);
+    [--conversa=<id>] --json` e, com a pasta na resposta, roda o Claude de verdade com a variável posta só naquela
+    subida (tirada ao sair, também no Ctrl+C); a conversa é a do `--resume <id>` (`-r <id>`, `--resume=<id>`), e
+    o `conversaNaoPassou` da resposta vira uma linha amarela;
   - o `keep` é o `KEEP_IA_BIN`, que o keepd põe em toda aba (a pasta do próprio keepd; um valor já posto
     vale), e a pasta dele vai para o fim do PATH da aba, para `keep nova`, `keep ls` e os outros;
   - falha segura: se o keep recusa ou não responde, uma linha avisa ("Keep: não deu para preparar o login
@@ -1330,7 +1332,7 @@ keep ia uso [--agora] [--conta=<chave>] --json
 keep ia ordem [mover <chave> cima|baixo [--por=setas|menu] | ligar|desligar <chave> [--fable] | tempo-1pct <minutos|padrao> [claude:<conta>]] --json
 keep ia abas --json
 keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho] --json
-keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>] --json
+keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>] [--conversa=<id>] --json
 keep ia rodar -- <programa> [argumentos…]      (não é JSON: vira o programa)
 keep ia aba lista | socket
 keep ia aba tela --ws=<W> --aba=<N> [--cores]
