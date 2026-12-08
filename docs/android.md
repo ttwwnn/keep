@@ -160,6 +160,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   leitor do computador (`packages/ui/urls.ts`, com as linhas da tela de `packages/ui/lines.ts`) o remonta das linhas
   em que o programa o quebrou, e o toque em qualquer uma delas abre o endereço inteiro. Só os da web: um `file:` é
   um arquivo do computador.
+- **Caminhos tocáveis.** Um toque num caminho que a aba escreveu (absoluto, com `~`, relativo à pasta da aba, com o
+  `:linha` dos compiladores, quebrado em duas linhas), de um arquivo ou pasta que existe no computador, abre a folha
+  dos arquivos da conversa nele: Abrir no celular e Compartilhar (o arquivo vem do computador), Pôr o caminho na aba e
+  Copiar o caminho; Voltar mostra os arquivos da conversa. As grafias do caminho saem do leitor dos apps do
+  computador (`packages/ui/paths.ts`, que era do Windows), e o `keep caminhos` de lá diz qual existe (o método
+  `caminhos` da API, no `keep` 0.3.214 ou mais novo, com a casa de lá para o `~`). Um caminho que não existe é só
+  texto, e um endereço da web segue para o navegador. Só conta o toque no texto do terminal: o que fica por cima
+  dele no painel (a caixa de composição, os botões da pergunta, a busca) não toca o caminho que está atrás.
 - **Barra de teclas.** Sobre o teclado, numa aba, uma linha de teclas que rola para o lado: de começo `Compor Esc Tab
   Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial (nomes: Compor, Esc, Tab,
   Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai como está escrito). Uma
@@ -497,6 +505,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     `START` com `ACTION_VIEW` no log do sistema), e a página continua em `tauri.localhost`, com o terminal; um
     endereço em texto puro quebrado em mais de uma linha, tocado na segunda, abre inteiro (lido na barra do
     navegador);
+  - o caminho tocado: o caminho de um arquivo que existe, escrito pelo shell, tocado, abre a folha dele com as quatro
+    ações; o de um que não existe, tocado, não abre nada;
   - a caixa de composição: o teclado do Android escreve nela, o voltar a fecha e devolve o terminal, e o rascunho volta
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe

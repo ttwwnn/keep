@@ -11,7 +11,7 @@ import { nomeInteiro, quandoMudou, tamanhoLegivel } from "./arquivos";
 /** How many of the computer's Downloads are listed: the newest. */
 const DOWNLOADS_MAX = 20;
 
-export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, nomeDaAba, poeNaAba, copiou, fecha }: {
+export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, nomeDaAba, poeNaAba, copiou, fecha, inicial }: {
   computador: string;
   nomeDoComputador: string;
   workspace: string;
@@ -21,10 +21,12 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
   poeNaAba: (caminho: string) => void;
   copiou: (texto: string) => void;
   fecha: () => void;
+  /** Open on this one (a path tapped in the tab); Voltar goes to the conversation's list. */
+  inicial?: ArquivoDaConversa;
 }) {
   const [lidos, setLidos] = useState<ArquivosDaConversa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [escolhido, setEscolhido] = useState<ArquivoDaConversa | null>(null);
+  const [escolhido, setEscolhido] = useState<ArquivoDaConversa | null>(inicial ?? null);
   const folha = useRef<HTMLElement>(null);
   const [trazendo, setTrazendo] = useState(false);
   // The file brought from the computer to the phone, then opened by the app the person picks or shared with one.

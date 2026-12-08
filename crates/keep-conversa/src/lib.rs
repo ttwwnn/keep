@@ -871,6 +871,53 @@ fn is_verbatim_local(lower: &str) -> bool {
     lower.starts_with("\\\\?\\") && b.len() >= 6 && b[4].is_ascii_alphabetic() && b[5] == b':'
 }
 
+// ---------------------------------------------------------------- the paths a terminal prints
+
+/// One group's first spelling that is there.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathHit {
+    /// Which spelling of the group it is.
+    pub index: usize,
+    pub path: String,
+    /// A folder; a file otherwise.
+    pub dir: bool,
+}
+
+/// What the file system is given for a whole question. A share that does not answer must not hold the terminal: its
+/// words just are not links.
+const PATHS_WITHIN: Duration = Duration::from_millis(2000);
+
+/// `Some(true)` for a folder, `Some(false)` for a file, `None` for neither, or for what is not asked about.
+fn path_kind(path: &str) -> Option<bool> {
+    if path.is_empty() || is_network_path(path) || (cfg!(windows) && is_device_name(path)) {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.is_dir() {
+        Some(true)
+    } else if meta.is_file() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// For each group of spellings of one path a terminal printed (the page spells each every way it may have been
+/// meant: packages/ui/paths.ts), the first that exists: what the terminal makes a link of. The Windows app asks it in
+/// place; `keep api chamar caminhos` asks it on the computer for an app elsewhere (the Android one, through SSH).
+pub fn find_paths(groups: Vec<Vec<String>>) -> Vec<Option<PathHit>> {
+    let count = groups.len();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let first = |group: &[String]| {
+            group.iter().enumerate().find_map(|(index, path)| path_kind(path).map(|dir| PathHit { index, path: path.clone(), dir }))
+        };
+        let _ = sender.send(groups.iter().map(|group| first(group)).collect::<Vec<_>>());
+    });
+    receiver.recv_timeout(PATHS_WITHIN).unwrap_or_else(|_| vec![None; count])
+}
+
 /// Where pasted pictures are written: `%LOCALAPPDATA%\Keep\conversas`, else `$XDG_CACHE_HOME/keep/conversas`, else
 /// `~/.cache/keep/conversas`.
 pub fn image_folder() -> PathBuf {
@@ -1064,6 +1111,32 @@ mod tests {
         for name in ["COM0", "COM10", "console", "nullable.txt", "C:\\x\\comm", "a.nul", "LPT"] {
             assert!(!is_device_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_first_spelling_that_is_there_wins() {
+        let dir = std::env::temp_dir().join(format!("keep-paths-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub dir")).unwrap();
+        std::fs::write(dir.join("a.txt"), b"").unwrap();
+        let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+        let hits = find_paths(vec![
+            vec![at("missing.txt"), at("a.txt"), at("sub dir")],
+            vec![at("sub dir")],
+            vec![at("nope"), at("also-nope")],
+            vec![],
+            vec![String::new()],
+            // Never asked about, even when the share would answer.
+            vec!["//10.0.0.66/share/relatorio.pdf".into(), at("a.txt")],
+        ]);
+        assert_eq!(hits[0], Some(PathHit { index: 1, path: at("a.txt"), dir: false }));
+        assert_eq!(hits[1], Some(PathHit { index: 0, path: at("sub dir"), dir: true }));
+        assert_eq!(hits[2], None);
+        assert_eq!(hits[3], None);
+        assert_eq!(hits[4], None);
+        assert_eq!(hits[5], Some(PathHit { index: 1, path: at("a.txt"), dir: false }));
+        assert_eq!(path_kind("\\\\10.0.0.66\\share\\relatorio.pdf"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     use serde_json::json;

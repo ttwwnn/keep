@@ -308,6 +308,7 @@ keep aba mover W A --junto B [--abaixo] # o painel para junto de outro (--solta:
 keep aba fechar W A                     # como o app fecha: reabre-se em 1 minuto (⇧⌘T)
 keep workspace renomear W NOME          # o nome que os apps mostram (vazio: volta o dele)
 keep aba arquivos W A                   # os arquivos da conversa do Claude Code ou do Codex da aba
+keep caminhos CAMINHO...                # quais existem aqui (/ no fim: pasta); o app do Android pergunta
 keep quem                               # versão, daemon, socket, usuário, computador, e a aba
                                         # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]

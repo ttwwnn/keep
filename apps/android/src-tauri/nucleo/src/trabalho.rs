@@ -23,6 +23,7 @@ pub const METODOS: &[(&str, (u32, u32, u32))] = &[
     ("dividir", (0, 3, 132)),
     ("workspace.renomear", (0, 3, 188)),
     ("aba.arquivos", (0, 3, 192)),
+    ("caminhos", (0, 3, 214)),
 ];
 
 /// The most of an answer that is read: one tab's or workspace's, a few hundred bytes.

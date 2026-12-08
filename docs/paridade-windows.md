@@ -1691,3 +1691,14 @@ abertas por último). Tudo é do app do Android (o `ShortcutManager` do sistema)
 - [x] Windows: nada muda (o painel rápido do Windows segue com o atalho global).
 - [x] Mac: nada muda (o terminal rápido do Mac segue).
 
+## Caminhos tocáveis no celular (0.3.214)
+
+Fatia B do plano do Android: um toque num caminho que a aba escreveu, de um arquivo que existe no computador, abre a
+folha dele no celular. O leitor dos caminhos (`paths.ts`) mudou de `apps/windows/src` para `packages/ui`, com as
+pastas nomeadas perto (`foldersNear`, antes no `links.ts` do Windows); a conferência no sistema de arquivos
+(`find_paths`) mudou do app do Windows para o núcleo (`crates/keep-conversa`), que o Windows usa no lugar e o método
+novo `caminhos` da API (`keep caminhos CAMINHO...`) usa para o celular, pelo SSH.
+
+- [x] Núcleo comum: `keep caminhos`, com a casa para o `~`; `cargo test -p keep -p keep-conversa` passa.
+- [x] Windows: os mesmos links de caminho, pelo núcleo; `npx vitest run` e `tsc` passam.
+- [x] Mac: nada muda (o `LinkOpener` do Mac pergunta ao sistema de arquivos no lugar).

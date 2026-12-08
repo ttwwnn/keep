@@ -13,13 +13,13 @@ import { type Ordem, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./o
 import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
-import { BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revelar } from "./terminal";
+import { ABRIR_CAMINHO, BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revelar } from "./terminal";
 import { ouveRecebidos, quantosRecebidos, recebe, recebidoNaoLido } from "./compor";
 import { FolhaDeAparelhos } from "./folhaDeAparelhos";
 import { FolhaDeArquivos } from "./folhaDeArquivos";
 import { FolhaDeEmail } from "./folhaDeEmail";
 import { FolhaDeSenhas } from "./folhaDeSenhas";
-import { aspasDoShell } from "./arquivos";
+import { arquivoDoCaminho, aspasDoShell } from "./arquivos";
 import { abaDesenhada } from "./paineis";
 import { pastaDaNova } from "./operacoes";
 import { Rodape } from "./rodape";
@@ -673,16 +673,27 @@ function DoComputador({
     setPaleta(modo);
   };
   // The files of a tab's conversation, in a sheet over everything; back closes it.
-  const [arquivosDe, setArquivosDe] = useState<{ workspace: string; aba: number } | null>(null);
-  const abreArquivos = (workspace: string, aba: number): void => {
-    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreArquivos(workspace, aba));
+  // A path tapped in a tab opens it on that file or folder, as one of the conversation's.
+  const [arquivosDe, setArquivosDe] = useState<{ workspace: string; aba: number; inicial?: api.ArquivoDaConversa } | null>(null);
+  const abreArquivos = (workspace: string, aba: number, inicial?: api.ArquivoDaConversa): void => {
+    if (temSobreposta()) return void fechaSobrepostaAgora().then(() => !temSobreposta() && abreArquivos(workspace, aba, inicial));
     deOnde.current = document.activeElement as HTMLElement | null;
     abreSobreposta(() => {
       setArquivosDe(null);
       devolveOFoco();
     });
-    setArquivosDe({ workspace, aba });
+    setArquivosDe({ workspace, aba, inicial });
   };
+  const abreArquivosAgora = useRef(abreArquivos);
+  abreArquivosAgora.current = abreArquivos;
+  useEffect(() => {
+    const tocou = (e: Event) => {
+      const d = (e as CustomEvent<{ computador: string; workspace: string; aba: number; caminho: string; pasta: boolean }>).detail;
+      if (d?.computador === computador.id) abreArquivosAgora.current(d.workspace, d.aba, arquivoDoCaminho(d.caminho, d.pasta));
+    };
+    window.addEventListener(ABRIR_CAMINHO, tocou);
+    return () => window.removeEventListener(ABRIR_CAMINHO, tocou);
+  }, [computador.id]);
   // The computer's own sheets (the AI's passwords and e-mail accounts, its devices and servers), over everything;
   // back closes it.
   const [folhaDeLa, setFolhaDeLa] = useState<"senhas" | "email" | "aparelhos" | null>(null);
@@ -1168,6 +1179,8 @@ function DoComputador({
           )}
           {arquivosDe && (
             <FolhaDeArquivos
+              key={arquivosDe.inicial?.caminho ?? ""}
+              inicial={arquivosDe.inicial}
               computador={computador.id}
               nomeDoComputador={computador.nome}
               workspace={arquivosDe.workspace}

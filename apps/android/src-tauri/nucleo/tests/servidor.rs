@@ -766,6 +766,41 @@ async fn a_busca_acha_a_linha_na_aba_de_la() {
 }
 
 
+/// The paths a tab printed, asked of the computer as a tap on one asks (`keep caminhos`): which is there, a file or a
+/// folder, and the home there; the tab open meanwhile stays up and takes what is typed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn os_caminhos_de_la_com_a_aba_aberta() {
+    let servidor = Servidor::novo("cam");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let workspace = format!("cam-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let (aberta, mut eventos) = anexa(&conexao, &workspace, aba);
+    eventos.ate(15, |e, _| matches!(e, Evento::Tela(_))).await;
+    let pasta = servidor.dir.to_string_lossy().into_owned();
+    let arquivo = format!("{pasta}/relatorio-cam.txt");
+    std::fs::write(&arquivo, b"x").unwrap();
+    for _ in 0..3 {
+        let casa = conexao.chama("caminhos", &json!({ "caminhos": [] })).await.expect("caminhos");
+        assert!(!casa["casa"].as_str().unwrap_or_default().is_empty(), "{casa}");
+        let r = conexao
+            .chama("caminhos", &json!({ "caminhos": [format!("{pasta}/nao-existe.txt"), arquivo, pasta] }))
+            .await
+            .expect("caminhos");
+        assert_eq!(r["achados"], json!([null, { "caminho": arquivo, "pasta": false }, { "caminho": pasta, "pasta": true }]), "{r}");
+    }
+    aberta.escreve(b"echo depois-$((4+4))\r".to_vec());
+    eventos
+        .ate(15, |e, t| {
+            assert!(!matches!(e, Evento::Caiu(_)), "a aba caiu com as perguntas dos caminhos");
+            t.contains("depois-8")
+        })
+        .await;
+    aberta.fecha();
+}
+
 /// The files of the Claude Code conversation in a tab there (`keep aba arquivos`, the reader of the apps' panel):
 /// a Claude in the tab (a program by that name), its statusLine naming its transcript, and in the transcript a file
 /// handed to the person; asked from the phone, the file is there, made by the conversation. A tab with a shell only

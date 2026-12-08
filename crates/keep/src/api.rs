@@ -557,6 +557,57 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             },
         },
         Metodo {
+            nome: "caminhos",
+            resumo: "Quais dos caminhos dados existem neste computador, e se cada um é um arquivo ou uma pasta: o que um app noutro aparelho faz de link no texto de uma aba (o do Android, pelo SSH).",
+            linha: "keep caminhos CAMINHO...",
+            posicoes: &["caminhos..."],
+            entrada: objeto(
+                json!({
+                    "caminhos": {
+                        "type": "array",
+                        "maxItems": 512,
+                        "description": "Os caminhos, inteiros (o `~` não é aberto aqui: a resposta diz a casa).",
+                        "items": { "type": "string", "maxLength": 4096 },
+                    },
+                }),
+                &["caminhos"],
+            ),
+            saida: objeto(
+                json!({
+                    "ok": sim(),
+                    "casa": texto("A pasta da pessoa neste computador, para o `~` de um caminho."),
+                    "achados": {
+                        "type": "array",
+                        "description": "Para cada caminho dado, na mesma ordem: o que ele é, ou null se não existe (ou se fica noutro computador: um compartilhamento de rede não é perguntado).",
+                        "items": {
+                            "type": ["object", "null"],
+                            "properties": { "caminho": { "type": "string" }, "pasta": { "type": "boolean" } },
+                            "required": ["caminho", "pasta"],
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
+                &["ok", "casa", "achados"],
+            ),
+            pedido: json!({ "caminhos": ["/Users/ana/keep/relatorio.pdf", "/Users/ana/keep/src"] }),
+            resposta: json!({
+                "ok": true, "casa": "/Users/ana",
+                "achados": [{ "caminho": "/Users/ana/keep/relatorio.pdf", "pasta": false }, null],
+            }),
+            notas: &[
+                "Pergunta ao sistema de arquivos daqui, como os links do texto de uma aba no app do Windows: quem chama escreve cada caminho de todos os jeitos que ele pode ter sido escrito e fica com o primeiro que existe.",
+                "Leva no máximo 2 s: um disco que não responde deixa os seus caminhos de fora, como se não existissem.",
+            ],
+            faz: controle::caminhos,
+            texto: |v| {
+                let mut s = String::new();
+                for a in v["achados"].as_array().into_iter().flatten().filter(|a| a.is_object()) {
+                    s += &format!("{}{}\n", a["caminho"].as_str().unwrap_or_default(), if a["pasta"] == true { "/" } else { "" });
+                }
+                s
+            },
+        },
+        Metodo {
             nome: "estado",
             resumo: "Rodado dentro de uma aba: diz o que ela está fazendo, mostrado na aba e na barra lateral. Com workspace e aba, o de outra.",
             linha: "keep estado TEXTO... [--nivel parado|trabalhando|bloqueado|concluido] [--workspace W --aba A] | keep estado --limpar",
@@ -864,7 +915,9 @@ pub(crate) fn da_linha(m: &Metodo, args: &[String]) -> Result<Value, Falha> {
         if let Some(nome) = p.strip_suffix("...") {
             let palavras: Vec<String> = resto.by_ref().collect();
             if !palavras.is_empty() {
-                e.insert(nome.to_string(), Value::String(palavras.join(" ")));
+                // A list takes one word an item; text, the words joined.
+                let lista = campos.get(nome).is_some_and(|c| tipos(c) == ["array"]);
+                e.insert(nome.to_string(), if lista { json!(palavras) } else { Value::String(palavras.join(" ")) });
             }
         } else if let Some(v) = resto.next() {
             e.insert(p.to_string(), do_texto(&campos[*p], p, v)?);
@@ -1319,6 +1372,9 @@ mod testes {
         assert_eq!(linha("workspace.renomear", &["api", "Back", "end"]), Ok(json!({ "workspace": "api", "nome": "Back end" })));
         assert_eq!(linha("workspace.renomear", &["api"]), Err(USO));
         assert_eq!(linha("aba.mover", &["w", "3", "--junto", "1", "--abaixo"]), Ok(json!({ "workspace": "w", "aba": 3, "junto": 1, "direcao": "abaixo" })));
+        // A list of words: one an item, blanks and all.
+        assert_eq!(linha("caminhos", &["/a b/c.txt", "~/x"]), Ok(json!({ "caminhos": ["/a b/c.txt", "~/x"] })));
+        assert_eq!(linha("caminhos", &[]), Err(USO));
         // What it does not take.
         assert_eq!(linha("ver", &["w"]), Err(USO));
         assert_eq!(linha("ver", &["w", "1", "3"]), Err(USO));
