@@ -94,6 +94,11 @@ de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo m
   em 10 minutos e some no primeiro uso.
 - **A chave do celular entra restrita.** Na `authorized_keys` ela vai com `restrict` (sem terminal, sem encaminhar
   portas, agente ou X11): a ponte não precisa de nada disso.
+- **A senha de um computador que só aceita senha fica selada.** Um sshd sem chaves (`PubkeyAuthentication no`) pede a
+  senha da conta: o app a guarda cifrada por uma chave AES-256-GCM que nasce no Keystore (`keep-senhas`) e nunca sai
+  dele, e só a abre para entrar. Recusada uma vez (ela mudou lá), não é tentada de novo até a pessoa dar outra: a
+  lista, as abas e os avisos perguntam a cada poucos segundos, e um sshd com PAM bloqueia a conta depois de algumas
+  falhas (o `faillock`), como o `fail2ban` e as penalidades do sshd barram o endereço.
 - **Tela protegida.** A tela de parear (que mostra o código) e o terminal enquanto ele pede uma senha (a linha do
   cursor termina em `password:`, `senha:`, `passphrase` e parecidos) ligam o `FLAG_SECURE`: nada de captura de
   tela nem de gravação. A miniatura do app na lista de recentes não é tirada.
@@ -122,6 +127,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   dele na entrada padrão. O `aceitar-aparelho` confere a linha (uma só, um tipo conhecido, o blob do mesmo tipo, sem
   opções), troca a linha temporária pela do aparelho e avisa o `parear`, que diz a impressão digital do aparelho e
   sai. Fechar a folha, Ctrl+C ou os 10 minutos tiram a linha temporária.
+- Um sshd que só aceita senha recusa a chave temporária e não oferece chave nenhuma: o app pede a senha da conta, entra
+  com ela (`password`, ou `keyboard-interactive` com uma pergunta, como o PAM pede) e roda
+  `keep host aceitar-aparelho --pela-senha <chave temporária pública>`, que acha o pareamento pela chave temporária e
+  faz o mesmo que ela faria, com a linha do aparelho na `authorized_keys` (o registro dos aparelhos, e a chave que vale
+  se o sshd passar a aceitar chaves). Daí em diante, o app tenta a chave e, recusada, a senha guardada; com a senha
+  recusada, a lista do computador pede a nova.
 
 ## Como funciona
 
@@ -512,6 +523,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    ambiente limpo e uma configuração do teste, e responde às perguntas deles pelos botões (abaixo, "Testes").
 25. **Um APK para todo celular** (0.3.241): a biblioteca do app também para `armeabi-v7a` e `x86_64`, e a de 64 bits
    alinhada a 16 KB, no arquivo e no zip (abaixo, "Compilar e instalar"), conferidas pelo `tools/android-abis.sh`.
+26. **Servidor que só aceita senha** (0.3.237): o pareamento pela senha da conta (acima, "Parear") e a senha selada
+   pelo Keystore (acima, "Segurança"), com a nova pedida na lista quando a guardada é recusada.
 
 ## Compilar e instalar
 
@@ -541,7 +554,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   `authorized_keys` que sobra; o código usado uma segunda vez é recusado; a lista e uma aba, com o que se digita rodando
   lá; a rede cortada e a rede congelada (com a troca de rede avisada), e a aba de volta com a tela; a chave do
   computador trocada, recusada antes de qualquer assinatura do aparelho; a chave do aparelho tirada do computador; o
-  computador sem o Keep; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
+  computador sem o Keep; o computador cujo sshd só aceita senha (um servidor russh do teste, pela senha e pelo pedido
+  do PAM): sem a senha, o pareamento diz que ela falta, a errada é recusada e a certa pareia, guardada só selada, e
+  entra a cada conexão; trocada lá, ela é recusada uma vez e não é tentada de novo (nem pela lista, nem por uma aba)
+  até a nova, que só fica depois de entrar; um arquivo do celular que chega inteiro (3 MB), só do dono, trocado por outro de mesmo nome, e
   um acima do limite recusado sem deixar nada lá; o envio parado, largado pelo vigia; e o arquivo que lá não cabe (uma
   pasta onde ele iria), que volta logo, com o que o computador disse, em vez de esperar espaço num canal já fechado;
   e a lista do `keep ls --json` de lá: sem o daemon de lá, dito (e nenhum daemon subido), e, com ele, o `keep estado`
@@ -555,7 +571,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   uma que não existe); e as pastas do zoxide de lá (`keep pastas`, num banco do zoxide só do teste), as mais visitadas
   primeiro. As regras do vigia têm testes de unidade (a primeira olhada, o
   turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
-  tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, as teclas
+  tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, os erros da senha (conhecidos pelas palavras que o núcleo diz), as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
   caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
   na lista, e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
@@ -651,7 +667,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     sobre a lista, Yes chega à aba como o Enter, e a notificação sai da gaveta; o app tirado dos
     recentes (a mesma remoção da tarefa que a tela de recentes pede ao Android) termina o processo, sem cair (nenhuma
     linha fatal dele no `logcat`), para o serviço, e o `keep estado` dado depois não vira notificação; aberto de novo, os avisos voltam sozinhos, com a chave ligada; desligados, o serviço
-    para.
+    para;
+  - o computador que só aceita senha: o servidor russh dos testes (`nucleo/examples/so_senha.rs`), com uma chave de
+    host e uma `authorized_keys` próprias e o mesmo daemon, pareado pelo código dele: o app pede a senha, pareia, lista
+    o workspace do teste, guarda a senha só selada (conferida no arquivo dos computadores do app) e, aberto de novo,
+    entra com ela.
 
   Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se
   recusa a criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Num Mac sem
@@ -675,4 +695,3 @@ Lista viva; cada fatia tira daqui o que fez.
   num aparelho real.
 - Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
   com o dedo.
-- Servidor que só aceita senha (o app entra só pela chave do Keystore).

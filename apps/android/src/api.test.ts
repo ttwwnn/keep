@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { decodifica, protege } from "./api";
+import nucleo from "../src-tauri/nucleo/src/lib.rs?raw";
+import { decodifica, protege, SENHA_RECUSADA, senhaRecusada, SO_SENHA, soSenha } from "./api";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined), Channel: class {} }));
 
@@ -39,5 +40,16 @@ describe("protege", () => {
     expect(pedidos.mock.calls).toEqual([["protege", { sim: true }]]);
     await protege(folha, false);
     expect(pedidos.mock.calls).toEqual([["protege", { sim: true }], ["protege", { sim: false }]]);
+  });
+});
+
+describe("os erros da senha", () => {
+  it("são conhecidos pelas palavras que o núcleo diz", () => {
+    expect(nucleo).toContain(SO_SENHA);
+    expect(nucleo).toContain(SENHA_RECUSADA);
+    expect(soSenha("este computador só aceita senha: entre com a senha dele")).toBe(true);
+    expect(senhaRecusada("o computador recusou a senha")).toBe(true);
+    expect(soSenha("o computador não aceitou a chave deste aparelho; pareie de novo")).toBe(false);
+    expect(senhaRecusada("o computador não aceitou a chave deste aparelho; pareie de novo")).toBe(false);
   });
 });

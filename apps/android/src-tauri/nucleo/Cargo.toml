@@ -27,4 +27,4 @@ qrcode = { version = "0.15", default-features = false }
 [dev-dependencies]
 # The tests' stand-in for the Keystore: a P-256 key in memory, signing in DER as the Keystore does.
 ring = "0.17"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process"] }

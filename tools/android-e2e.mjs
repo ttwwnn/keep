@@ -11,6 +11,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathS
 import { basename, dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
+/** The computer whose sshd takes only a password (tools/android-e2e.sh): its port, host key, authorized_keys and
+ *  password, the test's own. */
+const { PORTA_SENHA, CHAVE_SENHA, CHAVES_SENHA, SENHA_TESTE } = process.env;
 const PACOTE = "br.ttwwnn.keep";
 /** While the history slides, the most of the frames that may miss their time (dumpsys gfxinfo's "Janky frames") and the
  *  time 90% of them must be drawn in: measured with the Mac's GPU (before the fix, 55% and 117 ms; after, 31% and
@@ -2332,6 +2335,80 @@ async function pelaPagina() {
       throw new Error(`os atalhos do ícone não têm as abas abertas: ${doKeep.map((x) => x.slice(0, 160)).join(" | ") || "nenhum"}`);
     }
     passo(`os atalhos do ícone do Keep trazem as abas abertas por último (${doKeep.length})`);
+
+    console.log("==> o computador que só aceita senha");
+    // An sshd that takes no key, not even the code's (tools/android-e2e.sh: the tests' russh server, with a host key of
+    // its own, before the same daemon): the app asks for the password, keeps it sealed by a key of the Keystore, and
+    // logs in with it from then on, the app opened again included.
+    const parearSenha = spawn(KEEP, ["host", "parear", "--sem-qr", "--porta", PORTA_SENHA, "--endereco", "10.0.2.2",
+      "--chaves", CHAVES_SENHA, "--chave-do-host", `${CHAVE_SENHA}.pub`, "--nome", "computador-de-senha"],
+      { stdio: ["ignore", "pipe", "pipe"] });
+    let ditoPeloParear = "";
+    parearSenha.stdout.on("data", (b) => (ditoPeloParear += b));
+    parearSenha.stderr.on("data", (b) => (ditoPeloParear += b));
+    try {
+      let codigoSenha = "";
+      for (let i = 0; i < 100 && !codigoSenha; i++) {
+        codigoSenha = ditoPeloParear.split("\n").find((l) => l.startsWith("keep-parear:")) ?? "";
+        if (!codigoSenha) await dorme(100);
+      }
+      if (!codigoSenha) throw new Error(`o keep host parear do servidor de senha não mostrou o código: ${ditoPeloParear}`);
+      const impressaoSenha = execFileSync("ssh-keygen", ["-lf", `${CHAVE_SENHA}.pub`], { encoding: "utf8" }).split(" ")[1];
+      await mataLogoDepois(async () => {});
+      inspecao.fecha();
+      inspecao = await inspetor();
+      await espera("a tela inicial", `!!${botao("Parear um computador")}`, 30);
+      await toca("Parear um computador");
+      await espera("o campo do código", `!!document.querySelector("textarea")`);
+      await avalia(`(() => {
+        const t = document.querySelector("textarea");
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, ${JSON.stringify(codigoSenha)});
+        t.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
+      await toca("Continuar");
+      const mostradaSenha = await espera("a impressão digital do servidor de senha", `document.querySelector(".impressao")?.innerText`);
+      if (mostradaSenha.replace(/\s+/g, "") !== impressaoSenha) {
+        throw new Error(`a impressão mostrada (${mostradaSenha}) não é a do servidor de senha (${impressaoSenha})`);
+      }
+      await toca("É a mesma: parear");
+      await espera("o campo da senha", `!!document.querySelector("input[type=password]")`, 60);
+      await esperaProtecao("o campo da senha", true);
+      await avalia(`(() => {
+        const t = document.querySelector("input[type=password]");
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(t, ${JSON.stringify(SENHA_TESTE)});
+        t.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
+      await toca("Entrar e parear");
+      const peloDeSenha = `document.querySelector(".barra h1")?.innerText === "computador-de-senha" &&
+        [...document.querySelectorAll(".workspace h2")].some((h) => h.innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())`;
+      await espera(`o workspace ${WORKSPACE} pelo servidor de senha`, peloDeSenha, 60);
+      for (let i = 0; i < 50 && !ditoPeloParear.includes("Pareado: keep-aparelho:"); i++) await dorme(100);
+      if (!ditoPeloParear.includes("Pareado: keep-aparelho:")) {
+        throw new Error(`o keep host parear do servidor de senha não viu o aparelho: ${ditoPeloParear}`);
+      }
+      passo("um computador que só aceita senha: o app pede a senha da conta, pareia com ela e lista o workspace do teste");
+
+      // Kept sealed: the app's file of computers has it only as the Keystore's AES sealed it.
+      const guardados = execFileSync(ADB, ["-s", SERIAL, "exec-out",
+        `run-as ${PACOTE} sh -c 'cat $(find . -name computadores.json | head -1)'`], { encoding: "utf8" });
+      const deSenha = JSON.parse(guardados).find((c) => c.nome === "computador-de-senha");
+      if (!deSenha?.senha) throw new Error(`o computador de senha foi guardado sem a senha: ${guardados.slice(0, 400)}`);
+      if (guardados.includes(SENHA_TESTE) || Buffer.from(deSenha.senha, "base64").toString("latin1").includes(SENHA_TESTE)) {
+        throw new Error("a senha do computador foi guardada às claras");
+      }
+      passo("a senha fica no aparelho só selada pelo Keystore, nunca às claras");
+
+      await mataLogoDepois(async () => {});
+      inspecao.fecha();
+      inspecao = await inspetor();
+      const linhaDeSenha = `[...document.querySelectorAll(".lista .linha")].find((b) => b.querySelector(".nome")?.innerText === "computador-de-senha")`;
+      await espera("o computador de senha na tela inicial do app aberto de novo", `!!${linhaDeSenha}`, 30);
+      await tocaNoElemento(linhaDeSenha, "o computador de senha na tela inicial");
+      await espera(`o workspace ${WORKSPACE} pelo servidor de senha, com o app aberto de novo`, peloDeSenha, 60);
+      passo("aberto de novo, o app entra no computador de senha com a senha guardada");
+    } finally {
+      parearSenha.kill();
+    }
   } finally {
     inspecao.fecha();
   }

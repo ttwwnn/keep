@@ -44,7 +44,7 @@ IMAGEM=system-images/android-35/default/arm64-v8a
 T=/tmp/keep-e2e.$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 mkdir -m 700 "$T"
 PORT=$((20000 + RANDOM % 20000))
-SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN="" ANEXO_NOME=""
+SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN="" ANEXO_NOME="" SO_SENHA_PID=""
 
 acabar() {
     [ -n "$PAREAR_PID" ] && kill "$PAREAR_PID" 2>/dev/null || true
@@ -56,6 +56,10 @@ acabar() {
     if [ -n "$SSHD_PID" ]; then
         pkill -P "$SSHD_PID" 2>/dev/null || true
         kill "$SSHD_PID" 2>/dev/null || true
+    fi
+    if [ -n "$SO_SENHA_PID" ]; then
+        pkill -P "$SO_SENHA_PID" 2>/dev/null || true
+        kill "$SO_SENHA_PID" 2>/dev/null || true
     fi
     if [ -S "$T/k.sock" ]; then
         pid=$(KEEP_SOCKET="$T/k.sock" "$BIN/keep" ls --json 2>/dev/null |
@@ -142,6 +146,11 @@ ssh-keygen -q -t ed25519 -N '' -C teste -f "$T/host"
 ssh-keygen -q -t ed25519 -N '' -C portao -f "$T/portao"
 cp "$T/portao.pub" "$T/authorized_keys"
 chmod 600 "$T/authorized_keys"
+# What the sessions there get (the sshd's SetEnv, and the password server's below): the test's daemon and files.
+AMBIENTE="KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos \
+KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache \
+KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys KEEP_CHAVE_DO_HOST=$T/host.pub \
+XDG_CONFIG_HOME=$T/config CODEX_HOME=$T/codex _ZO_DATA_DIR=$T/zoxide"
 cat >"$T/sshd_config" <<EOF
 Port $PORT
 ListenAddress 127.0.0.1
@@ -153,7 +162,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys KEEP_CHAVE_DO_HOST=$T/host.pub XDG_CONFIG_HOME=$T/config CODEX_HOME=$T/codex _ZO_DATA_DIR=$T/zoxide
+SetEnv $AMBIENTE
 LogLevel ERROR
 EOF
 # The AI's home and Keychain there, the test's (the passwords and e-mail sheets): `keep ia` refuses the real
@@ -184,6 +193,28 @@ VISTO=$(ssh -F /dev/null -i "$T/portao" -o IdentitiesOnly=yes -o BatchMode=yes -
     -o StrictHostKeyChecking=no -o LogLevel=ERROR -p "$PORT" "$(id -un)@127.0.0.1" 'printf %s "$KEEP_SOCKET"')
 [ "$VISTO" = "$T/k.sock" ] || { echo "FALHOU: o sshd de teste vê KEEP_SOCKET=\"$VISTO\", não o do teste"; exit 1; }
 : >"$T/authorized_keys"
+
+# A computer whose sshd takes only a password (docs/android.md, "Parear"), paired at the end of the test: the tests'
+# russh server (nucleo/examples/so_senha.rs) with a host key and an authorized_keys of its own, before the same daemon,
+# with a password of the test's own.
+PORTA_SENHA="" SENHA_TESTE=""
+if [ "$MODO" = debug ]; then
+    (cd apps/android/src-tauri && cargo build -q -p keep-android-nucleo --example so_senha)
+    ssh-keygen -q -t ed25519 -N '' -C senha -f "$T/host-senha"
+    : >"$T/authorized_keys-senha"
+    chmod 600 "$T/authorized_keys-senha"
+    PORTA_SENHA=$((20000 + RANDOM % 20000))
+    [ "$PORTA_SENHA" = "$PORT" ] && PORTA_SENHA=$((PORT + 1))
+    SENHA_TESTE="senha-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+    # shellcheck disable=SC2086 # AMBIENTE is one word per variable.
+    env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" $AMBIENTE \
+        "${CARGO_TARGET_DIR:-$PWD/apps/android/src-tauri/target}/debug/examples/so_senha" \
+        --porta "$PORTA_SENHA" --chave "$T/host-senha" --senha "$SENHA_TESTE" >"$T/so-senha.log" 2>&1 &
+    SO_SENHA_PID=$!
+    for _ in $(seq 100); do nc -z 127.0.0.1 "$PORTA_SENHA" 2>/dev/null && break; sleep 0.1; done
+    kill -0 "$SO_SENHA_PID" 2>/dev/null && nc -z 127.0.0.1 "$PORTA_SENHA" 2>/dev/null \
+        || { echo "o servidor de senha do teste não abriu a porta $PORTA_SENHA:"; cat "$T/so-senha.log"; exit 1; }
+fi
 
 export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T/historico" \
     XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro" KEEP_STATE_DIR="$T/estado" \
@@ -272,6 +303,7 @@ xcrun swiftc -O -o "$T/le-qr" tools/le-qr.swift
 ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
     MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" \
     PASTA_ZOXIDE="$PASTA_ZOXIDE" CLAUDE_DE_VERDADE="$CLAUDE_DE_VERDADE" CODEX_DE_VERDADE="$CODEX_DE_VERDADE" \
+    PORTA_SENHA="$PORTA_SENHA" CHAVE_SENHA="$T/host-senha" CHAVES_SENHA="$T/authorized_keys-senha" SENHA_TESTE="$SENHA_TESTE" \
     node tools/android-e2e.mjs
 
 echo "==> o computador depois"
@@ -280,4 +312,10 @@ PAREAR_PID=""
 grep -q '^Pareado: keep-aparelho:' "$T/parear.log" || { echo "FALHOU: keep host parear não viu o aparelho"; cat "$T/parear.log"; exit 1; }
 [ "$(grep -c . "$T/authorized_keys")" = 1 ] && grep -q '^restrict ecdsa-sha2-nistp256 .* keep-aparelho:' "$T/authorized_keys" \
     || { echo "FALHOU: authorized_keys"; cat "$T/authorized_keys"; exit 1; }
+# The pairing by the password puts the device's key there too, in place of the one-use one, as the code does.
+if [ "$MODO" = debug ]; then
+    [ "$(grep -c . "$T/authorized_keys-senha")" = 1 ] &&
+        grep -q '^restrict ecdsa-sha2-nistp256 .* keep-aparelho:' "$T/authorized_keys-senha" \
+        || { echo "FALHOU: authorized_keys do servidor de senha"; cat "$T/authorized_keys-senha"; exit 1; }
+fi
 echo "OK: o app do Android no emulador ($MODO)"

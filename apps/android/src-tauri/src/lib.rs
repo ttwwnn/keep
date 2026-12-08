@@ -28,6 +28,8 @@ struct ComputadorJs {
     enderecos: Vec<String>,
     porta: u16,
     impressao: String,
+    /// Whether it logs in with a password (its sshd takes no key), kept sealed on this device.
+    senha: bool,
 }
 
 impl From<&Computador> for ComputadorJs {
@@ -39,12 +41,14 @@ impl From<&Computador> for ComputadorJs {
             enderecos: c.enderecos.clone(),
             porta: c.porta,
             impressao: c.impressao_digital(),
+            senha: c.senha.is_some(),
         }
     }
 }
 
-/// A computer as it is kept on the device: what its pairing code said, without the one-use key. Nothing secret:
-/// the device's key is the Keystore's.
+/// A computer as it is kept on the device: what its pairing code said, without the one-use key. Nothing secret in
+/// the clear: the device's key is the Keystore's, and a password (a computer whose sshd takes only one) is kept
+/// sealed by a key of the Keystore's (`Assinador::sela`).
 #[derive(Serialize, Deserialize)]
 struct Guardado {
     nome: String,
@@ -53,6 +57,8 @@ struct Guardado {
     enderecos: Vec<String>,
     chave_do_host: String,
     keep: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    senha: Option<String>,
 }
 
 impl Guardado {
@@ -64,6 +70,7 @@ impl Guardado {
             enderecos: c.enderecos.clone(),
             chave_do_host: B64.encode(&c.chave_do_host),
             keep: c.keep.clone(),
+            senha: c.senha.as_ref().map(|s| B64.encode(s)),
         }
     }
 
@@ -75,6 +82,10 @@ impl Guardado {
             enderecos: self.enderecos,
             chave_do_host: B64.decode(self.chave_do_host).ok()?,
             keep: self.keep,
+            senha: match self.senha {
+                Some(s) => Some(B64.decode(s).ok()?),
+                None => None,
+            },
         })
     }
 }
@@ -104,6 +115,18 @@ impl Estado {
             .find(|c| c.computador().impressao_digital() == id)
             .cloned()
             .ok_or_else(|| "este computador não está mais pareado".to_string())
+    }
+
+    /// A computer paired, or paired again: in place of the one with the same host key, and on the disk.
+    fn guarda(&self, computador: Computador) -> Result<ComputadorJs, String> {
+        let js = ComputadorJs::from(&computador);
+        {
+            let mut conexoes = self.conexoes.lock().unwrap();
+            conexoes.retain(|c| c.computador().impressao_digital() != js.id);
+            conexoes.push(Conexao::nova(computador, Arc::clone(&self.assinador)));
+        }
+        self.grava()?;
+        Ok(js)
     }
 
     fn grava(&self) -> Result<(), String> {
@@ -153,19 +176,25 @@ fn le_codigo(texto: String) -> Result<CodigoJs, String> {
     Ok(CodigoJs { computador: ComputadorJs::from(&Computador::de_codigo(&codigo)), vence: codigo.vence })
 }
 
+/// Pair by the code; with `senha`, for a computer whose sshd takes only a password (the first try without it says so).
 #[tauri::command]
-async fn parear(texto: String, app: AppHandle, estado: State<'_, Estado>) -> Result<ComputadorJs, String> {
+async fn parear(texto: String, senha: Option<String>, app: AppHandle, estado: State<'_, Estado>) -> Result<ComputadorJs, String> {
     let codigo = keep_android_nucleo::le_codigo(texto.trim())?;
     let nome = tauri::async_runtime::spawn_blocking(move || aparelho::nome_do_aparelho(&app)).await.map_err(|e| e.to_string())?;
-    let computador = keep_android_nucleo::parear(&codigo, Arc::clone(&estado.assinador), &nome).await.map_err(|e| e.to_string())?;
-    let js = ComputadorJs::from(&computador);
-    {
-        let mut conexoes = estado.conexoes.lock().unwrap();
-        conexoes.retain(|c| c.computador().impressao_digital() != js.id);
-        conexoes.push(Conexao::nova(computador, Arc::clone(&estado.assinador)));
-    }
-    estado.grava()?;
-    Ok(js)
+    let computador = keep_android_nucleo::parear(&codigo, Arc::clone(&estado.assinador), &nome, senha.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    estado.guarda(computador)
+}
+
+/// Another password for a computer paired by its password, once the one kept no longer logs in: kept only after it
+/// does.
+#[tauri::command]
+async fn nova_senha(id: String, senha: String, estado: State<'_, Estado>) -> Result<ComputadorJs, String> {
+    let computador = estado.conexao(&id)?.computador().clone();
+    let computador =
+        keep_android_nucleo::nova_senha(&computador, Arc::clone(&estado.assinador), &senha).await.map_err(|e| e.to_string())?;
+    estado.guarda(computador)
 }
 
 #[tauri::command]
@@ -773,6 +802,7 @@ pub fn run() {
             computadores,
             le_codigo,
             parear,
+            nova_senha,
             esquecer,
             abas,
             anexa,

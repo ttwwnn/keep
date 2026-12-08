@@ -8,18 +8,23 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use keep_android_nucleo::{Assinador, Aba, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, le_codigo, parear};
+use keep_android_nucleo::{
+    Assinador, Aba, Codigo, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, le_codigo, nova_senha, parear,
+};
+use russh::MethodKind;
 use serde_json::json;
 use keep_proto::pareamento::{impressao_digital, le_linha_de_chave, linha_de_chave};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use tokio::sync::mpsc;
+
+mod so_senha;
 
 // ------------------------------------------------------------------------------------------------ the device
 
@@ -51,6 +56,15 @@ impl Assinador for ChaveDeTeste {
     fn assina(&self, dados: &[u8]) -> Result<Vec<u8>, String> {
         self.assinaturas.fetch_add(1, Ordering::SeqCst);
         self.par.sign(&self.rng, dados).map(|s| s.as_ref().to_vec()).map_err(|e| e.to_string())
+    }
+
+    // The Keystore's AES as the tests have it: reversible, and never the password as it was.
+    fn sela(&self, dados: &[u8]) -> Result<Vec<u8>, String> {
+        Ok([b"selado:".as_slice(), &dados.iter().map(|b| b ^ 0x5a).collect::<Vec<_>>()].concat())
+    }
+
+    fn abre(&self, selado: &[u8]) -> Result<Vec<u8>, String> {
+        selado.strip_prefix(b"selado:").map(|d| d.iter().map(|b| b ^ 0x5a).collect()).ok_or_else(|| "não é selado".into())
     }
 }
 
@@ -86,18 +100,13 @@ impl Servidor {
         gera_chave(&dir.join("host"));
         std::fs::write(dir.join("authorized_keys"), "").unwrap();
         let porta = porta_livre();
+        let ambiente: Vec<String> = ambiente_de(&dir).iter().map(|(k, v)| format!("{k}={v}")).collect();
         let config = format!(
             "Port {porta}\nListenAddress 127.0.0.1\nHostKey {d}/host\nAuthorizedKeysFile {d}/authorized_keys\n\
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
-             KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
-             SetEnv KEEP_SOCKET={d}/k.sock KEEPD_BIN={keepd} SHELL=/bin/sh HISTFILE={d}/historico \
-             KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
-             KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security \
-             KEEP_AUTHORIZED_KEYS={d}/authorized_keys KEEP_CHAVE_DO_HOST={d}/host.pub XDG_CONFIG_HOME={d}/config \
-             KEEP_MEMORIA_TESTE={d}/memoria.json _ZO_DATA_DIR={d}/zoxide\n\
-             LogLevel ERROR\n",
+             KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nSetEnv {}\nLogLevel ERROR\n",
+            ambiente.join(" "),
             d = dir.display(),
-            keepd = binario("keepd").display(),
         );
         std::fs::write(dir.join("sshd_config"), config).unwrap();
         // The AI's home and Keychain there, the test's: the real ones are never reached (`keep ia` refuses the real
@@ -151,6 +160,34 @@ impl Servidor {
         cmd
     }
 
+    /// `keep host parear` as a person runs it, for the sshd on `porta`, on the test's `authorized_keys`: running (it
+    /// waits for the device), what it says after its code, and the code.
+    fn parear_la(&self, porta: u16) -> (Child, std::io::Lines<BufReader<ChildStdout>>, Codigo) {
+        let mut parear_la = self
+            .keep(&["host", "parear", "--sem-qr", "--porta", &porta.to_string(), "--endereco", "127.0.0.1"])
+            .args(["--chaves"])
+            .arg(self.dir.join("authorized_keys"))
+            .arg("--chave-do-host")
+            .arg(self.dir.join("host.pub"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut linhas = BufReader::new(parear_la.stdout.take().unwrap()).lines();
+        let texto = loop {
+            match linhas.next() {
+                Some(Ok(l)) if l.starts_with("keep-parear:") => break l,
+                Some(Ok(_)) => {}
+                _ => {
+                    let mut erro = String::new();
+                    let _ = parear_la.stderr.take().unwrap().read_to_string(&mut erro);
+                    panic!("keep host parear não mostrou o código: {erro}");
+                }
+            }
+        };
+        (parear_la, linhas, le_codigo(&texto).unwrap())
+    }
+
     /// A workspace of the test's daemon (started by this), and its pid.
     fn workspace(&self, nome: &str) -> u32 {
         let feito = self.keep(&["new", nome]).output().unwrap();
@@ -182,6 +219,7 @@ impl Servidor {
             enderecos: vec!["127.0.0.1".into()],
             chave_do_host: self.chave_do_host(),
             keep: Some(binario("keep").to_string_lossy().into_owned()),
+            senha: None,
         }
     }
 }
@@ -201,6 +239,33 @@ impl Drop for Servidor {
         let _ = self.sshd.wait();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// What the test's sshd sets for every session (its `SetEnv`), and the password one too: the test's daemon and files,
+/// never yours.
+fn ambiente_de(dir: &Path) -> Vec<(String, String)> {
+    let d = dir.display();
+    [
+        ("KEEP_SOCKET", format!("{d}/k.sock")),
+        ("KEEPD_BIN", binario("keepd").display().to_string()),
+        ("SHELL", "/bin/sh".into()),
+        ("HISTFILE", format!("{d}/historico")),
+        ("KEEP_ANEXOS", format!("{d}/anexos")),
+        ("KEEP_RESTAURO_ESTADO", format!("{d}/restauro")),
+        ("KEEP_STATE_DIR", format!("{d}/estado")),
+        ("KEEP_STATUS_DIR", format!("{d}/status")),
+        ("XDG_CACHE_HOME", format!("{d}/cache")),
+        ("KEEP_IA_HOME", format!("{d}/ia")),
+        ("KEEP_IA_SECURITY", format!("{d}/security")),
+        ("KEEP_AUTHORIZED_KEYS", format!("{d}/authorized_keys")),
+        ("KEEP_CHAVE_DO_HOST", format!("{d}/host.pub")),
+        ("XDG_CONFIG_HOME", format!("{d}/config")),
+        ("KEEP_MEMORIA_TESTE", format!("{d}/memoria.json")),
+        ("_ZO_DATA_DIR", format!("{d}/zoxide")),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect()
 }
 
 fn gera_chave(arquivo: &Path) {
@@ -223,6 +288,24 @@ async fn confere_o_daemon(conexao: &Conexao, servidor: &Servidor, pid: u32) -> V
 
 fn aba_de(workspaces: &[keep_android_nucleo::WorkspaceInfo], nome: &str) -> u32 {
     workspaces.iter().find(|w| w.name == nome).unwrap_or_else(|| panic!("sem o workspace {nome}")).tabs[0].id
+}
+
+// ------------------------------------------------------------------------------------------------ a password only
+
+impl Servidor {
+    /// The computer behind an sshd that takes only a password (so_senha), asked for as `metodo` says, with this
+    /// one's host key and environment.
+    async fn so_senha(&self, metodo: MethodKind, senha: &str) -> so_senha::SoSenha {
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut ambiente = vec![
+            ("HOME".to_string(), std::env::var("HOME").unwrap_or_default()),
+            ("USER".to_string(), usuario()),
+            ("LOGNAME".to_string(), usuario()),
+            ("PATH".to_string(), "/usr/bin:/bin:/usr/sbin:/sbin".to_string()),
+        ];
+        ambiente.extend(ambiente_de(&self.dir));
+        so_senha::sobe(ouvinte, &self.dir.join("host"), metodo, senha, ambiente)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ the network
@@ -337,29 +420,7 @@ async fn o_codigo_pareia_e_a_aba_se_abre() {
     let pid = servidor.workspace(&workspace);
 
     // `keep host parear` as a person runs it, on the test's sshd and authorized_keys.
-    let mut parear_la = servidor
-        .keep(&["host", "parear", "--sem-qr", "--porta", &servidor.porta.to_string(), "--endereco", "127.0.0.1"])
-        .args(["--chaves"])
-        .arg(servidor.dir.join("authorized_keys"))
-        .arg("--chave-do-host")
-        .arg(servidor.dir.join("host.pub"))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut linhas = BufReader::new(parear_la.stdout.take().unwrap()).lines();
-    let texto = loop {
-        match linhas.next() {
-            Some(Ok(l)) if l.starts_with("keep-parear:") => break l,
-            Some(Ok(_)) => {}
-            _ => {
-                let mut erro = String::new();
-                let _ = parear_la.stderr.take().unwrap().read_to_string(&mut erro);
-                panic!("keep host parear não mostrou o código: {erro}");
-            }
-        }
-    };
-    let codigo = le_codigo(&texto).unwrap();
+    let (mut parear_la, linhas, codigo) = servidor.parear_la(servidor.porta);
     assert_eq!(codigo.chave_do_host, servidor.chave_do_host(), "the code pins this computer's host key");
     assert_eq!(codigo.impressao_digital(), impressao_digital(&servidor.chave_do_host()));
     // The one-use key's public half (`tk`, for a `keep` that hands the key to the system's ssh) is the seed's.
@@ -367,7 +428,7 @@ async fn o_codigo_pareia_e_a_aba_se_abre() {
     assert_eq!(codigo.publica_temporaria, Some(Ed25519Keypair::from_seed(&semente).public.0));
 
     let chave = ChaveDeTeste::nova();
-    let computador = parear(&codigo, chave.clone(), "Telefone de teste").await.expect("o pareamento");
+    let computador = parear(&codigo, chave.clone(), "Telefone de teste", None).await.expect("o pareamento");
     assert_eq!(computador.chave_do_host, servidor.chave_do_host());
     // `keep host parear` saw it, and went.
     let resto: Vec<String> = linhas.map_while(Result::ok).collect();
@@ -377,7 +438,7 @@ async fn o_codigo_pareia_e_a_aba_se_abre() {
     let linha = linha_de_chave(&chave.blob(), "keep-aparelho:Telefone-de-teste").unwrap();
     assert_eq!(chaves, format!("restrict {linha}\n"), "only the device's key, restricted; the one-use key gone");
     // The code was good once.
-    match parear(&codigo, ChaveDeTeste::nova(), "outro").await {
+    match parear(&codigo, ChaveDeTeste::nova(), "outro", None).await {
         Err(Erro::Outro(e)) => assert!(e.contains("vale uma vez"), "{e}"),
         outro => panic!("um código usado pareou de novo: {outro:?}"),
     }
@@ -1064,7 +1125,7 @@ async fn o_celular_pareia_outro_aparelho() {
         let _ = esperado.await;
     }));
     let outro = ChaveDeTeste::nova();
-    parear(&codigo, outro.clone(), "Outro aparelho").await.expect("o outro aparelho pareia");
+    parear(&codigo, outro.clone(), "Outro aparelho", None).await.expect("o outro aparelho pareia");
     assert_eq!(tokio::time::timeout(Duration::from_secs(15), espera).await.expect("a espera acaba").unwrap().unwrap(), Fim::Aceito);
     drop(pronto);
     let depois = chaves();
@@ -1083,7 +1144,7 @@ async fn o_celular_pareia_outro_aparelho() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let codigo = le_codigo(&novo.codigo).unwrap();
-    assert!(parear(&codigo, ChaveDeTeste::nova(), "tarde").await.is_err(), "um código largado pareou");
+    assert!(parear(&codigo, ChaveDeTeste::nova(), "tarde", None).await.is_err(), "um código largado pareou");
     // This phone still gets in.
     conexao.pergunta(&["host".to_string(), "aparelhos".into(), "--json".into()], None).await.expect("aparelhos");
 }
@@ -1165,4 +1226,73 @@ async fn a_ia_da_aba_de_la() {
         .await
         .expect("a resposta da troca");
     assert_ne!(troca["ok"], true, "{troca}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_computador_que_so_aceita_senha() {
+    let servidor = Servidor::novo("senha");
+    let workspace = format!("teste-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let la = servidor.so_senha(MethodKind::Password, "senha-de-teste").await;
+    let (mut parear_la, linhas, codigo) = servidor.parear_la(la.porta);
+    let chave = ChaveDeTeste::nova();
+
+    // It takes no key, not even the code's: the app asks the person for the password, and the code is still good.
+    assert_eq!(parear(&codigo, chave.clone(), "Telefone de teste", None).await.unwrap_err(), Erro::SoSenha);
+    assert_eq!(parear(&codigo, chave.clone(), "Telefone de teste", Some("outra")).await.unwrap_err(), Erro::SenhaRecusada);
+    let computador =
+        parear(&codigo, chave.clone(), "Telefone de teste", Some("senha-de-teste")).await.expect("o pareamento pela senha");
+    assert_eq!(computador.chave_do_host, servidor.chave_do_host());
+    // Kept sealed by the device, never as it was typed.
+    let selada = computador.senha.clone().expect("a senha guardada");
+    assert!(!selada.windows(b"senha-de-teste".len()).any(|j| j == b"senha-de-teste"));
+    assert_eq!(chave.abre(&selada).unwrap(), b"senha-de-teste");
+    // `keep host parear` saw it, and went: the device's key in `authorized_keys`, as after a pairing by the key.
+    let resto: Vec<String> = linhas.map_while(Result::ok).collect();
+    assert!(resto.iter().any(|l| l.starts_with("Pareado: keep-aparelho:Telefone-de-teste")), "{resto:?}");
+    assert!(parear_la.wait().unwrap().success());
+    let linha = linha_de_chave(&chave.blob(), "keep-aparelho:Telefone-de-teste").unwrap();
+    assert_eq!(std::fs::read_to_string(servidor.dir.join("authorized_keys")).unwrap(), format!("restrict {linha}\n"));
+
+    // Every login after is the password's.
+    let conexao = Conexao::nova(computador.clone(), chave.clone());
+    let workspaces = confere_o_daemon(&conexao, &servidor, pid).await;
+    let aba = aba_de(&workspaces, &workspace);
+    let (aberta, mut eventos) = anexa(&conexao, &workspace, aba);
+    assert_eq!(eventos.ate(15, |e, _| matches!(e, Evento::Anexada(_))).await, Evento::Anexada(aba));
+    eventos.ate(15, |e, _| matches!(e, Evento::Tela(_))).await;
+    aberta.escreve(b"echo marca-$((40+2))\r".to_vec());
+    eventos.ate(15, |_, t| t.contains("marca-42")).await;
+    aberta.fecha();
+
+    // The password changed there: the connection says so, once. Asked again (the list and the notifications ask
+    // every few seconds), it does not try the old one again: an sshd with PAM locks the account after a few.
+    *la.senha.lock().unwrap() = "senha-nova".into();
+    let velha = Conexao::nova(computador.clone(), chave.clone());
+    assert_eq!(velha.lista().await.unwrap_err(), Erro::SenhaRecusada);
+    let tentativas = la.tentativas.load(Ordering::SeqCst);
+    assert_eq!(velha.lista().await.unwrap_err(), Erro::SenhaRecusada);
+    let (_aberta, mut eventos) = anexa(&velha, &workspace, aba);
+    assert_eq!(eventos.ate(15, |_, _| true).await, Evento::Erro(Erro::SenhaRecusada));
+    assert_eq!(la.tentativas.load(Ordering::SeqCst), tentativas, "a senha recusada foi tentada de novo");
+    // Another one is kept only once it logs in.
+    assert_eq!(nova_senha(&computador, chave.clone(), "errada").await.unwrap_err(), Erro::SenhaRecusada);
+    let trocado = nova_senha(&computador, chave.clone(), "senha-nova").await.expect("a senha nova");
+    assert_eq!(chave.abre(trocado.senha.as_ref().unwrap()).unwrap(), b"senha-nova");
+    confere_o_daemon(&Conexao::nova(trocado, chave.clone()), &servidor, pid).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_senha_pedida_como_o_pam_pede() {
+    let servidor = Servidor::novo("pam");
+    let pid = servidor.workspace(&format!("teste-{}", std::process::id()));
+    let la = servidor.so_senha(MethodKind::KeyboardInteractive, "senha-de-teste").await;
+    let (mut parear_la, linhas, codigo) = servidor.parear_la(la.porta);
+    let chave = ChaveDeTeste::nova();
+    assert_eq!(parear(&codigo, chave.clone(), "Telefone", None).await.unwrap_err(), Erro::SoSenha);
+    assert_eq!(parear(&codigo, chave.clone(), "Telefone", Some("outra")).await.unwrap_err(), Erro::SenhaRecusada);
+    let computador = parear(&codigo, chave.clone(), "Telefone", Some("senha-de-teste")).await.expect("o pareamento");
+    let _: Vec<String> = linhas.map_while(Result::ok).collect();
+    assert!(parear_la.wait().unwrap().success());
+    confere_o_daemon(&Conexao::nova(computador, chave), &servidor, pid).await;
 }

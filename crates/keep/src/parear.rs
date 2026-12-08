@@ -9,6 +9,10 @@
 //! computer that pairs with `keep host adicionar`, the line lets ports be forwarded too (`restrict,port-forwarding`),
 //! which `keep encaminhar` and the `localhost` of `keep abrir` need. Unix only: the sshd it leans on is the macOS or
 //! Linux one.
+//!
+//! An sshd that takes only a password takes no one-use key either: the device logs in with the password the person
+//! types and runs `aceitar-aparelho --pela-senha <one-use public key>`, which finds the pairing by that key (the
+//! device has it from the code) and does the same.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -187,6 +191,10 @@ fn faz_parear(
             .and_then(|(blob, _)| publica_ed25519(&blob))
             .ok_or("a chave temporária não é ed25519")?;
         std::fs::write(pasta.join("nonce"), &nonce).map_err(|e| format!("não consegui gravar em {} ({e})", pasta.display()))?;
+        // What `aceitar-aparelho --pela-senha` finds here, beside the one-use key, for an sshd that takes only a password.
+        std::fs::write(pasta.join("chaves"), chaves.to_string_lossy().as_bytes())
+            .and_then(|()| if encaminhar { std::fs::write(pasta.join("encaminhar"), "") } else { Ok(()) })
+            .map_err(|e| format!("não consegui gravar em {} ({e})", pasta.display()))?;
         let vence = agora() + PRAZO.as_secs();
         let linha = linha_temporaria(&chave_temporaria, &keep, &nonce, &pasta, &chaves, vence, encaminhar)?;
         if cancelado(pela_janela) {
@@ -286,17 +294,31 @@ fn espera_aceite(pasta: &Path, vence: u64, pela_janela: bool) -> Result<String, 
 }
 
 /// `keep host aceitar-aparelho <nonce> <pasta> <authorized_keys> [--encaminhar]`: the forced command of the one-use
-/// key. Reads the device's public key line on standard input and swaps the one-use line for it.
+/// key. Reads the device's public key line on standard input and swaps the one-use line for it. `keep host
+/// aceitar-aparelho --pela-senha <one-use public key, hex>`: the same, run by a device that logged in with a password.
 pub fn aceitar_aparelho(args: &[String]) -> i32 {
-    let (nonce, pasta, chaves, encaminhar) = match args {
-        [_, nonce, pasta, chaves] => (nonce, pasta, chaves, false),
-        [_, nonce, pasta, chaves, opcao] if opcao == "--encaminhar" => (nonce, pasta, chaves, true),
+    let achado = match args {
+        [_, nonce, pasta, chaves] => Ok((nonce.clone(), PathBuf::from(pasta), PathBuf::from(chaves), false)),
+        [_, nonce, pasta, chaves, opcao] if opcao == "--encaminhar" => {
+            Ok((nonce.clone(), PathBuf::from(pasta), PathBuf::from(chaves), true))
+        }
+        [_, opcao, publica] if opcao == "--pela-senha" => match std::env::var_os("HOME") {
+            Some(home) => pareamento_da_chave(&base_de_parear(Path::new(&home)), publica),
+            None => Err("sem HOME".to_string()),
+        },
         _ => {
             eprintln!("keep: aceitar-aparelho é rodado pelo sshd, no pareamento (keep host parear)");
             return 2;
         }
     };
-    match aceita(nonce, Path::new(pasta), Path::new(chaves), encaminhar, &mut io::stdin().lock()) {
+    let (nonce, pasta, chaves, encaminhar) = match achado {
+        Ok(achado) => achado,
+        Err(e) => {
+            eprintln!("keep: {e}");
+            return 1;
+        }
+    };
+    match aceita(&nonce, &pasta, &chaves, encaminhar, &mut io::stdin().lock()) {
         Ok(impressao) => {
             println!("ok {impressao}");
             0
@@ -592,11 +614,40 @@ pub(crate) fn semente_de_openssh(texto: &str) -> Result<[u8; 32], String> {
     Ok(privada[..32].try_into().unwrap())
 }
 
+/// Where the pairings open here keep their folders: `~/.config/keep/parear`.
+fn base_de_parear(home: &Path) -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    base.join("keep").join("parear")
+}
+
+/// The pairing open here whose one-use key is `publica` (its 32 bytes, in hex): its nonce, folder and
+/// `authorized_keys`, and whether the key that comes in may forward ports. `aceita` checks the folder and the nonce.
+fn pareamento_da_chave(base: &Path, publica: &str) -> Result<(String, PathBuf, PathBuf, bool), String> {
+    let procurada: Vec<u8> = (0..publica.len())
+        .step_by(2)
+        .map(|i| publica.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
+        .collect::<Option<_>>()
+        .filter(|b: &Vec<u8>| b.len() == 32)
+        .ok_or("chave temporária inválida")?;
+    let entradas = std::fs::read_dir(base).map_err(|_| "nenhum pareamento aberto aqui; rode keep host parear")?;
+    for pasta in entradas.flatten().map(|e| e.path()) {
+        let Ok(linha) = std::fs::read_to_string(pasta.join("chave.pub")) else { continue };
+        if le_linha_de_chave(&linha).ok().and_then(|(blob, _)| publica_ed25519(&blob)).as_ref().map(|p| p.as_slice()) != Some(&procurada[..]) {
+            continue;
+        }
+        let nonce = std::fs::read_to_string(pasta.join("nonce")).map_err(|_| "este pareamento terminou; rode keep host parear de novo")?;
+        let chaves = std::fs::read_to_string(pasta.join("chaves"))
+            .map_err(|_| "este pareamento é de um keep anterior; rode keep host parear de novo")?;
+        let encaminhar = pasta.join("encaminhar").exists();
+        return Ok((nonce, pasta, PathBuf::from(chaves), encaminhar));
+    }
+    Err("nenhum pareamento aberto com esta chave; rode keep host parear de novo".into())
+}
+
 /// The pairing's folder: `~/.config/keep/parear/<nonce>`, the user's alone.
 fn pasta_de_parear(home: &Path, nonce: &str) -> Result<PathBuf, String> {
     use std::os::unix::fs::DirBuilderExt;
-    let base = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-    let pasta = base.join("keep").join("parear").join(nonce);
+    let pasta = base_de_parear(home).join(nonce);
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -674,6 +725,37 @@ fn qr(texto: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn pela_senha_o_pareamento_e_achado_pela_chave_temporaria() {
+        let base = std::env::temp_dir().join(format!("keep-pela-senha-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let ed25519 = |b: u8| [b"\0\0\0\x0bssh-ed25519\0\0\0\x20".as_slice(), &[b; 32]].concat();
+        let hex = |b: u8| format!("{b:02x}").repeat(32);
+        // Two pairings open, the second one's key forwarding ports.
+        for (nonce, b, encaminhar) in [("0123456789abcdef0123456789abcdef", 7u8, false), ("fedcba9876543210fedcba9876543210", 8, true)] {
+            let pasta = base.join(nonce);
+            std::fs::create_dir_all(&pasta).unwrap();
+            std::fs::write(pasta.join("chave.pub"), linha_de_chave(&ed25519(b), &format!("{MARCA_TEMPORARIA}{nonce}")).unwrap()).unwrap();
+            std::fs::write(pasta.join("nonce"), nonce).unwrap();
+            std::fs::write(pasta.join("chaves"), format!("/h/.ssh/ak-{b}")).unwrap();
+            if encaminhar {
+                std::fs::write(pasta.join("encaminhar"), "").unwrap();
+            }
+        }
+        let (nonce, pasta, chaves, encaminhar) = pareamento_da_chave(&base, &hex(7)).unwrap();
+        assert_eq!((nonce.as_str(), chaves, encaminhar), ("0123456789abcdef0123456789abcdef", PathBuf::from("/h/.ssh/ak-7"), false));
+        assert_eq!(pasta, base.join("0123456789abcdef0123456789abcdef"));
+        assert!(pareamento_da_chave(&base, &hex(8)).unwrap().3);
+        // A key no pairing has, half a key, and one that is not hex take nothing.
+        for outra in [hex(9), hex(7)[..32].to_string(), "zz".repeat(32)] {
+            assert!(pareamento_da_chave(&base, &outra).is_err(), "{outra}");
+        }
+        // Without the file of where the keys go (a pairing of an older keep), nothing either.
+        std::fs::remove_file(base.join("0123456789abcdef0123456789abcdef").join("chaves")).unwrap();
+        assert!(pareamento_da_chave(&base, &hex(7)).unwrap_err().contains("anterior"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn os_aparelhos_sao_as_linhas_do_pareamento_e_revogar_tira_so_a_chave_dada() {
