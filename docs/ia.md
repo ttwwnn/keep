@@ -1449,5 +1449,11 @@ Só repete o Enter uma vez se a mesma mensagem ainda estiver na caixa. Se a caix
 mensagem (o Claude devolve à caixa o pedido que um gancho bloqueou, como o do Jev), o envio conta e esse texto fica.
 Se desistir, limpa apenas o texto reconhecido como seu e registra o motivo em `continuar.log`.
 
+Enquanto um gancho do Claude examina o pedido que acabou de sair da caixa (a linha do turno diz "running
+UserPromptSubmit hooks"), a caixa fica vazia por uns segundos, mas não está livre: se o gancho bloquear o pedido, ele
+volta a ela. O Keep espera o gancho terminar (até 30 s) antes de digitar, e o pedido devolvido conta como texto da
+pessoa ("a caixa já tem texto"). Antes de 0.3.213, o aviso da aba geral entrava nesse vão e se misturava ao pedido que
+o Jev segurava; nenhum dos dois era enviado. O aviso não digitado fica para a rodada seguinte.
+
 `keep enviar --texto` sem Enter continua só digitando. Em um shell ou com outras sequências de teclas, `keep enviar`
 continua executando a sequência pedida.
