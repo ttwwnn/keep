@@ -1702,3 +1702,13 @@ novo `caminhos` da API (`keep caminhos CAMINHO...`) usa para o celular, pelo SSH
 - [x] Núcleo comum: `keep caminhos`, com a casa para o `~`; `cargo test -p keep -p keep-conversa` passa.
 - [x] Windows: os mesmos links de caminho, pelo núcleo; `npx vitest run` e `tsc` passam.
 - [x] Mac: nada muda (o `LinkOpener` do Mac pergunta ao sistema de arquivos no lugar).
+
+## Sem caminho até o computador, no celular (0.3.215)
+
+O app do Android diz "Conectando a …" enquanto tenta os endereços e, quando nenhum responde e o celular não iria ao
+endereço do Tailscale pelo Tailscale, começa a falha por "o Tailscale deste celular está desligado". Tudo é do
+núcleo do Android (`conexao.rs`), que faz a conexão SSH dele mesmo.
+
+- [x] Núcleo comum: nada muda.
+- [ ] Windows e Mac: o `keep <host>:<nome>` passa pelo ssh do sistema e mostra o erro dele, sem a dica do Tailscale.
+  Lacuna sem fatia: lá o Tailscale costuma ficar ligado com o computador.

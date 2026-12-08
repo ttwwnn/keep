@@ -984,6 +984,8 @@ function DoComputador({
       }
     >
       {erro && <p class="erro" role="status">{erro}</p>}
+      {/* Each address is given seconds before the next: the wait is said, not left blank. */}
+      {!workspaces && !erro && <p class="detalhe" role="status">Conectando a {computador.nome}…</p>}
       {workspaces?.length === 0 && <p class="vazio">Nenhum workspace aberto em {computador.nome}.</p>}
       {workspaces && naOrdem(workspaces, (w) => w.nome, ordem.workspaces).map((w) => {
         const fechado = recolhidos.has(w.nome);
