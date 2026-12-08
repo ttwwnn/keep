@@ -286,8 +286,8 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
 
 /// A linha que retoma a conversa, como o `keep ia trocar` a monta: o programa
 /// pelo caminho, os parâmetros da aba, a conta dela e a pasta presa do
-/// workspace (confinar).
-/// `trava`: a conta nunca abre o Remote Control (`keep_ia::remote_control`), e sem como pôr a trava o Claude não sobe.
+/// workspace (confinar). O Claude sobe e volta sem o Remote Control, que só entra pelo comando da pessoa
+/// (`keep_ia::remote_control`); `trava`: a conta nunca o abre. Sem como pôr o ajuste, o Claude não sobe.
 fn subida(ws: &str, ia: &Ia, programa: String, conversa: Option<&str>, mut definir: Vec<(String, String)>, trava: bool) -> Result<Subida, String> {
     let mut args = Vec::new();
     if ia.agente == "codex" {
@@ -296,8 +296,9 @@ fn subida(ws: &str, ia: &Ia, programa: String, conversa: Option<&str>, mut defin
         }
         args.extend(ia.parametros.iter().cloned());
     } else {
-        args.extend(if trava { keep_ia::remote_control::travar(&ia.parametros)? } else { ia.parametros.clone() });
+        args.extend(keep_ia::remote_control::linha(&ia.parametros, trava)?);
         if let Some(id) = conversa {
+            keep_ia::remote_control::sem_ponte(id);
             args.extend(["--resume".into(), id.into()]);
         }
     }
@@ -535,13 +536,15 @@ mod testes {
     #[test]
     fn subida_do_claude_e_do_codex() {
         let ia = Ia { agente: "claude".into(), parametros: vec!["--effort".into(), "max".into()], ..Ia::default() };
+        // O Remote Control só pelo comando da pessoa: sem ele na subida, em toda conta; a protegida leva também a trava.
         let s = subida("W", &ia, "/bin/claude".into(), Some("c2"), vec![], false).unwrap();
-        assert_eq!(s.args, vec!["--effort", "max", "--resume", "c2"]);
+        assert_eq!(s.args, vec!["--settings", r#"{"remoteControlAtStartup":false}"#, "--effort", "max", "--resume", "c2"]);
         let s = subida("W", &ia, "/bin/claude".into(), Some("c2"), vec![], true).unwrap();
-        assert_eq!(s.args, vec!["--settings", r#"{"disableRemoteControl":true}"#, "--effort", "max", "--resume", "c2"]);
+        let travada = r#"{"disableRemoteControl":true,"remoteControlAtStartup":false}"#;
+        assert_eq!(s.args, vec!["--settings", travada, "--effort", "max", "--resume", "c2"]);
         let torta = Ia { parametros: vec!["--settings".into(), "/nao/existe.json".into()], ..ia.clone() };
         assert!(subida("W", &torta, "/bin/claude".into(), Some("c2"), vec![], true).is_err(), "sem a trava, a conversa não volta");
-        assert!(subida("W", &torta, "/bin/claude".into(), Some("c2"), vec![], false).is_ok());
+        assert!(subida("W", &torta, "/bin/claude".into(), Some("c2"), vec![], false).is_err(), "nem sem o ajuste");
         let cx = Ia { agente: "codex".into(), conta: "gpt:principal".into(), parametros: vec!["-m".into(), "x".into()], ..Ia::default() };
         let s = subida("W", &cx, "/bin/codex".into(), Some("t1"), vec![], false).unwrap();
         assert_eq!(s.args, vec!["resume", "t1", "-m", "x"]);

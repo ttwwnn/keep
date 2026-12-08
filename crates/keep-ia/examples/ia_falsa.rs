@@ -46,6 +46,12 @@
 //!   do envio, a caixa recebe o pedido que um gancho bloqueou).
 //! - Com `FALSA_EXIT_MUDO=1`, o `/exit` enviado não faz nada e a caixa volta vazia, como na aba em que a pergunta da
 //!   saída era fechada a cada minuto.
+//!
+//! O Remote Control como no 2.1.339 (07/12/2026), dito no fim da linha da subida (`rc=ligado`/`rc=desligado`): liga
+//! ao subir com `remoteControlAtStartup` (o do último `--settings`, senão o do `settings.json`); na retomada, religa a
+//! ponte gravada no transcrito (a última linha `bridge-session` com id), com a chave desligada ou não; o
+//! `/remote-control` digitado liga; o `disableRemoteControl` do `--settings` barra tudo isso. Ligado, grava a ponte no
+//! transcrito, como o de verdade.
 
 #[cfg(unix)]
 fn main() {
@@ -199,6 +205,38 @@ mod falsa {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
     }
 
+    /// O Remote Control desta subida: se a trava o barra, e se ele liga ao subir.
+    fn remote_control(args: &[String]) -> (bool, bool) {
+        let ajustes = keep_ia::remote_control::ajustes_da_linha(args).map(|(m, _)| m).unwrap_or_default();
+        let barrado = ajustes.get("disableRemoteControl") == Some(&serde_json::json!(true));
+        let ao_subir = ajustes.get("remoteControlAtStartup").cloned().or_else(|| {
+            std::fs::read_to_string(casa().join(".claude/settings.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v.get("remoteControlAtStartup").cloned())
+        });
+        (barrado, ao_subir == Some(serde_json::json!(true)))
+    }
+
+    /// Se a última ponte gravada no transcrito tem id.
+    fn ponte_gravada(transcrito: &std::path::Path) -> bool {
+        std::fs::read_to_string(transcrito)
+            .unwrap_or_default()
+            .lines()
+            .rev()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["type"] == "bridge-session")
+            .is_some_and(|v| v["bridgeSessionId"].as_str().is_some_and(|s| !s.is_empty()))
+    }
+
+    /// A ponte ligada, gravada no transcrito como o de verdade a grava.
+    fn liga_a_ponte(transcrito: &std::path::Path, id: &str) {
+        grava(
+            transcrito,
+            serde_json::json!({"type": "bridge-session", "sessionId": id, "bridgeSessionId": format!("cse_falso_{}", agora_ms()), "lastSequenceNum": 0}),
+        );
+    }
+
     fn uuid_novo() -> String {
         let n = agora_ms() ^ ((std::process::id() as u64) << 20);
         let h = format!("{:016x}{:016x}", n.wrapping_mul(0x9e37_79b9_7f4a_7c15), n.rotate_left(17));
@@ -331,7 +369,12 @@ mod falsa {
             return;
         }
         let resto: Vec<&String> = argv.iter().skip(1).collect();
-        let conta = if codex { String::new() } else { format!(" conta={}", conta_no_armazem()) };
+        let (rc_barrado, rc_ao_subir) = if codex { (true, false) } else { remote_control(&argv[1..]) };
+        let mut rc = !rc_barrado && (rc_ao_subir || retomada.is_some() && ponte_gravada(&transcrito));
+        if rc {
+            liga_a_ponte(&transcrito, &id);
+        }
+        let conta = if codex { String::new() } else { format!(" conta={} rc={}", conta_no_armazem(), if rc { "ligado" } else { "desligado" }) };
         let _ = write!(
             out,
             "FALSO {papel} args={resto:?} escolha={} fixa={} home={} id={id}{conta}\r\n",
@@ -487,6 +530,17 @@ mod falsa {
                             trabalhando = true;
                             anota("busy");
                             caixa(&mut out, if codex { "\r\nWorking (0s • esc to interrupt)" } else { "\r\n✻ Pensando… (esc to interrupt)" });
+                        }
+                        "/remote-control" if !codex => {
+                            if rc_barrado {
+                                caixa(&mut out, "\r\n  ⎿  Remote Control is disabled (disableRemoteControl).");
+                            } else {
+                                if !rc {
+                                    liga_a_ponte(&transcrito, &id);
+                                    rc = true;
+                                }
+                                caixa(&mut out, "\r\n  /remote-control is active");
+                            }
                         }
                         outro if codex => caixa(&mut out, &format!("\r\n> {outro}\r\n● Feito.")),
                         // A espera do limite no rodapé, como o 2.1.31x a mostra, sem nada no transcrito.

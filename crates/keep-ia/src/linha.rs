@@ -214,6 +214,7 @@ const CLAUDE_FORA: &[(&str, bool)] = &[
     ("--name", true),
     ("-n", true),
     ("--remote-control", false),
+    ("--rc", false),
     ("--remote-control-session-name-prefix", true),
     ("--tmux", false),
     ("--worktree", false),
@@ -296,7 +297,8 @@ pub fn parametros(agente: &str, argv: &[String]) -> Vec<String> {
                 }
                 continue;
             }
-            // Nem a trava do Remote Control da conta em que ele subiu: a próxima pode ser outra.
+            // Nem o ajuste do Remote Control que o Keep pôs (a trava da conta em que ele subiu, a próxima pode ser
+            // outra): a próxima subida põe o dela.
             if let Some(v) = valor {
                 if !junto {
                     i += 1;
@@ -308,7 +310,8 @@ pub fn parametros(agente: &str, argv: &[String]) -> Vec<String> {
         if let Some(&(_, leva)) = fora.iter().find(|(n, _)| *n == nome) {
             // As de valor opcional (`--resume [id]`) levam o seguinte junto
             // quando ele não é outra opção.
-            let opcional = matches!(nome, "--resume" | "-r" | "--from-pr" | "--teleport" | "--cloud" | "--remote-control" | "--worktree" | "-w");
+            let opcional =
+                matches!(nome, "--resume" | "-r" | "--from-pr" | "--teleport" | "--cloud" | "--remote-control" | "--rc" | "--worktree" | "-w");
             if !junto && (leva || opcional) && argv.get(i).is_some_and(|p| !p.starts_with('-')) {
                 i += 1;
             }
@@ -352,12 +355,23 @@ mod testes {
         assert_eq!(parametros("claude", &v(&["claude", "--settings", nosso, "--effort", "max"])), v(&["--effort", "max"]));
         assert_eq!(parametros("claude", &v(&["claude", &format!("--settings={nosso}"), "--model", "opus"])), v(&["--model", "opus"]));
         assert_eq!(parametros("claude", &v(&["claude", "--settings", "/k/confine/claude-sem-bash.json"])), Vec::<String>::new());
-        // A trava do Remote Control, da conta em que ele subiu, também não; o que a pessoa passava junto, sim.
+        // O ajuste do Remote Control que o Keep pôs (a trava da conta em que ele subiu) também não; o que a pessoa
+        // passava junto, sim.
         let trava = r#"{"disableRemoteControl":true}"#;
         assert_eq!(parametros("claude", &v(&["claude", "--settings", trava, "--effort", "max"])), v(&["--effort", "max"]));
         assert_eq!(parametros("claude", &v(&["claude", &format!("--settings={trava}"), "-v"])), Vec::<String>::new());
         let junto = r#"{"a":1,"disableRemoteControl":true}"#;
         assert_eq!(parametros("claude", &v(&["claude", "--settings", junto])), v(&["--settings", r#"{"a":1}"#]));
+        let ajuste = r#"{"a":1,"disableRemoteControl":true,"remoteControlAtStartup":false}"#;
+        assert_eq!(parametros("claude", &v(&["claude", "--settings", ajuste])), v(&["--settings", r#"{"a":1}"#]));
+        let so_o_ajuste = r#"{"remoteControlAtStartup":false}"#;
+        assert_eq!(parametros("claude", &v(&["claude", "--settings", so_o_ajuste, "--effort", "max"])), v(&["--effort", "max"]));
+        // O Remote Control pedido na linha de antes não volta sozinho na próxima subida, nem pela forma curta.
+        for rc in [&["--remote-control"][..], &["--rc"], &["--rc", "nome"], &["--remote-control", "nome"]] {
+            let mut argv = v(&["claude", "--effort", "max"]);
+            argv.extend(v(rc));
+            assert_eq!(parametros("claude", &argv), v(&["--effort", "max"]), "{rc:?}");
+        }
         // A da pessoa continua.
         assert_eq!(
             parametros("claude", &v(&["claude", "--settings", "meu.json", "--effort", "max"])),

@@ -363,6 +363,35 @@ assim que o cache de login venceu e a aba ficou livre.
 - Quem desligar o app por mais de umas 8 h deixa as abas sem acesso válido: a primeira rodada da
   renovação ao abrir renova os donos e espalha, e cada aba volta no pedido seguinte.
 
+### O Remote Control só pelo comando da pessoa (`remote_control.rs`)
+
+Pedido de 07/12/2026: "retire do keep o remote control do claude e do gpt, só devem entrar se o usuário colocar o
+comando". O Keep nunca o liga sozinho; ele entra quando a pessoa digita `/remote-control` na conversa (ou roda `claude
+remote-control`, `claude --remote-control`, `codex remote-control`).
+
+- Todo Claude que o Keep sobe leva `remoteControlAtStartup: false` no `--settings` (`linha`): a aba nova, o `keep nova`,
+  o link `claude-cli://`, a restauração, a aba que acorda, a troca de conta que reabre a conversa e o `claude` (ou
+  `claude agents`) digitado numa aba, pela função do shell (`rodar` no Mac e no Linux, `confinar` pelo `ai.ps1` no
+  Windows). Vale por cima do "Enable Remote Control for all sessions" do `/config`. Fora de uma aba do Keep a linha
+  segue como veio.
+- O Claude Code religa, ao retomar uma conversa, a ponte gravada no transcrito (a última linha `bridge-session`), com a
+  chave desligada na linha ou no projeto. Antes de toda retomada que o Keep faz (e do `claude --resume <id>` ou
+  `claude --continue` digitado numa aba), a conversa que não está aberta noutro processo e tem a ponte de pé ganha no
+  transcrito a linha que o próprio Claude grava no "Disconnect this session" (`bridgeSessionId` vazio, `sem_ponte`).
+  O `--resume` sem id (a lista) e o `--from-pr` escolhem a conversa dentro do Claude: essa pode voltar com a ponte.
+- Ligado pela pessoa numa conversa aberta, o Keep não o tira: a troca a quente segue no mesmo processo. A conversa que o
+  Keep reabre volta sem ele. Nem o `--remote-control` (ou `--rc`) da linha de antes segue para a próxima subida.
+- Provado no Claude 2.1.339: com a chave desligada na linha, a conversa nova sobe sem a ponte e o `/remote-control`
+  digitado a liga; a retomada religa a ponte gravada mesmo com a chave desligada; depois da linha do "Disconnect" ela
+  volta sem a ponte. O Claude lê só o último `--settings`: o do Keep leva junto o que a pessoa passava, e no Windows vai
+  num arquivo do estado (um argumento com aspas não passa por um atalho `.cmd` do npm), com a regra sem a Bash do
+  Claude preso junto.
+- O Codex só abre o Remote Control pelo `codex remote-control start`, que guarda a escolha no daemon dele; o Keep nunca
+  o roda nem o desliga.
+- Teste: `cargo test -p keep-ia remote_control` e `cargo build -p keep -p keep-ia --examples && cargo test -p
+  keep-restauro --test remote_control` (a IA falsa liga e religa a ponte como o 2.1.339, `rc=ligado` na linha da
+  subida).
+
 ### Contas sem Remote Control (`remote_control.rs`)
 
 Pedido de 28/11/2026: uma conta que nunca abre o Remote Control, sem mexer nas outras. O Claude Code só o desliga por
@@ -371,7 +400,7 @@ máquina (`disableRemoteControl`), e as abas de várias contas dividem a máquin
 - A lista é da pessoa, fora do código: `<estado>/contas-sem-remote-control.json` (`keep ia remote-control` mostra,
   `keep ia remote-control desligar|ligar <chave>` muda; guarda as chaves, o dono e o e-mail de cada conta). Um arquivo
   que não se lê vale como todas as contas na lista: na dúvida, sem ponte.
-- A trava é `--settings '{"disableRemoteControl":true}'` na linha de cada Claude que sobe numa conta da lista: pela
+- A trava é `"disableRemoteControl":true` no `--settings` de cada Claude que sobe numa conta da lista: pela
   função do shell (`rodar`, também fora de uma aba do Keep, pelo dono do login global), pela troca que sobe o Claude e
   pela restauração e o acordar. O `claude agents` a leva para as sessões que despacha. Um token que o Keep ainda não
   conhece é perguntado ao servidor (`do_login`); um login que ninguém sabe de quem é leva a trava. Um `--settings` que a

@@ -503,11 +503,15 @@ pub fn cli(args: &[String]) -> i32 {
     let (linha, ambiente_extra): (Vec<String>, Vec<(&'static str, &'static str)>) = if ia_de(programa) == Ia::Claude {
         let local = std::env::var("LOCALAPPDATA").ok().filter(|v| !v.is_empty()).map(|v| sem_prefixo(&v));
         let arquivo = junta(&area_privada(&local.unwrap_or_else(|| junta(&perfil_real(), "AppData\\Local"))), confinar::ARQUIVO_SEM_BASH);
-        let gravou = Path::new(&arquivo)
-            .parent()
-            .map(std::fs::create_dir_all)
-            .transpose()
-            .and_then(|_| std::fs::write(&arquivo, confinar::CONFIGURACAO_SEM_BASH));
+        // A regra vai junto do `--settings` da linha (o do Keep desliga o Remote Control na subida).
+        let (configuracao, linha) = match confinar::configuracao_sem_bash(&linha) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("Keep: {e}. A IA não sobe sem a restrição.");
+                return 1;
+            }
+        };
+        let gravou = caminhos::grava_privado(Path::new(&arquivo), configuracao.as_bytes());
         match gravou {
             Ok(()) => {
                 eprintln!("Keep: o Git Bash não roda preso à pasta; o Claude usa o PowerShell no lugar.");

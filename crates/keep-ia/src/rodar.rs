@@ -118,7 +118,8 @@ pub fn cli(args: &[String]) -> i32 {
         args.clone()
     };
     let mut travar = agents && do_login();
-    if modo == Modo::Completo {
+    let abre_conversa = modo == Modo::Completo;
+    if abre_conversa {
         let mut trava = None;
         if !ws.is_empty() {
             let shell = std::os::unix::process::parent_id();
@@ -143,17 +144,29 @@ pub fn cli(args: &[String]) -> i32 {
         }
         travar = trava.unwrap_or_else(do_login);
     }
-    if travar {
+    // O Remote Control só pelo comando da pessoa (pedido de 07/12/2026): numa aba do Keep a conversa sobe e volta sem
+    // ele (`remote_control`); fora de uma aba, só a conta protegida leva a trava, e o Claude roda como rodaria.
+    let numa_aba = !ws.is_empty() && (abre_conversa || agents);
+    if travar || numa_aba {
         // Os argumentos do `agents` vêm depois do nome dele.
         let fixos = 1 + usize::from(agents);
-        match crate::remote_control::travar(&args[fixos..]) {
-            Ok(travados) => {
+        match crate::remote_control::linha(&args[fixos..], travar) {
+            Ok(novos) => {
                 args.truncate(fixos);
-                args.extend(travados);
+                args.extend(novos);
             }
-            Err(e) => {
+            Err(e) if travar => {
                 eprintln!("Keep: o Claude não sobe nesta conta sem a trava do Remote Control: {e}.");
                 return 1;
+            }
+            Err(e) => {
+                eprintln!("Keep: o Claude não sobe sem o ajuste do Remote Control: {e}.");
+                return 1;
+            }
+        }
+        if numa_aba && abre_conversa {
+            if let Ok(aqui) = std::env::current_dir() {
+                crate::remote_control::sem_ponte_na_linha(&args[1..], &aqui);
             }
         }
     }
