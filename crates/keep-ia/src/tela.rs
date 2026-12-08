@@ -284,12 +284,13 @@ pub fn situacao(prog: &Programa, linhas: &[String], limpas: &[String]) -> (Estad
 
 // ------------------------------------------------- trabalho em segundo plano
 
-/// O que o rodapé do Claude conta em segundo plano ("2 shells"), nas três
-/// últimas linhas com texto. O "← for agents" aparece sempre e não conta.
+/// O que o rodapé do Claude conta em segundo plano ("2 shells", "1 shell, 1
+/// monitor"), nas três últimas linhas com texto. O "← for agents" aparece
+/// sempre e não conta.
 pub fn segundo_plano_no_rodape(linhas: &[String]) -> Vec<String> {
     static R: OnceLock<Regex> = OnceLock::new();
     let pilula = re(
-        r"(?i)(?:^|·)\s*(\d+)\s+((?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?)\b",
+        r"(?i)(?:^|·|,)\s*(\d+)\s+((?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?)\b",
         &R,
     );
     let com_texto: Vec<&String> = linhas.iter().filter(|l| !l.trim().is_empty()).collect();
@@ -591,6 +592,9 @@ mod testes {
         // O 2.1.337 com duas tarefas do Bash em segundo plano (medido numa aba de rascunho, 05/12/2026).
         let rodape = l("❯ \n\n  ⏵⏵ bypass permissions on · 2 shells · ↓ to manage");
         assert_eq!(segundo_plano_no_rodape(&rodape), ["2 shells"]);
+        // O 2.1.339 com um shell e um monitor (lido numa aba de verdade, 08/12/2026).
+        let rodape = l("❯ continue\n\n  ⏵⏵ bypass permissions on · 1 shell, 1 monitor · ↓ to manage");
+        assert_eq!(segundo_plano_no_rodape(&rodape), ["1 shell", "1 monitor"]);
         let pergunta = l(
             "Background work is running\nThe following will stop when you exit:\nshell · sleep 900\n❯ 1. Exit and stop tasks\n  2. Move to background and exit\n  3. Stay\nEnter to confirm · Esc to cancel",
         );

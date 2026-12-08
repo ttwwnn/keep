@@ -22,6 +22,8 @@
   --parado: oklch(0.7 0.05 250);
   /* A tab waiting on the person: Claude Code's own orange, as the computer's app badges it (apps/windows). */
   --esperando: rgb(255 120 20);
+  /* A turn over with work it left running: the Mac's blue for it (apps/macos, Glass.swift). */
+  --segundo-plano: rgb(122 180 232);
   --erro: oklch(0.72 0.16 25);
   --aviso: oklch(0.32 0.05 85 / 0.95);
   --aviso-fim: oklch(0.3 0.02 250 / 0.95);
@@ -39,6 +41,7 @@
     --ocupado: oklch(0.6 0.15 85);
     --parado: oklch(0.48 0.05 250);
     --esperando: rgb(255 106 0);
+    --segundo-plano: rgb(37 99 235);
     --erro: oklch(0.48 0.19 27);
     --aviso: oklch(0.94 0.06 85 / 0.97);
     --aviso-fim: oklch(0.94 0.02 250 / 0.97);
@@ -402,6 +405,10 @@ button.perigo {
   color: var(--esperando);
 }
 
+.estado-geral[data-estado="em segundo plano"] {
+  color: var(--segundo-plano);
+}
+
 .estado-geral[data-estado="terminou"] {
   color: var(--anexado);
 }
@@ -427,6 +434,10 @@ button.perigo {
 
 .ponto.esperando {
   background: var(--esperando);
+}
+
+.ponto.segundo-plano {
+  background: var(--segundo-plano);
 }
 
 .ponto.parado {

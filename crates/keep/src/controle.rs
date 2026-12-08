@@ -286,32 +286,48 @@ fn nivel_de(nome: &str) -> Option<u8> {
     })
 }
 
-/// Where the turn of the Claude or Codex in a tab stands: the Claude's own session first, the screen after.
-fn estado_da_ia(ws: &str, aba: u32, agente: &str, pid: u32) -> &'static str {
+/// Where the turn of the Claude or Codex in a tab stands, and the work a turn of the Claude's left running (`1 shell`,
+/// `2 monitors`, as the foot of its box counts it): at work, but not its turn, as the Mac's sidebar paints it blue. The
+/// Claude's own session first, the screen after.
+fn estado_da_ia(ws: &str, aba: u32, agente: &str, pid: u32) -> (&'static str, Vec<String>) {
+    let tela = || keep_ia::daemon::tela_vt(ws, aba).ok().map(|vt| keep_ia::tela::as_duas(&vt));
     if agente == "claude" {
         if let Some(s) = keep_ia::sessoes::sessao_claude(pid) {
-            if s.esperando() {
-                return "esperando";
-            }
-            if s.trabalhando() {
-                return "trabalhando";
-            }
-            if s.status == "idle" {
-                return "parado";
+            let rodape = || tela().map(|(linhas, _)| keep_ia::tela::segundo_plano_no_rodape(&linhas)).unwrap_or_default();
+            if let Some(turno) = turno_da_sessao(&s.status, rodape) {
+                return turno;
             }
         }
     }
-    let Ok(vt) = keep_ia::daemon::tela_vt(ws, aba) else { return "desconhecido" };
-    let (linhas, limpas) = keep_ia::tela::as_duas(&vt);
-    match keep_ia::tela::situacao(&keep_ia::tela::programa(agente), &linhas, &limpas) {
-        (keep_ia::tela::Estado::Dialogo, _) => "esperando",
-        (keep_ia::tela::Estado::Ocupada, d) if d == "trabalhando" => "trabalhando",
-        (keep_ia::tela::Estado::Ocupada, _) => "desconhecido",
-        _ => "parado",
+    let Some((linhas, limpas)) = tela() else { return ("desconhecido", Vec::new()) };
+    let programa = keep_ia::tela::programa(agente);
+    match keep_ia::tela::situacao(&programa, &linhas, &limpas) {
+        (keep_ia::tela::Estado::Dialogo, _) => ("esperando", Vec::new()),
+        (keep_ia::tela::Estado::Ocupada, d) if d == "trabalhando" => ("trabalhando", Vec::new()),
+        (keep_ia::tela::Estado::Ocupada, _) => ("desconhecido", Vec::new()),
+        _ if programa == keep_ia::tela::Programa::Claude => match keep_ia::tela::segundo_plano_no_rodape(&linhas) {
+            fundo if fundo.is_empty() => ("parado", fundo),
+            fundo => ("trabalhando", fundo),
+        },
+        _ => ("parado", Vec::new()),
     }
 }
 
-fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str)>) -> Value {
+/// The turn as a Claude's own session says it (`status`): `busy` at work, `waiting` on the person, `idle` over, and
+/// `shell` over with work it left running, which `rodape` reads under its box (the screen asked only then). None for
+/// a status it does not tell: the screen says.
+fn turno_da_sessao(status: &str, rodape: impl FnOnce() -> Vec<String>) -> Option<(&'static str, Vec<String>)> {
+    match status {
+        "waiting" => Some(("esperando", Vec::new())),
+        "busy" => Some(("trabalhando", Vec::new())),
+        "shell" => Some(("trabalhando", rodape())),
+        "idle" => Some(("parado", Vec::new())),
+        _ => None,
+    }
+}
+
+/// A tab as `keep ls --json` says it; `ia`: its AI's program, the turn, and the work the turn left running.
+fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str, &[String])>) -> Value {
     json!({
         "workspace": ws,
         "aba": t.id,
@@ -333,7 +349,13 @@ fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str)>) -> V
         "estadoDaAba": (t.state != STATE_NONE).then(|| json!({
             "nivel": nivel_nome(t.state), "texto": t.state_text, "desdeMs": t.state_since,
         })),
-        "ia": ia.map(|(programa, estado)| json!({ "programa": programa, "estado": estado })),
+        "ia": ia.map(|(programa, estado, fundo)| {
+            let mut ia = json!({ "programa": programa, "estado": estado });
+            if !fundo.is_empty() {
+                ia["segundoPlano"] = json!(fundo);
+            }
+            ia
+        }),
         "codigoDeSaida": (t.exit_code != EXIT_UNKNOWN).then_some(t.exit_code),
         // How many ends the shell announced: a new count is a command that ended, even with the code of the last.
         "saidas": t.exits,
@@ -352,17 +374,20 @@ pub(crate) fn ls(_: &Value) -> Resposta {
             .collect(),
         exato: daemon.pid != 0,
     };
-    let ias: std::collections::HashMap<(String, u32), (&str, &str)> = keep_ia::abas::agentes(&retrato)
+    let ias: std::collections::HashMap<(String, u32), (&str, &str, Vec<String>)> = keep_ia::abas::agentes(&retrato)
         .into_iter()
         .map(|(ws, aba, agente, pid)| {
-            let estado = estado_da_ia(&ws, aba, agente, pid);
-            ((ws, aba), (agente, estado))
+            let (estado, fundo) = estado_da_ia(&ws, aba, agente, pid);
+            ((ws, aba), (agente, estado, fundo))
         })
         .collect();
     let abas: Vec<Value> = lista
         .iter()
         .flat_map(|w| w.tabs.iter().map(move |t| (w, t)))
-        .map(|(w, t)| aba_json(&w.name, t, &nomes, ias.get(&(w.name.clone(), t.id)).copied()))
+        .map(|(w, t)| {
+            let ia = ias.get(&(w.name.clone(), t.id)).map(|(agente, estado, fundo)| (*agente, *estado, fundo.as_slice()));
+            aba_json(&w.name, t, &nomes, ia)
+        })
         .collect();
     Ok((
         json!({
@@ -1192,5 +1217,34 @@ mod testes {
         assert_eq!(raiz(&l, "w", 3), 1);
         assert_eq!(raiz(&l, "w", 4), 4);
         assert_eq!(raiz(&l, "outro", 3), 3);
+    }
+
+    #[test]
+    fn o_trabalho_que_o_turno_deixou_rodando_conta_como_trabalho_e_diz_qual() {
+        let lido = std::cell::Cell::new(0);
+        let rodape = || {
+            lido.set(lido.get() + 1);
+            vec!["1 shell".to_string(), "1 monitor".to_string()]
+        };
+        // Over, with a shell and a monitor it left: at work, and which; the screen read for it alone.
+        assert_eq!(turno_da_sessao("shell", rodape), Some(("trabalhando", vec!["1 shell".into(), "1 monitor".into()])));
+        assert_eq!(lido.get(), 1);
+        for (status, turno) in [("busy", "trabalhando"), ("waiting", "esperando"), ("idle", "parado")] {
+            assert_eq!(turno_da_sessao(status, rodape), Some((turno, Vec::new())));
+        }
+        assert_eq!(lido.get(), 1, "a tela foi lida sem trabalho deixado pelo turno");
+        // A status it does not know: the screen says.
+        assert_eq!(turno_da_sessao("", rodape), None);
+    }
+
+    #[test]
+    fn o_trabalho_em_segundo_plano_vai_no_json_so_quando_ha() {
+        let nomes = Nomes { abas: Default::default(), workspaces: Default::default() };
+        let t = aba(1, "zsh", 0);
+        let fundo = ["2 shells".to_string()];
+        let com = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &fundo)));
+        assert_eq!(com["ia"], json!({ "programa": "claude", "estado": "trabalhando", "segundoPlano": ["2 shells"] }));
+        let sem = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &[])));
+        assert_eq!(sem["ia"], json!({ "programa": "claude", "estado": "trabalhando" }));
     }
 }

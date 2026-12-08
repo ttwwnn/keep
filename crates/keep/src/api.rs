@@ -144,6 +144,11 @@ fn aba_da_lista() -> Value {
                 "properties": {
                     "programa": { "enum": ["claude", "codex"] },
                     "estado": { "enum": ["trabalhando", "esperando", "parado", "desconhecido"] },
+                    "segundoPlano": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "O trabalho que o turno do Claude deixou rodando, como o rodapé da caixa dele conta (`1 shell`, `2 monitors`): com ele, `estado` é `trabalhando`, mas o turno acabou. Ausente quando não há.",
+                    },
                 },
                 "required": ["programa", "estado"],
                 "additionalProperties": false,

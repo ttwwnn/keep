@@ -223,6 +223,8 @@ struct AbaJs {
     estado_texto: String,
     /// Where the turn of the Claude or Codex in it stands: `trabalhando`, `esperando`, `parado` or `desconhecido`.
     ia: Option<String>,
+    /// The work its turn left running (`1 shell`): at work, but not its turn.
+    segundo_plano: Vec<String>,
     clientes: u32,
     /// A pane over its tab, or put away as a capsule; none in the split.
     flutua: Option<FlutuaJs>,
@@ -282,6 +284,7 @@ fn workspaces_js(
             nivel: dito.map(|d| d.nivel.clone()).unwrap_or_default(),
             estado_texto: dito.map(|d| d.texto.clone()).unwrap_or_default(),
             ia: a.ia.as_ref().map(|ia| ia.estado.clone()),
+            segundo_plano: a.ia.as_ref().map(|ia| ia.segundo_plano.clone()).unwrap_or_default(),
             clientes: a.clientes,
             flutua: a.flutua.as_ref().map(FlutuaJs::from),
             comando: a.comando,

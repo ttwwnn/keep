@@ -57,6 +57,20 @@ describe("o estado de uma aba na lista", () => {
     expect(ponto(aba({}))).toBe("ponto parado");
   });
 
+  it("o turno que acabou com trabalho deixado rodando fica azul, diz qual e segura o workspace", () => {
+    const fundo = aba({ ia: "trabalhando", segundo_plano: ["1 shell", "1 monitor"] });
+    expect(atividade(fundo)).toBe("segundo plano");
+    expect(ponto(fundo)).toBe("ponto segundo-plano");
+    expect(detalhe(fundo)).toBe("em segundo plano: 1 shell, 1 monitor");
+    // What the tab said of itself comes first, as always.
+    expect(atividade({ ...fundo, nivel: "bloqueado" })).toBe("esperando");
+    // The general tab's own, and another tab's: not over yet.
+    expect(estadoDaGeral(fundo, [])).toBe("em segundo plano");
+    const terminou = aba({ nivel: "concluido" });
+    expect(estadoDaGeral(terminou, [fundo])).toBe("turno encerrado");
+    expect(estadoDaGeral(terminou, [aba({ ia: "parado" })])).toBe("terminou");
+  });
+
   it("a linha sob o nome", () => {
     expect(detalhe(aba({ estado_texto: "revisando o PR", ia: "esperando" }))).toBe("revisando o PR");
     expect(detalhe(aba({ ia: "esperando" }))).toBe("espera você");
