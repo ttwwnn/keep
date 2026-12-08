@@ -738,6 +738,62 @@ async function pelaPagina() {
     passo(`a rolagem desliza: ${rolagem}`);
     await digita("clear");
 
+    console.log("==> a rolagem num programa de tela cheia");
+    // Claude Code and the Codex draw the whole screen and take the wheel: there the finger goes to the program as wheel
+    // steps, and each moves its view a line (measured on Claude Code 2.1). A step per line's height the finger went,
+    // and on after it leaves, as the history does. Until 0.3.209 the finger went three lines for one step (xterm.js
+    // gives a small wheel in pixels a third of a line), and nothing after it. The program here (android-e2e-tela-cheia.py)
+    // logs each step with when it came: those after the finger left are the slide.
+    const telaCheia = new URL("./android-e2e-tela-cheia.py", import.meta.url).pathname;
+    for (const [opcao, como] of [["", "a roda do mouse, como o Claude Code"], ["--setas", "as setas, como o Codex"]]) {
+      const registro = join(dirname(MARCA), `roda${opcao}.log`);
+      writeFileSync(registro, "");
+      await digita(`python3 ${telaCheia} ${registro} ${opcao}`);
+      await espera("o programa de tela cheia", `/tela-1\\d{3}/.test(document.querySelector(".xterm-rows").innerText)`, 20);
+      const altura = await avalia(`document.querySelector(".xterm-rows > div").getBoundingClientRect().height`);
+      const meioDela = await avalia(meio(`document.querySelector(".terminal")`));
+      const passos = () => readFileSync(registro, "utf8").split("\n").filter(Boolean).map((l) => Number(l.split(" ")[0]));
+      const medidas = [];
+      for (let f = 0; f < 2; f++) {
+        const antes = passos().length;
+        // How long the screen takes to move after the finger does: the program's answer, from the computer.
+        await avalia(`(() => {
+          const linhas = document.querySelector(".xterm-rows");
+          window.__mexeu = null;
+          const desde = performance.now();
+          const o = new MutationObserver(() => { window.__mexeu = performance.now() - desde; o.disconnect(); });
+          o.observe(linhas, { childList: true, subtree: true, characterData: true });
+        })()`);
+        const comecou = Date.now();
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: meioDela.x, y: meioDela.y - 200, id: 0 }] });
+        for (let d = 25; d <= 400; d += 25) {
+          await dorme(7);
+          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: meioDela.x, y: meioDela.y - 200 + d, id: 0 }] });
+        }
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        const soltou = Date.now();
+        await dorme(1800);
+        const deste = passos().slice(antes);
+        const mexeu = await avalia("window.__mexeu");
+        medidas.push({
+          dedo: Math.round(400 / altura),
+          passos: deste.length,
+          depoisDeSoltar: deste.filter((t) => t > soltou + 150).length,
+          primeiroEm: deste.length ? deste[0] - comecou : null,
+          telaMexeuEm: mexeu === null ? null : Math.round(mexeu),
+        });
+      }
+      await digita("q");
+      await espera("o programa de tela cheia fechado", `!/tela-1\\d{3}/.test(document.querySelector(".xterm-rows").innerText)`, 20);
+      const medida = JSON.stringify(medidas);
+      console.log(`    medida (${como}): ${medida}`);
+      // Every line the finger went is a step, and the slide after it moves the program on.
+      if (medidas.some((m) => m.passos < m.dedo)) throw new Error(`o dedo moveu o programa de tela cheia menos que o dedo andou (${como}): ${medida}`);
+      if (medidas.some((m) => m.depoisDeSoltar < 3)) throw new Error(`o programa de tela cheia parou com o dedo, sem inércia (${como}): ${medida}`);
+      passo(`num programa de tela cheia, o dedo vai como ${como}, uma linha por linha que andou e com inércia: ${medida}`);
+    }
+    await digita("clear");
+
     console.log("==> o link da web");
     // A link a program draws behind its text (OSC 8, as Claude Code draws its own), tapped: Android's browser opens
     // it, with no dialog, and the app's page stays the app's. A script of the page that goes to the web goes there too.

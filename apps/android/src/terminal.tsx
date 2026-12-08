@@ -547,12 +547,33 @@ export function TelaDaAba({
     // One finger up or down rolls the history: xterm.js 6 does not roll on touch. A line per line's height the finger
     // went, and on after it leaves, slowing down as a native list does; in a full-screen program (no history there),
     // as a wheel, which xterm hands it as it would a mouse's.
-    let dedo: { y: number; rolando: boolean; v: number; t: number } | null = null;
+    let dedo: { x: number; y: number; rolando: boolean; v: number; t: number } | null = null;
     // The line's height, measured once a gesture (a layout read at every move made each one wait for the last frame),
     // and the part of a line the finger went that has not rolled one yet.
     let linha = 16;
     let resto = 0;
     let inercia = 0;
+    // In a full-screen program, the part of a line the finger went not sent yet, and where the finger was (a mouse
+    // report says the cell). Claude Code and the Codex move a line per wheel step: a step per line's height the finger
+    // went, as many as it went in a frame sent at once. A small wheel in pixels is worth a third of a line to xterm.js,
+    // which made the finger go three lines for one.
+    let roda = 0;
+    let rodaEm = { x: 0, y: 0 };
+    let rodaQuadro = 0;
+    const mandaRoda = () => {
+      rodaQuadro = 0;
+      const passos = Math.trunc(roda / linha);
+      roda -= passos * linha;
+      for (let i = 0; i < Math.abs(passos); i++) {
+        term.element?.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: Math.sign(passos), deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: rodaEm.x, clientY: rodaEm.y, bubbles: true, cancelable: true }),
+        );
+      }
+    };
+    const rodaPx = (px: number) => {
+      roda += px;
+      if (!rodaQuadro) rodaQuadro = requestAnimationFrame(mandaRoda);
+    };
     const paraAInercia = () => {
       if (!inercia) return;
       cancelAnimationFrame(inercia);
@@ -581,17 +602,19 @@ export function TelaDaAba({
       resto = 0;
       mostraResto();
     };
-    /** The history sliding on from `v` px/ms, slower each frame, until it stops or reaches an end. */
-    const desliza = (v: number) => {
+    /** The history (or the full-screen program's view, `naRoda`) sliding on from `v` px/ms, slower each frame, until it
+     *  stops or the history reaches an end. */
+    const desliza = (v: number, naRoda: boolean) => {
       let antes = performance.now();
       const quadro = (agora: number) => {
         // Real time, so the slide goes as far on a slow screen as on a fast one.
         const dt = agora - antes;
         antes = agora;
-        rolaPx(v * dt);
+        if (naRoda) rodaPx(v * dt);
+        else rolaPx(v * dt);
         v *= Math.pow(ATRITO, dt);
         const { viewportY, baseY } = term.buffer.active;
-        const parou = Math.abs(v) < 0.02 || (v < 0 && viewportY <= 0) || (v > 0 && viewportY >= baseY);
+        const parou = Math.abs(v) < 0.02 || (!naRoda && ((v < 0 && viewportY <= 0) || (v > 0 && viewportY >= baseY)));
         inercia = parou ? 0 : requestAnimationFrame(quadro);
         if (parou) assenta();
       };
@@ -601,10 +624,11 @@ export function TelaDaAba({
       Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     const comeca = (e: TouchEvent) => {
       paraAInercia();
-      dedo = e.touches.length === 1 ? { y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp } : null;
+      dedo = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp } : null;
       if (dedo) {
         linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
         resto = 0;
+        roda = 0;
       }
       if (e.touches.length !== 2) return;
       pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
@@ -617,15 +641,13 @@ export function TelaDaAba({
         // A touch that hardly moves stays a tap.
         if (!dedo.rolando && Math.abs(dy) < 8) return;
         e.preventDefault();
-        if (term.buffer.active.type !== "normal") {
-          dedo = { ...dedo, y: clientY, rolando: true };
-          term.element?.dispatchEvent(new WheelEvent("wheel", { deltaY: dy, deltaMode: 0, clientX, clientY, bubbles: true, cancelable: true }));
-          return;
-        }
         // The finger's speed, smoothed over the last moves: what the history slides on with when it leaves.
         const v = dy / Math.max(1, e.timeStamp - dedo.t);
-        dedo = { y: clientY, rolando: true, v: dedo.rolando ? 0.7 * v + 0.3 * dedo.v : v, t: e.timeStamp };
-        rolaPx(dy);
+        dedo = { x: clientX, y: clientY, rolando: true, v: dedo.rolando ? 0.7 * v + 0.3 * dedo.v : v, t: e.timeStamp };
+        if (term.buffer.active.type !== "normal") {
+          rodaEm = { x: clientX, y: clientY };
+          rodaPx(dy);
+        } else rolaPx(dy);
         return;
       }
       if (!pinca || e.touches.length !== 2) return;
@@ -638,9 +660,10 @@ export function TelaDaAba({
       }
     };
     const termina = (e: TouchEvent) => {
-      if (dedo?.rolando && e.touches.length === 0 && term.buffer.active.type === "normal") {
-        if (Math.abs(dedo.v) > 0.2) desliza(Math.max(-VELOCIDADE_MAX, Math.min(VELOCIDADE_MAX, dedo.v)));
-        else assenta();
+      if (dedo?.rolando && e.touches.length === 0) {
+        const naRoda = term.buffer.active.type !== "normal";
+        if (Math.abs(dedo.v) > 0.2) desliza(Math.max(-VELOCIDADE_MAX, Math.min(VELOCIDADE_MAX, dedo.v)), naRoda);
+        else if (!naRoda) assenta();
       }
       if (e.touches.length === 0) dedo = null;
       if (!pinca || e.touches.length >= 2) return;
@@ -656,6 +679,7 @@ export function TelaDaAba({
 
     return () => {
       paraAInercia();
+      cancelAnimationFrame(rodaQuadro);
       fechada = true;
       terminal.current = null;
       acoes.current = null;
