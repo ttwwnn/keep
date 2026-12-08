@@ -202,7 +202,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
   `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
   entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
-  palavra anterior entrou na seguinte.
+  palavra anterior entrou na seguinte. O Gboard sugere mesmo assim; a sugestão tocada chega à aba como a troca da
+  palavra (um DEL por letra que sai, depois a escolhida), e não como tudo o que foi digitado desde o último Enter, que
+  o xterm.js mandava de novo a cada toque. A mudança que chega ao campo depois da olhada do xterm.js vai no keyup da
+  mesma tecla, em vez de se perder (`teclado.ts`, desde a 0.3.216).
 - **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para as próximas abas. O tema segue o
   do Android, na hora, com a aba aberta: escuro, o de sempre; claro, o Keep Claro dos outros apps (fundo branco e a
   paleta do GitHub Light). A janela, antes de a página aparecer, já tem o fundo do tema.

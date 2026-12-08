@@ -623,6 +623,55 @@ async function pelaPagina() {
     passo("o que se digita pelo teclado do Android também: adb-25");
     passo(`e o teclado entrega cada tecla, sem sugestões nem palavras compostas (inputType 0x${semSugestoes()})`);
 
+    console.log("==> a sugestão do teclado");
+    // Gboard suggests over the terminal all the same. Its calls reach the page as Chromium hands them over
+    // (ImeAdapterImpl): a keydown with keyCode 229 before each. A word composed and the suggestion committed over it;
+    // then words already put, each deleted and the chosen one put in its place before xterm.js looks, for which it
+    // sent the field's whole text: all that was typed, again after the line (teclado.ts).
+    const ime = async (f) => {
+      await manda("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Unidentified", windowsVirtualKeyCode: 229 });
+      await f();
+      await manda("Input.dispatchKeyEvent", { type: "keyUp", key: "Unidentified", windowsVirtualKeyCode: 229 });
+    };
+    const sugere = (campo, tamanho, escolhida) =>
+      avalia(`(() => {
+        const t = ${campo};
+        const tecla = (tipo) => {
+          const e = new KeyboardEvent(tipo, { key: "Unidentified", bubbles: true, cancelable: true });
+          Object.defineProperty(e, "keyCode", { value: 229 });
+          t.dispatchEvent(e);
+        };
+        const muda = (texto, de, ate, tipo) => {
+          t.setRangeText(texto, de, ate, "end");
+          t.dispatchEvent(new InputEvent("input", { inputType: tipo, data: texto || null, bubbles: true, composed: true }));
+        };
+        const fim = t.value.length;
+        tecla("keydown"); muda("", fim - ${tamanho}, fim, "deleteContentBackward"); tecla("keyup");
+        tecla("keydown"); muda(${JSON.stringify(escolhida)}, fim - ${tamanho}, fim - ${tamanho}, "insertText"); tecla("keyup");
+      })()`);
+    await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+    for (const c of "echo sug-$((2+3)) ") await ime(() => manda("Input.insertText", { text: c }));
+    for (const parte of ["w", "wr", "wro", "wrol"]) {
+      await ime(() => manda("Input.imeSetComposition", { text: parte, selectionStart: parte.length, selectionEnd: parte.length }));
+    }
+    await ime(() => manda("Input.insertText", { text: "world" }));
+    await ime(() => manda("Input.insertText", { text: " " }));
+    for (const c of "helo") await ime(() => manda("Input.insertText", { text: c }));
+    const doTerminal = `document.querySelector(".xterm-helper-textarea")`;
+    await sugere(doTerminal, 4, "hello ");
+    for (const c of "teh") await ime(() => manda("Input.insertText", { text: c }));
+    await sugere(doTerminal, 3, "the");
+    await dorme(500);
+    for (const type of ["keyDown", "keyUp"]) {
+      await manda("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+    }
+    const linhaSo = (texto) =>
+      `document.querySelector(".xterm-rows").innerText.split("\\n").some((l) => l.trim() === ${JSON.stringify(texto)})`;
+    await espera("a linha com as palavras sugeridas, uma vez só", linhaSo("sug-5 world hello the"), 15).catch(async (e) => {
+      throw new Error(`${e.message}; a linha que chegou: ${await avalia(`document.querySelector(".xterm-rows").innerText.split("\\n").filter((l) => l.includes("sug-")).join(" | ")`)}`);
+    });
+    passo("a palavra composta e as sugestões sobre palavras já escritas chegam trocadas, sem o texto de novo: sug-5 world hello the");
+
     console.log("==> senha na tela");
     // The shell there counts what was read: `lido-7` is its answer, not an echo of the keys.
     await digita("read -s -p 'Password: ' x; echo lido-${#x}");
@@ -1038,6 +1087,18 @@ async function pelaPagina() {
     adb("shell", "input", "text", "k3p");
     await espera("o que o teclado do Android escreveu na caixa", `/k3p/i.test(${caixa}.value)`);
     passo("Compor abre a caixa, e o teclado do Android escreve nela");
+    // The keyboard's suggestions, on in the box: the same calls as over the terminal leave the box's text once.
+    await escreveNaCaixa("oi ");
+    for (const parte of ["m", "mu", "mun"]) {
+      await ime(() => manda("Input.imeSetComposition", { text: parte, selectionStart: parte.length, selectionEnd: parte.length }));
+    }
+    await ime(() => manda("Input.insertText", { text: "mundo " }));
+    for (const c of "helo") await ime(() => manda("Input.insertText", { text: c }));
+    await sugere(caixa, 4, "hello ");
+    await espera("as palavras sugeridas na caixa, uma vez só", `${caixa}.value === "oi mundo hello "`, 10).catch(async (e) => {
+      throw new Error(`${e.message}; a caixa tem: ${JSON.stringify(await avalia(`${caixa}.value`))}`);
+    });
+    passo("na caixa, a palavra composta e a sugestão sobre a já escrita deixam o texto uma vez só: oi mundo hello");
     await escreveNaCaixa("rascunho-42");
     await voltar();
     await espera("a caixa fechada e o foco de volta no terminal", `!${caixa} && document.activeElement === document.querySelector(".xterm-helper-textarea")`);

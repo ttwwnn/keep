@@ -27,6 +27,7 @@ import { CaixaDeComposicao } from "./compor";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { corrigeOTeclado } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
@@ -267,6 +268,8 @@ export function TelaDaAba({
     // the shell (Chromium tells Android TYPE_TEXT_FLAG_NO_SUGGESTIONS for autocomplete="off", which xterm.js does not
     // set). Composed words came back changed, a letter of an earlier word put into the next.
     term.textarea?.setAttribute("autocomplete", "off");
+    // Gboard may suggest all the same: a suggestion tapped sends the word it changed, not all that was typed again.
+    corrigeOTeclado(term);
     ajuste.fit();
     // The theme chosen in Aparência, else the phone's light or dark; the font, as Aparência or a pinch left it.
     const mudouOTema = () => {
