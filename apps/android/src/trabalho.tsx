@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import type { Aba, Computador, Direcao, Workspace } from "./api";
+import { IaDaAba } from "./iaDaAba";
 import {
   type AcaoDaAba,
   type AcaoDoWorkspace,
@@ -325,6 +326,7 @@ export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem,
         <h2 id="folha-titulo">{titulo}</h2>
         {pedido.tipo !== "novo-workspace" && <p class="detalhe">em {computador.nome}</p>}
         {corpo}
+        {aba && passo === "acoes" && <IaDaAba computador={id} workspace={workspace!.nome} aba={aba.id} />}
         {erro && (
           <p class="erro" role="alert">
             {erro}

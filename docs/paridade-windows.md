@@ -1651,3 +1651,13 @@ modelos (`readJev`, `readAutomation`, `readModels` e o que dizem o saldo) mudou 
 - [x] Windows: os mesmos textos e regras; `npx vitest run` e `tsc` passam com o módulo compartilhado.
 - [x] Mac: nada muda.
 
+## IA da aba no celular (0.3.201)
+
+Fatia D, parte 3, do plano do Android: a conta da aba, a troca confirmada e o adormecer e acordar da conversa, na folha
+de ações da aba no celular. A ordem (`FOLLOW_ORDER`, `keyOf`, `accountKeys`, `numberOf`) e a leitura da troca
+(`readSwitch`, `refusalText`) mudaram do `ia.ts` do Windows para `packages/ui/usage.ts`, que o Windows reexporta.
+
+- [x] Núcleo comum: nada muda (`keep ia abas`, `keep ia trocar` e `keep restauro` já respondiam em JSON).
+- [x] Windows: as mesmas regras; `npx vitest run` e `tsc` passam com o módulo compartilhado.
+- [x] Mac: nada muda.
+
