@@ -24,7 +24,8 @@ export type Comando =
   | "senhas"
   | "email"
   | "aparelhos"
-  | "teclas";
+  | "teclas"
+  | "aparencia";
 
 export type Item =
   | { tipo: "comando"; comando: Comando; rotulo: string }
@@ -52,6 +53,7 @@ const ROTULOS: Record<Comando, string> = {
   email: "E-mail para a IA",
   aparelhos: "Aparelhos e servidores",
   teclas: "Teclas da barra",
+  aparencia: "Aparência: tema e tamanho do texto",
 };
 
 /** The commands for the screen: the tab's only with one on it, a float's by where the pane stands. */
@@ -69,7 +71,7 @@ export function comandos(naTela: Aba | null, podeFlutuar: boolean, voltar: boole
   ids.push("buscar-em-todas", "reabrir", "novo-workspace");
   if (voltar) ids.push("voltar");
   if (avancar) ids.push("avancar");
-  ids.push("senhas", "email", "aparelhos", "teclas");
+  ids.push("senhas", "email", "aparelhos", "teclas", "aparencia");
   return ids.map((comando) => ({ tipo: "comando", comando, rotulo: ROTULOS[comando] }));
 }
 

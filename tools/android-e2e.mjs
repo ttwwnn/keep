@@ -1475,6 +1475,43 @@ async function pelaPagina() {
     passo("a barra da aba é a escrita em Teclas da barra: Esc git F10 ✥");
     await voltar();
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+
+    console.log("==> a aparência");
+    // A theme of the computers' catalogue and a bigger font, chosen in Aparência, reach the open terminal; back to
+    // the phone's light or dark and the default size, the terminal follows again.
+    await abrePaleta();
+    await digitaNaPaleta("aparência");
+    await naPaleta("Aparência: tema e tamanho do texto");
+    await espera("a tela Aparência", `!!document.querySelector(".temas .linha")`, 30);
+    // The pinch, earlier, left the font where the fingers took it: from the default, A+ is 14 px.
+    if (await avalia(`!${botao("Padrão")}?.disabled`)) await toca("Padrão");
+    await espera("o texto no padrão", `localStorage.getItem("keep.fonte") === "13"`);
+    await toca("A+");
+    await espera("o texto maior", `localStorage.getItem("keep.fonte") === "14"`);
+    await avalia(`(() => {
+      const i = document.querySelector(".campo input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "dracula");
+      i.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await espera("o Dracula na busca", `[...document.querySelectorAll(".temas .linha")].some((b) => b.innerText === "Dracula")`);
+    await tocaNoElemento(`[...document.querySelectorAll(".temas .linha")].find((b) => b.innerText === "Dracula")`, "o Dracula");
+    // Opened from the palette, Aparência goes back to the computer's list.
+    await voltar();
+    await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+    await abreAAba();
+    const fundo = `getComputedStyle(document.querySelector(".xterm-scrollable-element")).backgroundColor`;
+    await espera("o fundo do Dracula no terminal", `${fundo} === "rgb(40, 42, 54)"`, 15);
+    await espera("o texto de 14 px no terminal", `getComputedStyle(document.querySelector(".xterm-rows")).fontSize === "14px"`, 15);
+    await voltar();
+    await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+    await abrePaleta();
+    await digitaNaPaleta("aparência");
+    await naPaleta("Aparência: tema e tamanho do texto");
+    await toca("Usar o claro ou o escuro do celular");
+    await toca("Padrão");
+    await espera("o tema e a fonte de volta", `!localStorage.getItem("keep.tema") && localStorage.getItem("keep.fonte") === "13"`);
+    await voltar();
+    passo("Aparência: o Dracula do catálogo e o texto de 14 px chegam ao terminal; de volta ao tema do celular e ao padrão");
   } finally {
     inspecao.fecha();
   }

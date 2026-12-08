@@ -136,3 +136,23 @@ export function unpackTheme(packed: string): ThemeColors | undefined {
   if (!background || !foreground || ansi.some((c) => c === undefined)) return undefined;
   return { background, foreground, cursor, cursorText, selectionBackground, selectionForeground, ansi: ansi as string[] };
 }
+
+const ANSI_NAMES = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
+] as const;
+
+/** A theme as xterm.js wears it (its `ITheme`), as Ghostty draws it: a theme that names no selection gets the cells
+ *  swapped. The Windows app's palette and the Android app's terminal both take it from here. */
+export function xtermColors(colors: ThemeColors): { background: string; foreground: string; [slot: string]: string | undefined } {
+  return {
+    background: colors.background,
+    foreground: colors.foreground,
+    cursor: colors.cursor ?? colors.foreground,
+    cursorAccent: colors.cursorText ?? colors.background,
+    selectionBackground: colors.selectionBackground ?? colors.foreground,
+    selectionForeground: colors.selectionForeground ?? (colors.selectionBackground ? undefined : colors.background),
+    ...Object.fromEntries(ANSI_NAMES.map((name, slot) => [name, colors.ansi[slot]])),
+  };
+}
+

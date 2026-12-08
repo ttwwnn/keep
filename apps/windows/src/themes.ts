@@ -7,9 +7,9 @@
 // `store.applyTheme`; what is here is what a name stands for.
 
 import { signal } from "@preact/signals";
-import { unpackTheme, type ThemeColors } from "./themes/ghostty";
+import { unpackTheme, type ThemeColors } from "@keep/ui/themes/ghostty";
 
-export type { ThemeColors } from "./themes/ghostty";
+export type { ThemeColors } from "@keep/ui/themes/ghostty";
 
 interface Catalog {
   /** Every name, in the order a list of names is read in. */
@@ -23,7 +23,7 @@ let loading: Promise<void> | null = null;
 
 /** Read the catalogue, once. */
 export function loadThemes(): Promise<void> {
-  loading ??= import("./themes/catalog.json")
+  loading ??= import("@keep/ui/themes/catalog.json")
     .then((module) => {
       const entries = module.default.themes as [string, string][];
       catalog.value = { names: entries.map(([name]) => name), packed: new Map(entries) };

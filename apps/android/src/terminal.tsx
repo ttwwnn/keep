@@ -24,6 +24,7 @@ import { CaixaDeComposicao } from "./compor";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { MUDOU, coresDoTema, fonteAtual, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
@@ -216,7 +217,7 @@ export function TelaDaAba({
       // The search's marks and the mark of a line gone to are decorations, a proposed part of xterm.js.
       allowProposedApi: true,
       ...tipografia,
-      fontSize: Number(localStorage.getItem(FONTE)) || 13,
+      fontSize: fonteAtual(),
       cursorBlink: true,
       scrollback: 10000,
       theme: claro.matches ? CLARO : ESCURO,
@@ -233,7 +234,21 @@ export function TelaDaAba({
     // set). Composed words came back changed, a letter of an earlier word put into the next.
     term.textarea?.setAttribute("autocomplete", "off");
     ajuste.fit();
-    const mudouOTema = () => (term.options.theme = claro.matches ? CLARO : ESCURO);
+    // The theme chosen in Aparência, else the phone's light or dark; the font, as Aparência or a pinch left it.
+    const mudouOTema = () => {
+      const padrao = claro.matches ? CLARO : ESCURO;
+      const nome = temaEscolhido();
+      if (!nome) return void (term.options.theme = padrao);
+      void coresDoTema(nome).then((cores) => (term.options.theme = cores ?? padrao), () => (term.options.theme = padrao));
+    };
+    mudouOTema();
+    const mudouAAparencia = () => {
+      mudouOTema();
+      if (term.options.fontSize !== fonteAtual()) {
+        term.options.fontSize = fonteAtual();
+        reajusta();
+      }
+    };
     // What this pane opened over itself, forgotten when it goes (and only that: another pane may have one open).
     let sobreposta: (() => void) | null = null;
     const sobrepoe = (fecha: () => void) => {
@@ -287,6 +302,7 @@ export function TelaDaAba({
     };
     window.addEventListener(POR_NA_ABA, poe);
     claro.addEventListener("change", mudouOTema);
+    window.addEventListener(MUDOU, mudouAAparencia);
 
     let aberta: Anexada | null = null;
     let fechada = false;
@@ -623,6 +639,7 @@ export function TelaDaAba({
       esqueceSobreposta(sobreposta);
       observador.disconnect();
       claro.removeEventListener("change", mudouOTema);
+      window.removeEventListener(MUDOU, mudouAAparencia);
       window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);
       window.removeEventListener(MODO_DE_COPIA, abreACopia);
       window.removeEventListener(POR_NA_ABA, poe);

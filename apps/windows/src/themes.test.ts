@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { contrast, isDark, parseHex } from "./color";
 import { groundOf, paletteOf, resolvePalette } from "./theme";
 import { isSingleTheme, listThemes, loadThemes, themeColors, themeFor } from "./themes";
-import { packTheme, parseGhosttyTheme, unpackTheme } from "./themes/ghostty";
+import { packTheme, parseGhosttyTheme, unpackTheme } from "@keep/ui/themes/ghostty";
 
 const MOCHA = `
 # a comment, which no Ghostty theme has but a person might add
