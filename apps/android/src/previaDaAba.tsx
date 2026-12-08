@@ -33,14 +33,16 @@ function assenta(term: Terminal, tela: HTMLElement, quadro: HTMLElement) {
 
 /** A terminal only looked at, in `tela` inside the frame `quadro`, for as long as they are up, hidden until something
  *  is drawn on it. `desenha` puts a tab's screen on it, one screen at a time (a screen still being read would land on
- *  the next), and gives the rows drawn, as the tab shows them; null once the picture is gone. The same screen again is
- *  not drawn again: a picture read every moment does not blink. */
+ *  the next), and gives the rows drawn, as the tab shows them; null once the picture is gone, or hidden by `esconde`
+ *  since it was asked. The same screen again is not drawn again: a picture read every moment does not blink. */
 export function useRetrato(fonte = FONTE) {
   const quadro = useRef<HTMLDivElement>(null);
   const tela = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fila = useRef<Promise<unknown>>(Promise.resolve());
   const desenhada = useRef("");
+  /** Counts `esconde`: a screen asked for before the last one is for a tab the picture has left. */
+  const vez = useRef(0);
 
   // One terminal for as long as the picture is up: a new one per tab would be a new one per letter typed.
   useEffect(() => {
@@ -75,12 +77,13 @@ export function useRetrato(fonte = FONTE) {
   };
 
   const desenha = (p: api.Previa): Promise<string[] | null> => {
-    const vez = fila.current.then(
+    const minha = vez.current;
+    const desenho = fila.current.then(
       () =>
         new Promise<string[] | null>((pronto) => {
           const t = term.current;
           const el = tela.current;
-          if (!t || !el) return pronto(null);
+          if (!t || !el || vez.current !== minha) return pronto(null);
           const chave = `${p.colunas}x${p.linhas}\u001f${p.texto}`;
           if (chave === desenhada.current) return pronto(linhas(t));
           desenhada.current = chave;
@@ -88,20 +91,21 @@ export function useRetrato(fonte = FONTE) {
           t.resize(Math.max(2, p.colunas), Math.max(1, p.linhas));
           // The cursor hidden: a picture of a screen has no one typing in it.
           t.write(`${p.texto}\x1b[?25l`, () => {
-            if (term.current !== t || !quadro.current) return pronto(null);
+            if (term.current !== t || !quadro.current || vez.current !== minha) return pronto(null);
             assenta(t, el, quadro.current);
             el.style.visibility = "";
             pronto(linhas(t));
           });
         }),
     );
-    fila.current = vez.catch(() => {});
-    return vez;
+    fila.current = desenho.catch(() => {});
+    return desenho;
   };
 
   /** The last picture taken away at once: a screen shown for another tab, the moment the next takes to come, is
    *  worse than none. */
   const esconde = () => {
+    vez.current++;
     desenhada.current = "";
     if (tela.current) tela.current.style.visibility = "hidden";
   };

@@ -272,7 +272,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
     título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
     que ficou no fim do histórico.
-- **Responder sem abrir a aba** (desde a 0.3.223). Na lista do computador, a aba que espera você (uma pergunta do
+- **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
   você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta
   (o keepd de lá a repinta, com as cores; mais alta e com a letra maior que na paleta, e arrastada para o lado quando
@@ -498,7 +498,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 22. **Paleta: prévia e pastas do zoxide** (0.3.239): a aba em que a paleta está mostra a tela dela, com as cores
    (acima, "Paleta e busca"), e as pastas que o zoxide do computador conhece abrem um workspace nelas, pelo
    `keep pastas`, método novo da API (o leitor do zoxide do app do Windows, movido para `crates/keep-conversa`).
-23. **Responder sem abrir a aba** (0.3.223): "Responder" na linha da aba que espera e na notificação abre uma folha
+23. **Responder sem abrir a aba** (0.3.240): "Responder" na linha da aba que espera e na notificação abre uma folha
    com a tela da aba e as opções da pergunta, lidas no mesmo retrato (acima, "Responder sem abrir a aba"); as teclas
    vão pelo `keep enviar` de lá, sem anexar o celular à aba.
 
