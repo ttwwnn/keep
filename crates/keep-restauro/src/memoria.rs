@@ -12,7 +12,9 @@
 //! A leitura: no macOS, o nível de pressão do kernel (`kern.memorystatus_vm_pressure_level`: 1 normal, 2 alerta,
 //! 4 crítica), a memória disponível (livre, inativa, purgeável e especulativa, de `host_statistics64`, a fonte do medidor
 //! "Memória RAM" do app) e o swap (`vm.swapusage`, só mostrado: no macOS o usado não volta a baixar sozinho, e a
-//! pressão do kernel já o leva em conta); no Windows, `GlobalMemoryStatusEx` (a física disponível).
+//! pressão do kernel já o leva em conta); no Windows, `GlobalMemoryStatusEx` (a física disponível). O usado que os
+//! rodapés mostram é outra soma (`Leitura::usado`): a disponível conta as páginas inativas, que o kernel do macOS
+//! equilibra com as ativas, e o total menos ela quase não se move quando os programas crescem.
 //! `KEEP_MEMORIA_TESTE` (só nos testes) troca a leitura por um arquivo.
 
 use serde::Serialize;
@@ -35,6 +37,9 @@ const DISPONIVEL_MINIMA: u64 = 1536 << 20;
 pub struct Leitura {
     pub total: u64,
     pub disponivel: u64,
+    /// A RAM em uso que o rodapé mostra, como o medidor do app do Mac a soma (a "Memória usada" do Monitor de
+    /// Atividade: memória de apps, fixa e comprimida); no Windows e nos testes sem ela, o total menos a disponível.
+    pub usado: u64,
     pub swap_usado: u64,
     pub swap_total: u64,
     /// O nível de pressão do kernel do macOS: 1 normal, 2 alerta, 4 crítica; 0 onde o sistema não diz (Windows).
@@ -88,8 +93,8 @@ pub fn ler() -> Option<Leitura> {
     }
 }
 
-/// A leitura de um arquivo, nos testes: um objeto (`{"totalMb", "disponivelMb", "swapUsadoMb", "swapTotalMb",
-/// "pressao"}`) vale sempre; uma lista dá uma leitura por vez, a primeira, e a última fica.
+/// A leitura de um arquivo, nos testes: um objeto (`{"totalMb", "disponivelMb", "usadoMb", "swapUsadoMb",
+/// "swapTotalMb", "pressao"}`) vale sempre; uma lista dá uma leitura por vez, a primeira, e a última fica.
 fn de_teste(arq: &std::path::Path) -> Option<Leitura> {
     let v: Value = serde_json::from_slice(&std::fs::read(arq).ok()?).ok()?;
     let atual = match &v {
@@ -103,9 +108,11 @@ fn de_teste(arq: &std::path::Path) -> Option<Leitura> {
         outro => outro.clone(),
     };
     let mb = |k: &str| atual.get(k).and_then(Value::as_u64).unwrap_or(0) << 20;
+    let (total, disponivel) = (mb("totalMb"), mb("disponivelMb"));
     Some(Leitura {
-        total: mb("totalMb"),
-        disponivel: mb("disponivelMb"),
+        total,
+        disponivel,
+        usado: atual.get("usadoMb").and_then(Value::as_u64).map_or(total.saturating_sub(disponivel), |u| u << 20),
         swap_usado: mb("swapUsadoMb"),
         swap_total: mb("swapTotalMb"),
         pressao: atual.get("pressao").and_then(Value::as_u64).unwrap_or(1) as u32,
@@ -158,8 +165,19 @@ fn do_sistema() -> Option<Leitura> {
         return None;
     }
     let paginas = e.free_count as u64 + e.inactive_count as u64 + e.purgeable_count as u64 + e.speculative_count as u64;
+    // A soma do MemoryMeter.swift: as anônimas que não são purgeáveis, as fixas e as do compressor.
+    let em_uso = (e.internal_page_count as u64).saturating_sub(e.purgeable_count as u64)
+        + e.wire_count as u64
+        + e.compressor_page_count as u64;
     let (swap_usado, swap_total) = swap.unwrap_or((0, 0));
-    Some(Leitura { total, disponivel: (paginas * pagina).min(total), swap_usado, swap_total, pressao })
+    Some(Leitura {
+        total,
+        disponivel: (paginas * pagina).min(total),
+        usado: (em_uso * pagina).min(total),
+        swap_usado,
+        swap_total,
+        pressao,
+    })
 }
 
 #[cfg(windows)]
@@ -172,7 +190,8 @@ fn do_sistema() -> Option<Leitura> {
         if GlobalMemoryStatusEx(&mut s) == 0 || s.ullTotalPhys == 0 {
             return None;
         }
-        Some(Leitura { total: s.ullTotalPhys, disponivel: s.ullAvailPhys, swap_usado: 0, swap_total: 0, pressao: 0 })
+        let usado = s.ullTotalPhys.saturating_sub(s.ullAvailPhys);
+        Some(Leitura { total: s.ullTotalPhys, disponivel: s.ullAvailPhys, usado, swap_usado: 0, swap_total: 0, pressao: 0 })
     }
 }
 
@@ -250,7 +269,8 @@ mod testes {
     const MB: u64 = 1 << 20;
 
     fn leitura(total_mb: u64, disponivel_mb: u64, swap: (u64, u64), pressao: u32) -> Leitura {
-        Leitura { total: total_mb * MB, disponivel: disponivel_mb * MB, swap_usado: swap.0 * MB, swap_total: swap.1 * MB, pressao }
+        let (total, disponivel) = (total_mb * MB, disponivel_mb * MB);
+        Leitura { total, disponivel, usado: total.saturating_sub(disponivel), swap_usado: swap.0 * MB, swap_total: swap.1 * MB, pressao }
     }
 
     #[test]
@@ -322,6 +342,9 @@ mod testes {
         assert_eq!(de_teste(&arq), Some(leitura(8192, 4000, (10, 20), 1)), "a última fica");
         std::fs::write(&arq, r#"{"totalMb":4096,"disponivelMb":1}"#).unwrap();
         assert_eq!(de_teste(&arq), Some(leitura(4096, 1, (0, 0), 1)));
+        // O usado do rodapé, quando o teste o diz; sem ele, o total menos a disponível.
+        std::fs::write(&arq, r#"{"totalMb":8192,"disponivelMb":1500,"usadoMb":5000}"#).unwrap();
+        assert_eq!(de_teste(&arq), Some(Leitura { usado: 5000 * MB, ..leitura(8192, 1500, (0, 0), 1) }));
         assert_eq!(de_teste(&d.path().join("nada.json")), None);
     }
 
@@ -331,6 +354,7 @@ mod testes {
         let l = do_sistema().expect("a leitura do sistema");
         assert!(l.total >= 1 << 30, "{l:?}");
         assert!(l.disponivel <= l.total, "{l:?}");
+        assert!(l.usado > 0 && l.usado <= l.total, "{l:?}");
         assert!(l.swap_usado <= l.swap_total || l.swap_total == 0, "{l:?}");
     }
 }

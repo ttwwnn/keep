@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { memoryOf, usageLines } from "@keep/ui/usage";
+import { gigabytes, memoryOf, usageLines } from "@keep/ui/usage";
 import { ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
@@ -11,6 +11,20 @@ test("a memória de lá: o usado é o total menos o disponível, e o aperto do n
   // Nothing measured, or an older core: no bar.
   expect(memoryOf({ ok: false })).toBeNull();
   expect(memoryOf({ leitura: { total: 0, disponivel: 0 } })).toBeNull();
+});
+
+test("a memória de lá: o usado é o do medidor do Mac, que acompanha os programas, e muda de uma leitura para a outra", () => {
+  // Two readings 30 s apart as a Mac gave them (18:08:39 and 18:09:16 of 08/12): the total less the available barely
+  // moved (5,1 → 5,3 GB) while the Mac's bar went from 4,8 to 6,1 GB.
+  const primeira = memoryOf({ leitura: { total: 8 * GB, disponivel: 2.89 * GB, usado: 4.78 * GB } });
+  const segunda = memoryOf({ leitura: { total: 8 * GB, disponivel: 2.66 * GB, usado: 6.05 * GB } });
+  expect(primeira?.used).toBe(4.78 * GB);
+  expect(segunda?.used).toBe(6.05 * GB);
+  expect(primeira && gigabytes(primeira.used)).toBe("4,8 GB");
+  expect(segunda && gigabytes(segunda.used)).toBe("6,1 GB");
+  // Never past the total, never below nothing.
+  expect(memoryOf({ leitura: { total: 8 * GB, disponivel: 0, usado: 9 * GB } })?.percent).toBe(100);
+  expect(memoryOf({ leitura: { total: 8 * GB, disponivel: 0, usado: -1 } })?.used).toBe(0);
 });
 
 test("as contas na ordem de lá, sem as linhas que não se leem", () => {

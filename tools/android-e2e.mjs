@@ -1769,11 +1769,12 @@ async function pelaPagina() {
 
     console.log("==> o rodapé");
     // Under the list, the computer's memory as `keep restauro memoria` there measures it (this Mac, on the test's
-    // daemon): the bar's percent is the core's, within what the memory moves between the two readings.
+    // daemon): the bar's percent is the core's in use (as the Mac's bar sums it), within what the memory moves
+    // between the two readings.
     await espera("a barra de RAM do computador", `!!document.querySelector('.rodape [role=meter][aria-label^="Memória RAM"]')`, 40);
     const naBarra = await avalia(`Number(document.querySelector('.rodape [role=meter][aria-label^="Memória RAM"]').getAttribute("aria-valuenow"))`);
     const medida = JSON.parse(execFileSync(KEEP, ["restauro", "memoria"], { encoding: "utf8" })).leitura;
-    const doNucleo = ((medida.total - medida.disponivel) / medida.total) * 100;
+    const doNucleo = ((medida.usado ?? medida.total - medida.disponivel) / medida.total) * 100;
     if (!(Math.abs(naBarra - doNucleo) <= 10)) throw new Error(`a barra de RAM diz ${naBarra}%, e o núcleo de lá, ${doNucleo.toFixed(0)}%`);
     const textoDaRam = await avalia(`document.querySelector(".rodape .memoria .detalhe").innerText`);
     if (!/^\d+,\d GB \/ \d+,\d GB$/.test(textoDaRam)) throw new Error(`a RAM não diz quanto de quanto: ${textoDaRam}`);
