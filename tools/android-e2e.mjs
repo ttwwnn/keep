@@ -1299,15 +1299,23 @@ async function pelaPagina() {
         return abas[0];
       };
       const aba = String(doCelular().aba);
+      // A moment with the phone in no tab or two (attached again while the program opens or closes it), or a list
+      // read half-written, is not yet: only the time running out fails.
       async function esperaIa(descricao, teste, segundos = 15) {
         const fim = Date.now() + segundos * 1000;
         let ia;
+        let ultimo = null;
         while (Date.now() < fim) {
-          ia = doCelular().ia;
-          if (teste(ia)) return;
+          try {
+            ia = doCelular().ia;
+            ultimo = null;
+            if (teste(ia)) return;
+          } catch (e) {
+            ultimo = e;
+          }
           await dorme(500);
         }
-        throw new Error(`${segundos} s sem ${descricao}: ${JSON.stringify(ia)}`);
+        throw new Error(`${segundos} s sem ${descricao}: ${ultimo ? ultimo.message : JSON.stringify(ia)}`);
       }
       const opcoes = `JSON.stringify([...document.querySelectorAll(".pergunta .opcao")].map((b) => b.textContent))`;
       const opcao = (comeco) =>

@@ -202,7 +202,11 @@ fi
 # a configuration of the test's (a Codex key that is no key). Neither spends a token: the Claude is not trusted with the
 # folder, and the Codex's only command is a local one. Without them here, the test says so and goes on.
 CLAUDE_DE_VERDADE= CODEX_DE_VERDADE=
-LIMPO="env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8"
+# The node of this Mac too: a Claude or a Codex installed by npm is a script that `env node` starts. Quoted for the
+# scripts it goes into: node's folder may have a space ("Application Support").
+CAMINHO=/usr/bin:/bin:/usr/sbin:/sbin
+if NODE=$(command -v node); then CAMINHO="$CAMINHO:$(dirname "$NODE")"; fi
+LIMPO="env -i PATH=$(printf %q "$CAMINHO") LANG=en_US.UTF-8"
 if CLAUDE=$(command -v claude); then
     mkdir -p "$T/claude-real" "$T/casa-claude" "$T/pasta-claude"
     printf '{"theme":"dark","hasCompletedOnboarding":true}\n' >"$T/claude-real/.claude.json"
