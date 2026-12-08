@@ -296,10 +296,11 @@ caixa da linha, rolagem da lista, estado do movimento, fim do arrasto por `point
   no PowerShell 5.1. Cmd e Git Bash ficam de fora (rodam no login global) e o WSL é invisível ao crate
   (docs/ia.md). O `--` digitado sem aspas é consumido pelo PowerShell antes de qualquer função (`claude --
   texto` chega como `claude texto`).
-- [ ] O dono da conversa (Claude Code 2.1.339, docs/ia.md "Troca a quente"): a troca, a restauração e a aba que
-  acorda passam a conversa para a conta da aba antes do `--resume` (código comum); o `claude --resume <id>` digitado
-  numa aba do Windows ainda não (o `ai.ps1` não diz a conversa ao `keep ia preparar`), e a pergunta do Claude Code
-  aparece quando a conversa é de outra conta.
+- [~] O dono da conversa (Claude Code 2.1.339, docs/ia.md "Troca a quente"): a troca, a restauração e a aba que
+  acorda passam a conversa para a conta da aba antes do `--resume` (código comum), e o `claude --resume <id>`
+  digitado numa aba do Windows também (0.3.220: o `ai.ps1` diz a conversa ao `keep ia preparar --conversa`).
+  Testado com o `pwsh` 7.7.1 de verdade e um `keep` de mentira (`shellhook.rs`) e com o `keep ia preparar` contra
+  um transcrito (`dono_da_conversa`); não rodou num Windows.
 - [~] A subida presa a uma pasta (`keep ia confinar --`, o `_keep_ia` da função do Mac): LIGADA, porque a
   contenção passou no CI do Windows (`CONFINEMENT_ENFORCED = true`; fatia `confine`). Um `confinar` de mentira e
   o `pwsh` testam a rota (nunca solta quando o keep recusa, o `claude.exe` ou o `claude.cmd` e não o

@@ -17,7 +17,11 @@
 //!  - `claude`, with no login store set, asks `keep ia preparar
 //!    --ws=<workspace> --shell=<pid> [--escolha=<KEEP_IA_ESCOLHA>] --json`
 //!    and, with a folder in the answer, runs the real Claude with
-//!    `CLAUDE_SECURESTORAGE_CONFIG_DIR` set to it for that run alone;
+//!    `CLAUDE_SECURESTORAGE_CONFIG_DIR` set to it for that run alone; a
+//!    `--resume <id>` (`-r <id>`, `--resume=<id>`) adds `--conversa=<id>`, and
+//!    the core hands the conversation to the store's account first, so Claude
+//!    Code does not ask to copy it (docs/ia.md "Troca a quente"; a core
+//!    without the option ignores it);
 //!  - when the core refuses or does not answer it says so in one line and
 //!    runs Claude as it would have: a failure here never keeps Claude from
 //!    starting;
@@ -253,6 +257,7 @@ mod in_powershell {
                  fi\n\
                  case \"$KEEP_TEST_CORE\" in\n\
                  ok) printf '{\"versao\":1,\"ok\":true,\"pasta\":\"/tmp/José/abas/1-2\",\"conta\":\"claude:ana\"}\\n' ;;\n\
+                 naopassou) printf '{\"versao\":1,\"ok\":true,\"pasta\":\"/tmp/abas/1-2\",\"conversaNaoPassou\":\"sem o login\"}\\n' ;;\n\
                  refuse) printf '{\"versao\":1,\"ok\":false,\"motivo\":\"sem-conta\",\"detalhe\":\"Nao ha conta.\"}\\n'; exit 1 ;;\n\
                  desligada) printf '{\"versao\":1,\"ok\":false,\"motivo\":\"desligada\",\"detalhe\":\"A IA·3 está desligada no rodapé.\"}\\n'; exit 1 ;;\n\
                  garbage) echo 'panic: algo'; exit 101 ;;\n\
@@ -306,7 +311,24 @@ mod in_powershell {
         assert!(out.contains("  store=[/tmp/José/abas/1-2]"), "a folder under an accent is read as UTF-8: {out}");
         assert!(out.contains("after=[]"), "{out}");
         assert!(asked.starts_with("keep ia preparar --ws=w1 --shell=") && asked.trim_end().ends_with("--json"), "{asked}");
-        assert!(!asked.contains("--escolha"), "{asked}");
+        assert!(!asked.contains("--escolha") && !asked.contains("--conversa"), "{asked}");
+
+        // The conversation of a `--resume` goes to the core, which hands it to the store's account first (Claude Code
+        // 2.1.339 asks to copy a conversation of another account); a `-r` with nothing after it sends none.
+        let id = "9e2fff2d-f449-4d5f-998f-1b3495689c61";
+        for line in [format!("claude --resume {id} --model haiku"), format!("claude -r {id}"), format!("claude --resume={id}")] {
+            let (out, asked) = w.run(&tab, "", &line);
+            assert!(asked.contains(&format!(" --conversa={id} ")), "{line}: {asked}");
+            assert!(out.contains(&format!("  arg=[{id}]")) || out.contains(&format!("  arg=[--resume={id}]")), "{line}: {out}");
+        }
+        let (_, asked) = w.run(&tab, "", "claude -r");
+        assert!(asked.starts_with("keep ia preparar") && !asked.contains("--conversa"), "{asked}");
+        // The core could not hand it over: one line says so, and Claude runs on the store, asking as it would.
+        let mut not_handed = tab.to_vec();
+        not_handed[2] = ("KEEP_TEST_CORE", "naopassou");
+        let (out, _) = w.run(&not_handed, "", &format!("claude --resume {id}"));
+        assert!(out.contains("Keep: a conversa não passou para a conta desta aba (sem o login); o Claude pergunta se a copia."), "{out}");
+        assert!(out.contains("  store=[/tmp/abas/1-2]"), "{out}");
 
         // The tab's choice goes along.
         let mut chosen = tab.to_vec();

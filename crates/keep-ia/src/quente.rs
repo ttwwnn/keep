@@ -781,18 +781,30 @@ pub fn preparar(ws: &str, shell: u32, escolha: Option<&str>, conta: Option<&Cont
 /// põe `CLAUDE_SECURESTORAGE_CONFIG_DIR=<pasta>` na linha dele).
 pub fn cli_preparar(a: &crate::cli::Args) -> i32 {
     let (Some(ws), Some(shell)) = (a.opcao("ws"), a.opcao("shell").and_then(|s| s.parse::<u32>().ok())) else {
-        return crate::cli::uso_errado("keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>]");
+        return crate::cli::uso_errado(
+            "keep ia preparar --ws=<W> --shell=<pid> [--escolha=claude:ordem|claude:<apelido>] [--conversa=<id>]",
+        );
     };
     let escolha = a.opcao("escolha").filter(|e| !e.is_empty());
     match preparar(ws, shell, escolha, None, "subida do Claude na aba (keep ia preparar)") {
-        Ok(p) => crate::cli::responde(json!({
-            "ok": true,
-            "chave": p.chave,
-            "pasta": p.pasta.to_string_lossy(),
-            "conta": p.conta,
-            "escolha": p.escolha,
-            "semRemoteControl": p.trava,
-        })),
+        Ok(p) => {
+            let mut corpo = json!({
+                "ok": true,
+                "chave": p.chave,
+                "pasta": p.pasta.to_string_lossy(),
+                "conta": p.conta,
+                "escolha": p.escolha,
+                "semRemoteControl": p.trava,
+            });
+            // A conversa do `claude --resume <id>` da aba (a função do PowerShell, no Windows) volta na conta do
+            // armazém sem a pergunta do Claude Code de copiá-la: o mesmo do `keep ia rodar` no Mac.
+            if let Some(id) = a.opcao("conversa").filter(|id| crate::tela::e_uuid(id)) {
+                if let Err(e) = crate::dono_da_conversa::passar(id, &p.pasta) {
+                    corpo["conversaNaoPassou"] = json!(e);
+                }
+            }
+            crate::cli::responde(corpo)
+        }
         Err(r) => crate::cli::responde(r.json()),
     }
 }

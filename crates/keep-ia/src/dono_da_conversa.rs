@@ -224,4 +224,25 @@ mod testes {
         // Sem transcrito, ou sem dono gravado: nada.
         assert_eq!(passar("00000000-0000-0000-0000-000000000000", &p.pasta), Ok(Passagem::Ja));
     }
+
+    /// O `claude --resume <id>` da função do PowerShell (Windows): o `keep ia preparar` da aba recebe a conversa e a
+    /// passa para a conta do armazém. Sem a opção, ou com o que não é um id, nada muda.
+    #[test]
+    fn o_preparar_da_aba_passa_a_conversa_dita() {
+        let c = casa("dono-preparar");
+        duas_contas(&c);
+        let shell = Filho::novo(&[]);
+        let t = transcrito("-proj", "u-1");
+        let preparar = |extra: &[&str]| {
+            let mut args = vec!["--ws=T".to_string(), format!("--shell={}", shell.pid()), "--escolha=claude:bia".into()];
+            args.extend(extra.iter().map(|s| s.to_string()));
+            crate::quente::cli_preparar(&crate::cli::Args::de(&args))
+        };
+        assert_eq!(preparar(&[]), 0);
+        assert_eq!(dono_em(&t).map(|d| d.conta).as_deref(), Some("u-1"));
+        assert_eq!(preparar(&["--conversa=busca"]), 0);
+        assert_eq!(dono_em(&t).map(|d| d.conta).as_deref(), Some("u-1"));
+        assert_eq!(preparar(&[&format!("--conversa={ID}")]), 0);
+        assert_eq!(dono_em(&t).map(|d| d.conta).as_deref(), Some("u-2"));
+    }
 }

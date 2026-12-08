@@ -12,7 +12,16 @@ function global:__KeepKind([string]$name, $rest) {
   if ($plain -contains $first) { return 'plain' }
   return 'conversation'
 }
-function global:__KeepClaudeStore {
+function global:__KeepResumed($rest) {
+  if (-not $rest) { return $null }
+  for ($i = 0; $i -lt $rest.Count; $i++) {
+    $a = [string]$rest[$i]
+    if (($a -eq '--resume' -or $a -eq '-r') -and $i + 1 -lt $rest.Count) { return [string]$rest[$i + 1] }
+    if ($a.StartsWith('--resume=')) { return $a.Substring(9) }
+  }
+  return $null
+}
+function global:__KeepClaudeStore($rest) {
   if (-not $env:KEEP_WORKSPACE -or $env:CLAUDE_SECURESTORAGE_CONFIG_DIR) { return $null }
   $keep = $env:KEEP_IA_BIN
   if (-not $keep -or -not (Test-Path -LiteralPath $keep -PathType Leaf)) { return $null }
@@ -22,6 +31,8 @@ function global:__KeepClaudeStore {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
     $extra = @()
     if ($env:KEEP_IA_ESCOLHA) { $extra = @("--escolha=$($env:KEEP_IA_ESCOLHA)") }
+    $resumed = __KeepResumed $rest
+    if ($resumed) { $extra += "--conversa=$resumed" }
     $line = & $keep ia preparar "--ws=$($env:KEEP_WORKSPACE)" "--shell=$PID" @extra --json 2>$null | Select-Object -Last 1
     if ($line) { $answer = $line | ConvertFrom-Json }
   } catch {
@@ -29,7 +40,12 @@ function global:__KeepClaudeStore {
   } finally {
     try { [Console]::OutputEncoding = $old } catch {}
   }
-  if ($answer -and $answer.ok -eq $true -and $answer.pasta) { return [string]$answer.pasta }
+  if ($answer -and $answer.ok -eq $true -and $answer.pasta) {
+    if ($answer.conversaNaoPassou) {
+      Write-Host "Keep: a conversa não passou para a conta desta aba ($([string]$answer.conversaNaoPassou)); o Claude pergunta se a copia." -ForegroundColor Yellow
+    }
+    return [string]$answer.pasta
+  }
   if ($answer -and $answer.motivo -eq 'desligada') {
     Write-Host "Keep: $([string]$answer.detalhe)" -ForegroundColor Yellow
     return $false
@@ -54,7 +70,7 @@ function global:__KeepRun([string]$name, $rest) {
   }
   $kind = __KeepKind $name $rest
   $store = $null
-  if ($name -eq 'claude' -and $kind -eq 'conversation') { $store = __KeepClaudeStore }
+  if ($name -eq 'claude' -and $kind -eq 'conversation') { $store = __KeepClaudeStore $rest }
   if ($store -is [bool]) { return }
   if ($store) { $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $store }
   $hold = $null
