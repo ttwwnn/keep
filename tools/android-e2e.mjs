@@ -2379,8 +2379,9 @@ async function pelaPagina() {
         t.dispatchEvent(new Event("input", { bubbles: true }));
       })()`);
       await toca("Entrar e parear");
+      // By the section's name: the title also says the state of the workspace's general tab ("terminou").
       const peloDeSenha = `document.querySelector(".barra h1")?.innerText === "computador-de-senha" &&
-        [...document.querySelectorAll(".workspace h2")].some((h) => h.innerText.toLowerCase() === ${JSON.stringify(WORKSPACE)}.toLowerCase())`;
+        [...document.querySelectorAll(".workspace")].some((w) => w.dataset.workspace === ${JSON.stringify(WORKSPACE)})`;
       await espera(`o workspace ${WORKSPACE} pelo servidor de senha`, peloDeSenha, 60);
       for (let i = 0; i < 50 && !ditoPeloParear.includes("Pareado: keep-aparelho:"); i++) await dorme(100);
       if (!ditoPeloParear.includes("Pareado: keep-aparelho:")) {
