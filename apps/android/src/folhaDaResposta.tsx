@@ -44,10 +44,11 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, abre, fecha 
 
   /** The question on the screen now, read on the picture drawn of it. */
   const le = async (): Promise<Pergunta | null> => {
-    const linhas = await desenha(await api.previa(computador, workspace, aba));
+    const previa = await api.previa(computador, workspace, aba);
+    const linhas = await desenha(previa);
     if (linhas === null) throw new Error("a folha fechou");
     setTexto(linhas.map((l) => l.trimEnd()).filter(Boolean).join("\n"));
-    return perguntaNaTela(linhas);
+    return perguntaNaTela(linhas, [], previa.colunas);
   };
   /** Shows the question read: true when it is another one than the buttons showed. */
   const mostra = (p: Pergunta | null) => {

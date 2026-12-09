@@ -104,6 +104,31 @@ describe("a pergunta no pé da tela", () => {
     ]);
   });
 
+  it("a opção sem número que quebrou na tela estreita é uma opção só, pela largura da tela", () => {
+    // The Claude Code 2.1.340's trust in the folder in 24 and 27 columns (a tab on the Galaxy with the font of 22 px),
+    // read in tmux: "folder" did not fit at the end of the line over it, and the last column stays empty.
+    const estreita = (fim: string[]) => linhas([" Security guide", "", " ❯ No, exit", "   Yes, I trust this", "   folder", "", ...fim].join("\n"));
+    const em24 = estreita([" Enter to confirm · Esc", " to cancel"]);
+    const em27 = estreita([" Enter to confirm · Esc to", " cancel"]);
+    const inteira = [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }];
+    expect(perguntaNaTela(em24, [], 24)).toMatchObject({ opcoes: inteira, ponteiro: 0 });
+    expect(perguntaNaTela(em27, [], 27)).toMatchObject({ opcoes: inteira, ponteiro: 0 });
+    // With the pointer on the option that wrapped, and in three lines; the option under a long last line is another
+    // one, with its capital, also where its first word would not fit at the end of that line.
+    const naDeBaixo = linhas(" ❯ Yes, I trust\n   this folder\n   No, exit\n\n Enter to confirm");
+    expect(perguntaNaTela(naDeBaixo, [], 16)).toMatchObject({ opcoes: [{ texto: "Yes, I trust this folder" }, { texto: "No, exit" }], ponteiro: 0 });
+    const tres = linhas(" ❯ No\n   Yes, I\n   trust this\n   folder\n\n Enter to confirm");
+    expect(perguntaNaTela(tres, [], 12)).toMatchObject({ opcoes: [{ texto: "No" }, { texto: "Yes, I trust this folder" }] });
+    // A line whose first word fits at the end of the line over it is another option: in 28 columns "folder" would be on
+    // the line of "Yes, I trust this" (27 letters, the last column empty), in 27 it would not.
+    const separadas = linhas(" ❯ No, exit\n   Yes, I trust this\n   folder\n\n Enter to confirm");
+    expect(perguntaNaTela(separadas, [], 28)?.opcoes).toHaveLength(3);
+    expect(perguntaNaTela(separadas, [], 27)?.opcoes).toHaveLength(2);
+    expect(perguntaNaTela(linhas(" ❯ No, exit\n   maybe later\n\n Enter to confirm"), [], 24)?.opcoes).toHaveLength(2);
+    // Without the width, as before: each line an option.
+    expect(perguntaNaTela(em24)?.opcoes).toHaveLength(3);
+  });
+
   it("as telas de verdade que o keep do computador lê: o pedido com a contagem, e a permissão que mostra um arquivo", () => {
     // A permission of the Claude Code 2.1.332 in a session with no one there (crates/keep-restauro/src/geral.rs): the
     // countdown over the question changes every second, and the question stays the same one.

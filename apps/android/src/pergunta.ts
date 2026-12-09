@@ -60,8 +60,9 @@ function opcao(l: string): { ponteiro: boolean; texto: string } | null {
  *  bottom, and the ALCANCE lines of the history over them (`historia`, the last one just over the screen). The
  *  question is read in both, as one: a screen made shorter (by the keyboard) scrolls the top of the question and the
  *  lines over it into the history, and the question stays the same. Its hint has to be
- *  on the screen: a blank screen has none, also with one in the history. */
-export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergunta | null {
+ *  on the screen: a blank screen has none, also with one in the history. With the screen's width (`colunas`), an
+ *  option without a number that wrapped on a narrow screen is one option, not two. */
+export function perguntaNaTela(linhas: string[], historia: string[] = [], colunas?: number): Pergunta | null {
   const fim = [...historia, ...linhas].map(semMoldura);
   while (fim.length > historia.length && fim[fim.length - 1].trim() === "") fim.pop();
   if (fim.length === historia.length) return null;
@@ -73,7 +74,7 @@ export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergu
   // The options: the block of lines over the hint with the pointer in it, numbered in order when numbered.
   let i = baixo.length - 1 - dica;
   while (i >= 0 && (baixo[i].trim() === "" || ehDica(baixo[i]))) i--;
-  const bloco: { ponteiro: boolean; texto: string; numero: number | null; recuo: number; coluna: number }[] = [];
+  const bloco: { ponteiro: boolean; texto: string; numero: number | null; recuo: number; coluna: number; largura: number }[] = [];
   for (; i >= 0; i--) {
     const l = baixo[i];
     if (l.trim() === "") break;
@@ -83,7 +84,7 @@ export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergu
     const recuo = l.length - l.trimStart().length;
     // Where its text starts: after the number, or after the pointer, or after the indent.
     const coluna = n ? n[0].length : o.ponteiro ? (/^\s*[❯›»]\s*/.exec(l)?.[0].length ?? recuo) : recuo;
-    bloco.unshift({ ...o, numero: n ? Number(n[1]) : null, recuo, coluna });
+    bloco.unshift({ ...o, numero: n ? Number(n[1]) : null, recuo, coluna, largura: [...l].length });
   }
   const numeradas = bloco.filter((o) => o.numero !== null);
   // Numbered, the options are the numbered lines, and a long one that wrapped on a narrow screen goes on in the lines
@@ -108,6 +109,19 @@ export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergu
     while (de > 0 && bloco[de - 1].recuo === bloco[k].coluna) de--;
     while (ate < bloco.length - 1 && bloco[ate + 1].recuo === bloco[k].coluna) ate++;
     opcoes = bloco.slice(de, ate + 1);
+    // A line that is the option over it, wrapped: the first word of it did not fit at the end of that line (the Claude
+    // leaves the screen's last column empty: its trust in the folder, 27 letters, fits in 28 columns, not in 27), and
+    // it does not start as an option does, with a capital. A long last line of an option does not take the next one.
+    if (colunas !== undefined) {
+      const juntas: typeof opcoes = [];
+      opcoes.forEach((o, j) => {
+        const palavra = [...o.texto.split(/\s/)[0]].length;
+        const quebrou = j > 0 && !o.ponteiro && !/^\p{Lu}/u.test(o.texto) && opcoes[j - 1].largura + 1 + palavra >= colunas;
+        if (quebrou) juntas[juntas.length - 1].texto += ` ${o.texto}`;
+        else juntas.push(o);
+      });
+      opcoes = juntas;
+    }
   }
   if (opcoes.length < 2 || opcoes.filter((o) => o.ponteiro).length !== 1) return null;
   if (numeradas.length >= 2 && numeradas.some((o, k) => o.numero !== k + 1)) return null;

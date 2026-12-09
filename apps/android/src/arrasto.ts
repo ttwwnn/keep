@@ -22,6 +22,10 @@ export function antesDoLugar(nomes: string[], de: number, para: number): string 
   return nomes.filter((_, i) => i !== de)[para] ?? null;
 }
 
+/** Where the label of a drag starts across the screen: under the copy of the row (`x`), and whole on the screen, 8 px
+ *  from its edges. A finger far to the left takes the copy of the row past the edge, and the label stays. */
+export const xDoTexto = (x: number, largura: number, tela: number) => Math.max(8, Math.min(x, tela - largura - 8));
+
 /** Carry the workspace `nome` of `nomes`, as the list shows them, by the handle pressed (`evento`): `mostra` hears each
  *  step and null at the end, `solta` where it was let go, if it moved. */
 export function arrastaWorkspace(
@@ -159,12 +163,18 @@ export function arrastaAba(
     if (texto) {
       texto.textContent = dica(agora);
       texto.hidden = !texto.textContent;
+      poeOTexto(at);
     }
     mostra({ workspace, aba: aba.id, destino });
   };
+  const poeOTexto = (at: Point) => {
+    if (!texto) return;
+    const x = xDoTexto(at.x - pega.x, texto.offsetWidth, innerWidth);
+    texto.style.transform = `translate(${Math.round(x)}px, ${Math.round(at.y - pega.y + altura + 6)}px)`;
+  };
   const segue = (at: Point) => {
     fantasma?.follow(at);
-    if (texto) texto.style.transform = `translate(${Math.round(at.x - pega.x)}px, ${Math.round(at.y - pega.y + altura + 6)}px)`;
+    poeOTexto(at);
   };
   trackDrag(evento, {
     threshold: 8,

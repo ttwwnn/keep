@@ -380,7 +380,7 @@ export function TelaDaAba({
       const linha = (y: number) => b.getLine(y)?.translateToString(true) ?? "";
       const de = Math.max(0, b.baseY - ALCANCE);
       const historia = Array.from({ length: b.baseY - de }, (_, i) => linha(de + i));
-      return perguntaNaTela(Array.from({ length: term.rows }, (_, i) => linha(b.baseY + i)), historia);
+      return perguntaNaTela(Array.from({ length: term.rows }, (_, i) => linha(b.baseY + i)), historia, term.cols);
     };
     const vista = new Vista();
     // The buttons follow the pointer too, which does not make the question another one.

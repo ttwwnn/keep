@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Aba } from "./api";
-import { antesDoLugar, destinoDoArrasto, dicaDoArrasto } from "./arrasto";
+import { antesDoLugar, destinoDoArrasto, dicaDoArrasto, xDoTexto } from "./arrasto";
 import { abaDoAviso } from "./estado";
 import { antesDe } from "./operacoes";
 
@@ -73,5 +73,16 @@ describe("a aba ou o painel arrastado pela alça", () => {
     expect(dicaDoArrasto({ junto: 4, direcao: "abaixo" }, rotulo, nome)).toBe("Juntar abaixo de aba 4");
     expect(dicaDoArrasto({ solta: true }, rotulo, nome)).toBe("Soltar numa aba só dele");
     expect(dicaDoArrasto(null, rotulo, nome)).toBe("");
+  });
+});
+
+describe("o texto do arrasto", () => {
+  test("fica inteiro na tela: debaixo da cópia da linha, e a 8 px das bordas quando ela passa delas", () => {
+    // O Galaxy: 340 px de largura; a linha pega pela alça, à direita, e levada para a esquerda.
+    expect(xDoTexto(40, 200, 340)).toBe(40);
+    expect(xDoTexto(-180, 200, 340)).toBe(8);
+    expect(xDoTexto(300, 200, 340)).toBe(132);
+    // Tão largo quanto a tela deixa (o CSS o limita a ela menos 16 px): na borda da esquerda.
+    expect(xDoTexto(-50, 324, 340)).toBe(8);
   });
 });
