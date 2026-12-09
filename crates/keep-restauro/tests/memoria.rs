@@ -216,7 +216,8 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     f["itens"][0]["desde_ms"] = (f["itens"][0]["desde_ms"].as_u64().unwrap() - 13 * 3600 * 1000).into();
     std::fs::write(&arq, f.to_string()).unwrap();
     memoria(&leituras, &[FOLGADA]);
-    contas::claude("principal", 95.0, 24.0);
+    // Cheia: só na reserva de ritmo, o pedido abriria nela (09/12/2026), e não haveria o que esperar conta.
+    contas::claude("principal", 99.0, 24.0);
     let r = fila::andar();
     assert_eq!(r["abertas"].as_array().map(Vec::len), Some(1), "{r:#}");
     assert_eq!(r["abertas"][0]["nome"], "Tarefa W", "o pedido manual passa pelo que espera conta: {r:#}");
