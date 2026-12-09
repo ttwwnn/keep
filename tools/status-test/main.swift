@@ -261,4 +261,25 @@ check("Claude's effort picker: on low, none to low", ClaudePicker.effortSteps(to
 let onHigh = claudeEffort.replacingOccurrences(of: "─▲──────────────────", with: "───────────────────▲")
 check("Claude's effort picker: on high, one left to medium", ClaudePicker.effortSteps(to: "medium", onScreen: onHigh).map(String.init), "-1")
 check("the switch question", ClaudePicker.asksToSwitch(onScreen: "Switch model?\n  the full history gets re-read\n ❯ 1. Yes, switch to Sonnet 5.5\n   2. No"), true)
+// Claude Code's own word on its turn, believed only from the file of the process running now.
+let started: TimeInterval = 1796811460.7  // Wed Dec  9 10:17:40 2026 UTC, and some
+func session(_ fields: String) -> Data { Data("{\(fields)}".utf8) }
+check("session: its status", ClaudeSessionTurn.status(
+    parse: session(#""pid":17062,"procStart":"Wed Dec  9 10:17:40 2026","status":"shell""#), pid: 17062, started: started), "shell")
+check("session: another process's number", ClaudeSessionTurn.status(
+    parse: session(#""pid":17063,"procStart":"Wed Dec  9 10:17:40 2026","status":"busy""#), pid: 17062, started: started), nil)
+check("session: an earlier process with the same number", ClaudeSessionTurn.status(
+    parse: session(#""pid":17062,"procStart":"Tue Dec  8 09:00:00 2026","status":"busy""#), pid: 17062, started: started), nil)
+let local = DateFormatter()
+local.locale = Locale(identifier: "en_US_POSIX")
+local.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+check("session: a start written in local time", ClaudeSessionTurn.status(
+    parse: session(#""pid":17062,"procStart":"\#(local.string(from: Date(timeIntervalSince1970: started)))","status":"idle""#),
+    pid: 17062, started: started), "idle")
+check("session: no start to check by", ClaudeSessionTurn.status(parse: session(#""status":"busy""#), pid: 17062, started: started), "busy")
+check("session: no status", ClaudeSessionTurn.status(parse: session(#""pid":17062"#), pid: 17062, started: started), nil)
+check("session: not json", ClaudeSessionTurn.status(parse: Data("x".utf8), pid: 17062, started: started), nil)
+let me = UInt32(ProcessInfo.processInfo.processIdentifier)
+check("process start: this one, a moment ago", ClaudeSessionTurn.processStart(me).map { abs($0 - Date().timeIntervalSince1970) < 600 }, true)
+check("process start: no such process", ClaudeSessionTurn.processStart(UInt32(Int32.max)) == nil, true)
 exit(failures == 0 ? 0 : 1)

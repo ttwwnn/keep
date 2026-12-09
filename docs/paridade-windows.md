@@ -1799,3 +1799,19 @@ docs/ia.md, "O chat do Codex nas cores do Claude".
   pela sessão do app (`sessions.rs`, o mesmo filtro). A espera da partida não faz falta: a página resolve o tema antes
   de anexar as abas. Nos dois, o fundo do filtro é o da anexação. Não visto num Windows de verdade.
 
+
+## Os pontos do cabeçalho pela palavra do próprio Claude (0.3.249)
+
+Um workspace mostrava 4 pontos ao lado do nome quando só 2 abas tinham trabalho (pedido de 08/12/2026). O Mac lia o
+turno só pela tela, e uma tela que ele não consegue ler deixa a última leitura de pé. O núcleo já lia primeiro o
+`status` que o próprio Claude grava em `~/.claude/sessions/<pid>.json` (`estado_da_ia` em
+`crates/keep/src/controle.rs`), e é ele que o `keep ls` e o celular mostram.
+
+- [x] Mac: a mesma ordem. `busy` trabalha; `shell` é o azul do turno que acabou com trabalho rodando; `idle` acabou;
+  `waiting` espera a pessoa. A tela fica para o resto: um diálogo à vista é sempre da pessoa, e a espera de um workflow
+  continua azul com o Claude ocupado. A regra fica em `ClaudeActivity.turn` (`Snapshots.swift`), testada em
+  `tools/claude-activity-test.sh`. O arquivo só vale se for do processo vivo: o `pid` vem do `keep ia abas`, e a hora
+  de início tem de bater (`ClaudeSessionTurn` em `ClaudeStatus.swift`, testado em `tools/status-test.sh`). O "pode
+  digitar" da barra continua pela tela.
+- [x] Android: nada a mudar, porque já mostra o `ia.estado` do núcleo.
+- [ ] Windows: o turno ainda vem só da tela (`readActivity` em `claude.ts`).

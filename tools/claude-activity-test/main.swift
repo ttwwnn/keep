@@ -128,5 +128,20 @@ check(ClaudeActivity.readCodex(onScreen: "• Deseja continuar?\n› Sim\n• Qu
 check(ClaudeActivity.readCodex(onScreen: "\(queuedHeading)\n  ↳ Minha pergunta?\n• Concluído.\n› ") == .done,
       "an old queue does not override a later assistant answer")
 
+// Claude Code's own word on the turn first (`~/.claude/sessions/<pid>.json`), the screen after.
+func turn(_ status: String?, _ screen: ClaudeActivity?) -> ClaudeActivity? { ClaudeActivity.turn(session: status, screen: screen) }
+check(turn("idle", .working) == .done, "idle, a screen still read as working: over, no dot on the header")
+check(turn("idle", nil) == .done, "idle, a screen that cannot be read: over")
+check(turn("shell", .working) == .waitingForWorkflow, "shell: over with work behind it, the blue")
+check(turn("shell", nil) == .waitingForWorkflow, "shell, a screen that cannot be read: the blue")
+check(turn("busy", .done) == .working, "busy, the last reading over: working")
+check(turn("busy", nil) == .working, "busy, a screen that cannot be read: working")
+check(turn("busy", .waitingForWorkflow) == .waitingForWorkflow, "busy, waiting on a workflow on screen: the blue")
+check(turn("waiting", .done) == .waitingForYou, "waiting: on you")
+check(turn("idle", .waitingForYou) == .waitingForYou, "a dialog in sight stays the person's, idle or not")
+check(turn(nil, .working) == .working, "no session: the screen")
+check(turn(nil, nil) == nil, "no session, no screen: nothing new")
+check(turn("compacting", .done) == .done, "a status it does not know: the screen")
+
 print("\(cases - failures)/\(cases) ok")
 exit(failures == 0 ? 0 : 1)
