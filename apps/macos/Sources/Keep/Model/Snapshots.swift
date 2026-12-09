@@ -242,6 +242,22 @@ enum ClaudeActivity: Hashable {
     /// until the tab is shown (pedido de 24/11/2026). Never read off the screen: the session sets it.
     case doneUnseen
 
+    /// The turn by Claude Code's own word first (`status` in `~/.claude/sessions/<pid>.json`), the screen after, as
+    /// the core reads it for `keep ls` and the phone (`estado_da_ia`, crates/keep/src/controle.rs). The screen alone
+    /// left a dot on the header of a tab whose turn was over (pedido de 08/12/2026): a screen it cannot read keeps
+    /// the last reading for good. A dialog in sight is still the person's, whatever the status says; a turn running
+    /// while the screen shows the wait for a workflow keeps that wait's blue.
+    static func turn(session status: String?, screen: ClaudeActivity?) -> ClaudeActivity? {
+        if screen == .waitingForYou { return .waitingForYou }
+        switch status {
+        case "waiting": return .waitingForYou
+        case "busy": return screen == .waitingForWorkflow ? .waitingForWorkflow : .working
+        case "shell": return .waitingForWorkflow
+        case "idle": return .done
+        default: return screen
+        }
+    }
+
     /// A tab under a workspace's header still going, which keeps the header (its general tab) off the lime of a turn
     /// over out of sight (pedido de 25/11/2026): a turn running, work behind a finished turn, or a question waiting on
     /// the person. Asleep (or closed), it has finished.

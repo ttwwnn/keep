@@ -426,6 +426,7 @@ final class ClaudeModeWatcher {
         }
         inFlight = true
         let shells = session.aiShellPids()
+        let pids = session.claudePids()
         let verdicts = trustVerdicts
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var modes: [TabID: ClaudeMode?] = [:]
@@ -463,7 +464,10 @@ final class ClaudeModeWatcher {
                     trusting[id] = pointer
                 }
                 let activity = ClaudeActivity.read(onScreen: screen)
-                if let activity { activities[id] = activity }
+                if let turn = ClaudeActivity.turn(
+                    session: pids[id].flatMap(ClaudeSessionTurn.status(pid:)), screen: activity) {
+                    activities[id] = turn
+                }
                 if let file = shells[id].flatMap(ClaudeStatusReader.read(shellPid:)) {
                     statuses[id] = ClaudeStatus(
                         modelID: file.modelID, modelName: file.modelName, effort: file.effort,

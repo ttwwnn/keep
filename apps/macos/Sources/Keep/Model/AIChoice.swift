@@ -86,6 +86,9 @@ struct AITabAccount: Equatable {
     /// the old one: Claude takes up the new login on its first answer after
     /// reading it again, up to 30 s on.
     var proven: String? = nil
+    /// The AI's process, which the core tied to the tab: what Claude Code's own word on its turn is filed under
+    /// (`ClaudeSessionTurn`).
+    var pid: UInt32? = nil
 }
 
 /// The account each tab runs on, as the core last said.
@@ -175,6 +178,12 @@ final class AITabAccounts {
         guard let agent = entries[Self.id(workspace, tab)]?.agent,
               agent == "claude" || agent == "codex" else { return nil }
         return agent
+    }
+
+    /// The process of the tab's Claude Code, as the core last found it.
+    func claudePid(workspace: String, tab: UInt32) -> UInt32? {
+        guard let entry = entries[Self.id(workspace, tab)], entry.agent == "claude" else { return nil }
+        return entry.pid
     }
 
     /// The account the tab's AI runs on now, when the core said so and the
@@ -271,7 +280,8 @@ final class AITabAccounts {
                 link: item["vinculo"] as? String ?? "",
                 proven: (item["provada"] as? String).flatMap {
                     AIHelper.isValidKey($0) && $0 != AIHelper.followOrder ? $0 : nil
-                }))
+                },
+                pid: (item["pid"] as? NSNumber)?.uint32Value))
         }
         return entries
     }

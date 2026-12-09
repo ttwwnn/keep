@@ -38,6 +38,57 @@ struct ClaudeStatus: Hashable {
     var cacheCold: Bool = false
 }
 
+/// Where Claude Code says its turn stands: the `status` it keeps in `~/.claude/sessions/<pid>.json` (`busy`, `idle`,
+/// `waiting`, `shell`), for the process the core tied to the tab (`keep ia abas`). The core believes the same file
+/// the same way (`sessoes::sessao_claude`, crates/keep-ia): only while it is that process's, by when it started.
+enum ClaudeSessionTurn {
+    static var directory: String {
+        (NSHomeDirectory() as NSString).appendingPathComponent(".claude/sessions")
+    }
+
+    /// The status of the Claude Code running as `pid`; nil without a file of its own, or with the file of an
+    /// earlier process that had the same number.
+    static func status(pid: UInt32) -> String? {
+        guard pid > 0, let started = processStart(pid),
+              let data = FileManager.default.contents(
+                  atPath: (directory as NSString).appendingPathComponent("\(pid).json"))
+        else { return nil }
+        return status(parse: data, pid: pid, started: started)
+    }
+
+    /// What a session file says, when it is the file of process `pid`, started at `started` (seconds since 1970).
+    static func status(parse data: Data, pid: UInt32, started: TimeInterval) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let status = json["status"] as? String, !status.isEmpty
+        else { return nil }
+        if let said = (json["pid"] as? NSNumber)?.uint32Value, said != pid { return nil }
+        if let text = json["procStart"] as? String {
+            // `Wed Dec  9 10:17:40 2026`: in UTC on macOS, in local time should a version write it so.
+            let normal = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let read = [TimeZone(identifier: "UTC"), TimeZone.current].compactMap { zone -> TimeInterval? in
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.timeZone = zone
+                format.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+                return format.date(from: normal)?.timeIntervalSince1970
+            }
+            guard read.isEmpty || read.contains(where: { abs($0 - started.rounded(.down)) <= 2 }) else { return nil }
+        }
+        return status
+    }
+
+    /// When process `pid` started (seconds since 1970); nil when there is no such process.
+    static func processStart(_ pid: UInt32) -> TimeInterval? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, Int32(bitPattern: pid)]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0, info.kp_proc.p_pid == Int32(bitPattern: pid)
+        else { return nil }
+        let start = info.kp_proc.p_starttime
+        return TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000
+    }
+}
+
 enum ClaudeStatusReader {
     /// Where the status line command leaves its files.
     static var directory: String {

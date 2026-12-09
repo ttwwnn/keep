@@ -2371,6 +2371,15 @@ final class Session {
             atPath: (ClaudeStatusReader.directory as NSString).appendingPathComponent("\(entity.shellPid).json"))
     }
 
+    /// The Claude Code process of each tab, as the core tied it (`keep ia abas`): what names the file of its turn.
+    func claudePids() -> [TabID: UInt32] {
+        var out: [TabID: UInt32] = [:]
+        for id in claudeTabs() {
+            if let pid = aiAccounts.claudePid(workspace: id.workspace, tab: id.root) { out[id] = pid }
+        }
+        return out
+    }
+
     /// The shell process of each AI tab, which names the file Claude Code's
     /// status line leaves for it. Absent where the daemon cannot say.
     func aiShellPids() -> [TabID: UInt32] {
