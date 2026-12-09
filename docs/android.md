@@ -248,7 +248,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   recentes se perdia. O app que vem de uma versão sem o arquivo passa a ele o que o `localStorage` tinha.
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
   escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm" na
-  última linha da tela, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em
+  última linha da tela, ou nas duas últimas quando a tela estreita a quebrou, como o `keep` do computador lê), as
+  opções viram botões sobre a barra de teclas; a da vez, em
   negrito e contornada, e uma comprida, que a tela estreita quebrou em duas linhas, inteira. Sem números, as opções
   são as linhas alinhadas à do ponteiro: um título colado nelas ou a moldura em volta não vira botão. O terminal
   acima mostra o que a pergunta pede: o botão só poupa o teclado.
@@ -268,10 +269,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     com a mesma descrição, e a escolha que estava no meio para sem Enter. A contagem regressiva do Claude sobre a
     pergunta não a muda, nem quebrada em outra palavra na tela estreita, nem a conversa que segue acima da régua. O
     ponteiro movido, pela pessoa ou pelas setas, é a mesma pergunta: o toque logo depois vale, e a respondida fica.
-  - A pergunta é lida na tela e no histórico logo acima dela: os botões, ao aparecer, encolhem o terminal (e o
-    teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
-    título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
+  - Os botões, ao aparecer, cobrem o alto da tela sem mudar a grade: o terminal mostra o fundo, com as opções e a
+    dica, acima deles. Com menos linhas, o Claude Code 2.1.340 refaz a pergunta com menos opções à vista, e os botões
+    sumiam e voltavam sem parar, com o toque caindo no terminal.
+  - A pergunta é lida na tela e no histórico logo acima dela: o teclado, ao abrir, encolhe o terminal, o topo da tela
+    sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o título e a primeira opção já
+    fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
     que ficou no fim do histórico.
+  - A tela que encolhe guarda o que está abaixo do cursor, como a tmux: o topo sobe para o histórico, e o cursor vai
+    junto com a linha em que estava. O xterm.js, sozinho, apaga as linhas abaixo do cursor, e o Claude Code 2.1.340
+    deixa o cursor na opção sob o ponteiro: a dica sumia quando o teclado abria sobre uma pergunta.
 - **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
   você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta
@@ -501,6 +508,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 23. **Responder sem abrir a aba** (0.3.240): "Responder" na linha da aba que espera e na notificação abre uma folha
    com a tela da aba e as opções da pergunta, lidas no mesmo retrato (acima, "Responder sem abrir a aba"); as teclas
    vão pelo `keep enviar` de lá, sem anexar o celular à aba.
+24. **As perguntas de verdade** (só o teste): o roteiro do emulador abre na aba o Claude Code e o Codex deste Mac, com o
+   ambiente limpo e uma configuração do teste, e responde às perguntas deles pelos botões (abaixo, "Testes").
 
 ## Compilar e instalar
 
@@ -545,7 +554,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
   as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
   permissão que mostra um arquivo com outro ponteiro, com a contagem quebrada em outra palavra e duas permissões iguais
-  para dois comandos) e os diálogos do Codex que o app do computador já lê; o que não
+  para dois comandos), os diálogos do Codex que o app do computador já lê e as perguntas de hoje como o `keep ver` as
+  mostra (a confiança na pasta do Claude Code 2.1.339 e as permissões do Codex 0.173); o que não
   é pergunta, como uma lista da conversa, o texto citado sem ponteiro e a pergunta já respondida (também com só o
   prompt do shell embaixo); as guardas do toque (o toque
   duplo, a pergunta já respondida, o ponteiro movido, que não a muda, e a aba anexada de novo) e a escolha pela tela: o Enter só com o ponteiro na opção,
@@ -595,6 +605,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     cruas até o Enter e a desenha de novo a cada seta, com o ponteiro movido; as opções
     aparecem como botões, e No manda a seta para baixo e, com o ponteiro em No na tela, o Enter (`^[[B` no arquivo
     que o script escreve); respondida, os botões somem;
+  - as perguntas de verdade: o Claude Code e o Codex deste Mac na aba, cada um aberto por um script do teste com o
+    ambiente limpo (`env -i`: nada da conta de quem roda o teste) e uma pasta, uma casa e uma configuração do teste. A
+    confiança na pasta do Claude vira os botões "No, exit" e "Yes, I trust this folder", e "No, exit", tocado, o
+    fecha sem confiar nela (conferido no `.claude.json` dele); as permissões do Codex (`/permissions`, com uma chave
+    que não é chave) viram os botões, e "Approve for me" leva o ponteiro uma opção abaixo e a escolhe. O computador vê
+    cada um esperando você e, depois, fora da aba. Nenhum gasta token; sem um deles no Mac, o teste avisa e segue;
   - o trabalho nas abas, cada passo conferido no `keep ls --json` do computador: na folha do topo da aba, Dividir à
     direita faz o painel e o abre, Renomear dá o nome à aba dele (o título mostra), o painel flutua, se guarda e volta
     à divisão, e Mover o leva a um workspace novo com a tela junto; na lista, o workspace renomeado mostra o nome,
@@ -642,8 +658,6 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- As perguntas com o Claude e o Codex de verdade numa aba: o teste desenha a pergunta como eles a desenham, a partir
-  das telas deles que o `keep` do computador já lê.
 - Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço
   de push de terceiros; com os avisos ligados, o celular gasta mais bateria. O trabalho que um turno deixou rodando
   (agentes, shells) não se distingue do turno em andamento, como no Mac. Visto só no emulador (Android 15): o aviso

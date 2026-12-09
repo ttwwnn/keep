@@ -27,6 +27,7 @@ import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
 import { caminhoTocado } from "./caminhos";
 import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao } from "./compor";
+import { guardaOFundo } from "./encolher";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
@@ -215,6 +216,9 @@ export function TelaDaAba({
   const pintou = useRef(false);
   // A question of the Claude or the Codex at the bottom of the screen: its options as buttons over the bar.
   const [pergunta, setPergunta] = useState<Pergunta | null>(null);
+  // Whether the question's buttons are up, for reajusta.
+  const comBotoes = useRef(false);
+  comBotoes.current = focado && pergunta !== null;
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
   // What the bar and the compose box do, given by the terminal once it is up.
   const acoes = useRef<{
@@ -405,7 +409,10 @@ export function TelaDaAba({
       const escala = cabe ? Math.min(cabe.cols / cols, cabe.rows / rows, 1) : 1;
       const menor = Math.max(FONTE_MIN, Math.floor(fonte * escala));
       if (menor !== fonte) term.options.fontSize = menor;
-      if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
+      if (term.cols !== cols || term.rows !== rows) {
+        guardaOFundo(term, rows);
+        term.resize(cols, rows);
+      }
     };
     const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
     // False with no tab to write to yet.
@@ -577,7 +584,22 @@ export function TelaDaAba({
     const reajusta = () => {
       if (mostrando.current) {
         if (grade) aplicaGrade(grade);
-        else ajuste.fit();
+        else {
+          // With the question's buttons up, the grid keeps its rows, and the screen shows its bottom (the options and
+          // the hint) over them. Made shorter for them, the Claude Code 2.1.340 laid the question out again with fewer
+          // options in view: the question read went, the buttons with it, the screen grew back, and again, and a tap
+          // landed on the terminal.
+          const cabe = ajuste.proposeDimensions();
+          const segura = !!cabe && comBotoes.current && cabe.rows < term.rows;
+          caixa.current?.classList.toggle("segura-linhas", segura);
+          if (segura) {
+            if (cabe.cols !== term.cols) term.resize(cabe.cols, term.rows);
+          } else {
+            // Shorter (the keyboard), what is under the cursor stays on the screen.
+            if (cabe) guardaOFundo(term, cabe.rows);
+            ajuste.fit();
+          }
+        }
       }
       const [c, r] = tamanho();
       aberta?.tamanho(c, r);

@@ -31,6 +31,16 @@ export const ALCANCE = 24;
 /** Whether a line is the question's hint ("Esc to cancel", "Enter to confirm · Esc to cancel"). */
 const ehDica = (l: string) => DICAS.some((d) => l.toLowerCase().includes(d));
 
+/** How many of the last lines are the question's hint: 1, the last one; 2, a hint the program wrapped on a narrow
+ *  screen, with a piece of it on each ("Enter to confirm · Esc to" / "cancel"); 0, none. A hint whole on the line
+ *  over the last is not one: what is under it came after the question. */
+function linhasDaDica(baixo: string[]): number {
+  const [antes, ultima] = baixo.slice(-2).map((l) => l.trim().toLowerCase());
+  if (ultima === undefined) return ehDica(antes) ? 1 : 0;
+  if (DICAS.some((d) => !antes.includes(d) && !ultima.includes(d) && `${antes} ${ultima}`.includes(d))) return 2;
+  return ehDica(ultima) ? 1 : 0;
+}
+
 /** A rule or a box's edge over a dialog ("────", "╭────╮"): what the letters over the title stop at. */
 const ehRegua = (l: string) => /[─━═]/.test(l) && /^[\s─━═╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]+$/.test(l);
 
@@ -48,8 +58,8 @@ function opcao(l: string): { ponteiro: boolean; texto: string } | null {
 
 /** The question at the bottom of the screen, or null when there is none: from the screen's lines, the last one at the
  *  bottom, and the ALCANCE lines of the history over them (`historia`, the last one just over the screen). The
- *  question is read in both, as one: a screen made shorter (by the buttons themselves, by the keyboard) scrolls the
- *  top of the question and the lines over it into the history, and the question stays the same. Its hint has to be
+ *  question is read in both, as one: a screen made shorter (by the keyboard) scrolls the top of the question and the
+ *  lines over it into the history, and the question stays the same. Its hint has to be
  *  on the screen: a blank screen has none, also with one in the history. */
 export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergunta | null {
   const fim = [...historia, ...linhas].map(semMoldura);
@@ -58,9 +68,10 @@ export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergu
   const baixo = fim.slice(-ALCANCE);
   // The hint closes the question, on the screen's last line (a hint of two lines, on the last two): a question with
   // anything under it was answered already, as one the Claude left on the screen under the shell's prompt.
-  if (baixo.length === 0 || !ehDica(baixo[baixo.length - 1])) return null;
+  const dica = linhasDaDica(baixo);
+  if (dica === 0) return null;
   // The options: the block of lines over the hint with the pointer in it, numbered in order when numbered.
-  let i = baixo.length - 2;
+  let i = baixo.length - 1 - dica;
   while (i >= 0 && (baixo[i].trim() === "" || ehDica(baixo[i]))) i--;
   const bloco: { ponteiro: boolean; texto: string; numero: number | null; recuo: number; coluna: number }[] = [];
   for (; i >= 0; i--) {
