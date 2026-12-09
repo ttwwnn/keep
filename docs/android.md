@@ -248,7 +248,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   recentes se perdia. O app que vem de uma versão sem o arquivo passa a ele o que o `localStorage` tinha.
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
   escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm" na
-  última linha da tela, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em
+  última linha da tela, ou nas duas últimas quando a tela estreita a quebrou, como o `keep` do computador lê), as
+  opções viram botões sobre a barra de teclas; a da vez, em
   negrito e contornada, e uma comprida, que a tela estreita quebrou em duas linhas, inteira. Sem números, as opções
   são as linhas alinhadas à do ponteiro: um título colado nelas ou a moldura em volta não vira botão. O terminal
   acima mostra o que a pergunta pede: o botão só poupa o teclado.
@@ -272,6 +273,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
     título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
     que ficou no fim do histórico.
+  - A tela que encolhe guarda o que está abaixo do cursor, como a tmux: o topo sobe para o histórico, e o cursor vai
+    junto com a linha em que estava. O xterm.js, sozinho, apaga as linhas abaixo do cursor, e o Claude Code 2.1.340
+    deixa o cursor na opção sob o ponteiro e só redesenha o que mudou: a dica sumia de vez quando os botões apareciam,
+    e os botões com ela.
 - **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
   você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta
