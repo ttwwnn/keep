@@ -340,6 +340,48 @@ button.perigo {
   opacity: 0.35;
 }
 
+/* A tab or pane carried by the handle of its row (arrasto.ts): where it was stays dimmed; on the tab it would go
+   beside, the half it would land in, the right one or the lower one, is tinted, as the Windows app paints the landing
+   (`landingRect`, `.pane-landing`); the workspace it would go to lights its header. */
+.lista li.levada {
+  opacity: 0.35;
+}
+
+.lista li.alvo > .linha-com-acoes,
+.cabecalho-workspace.alvo {
+  --pouso: color-mix(in srgb, var(--tinta) 28%, transparent);
+  border-radius: 10px;
+  background: linear-gradient(to bottom, transparent 50%, var(--pouso) 50%), var(--vidro);
+}
+
+.lista li.alvo[data-lado="direita"] > .linha-com-acoes,
+.cabecalho-workspace.alvo[data-lado="direita"] {
+  background: linear-gradient(to right, transparent 50%, var(--pouso) 50%), var(--vidro);
+}
+
+.workspace.alvo > .cabecalho-workspace {
+  border-radius: 10px;
+  background: var(--vidro);
+  outline: 2px solid var(--tinta);
+  outline-offset: -2px;
+}
+
+/* What letting go there does, under the copy of the row. */
+.dica-do-arrasto {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1001;
+  max-width: calc(100vw - 16px);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background-color: var(--fundo);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.35);
+  font-size: 14px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
 /* A copy of its header hangs from the finger. */
 .drag-ghost {
   position: fixed;

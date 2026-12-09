@@ -1908,6 +1908,69 @@ async function pelaPagina() {
       await espera(`a lista sem ${nome}`, `${semFolha} && !${doWorkspace(nome)}`, 20);
     }
 
+    console.log("==> arrastar abas e painéis");
+    // A tab or pane carried by the handle of its row: beside another tab of its workspace, on the side of the row the
+    // finger is on; out of its split onto a tab of its own; and to another workspace. Each is read back from the
+    // computer's `keep ls --json`, and what letting go would do is said under the row before it is let go. The
+    // workspace it goes to is put right after the one it leaves, for the finger's way to stay on the screen.
+    const carregada = doHost().abas.find((a) => a.workspace === terceiro && a.aba !== criada.aba);
+    if (!carregada) throw new Error(`o workspace ${terceiro} não tem a segunda aba`);
+    const destino = `${WORKSPACE}-d`;
+    execFileSync(KEEP, ["aba", "nova", destino, "--pasta", pasta, "--nome", "destino-e2e"]);
+    const semODestino = doLs().filter((w) => w !== destino);
+    const depoisDoTerceiro = semODestino[semODestino.indexOf(terceiro) + 1];
+    execFileSync(KEEP, ["workspace", "mover", destino, ...(depoisDoTerceiro ? ["--antes", depoisDoTerceiro] : [])]);
+    await espera("o workspace de destino logo depois do terceiro na lista", `${semFolha} && (() => {
+      const o = [...document.querySelectorAll(".workspace")].map((s) => s.dataset.workspace);
+      return o.indexOf(${JSON.stringify(destino)}) === o.indexOf(${JSON.stringify(terceiro)}) + 1;
+    })()`, 20);
+    const linhaDa = (workspace, aba) => `${doWorkspace(workspace)}?.querySelector('li[data-aba="${aba}"]')`;
+    const alcaDa = (workspace, aba) => `${linhaDa(workspace, aba)}?.querySelector(".alca")`;
+    const pontoEm = (elemento, fracao) =>
+      `(() => { const r = ${elemento}?.getBoundingClientRect(); return r ? { x: r.left + r.width * ${fracao}, y: r.top + r.height / 2 } : null; })()`;
+    /** A finger on the handle `alca`, carried in small steps to the point `ate` gives, and let go there once the row
+     *  carried says `dica`: touches as Android's input gives them to the page. */
+    async function leva(alca, descricao, ate, dica) {
+      const p = await espera(descricao, meio(alca));
+      if (!p.acerta) throw new Error(`o dedo em ${descricao} cairia em “${p.sob}”, que está por cima`);
+      const q = await espera(`onde soltar ${descricao}`, ate);
+      const toque = (type, x, y) => manda("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 0 }] });
+      await toque("touchStart", p.x, p.y);
+      for (let i = 1; i <= 12; i++) {
+        await toque("touchMove", p.x + ((q.x - p.x) * i) / 12, p.y + ((q.y - p.y) * i) / 12);
+        await dorme(40);
+      }
+      try {
+        await espera(`“${dica}” sob ${descricao}`, `document.querySelector(".dica-do-arrasto:not([hidden])")?.textContent === ${JSON.stringify(dica)}`, 10);
+      } finally {
+        await toque("touchEnd");
+      }
+    }
+
+    const nomeDaPrimeira = await espera("o nome da primeira aba na lista", `${linhaDa(terceiro, criada.aba)}?.querySelector(".nome")?.innerText`);
+    await leva(alcaDa(terceiro, carregada.aba), "a alça da segunda aba", pontoEm(linhaDa(terceiro, criada.aba), 0.75), `Juntar à direita de ${nomeDaPrimeira}`);
+    await esperaNoHost("a segunda aba à direita da primeira",
+      (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && a.painelDe === criada.aba && a.direcao === "direita"));
+    await espera("a segunda aba sob a primeira na lista", `${semFolha} && ${linhaDa(terceiro, carregada.aba)}?.classList.contains("painel") === true`, 20);
+    passo("Arrastada pela alça à metade direita da linha de outra aba do workspace, a aba virou painel à direita dela lá, e a lista a mostra sob ela");
+
+    // Its own workspace's header, without a general tab, is out of the rows: the pane leaves its split there.
+    const cabecalho = `${doWorkspace(terceiro)}?.querySelector(".cabecalho-workspace:not([data-geral])")`;
+    await leva(alcaDa(terceiro, carregada.aba), "a alça do painel", pontoEm(cabecalho, 0.5), "Soltar numa aba só dele");
+    await esperaNoHost("o painel solto numa aba só dele", (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && !a.painelDe));
+    await espera("a aba solta fora da primeira na lista", `${semFolha} && ${linhaDa(terceiro, carregada.aba)}?.classList.contains("painel") === false`, 20);
+    passo("O painel arrastado para fora das linhas das abas saiu da divisão para uma aba só dele lá");
+
+    await leva(alcaDa(terceiro, carregada.aba), "a alça da aba solta", pontoEm(`${doWorkspace(destino)}?.querySelector(".cabecalho-workspace")`, 0.4), `Mover para ${destino}`);
+    const levada = await esperaNoHost("a aba no workspace de destino", (l) =>
+      !l.abas.some((a) => a.workspace === terceiro && a.aba === carregada.aba) &&
+      l.abas.find((a) => a.workspace === destino && a.nome !== "destino-e2e"));
+    await espera("a aba na seção do destino", `${semFolha} && !!${linhaDa(destino, levada.aba)} && !${linhaDa(terceiro, carregada.aba)}`, 20);
+    passo(`Arrastada para outro workspace, a aba foi para ${destino} lá (a aba ${levada.aba} de lá), e a lista a mostra nele`);
+    for (const a of doHost().abas.filter((a) => a.workspace === destino)) execFileSync(KEEP, ["aba", "fechar", destino, String(a.aba)]);
+    await esperaNoHost("o workspace de destino fechado", (l) => !l.abas.some((a) => a.workspace === destino));
+    await espera("a lista sem o workspace de destino", `${semFolha} && !${doWorkspace(destino)}`, 20);
+
     console.log("==> responder pela lista");
     // A question in a tab the phone is not on (the Claude's, as the test's script draws it), and the tab says it
     // waits: its "Responder" in the list opens the question's sheet, with the tab's screen and the options, and No,

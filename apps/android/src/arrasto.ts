@@ -1,10 +1,13 @@
 // Moving a workspace of the list with the finger, by the handle in its header: the others open a place for it, and
 // let go, it goes there on the computer (`keep workspace mover`), in the order the Mac's sidebar and the memory's queue
 // follow. The pointer's arithmetic is the one the Windows app's sidebar moves its workspaces by (packages/ui: drag.ts,
-// reorder.ts).
+// reorder.ts). A tab or a pane, by the handle of its row, goes to another workspace, beside another pane of its own,
+// or out of its split (`keep aba mover`), as the Windows app's tabs and panes go where they are let go.
 
 import { autoScroll, hangGhost, trackDrag, type Ghost, type Point } from "@keep/ui/drag";
 import { pitches, slides, slotAt, type Span } from "@keep/ui/reorder";
+import type { Aba, Destino } from "./api";
+import { alvosParaJuntar } from "./operacoes";
 
 /** The workspace being carried, and how far each one of the list slides for it, by its place when the move began. */
 export interface Arrastando {
@@ -71,6 +74,126 @@ export function arrastaWorkspace(
       fantasma?.remove();
       mostra(null);
       if (solto && para !== de) solta(nome, antesDoLugar(nomes, de, para));
+    },
+  });
+}
+
+/** What is under the finger carrying a tab or a pane, in the list: the workspace whose section it is over (null out of
+ *  them all), and the tab of the row it is on, or the general tab under a header that has one; on which half. */
+export interface Sob {
+  workspace: string | null;
+  aba: number | null;
+  direita: boolean;
+}
+
+/** Where `aba` of `workspace` (`doWorkspace`, its tabs) goes, let go over `sob`: over another workspace, to it; over a
+ *  tab of its own, beside it, to the right from the row's right half and below from its left half, as the sheet's
+ *  Juntar; anywhere else in the list, a pane out of its split onto a tab of its own, as Soltar. Nowhere over itself or
+ *  what was split off it, over a tab that ended, or out of the list. */
+export function destinoDoArrasto(workspace: string, aba: Aba, doWorkspace: Aba[], sob: Sob | null): Destino | null {
+  if (!sob) return null;
+  if (sob.workspace !== null && sob.workspace !== workspace) return { para: sob.workspace };
+  if (sob.workspace !== null && sob.aba !== null) {
+    if (!alvosParaJuntar(aba, doWorkspace).some((a) => a.id === sob.aba)) return null;
+    return { junto: sob.aba, direcao: sob.direita ? "direita" : "abaixo" };
+  }
+  return aba.painel_de !== null ? { solta: true } : null;
+}
+
+/** What letting go does, said under the row carried; nothing where it does nothing. */
+export function dicaDoArrasto(destino: Destino | null, rotuloDe: (aba: number) => string, nomeDe: (workspace: string) => string): string {
+  if (!destino) return "";
+  if ("para" in destino) return `Mover para ${nomeDe(destino.para)}`;
+  if ("solta" in destino) return "Soltar numa aba só dele";
+  return `Juntar ${destino.direcao === "direita" ? "à direita de" : "abaixo de"} ${rotuloDe(destino.junto)}`;
+}
+
+/** What is under the point `at` of the list `lista` (the ghost hanging from the finger lets the touch through). */
+function sobODedo(lista: HTMLElement, at: Point): Sob | null {
+  const sob = document.elementFromPoint(at.x, at.y);
+  if (!sob || !lista.contains(sob)) return null;
+  const secao = sob.closest<HTMLElement>(".workspace[data-workspace]");
+  const linha = sob.closest<HTMLElement>("li[data-aba]") ?? sob.closest<HTMLElement>(".cabecalho-workspace[data-geral]");
+  const caixa = linha?.getBoundingClientRect();
+  return {
+    workspace: secao?.dataset.workspace ?? null,
+    aba: secao && linha ? Number(linha.dataset.aba ?? linha.dataset.geral) : null,
+    direita: !!caixa && at.x > caixa.left + caixa.width / 2,
+  };
+}
+
+/** The tab or pane being carried, and where letting it go takes it. */
+export interface Levando {
+  workspace: string;
+  aba: number;
+  destino: Destino | null;
+}
+
+/** Carry the tab or pane `aba` of `workspace` (`doWorkspace`, its tabs) by the handle of its row pressed (`evento`):
+ *  `mostra` hears where it would go each time that changes, and null at the end; `solta`, where it was let go, if
+ *  that is somewhere; `dica` says what letting go there does. */
+export function arrastaAba(
+  evento: PointerEvent,
+  workspace: string,
+  aba: Aba,
+  doWorkspace: Aba[],
+  mostra: (l: Levando | null) => void,
+  solta: (destino: Destino) => void,
+  dica: (destino: Destino | null) => string,
+): void {
+  const alca = evento.currentTarget as HTMLElement;
+  const linha = alca.closest<HTMLElement>(".linha-com-acoes");
+  const lista = alca.closest<HTMLElement>(".sidebar-list");
+  if (!linha || !lista) return;
+  let fantasma: Ghost | null = null;
+  let texto: HTMLElement | null = null;
+  let paraDeRolar: (() => void) | null = null;
+  let dedo: Point | null = null;
+  let pega: Point = { x: 0, y: 0 };
+  let altura = 0;
+  let destino: Destino | null = null;
+  const olha = (at: Point) => {
+    const agora = destinoDoArrasto(workspace, aba, doWorkspace, sobODedo(lista, at));
+    if (JSON.stringify(agora) === JSON.stringify(destino)) return;
+    destino = agora;
+    if (texto) {
+      texto.textContent = dica(agora);
+      texto.hidden = !texto.textContent;
+    }
+    mostra({ workspace, aba: aba.id, destino });
+  };
+  const segue = (at: Point) => {
+    fantasma?.follow(at);
+    if (texto) texto.style.transform = `translate(${Math.round(at.x - pega.x)}px, ${Math.round(at.y - pega.y + altura + 6)}px)`;
+  };
+  trackDrag(evento, {
+    threshold: 8,
+    start(at) {
+      const caixa = linha.getBoundingClientRect();
+      pega = { x: at.x - caixa.left, y: at.y - caixa.top };
+      altura = caixa.height;
+      fantasma = hangGhost(linha, at);
+      // What letting go does, under the copy of the row, where the finger on its handle does not cover it.
+      texto = document.createElement("div");
+      texto.className = "dica-do-arrasto";
+      texto.hidden = true;
+      document.body.appendChild(texto);
+      paraDeRolar = autoScroll(lista, () => dedo, olha);
+      mostra({ workspace, aba: aba.id, destino: null });
+      segue(at);
+      return true;
+    },
+    move(at) {
+      dedo = at;
+      segue(at);
+      olha(at);
+    },
+    end(_at, solto) {
+      paraDeRolar?.();
+      fantasma?.remove();
+      texto?.remove();
+      mostra(null);
+      if (solto && destino) solta(destino);
     },
   });
 }

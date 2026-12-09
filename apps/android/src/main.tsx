@@ -10,7 +10,7 @@ import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, abasDoWorkspace, atividade, detalhe, estadoDaGeral, ponto } from "./estado";
 import { type Ordem, antesDe, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
-import { type Arrastando, arrastaWorkspace } from "./arrasto";
+import { type Arrastando, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
 import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
@@ -766,6 +766,8 @@ function DoComputador({
   const [ordemDoApp, setOrdemDoApp] = useState(false);
   const [indo, setIndo] = useState<string[] | null>(null);
   const [arrastando, setArrastando] = useState<Arrastando | null>(null);
+  // A tab or pane carried by the handle of its row, and where letting it go takes it (arrasto.ts).
+  const [levando, setLevando] = useState<Levando | null>(null);
   const movidas = useRef({ feitas: 0, fila: Promise.resolve() });
   // The order of each workspace's tabs moved on this phone, over the computer's (operacoes.ts, Ordem).
   const chaveOrdem = `keep.ordem.${computador.id}`;
@@ -971,6 +973,18 @@ function DoComputador({
         if (movidas.current.feitas === minha) setIndo(null);
       }
     });
+  };
+
+  // A tab or pane let go where the finger took it: the sheet's Mover, Juntar or Soltar, with the list left open. The
+  // screen follows a tab that went to another workspace.
+  const soltaAba = async (workspace: string, aba: number, destino: api.Destino) => {
+    try {
+      const r = await api.moveAba(computador.id, workspace, aba, destino);
+      if ("para" in destino) segue({ workspace, aba }, { workspace: r.workspace, aba: r.aba });
+    } catch (e) {
+      setLembrete(novoLembrete(String(e), false));
+    }
+    void recarrega.current();
   };
 
   // What a change in the sheet came to: the sheet closes, the screen moves when it must, and the list is asked again.
@@ -1184,6 +1198,24 @@ function DoComputador({
         const id = `abas-${encodeURIComponent(w.nome)}`;
         const nome = rotuloDoWorkspace(w);
         const { geral, outras } = abasDoWorkspace(w.abas, w.geral);
+        // What letting a tab or pane of this workspace go does, as the list calls the tabs and workspaces.
+        const dica = (d: api.Destino | null) =>
+          dicaDoArrasto(
+            d,
+            (aba) => {
+              const a = w.abas.find((x) => x.id === aba);
+              return !a ? `aba ${aba}` : a.id === geral?.id ? nome : rotulo(a);
+            },
+            (outro) => {
+              const x = mostrados.find((y) => y.nome === outro);
+              return x ? rotuloDoWorkspace(x) : outro;
+            },
+          );
+        // The side of the tab `aba` of this workspace the one carried would go to, if beside it.
+        const ladoJunto = (aba: number) =>
+          levando?.workspace === w.nome && levando.destino && "junto" in levando.destino && levando.destino.junto === aba
+            ? levando.destino.direcao
+            : undefined;
         const atual = ativa?.workspace === w.nome && (fechado || ativa.aba.id === geral?.id);
         const estado = geral && estadoDaGeral(geral, outras);
         // The general tab stands in the header: its panes come first under it, then each tab with its panes.
@@ -1215,10 +1247,13 @@ function DoComputador({
         );
         const desliza = arrastando?.desliza[i];
         return (
-          <section key={w.nome} class={arrastando?.nome === w.nome ? "workspace levado" : "workspace"} data-workspace={w.nome}
+          <section key={w.nome} data-workspace={w.nome}
+            class={["workspace", arrastando?.nome === w.nome && "levado",
+              levando?.destino && "para" in levando.destino && levando.destino.para === w.nome && "alvo"].filter(Boolean).join(" ")}
             style={desliza ? { transform: `translateY(${desliza}px)` } : undefined}>
             {geral ? (
-              <div class="cabecalho-workspace">
+              <div class={ladoJunto(geral.id) ? "cabecalho-workspace alvo" : "cabecalho-workspace"} data-geral={geral.id}
+                data-lado={ladoJunto(geral.id)}>
                 <h2>
                   <button class="geral-workspace" aria-current={atual ? "true" : undefined} disabled={geral.acabou}
                     onClick={() => abre(w.nome, { ...geral, titulo: nome })}>
@@ -1243,7 +1278,9 @@ function DoComputador({
             )}
             <ul class="lista" id={id} hidden={fechado}>
               {linhas.map(({ aba: a, nivel }) => (
-                <li key={a.id} class={nivel > 0 ? "painel" : ""}
+                <li key={a.id} data-aba={a.id} data-lado={ladoJunto(a.id)}
+                  class={[nivel > 0 && "painel", levando?.workspace === w.nome && levando.aba === a.id && "levada",
+                    ladoJunto(a.id) && "alvo"].filter(Boolean).join(" ")}
                   style={nivel > 1 ? { paddingInlineStart: `${nivel * 24}px` } : undefined}>
                   <div class="linha-com-acoes"
                     onContextMenu={(e) => {
@@ -1271,6 +1308,19 @@ function DoComputador({
                       onClick={() => abreFolha({ tipo: "aba", workspace: w.nome, aba: a.id })}>
                       <MaisIcon />
                     </button>
+                    {/* Carried by the finger to another workspace, beside another pane, or out of its split; the
+                        keyboard and the screen reader do the same by the sheet's Mover, Juntar and Soltar. A finger
+                        held on it before it moves is a drag about to start, not the row's long press. */}
+                    {!a.acabou && (
+                      <span class="alca" aria-hidden="true"
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onPointerDown={(e) => arrastaAba(e, w.nome, a, w.abas, setLevando, (d) => void soltaAba(w.nome, a.id, d), dica)}>
+                        <AlcaIcon />
+                      </span>
+                    )}
                   </div>
                 </li>
               ))}
