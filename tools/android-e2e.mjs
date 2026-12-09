@@ -709,7 +709,8 @@ async function pelaPagina() {
     await esperaProtecao("a lista", false);
     passo("pareado; a lista mostra o workspace do teste, e a tela volta a sair em captura");
 
-    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText === ${JSON.stringify(WORKSPACE)})`;
+    // A tab's name comes after its number, the general one's in the header too (0.3.252).
+    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText.replace(/^\\d+ /, "") === ${JSON.stringify(WORKSPACE)})`;
     const geral = `${workspace}?.querySelector(".geral-workspace")`;
     const idGeral = criaGeral();
     await espera("o cabeçalho como aba geral, sem uma cópia na lista",
@@ -1578,7 +1579,7 @@ async function pelaPagina() {
     const semFolha = `!document.querySelector(".folha")`;
     const naAba = `${semFolha} && !!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`;
     const secao = (nome) =>
-      `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText === ${JSON.stringify(nome)})`;
+      `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText.replace(/^\\d+ /, "") === ${JSON.stringify(nome)})`;
     const acoesDoWorkspace = (nome) =>
       tocaNoElemento(`${secao(nome)}?.querySelector('button[aria-label^="Ações do workspace"]')`, `as ações do workspace ${nome}`);
     const comCelular = (workspace, aba) => (l) => l.abas.find((a) => a.workspace === workspace && a.aba === aba && a.clientes > 0);
@@ -1598,7 +1599,7 @@ async function pelaPagina() {
     await preenche(0, "painel-e2e");
     await naFolha("Salvar");
     await esperaNoHost("o nome dado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === primeira.aba && a.nome === "painel-e2e"));
-    await espera("o nome no título", `${semFolha} && document.querySelector(".main .barra h1")?.innerText === "painel-e2e"`);
+    await espera("o nome no título", `${semFolha} && document.querySelector(".main .barra h1")?.innerText === "${painel.aba} painel-e2e"`);
     passo("Renomear, no painel, deu o nome à aba dele lá, e o título mostra");
 
     // Put away, the pane that had the keyboard hands it to the split, as on the computer (0.3.238), and "Ações desta
@@ -1623,7 +1624,7 @@ async function pelaPagina() {
     passo("o painel flutua, se guarda numa cápsula (e o teclado volta à divisão) e, tomado na faixa, volta à divisão, pelo keepd de lá");
 
     const naPaleta = (texto) => tocaNoElemento(
-      `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText === ${JSON.stringify(texto)})`,
+      `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText.replace(/^\\d+ /, "") === ${JSON.stringify(texto)})`,
       `“${texto}” na paleta`);
     async function digitaNaPaleta(texto) {
       await espera("o campo da paleta", `!!document.querySelector(".paleta input")`);
@@ -1996,7 +1997,7 @@ async function pelaPagina() {
     console.log("==> paleta e busca");
     const segunda = doHost().abas.find((a) => a.workspace === WORKSPACE && a.aba !== primeira.aba && String(a.aba) !== idGeral);
     execFileSync(KEEP, ["aba", "renomear", WORKSPACE, String(segunda.aba), "paleta-e2e"]);
-    await espera("o nome novo na lista", `[...document.querySelectorAll(".linha .nome")].some((n) => n.innerText === "paleta-e2e")`);
+    await espera("o nome novo na lista", `[...document.querySelectorAll(".linha .nome")].some((n) => n.innerText === "${segunda.aba} paleta-e2e")`);
     // A line in green in the second tab, by its shell's printf: the palette's picture of the tab shows it in its colour.
     execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--texto", "printf '\\033[32mprevia-%s-e2e\\033[0m\\n' $((5+5))", "--tecla", "enter"]);
     // A folder zoxide knows there and no tab works in: a workspace of its own, named after it, as the computer's apps
@@ -2467,7 +2468,7 @@ async function pelaPagina() {
       await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".main .barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
     });
     await oResponderDoAviso(async (nome) => {
-      await espera("a folha da pergunta pelo Responder", `document.querySelector(".resposta h2")?.innerText === ${JSON.stringify(nome)}`, 30);
+      await espera("a folha da pergunta pelo Responder", `document.querySelector(".resposta h2")?.innerText.replace(/^\\d+ /, "") === ${JSON.stringify(nome)}`, 30);
       await espera("as opções da pergunta na folha", `JSON.stringify([...document.querySelectorAll(".resposta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
       await dorme(1000);
       await tocaNoElemento(`[...document.querySelectorAll(".resposta .opcao")].find((b) => b.textContent === "Yes")`, "a opção Yes");
@@ -2910,7 +2911,7 @@ async function pelaAcessibilidade() {
     `${KEEP} estado "estado do roteiro" --nivel bloqueado --workspace ${WORKSPACE} --aba ${idGeral} && sleep 900`,
     "--tecla", "enter"]);
   const geral = (ns) => ns.find((n) => n.ativo && n.classe.endsWith("Button") &&
-    n.texto.toLowerCase().startsWith(WORKSPACE.toLowerCase()) && n.texto.includes("espera você"));
+    n.texto.toLowerCase().startsWith(`${idGeral} ${WORKSPACE.toLowerCase()}`) && n.texto.includes("espera você"));
   const semDuplicata = (ns) => geral(ns) && abaVisivel(ns) && !ns.some((n) => n.texto.includes("Geral de teste"));
   await esperaTela("o cabeçalho com a espera da geral, sem a duplicata", semDuplicata, 45);
   await tocaNo("Recolher as abas de " + WORKSPACE);

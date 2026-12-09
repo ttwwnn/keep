@@ -770,6 +770,11 @@ struct PickerModel: Hashable {
             case .cursorEffect(let name): return "cursor:\(name)"
             }
         }
+        /// The title as the list shows it, with the tab's number; what is typed is looked for in `title`.
+        @MainActor var drawnTitle: String {
+            if case .running(let tab) = kind { return Session.numberedTitle(title, of: tab) }
+            return title
+        }
         /// A place to start something, rather than something already running.
         var isFolder: Bool {
             if case .destination = kind { return true }

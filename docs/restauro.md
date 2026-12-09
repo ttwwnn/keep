@@ -513,7 +513,7 @@ arquivos e o que o gancho entrega).
 ```
 keep geral                                         as gerais deste keepd (para o app)
 keep geral rodada [--seco]                         a rodada (o --seco só diz o que faria)
-keep geral abas --workspace W                      número, nome, programa e situação de cada aba de W
+keep geral abas --workspace W                      número (o do título da aba), nome, programa e situação de cada aba de W
 keep geral mandar --workspace W --aba N --texto T  digita T na aba parada de caixa vazia, e Enter
 keep geral fechar --workspace W --aba N            sai do Claude e fecha a aba (nunca a geral, a ocupada ou a com rascunho de feedback)
 keep geral iniciar --workspace W --aba N           a única aba do workspace novo vira a geral, já no Claude

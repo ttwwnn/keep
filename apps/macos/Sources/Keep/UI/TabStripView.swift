@@ -1316,6 +1316,7 @@ final class TabCellView: NSView {
             // themselves with the same mark were showing it twice.
             title = "✳ \(title)"
         }
+        title = Session.numberedTitle(title, of: item.id)
         let font = NSFont.systemFont(
             ofSize: Self.titleFontSize, weight: item.isActive ? .semibold : .regular)
         label.font = font

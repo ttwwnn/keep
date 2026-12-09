@@ -1815,3 +1815,14 @@ turno só pela tela, e uma tela que ele não consegue ler deixa a última leitur
   digitar" da barra continua pela tela.
 - [x] Android: nada a mudar, porque já mostra o `ia.estado` do núcleo.
 - [ ] Windows: o turno ainda vem só da tela (`readActivity` em `claude.ts`).
+
+## O número da aba no título (0.3.252)
+
+O Claude cita a aba pelo número dela (`keep geral abas`, `keep ver --aba N`, `keep enviar W N`), que não aparecia em
+lugar nenhum (pedido de 09/12/2026). Agora ele vem entre o símbolo da IA e o título, só desenhado: o nome guardado, o
+`keep renomear`, o título do programa e as buscas seguem sem ele. Quando falta espaço, é o título que se corta.
+
+- [x] Mac: `Session.numberedTitle`, na fileira de abas, na barra lateral (também no cabeçalho, que é a aba geral) e no
+  seletor; `tools/tab-number-test.sh`, com sabotagem.
+- [x] Android: `comNumero` (`estado.ts`), na lista, no cabeçalho, no título da tela, na paleta e nas folhas; vitest.
+- [ ] Windows: não mostra o número. Lacuna sem fatia.
