@@ -21,6 +21,7 @@ import { installOsc52 } from "./osc52";
 import { isSafePaste, pasteQuestion, preparePaste, type Question } from "./paste";
 import { SchemeReporter } from "./schemeReport";
 import { LIME_GREEN, groundOf } from "./theme";
+import { installCodexRules } from "./codexRules";
 import { serializeBuffer } from "./serialize";
 import type { CursorShape } from "./state";
 import { viewerSize } from "./windowModel";
@@ -237,6 +238,8 @@ export class TermView {
     }
     if (!this.opened) {
       this.term.open(this.element);
+      // Claude Code's rules round Codex's input box (codexRules.ts).
+      installCodexRules(this.term, this.element);
       this.term.textarea?.addEventListener("focus", () => this.hooks.focused(this));
       this.opened = true;
     }

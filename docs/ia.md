@@ -1471,6 +1471,83 @@ Teste de ponta a ponta: `trocar::ponta_a_ponta`, com um daemon do próprio teste
 pedido e responde `Feito: <pedido>, conta=<token>`, que é como a troca a quente aparece na tela. Os
 armazéns das abas: `quente::testes`, no Chaveiro de mentira e no arquivo.
 
+## O chat do Codex nas cores do Claude (0.3.235)
+
+Pedido de 06/12/2026: "a coloração no chat do GPT está diferente da que está no Claude e a linha que divide a caixa onde
+eu digito não está aparecendo lá também". Comparação feita no Keep Escuro, num Keep isolado (daemon, socket e estado
+próprios), com um Claude Code 2.1.340 no tema `dark-ansi` e um Codex 0.173 lado a lado, na mesma conversa (texto,
+lista, tabela, link, código, diff, um erro de comando e uma pergunta de permissão). O Claude pinta quase tudo com a
+paleta do terminal; o Codex, com cores próprias calculadas do fundo do terminal (que ele pergunta por OSC 11) e com o
+tema de sintaxe Catppuccin Mocha.
+
+| Parte | Claude Code (`dark-ansi`) | Codex antes | Codex agora |
+|---|---|---|---|
+| Fundo da mensagem da pessoa | cor 8 (verde-limão), letra escurecida pelo `minimum-contrast` | `#474848` (16% de branco sobre o fundo) | cor 8, igual (o filtro de 0.3.106 não agia nas abas restauradas na partida do app: abaixo) |
+| Caixa de digitação | sem fundo; `─` na cor 7 na linha de cima e na de baixo | fundo `#3e4040` (12% de branco), sem linhas | sem fundo; as duas linhas, na cor 7, desenhadas pelo Keep nas linhas vazias que o Codex deixa acima e abaixo do `›` |
+| Painel da pergunta de permissão | sem fundo, régua azul acima; opção com `❯` e letra na cor 12 | fundo `#3e4040`; opção com fundo `#63a8f8` | sem fundo; opção igual ao antes |
+| Código | paleta: palavra-chave na cor 12, número na cor 2 | Catppuccin (`#cba6f7`, `#cdd6f4`, `#fab387`…) | paleta (`tui.theme = "ansi"`): palavra-chave e `=` na cor 5, número na cor 3 |
+| Diff | `-` vermelho (cor 1), `+` verde (cor 2) | `#f38ba8` / `#a6e3a1`, marcas `#9399b2` | vermelho e verde da paleta |
+| Lista, cabeçalho de tabela, link do Markdown | marcador `-` na letra padrão; tabela com bordas; link na cor 12 | marcador `#94e2d5`, cabeçalho `#f9e2af`, link `#89b4fa` sublinhado | marcador `•` na letra padrão; cabeçalho em negrito na cor 3, sem bordas; link `#63a8f8` sublinhado |
+| Linha de status | cor 7 | modelo `#f6e2b7`, pasta `#abdfa7`, separadores `#a4a5a5` | modelo na cor 3, pasta na cor 2; separadores e dicas seguem `#a4a5a5` |
+| Prompt `›` / `❯` | letra padrão | `›` negrito; na caixa, a cor de destaque do Codex | igual ao antes |
+| Seleção com o mouse | a do terminal | a do terminal | igual |
+
+O que mudou:
+
+- Tema de sintaxe (`codex_tema.rs`): na primeira subida do Codex numa aba (`keep ia rodar` no Mac, `keep ia confinar`
+  no Windows), o Keep escreve `theme = "ansi"` na seção `[tui]` do `~/.codex/config.toml` (a opção oficial
+  `tui.theme`), só se a pessoa não escolheu tema (o `/theme` do Codex grava a escolha ali), e uma vez só: a marca
+  `codex-tema-ansi` na pasta do Keep impede que volte a escrever depois que a pessoa apagar a linha. As contas do GPT
+  leem o mesmo arquivo (link).
+- Fundos (`keep-proto/src/ground.rs`): quem entrega os bytes da aba à tela (o cliente `keep` no Mac, a sessão do app no
+  Windows) troca o fundo da mensagem da pessoa pela cor 8 e o da caixa pelo fundo padrão do terminal (`49`). Só nas duas
+  cores exatas que o Codex calcula do fundo do tema; o resto passa como veio.
+- Na partida do app do Mac, o cliente espera o fundo do tema resolvido. O par `dark:Keep Escuro,light:Keep Claro` só é
+  resolvido uns 200 ms depois de as primeiras superfícies nascerem, e o arquivo de anexação das abas restauradas levava
+  o fundo do Keep Claro (`#ffffff`, visto no registro da sonda): com ele, o filtro de 0.3.106 ficava desligado, e era por
+  isso que a mensagem da pessoa no Codex seguia cinza. Agora o app marca `ground-pending=1` enquanto não conhece o fundo
+  e grava `ground` (`rrggbb`) ao lado do arquivo `showing` da superfície quando o conhece; o cliente espera esse arquivo,
+  no máximo 1 s, antes de escrever a primeira tela. Fora da partida, o fundo vai no arquivo de anexação, como antes, e
+  vale enquanto a aba estiver anexada (no Windows também: a página resolve o tema antes de anexar as abas).
+- Linhas da caixa (`CodexRules.swift` no Mac, `codexRules.ts` no Windows): o app lê as linhas da tela a partir da do
+  cursor e acha a caixa do Codex: o cursor sobre o `›` (não uma opção numerada) ou sobre as linhas do rascunho abaixo
+  dele (recuadas dois espaços), uma linha vazia acima do `›`, uma linha vazia abaixo do rascunho e, sob ela, só o rodapé
+  do Codex (até 4 linhas, com texto). Desenha uma linha no meio de cada linha vazia, da largura do terminal, na cor 7 do
+  tema e na espessura do `─` (o sublinhado da fonte, em pixels inteiros), sob o véu que escurece o painel sem o teclado.
+  Nada entra no fluxo do Codex. A leitura é de linha em linha, como a tela as mostra: o texto da tela inteira junta as
+  linhas que o terminal quebrou, e num painel estreito uma linha refeita acima da caixa deslocava as linhas desenhadas. A
+  mensagem da pessoa no alto da conversa também começa com `›`, mas não tem o cursor (e tem a conversa embaixo): sem
+  linhas, também depois que o Codex sai. Sem caixa (uma pergunta no lugar dela, um menu), rolado para o histórico ou em
+  modo de cópia, as linhas somem; o Claude e o shell não as ganham, e custam a leitura de uma linha só, a do cursor. No
+  Mac, as linhas são uma camada do próprio Keep dentro da camada em que o libghostty desenha o terminal, por baixo das
+  subvistas (o véu, o tamanho do painel, a alça). A leitura vem um instante depois do quadro, e não com ele: uma leitura
+  feita no meio de um redesenho do Codex achou a caixa duas linhas acima, sobre o "Worked for" e a linha de status
+  (visto na sonda). Por isso as linhas só mudam de lugar, ou somem, quando duas leituras seguidas concordam
+  (`CodexRules.agreed` no Mac, `rulesAgreed` no Windows); até lá ficam onde estão. Rolado para o histórico ou em modo de
+  cópia, não há caixa a procurar, e elas somem de vez. No Mac, fora de vista (outra aba, janela coberta, tela
+  bloqueada), os quadros do Keep param e a tela não é lida: as linhas saem, para não ficarem sobre uma tela que mudou, e
+  a primeira leitura na volta as repõe, junto com o quadro que mostra o painel, se a caixa segue no mesmo lugar. No
+  Windows, fora de vista, elas se escondem com o terminal e, na volta, seguem a caixa a partir das leituras depois do
+  primeiro quadro do xterm.js.
+
+O que fica diferente, e por quê:
+
+- O `›` e o `•` do Codex, a tabela sem bordas e o texto esmaecido ("Worked for", as dicas e os separadores da linha de
+  status, que ele mistura a 60% da letra sobre o fundo): são desenho e cores próprias do Codex, sem opção que os troque.
+  Trocá-los no fluxo pediria reconhecer cada um pelo texto, o que já atingiria o que a IA escreve.
+- O código: o tema `ansi` escolhe a cor da paleta de cada palavra pelas regras do bat, que não são as do Claude (`const`
+  sai na cor 5, e não na 12). As cores são da mesma paleta; a escolha é do Codex.
+- O link do Markdown e a opção escolhida numa pergunta: com o tema `ansi`, o Codex pinta o link em `#63a8f8`, e a opção
+  escolhida leva esse azul de fundo com a letra escura, em qualquer tema; o Claude marca a opção com `❯` e a letra na
+  cor 12. É uma cor RGB fora da paleta, e trocá-la no fluxo pegaria essa cor em qualquer programa da aba.
+- A letra da mensagem da pessoa: o Claude escreve o texto dela sem cor, e o `minimum-contrast` o escurece sobre o
+  verde-limão; o Codex escreve na letra padrão, que o `minimum-contrast` também escurece. Fica igual no Mac; no Windows,
+  o `minimumContrastRatio` de 4,5 do Keep Escuro faz o mesmo.
+- No fundo claro (Keep Claro), os fundos da mensagem e da caixa ficam como o Codex os pinta (`ground.rs`, só fundos
+  escuros).
+- Com o tema trocado enquanto o Codex roda, o fundo do filtro segue o da anexação: o Codex calcula as cores dele do
+  fundo que pergunta ao terminal ao abrir, e um Codex aberto antes da troca segue com elas.
+
 ## Envio confirmado na caixa de uma IA
 
 `keep enviar W A --texto T --tecla enter`, no Claude Code ou no Codex, usa a mesma confirmação de `keep geral mandar`,

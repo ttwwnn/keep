@@ -1084,6 +1084,10 @@ pub fn cli(args: &[String]) -> i32 {
             eprintln!("Keep: {porque}");
             return 1;
         }
+        // O código do Codex nas cores do terminal, como o do Claude (`codex_tema`).
+        if linha.first().is_some_and(|p| crate::confinar_win::ia_de(p) == crate::confinar_win::Ia::Codex) {
+            crate::codex_tema::garantir();
+        }
     }
     let Some((traco, resto)) = args.split_first().filter(|(t, _)| *t == "--") else {
         return crate::confinar_win::executar::cli(args);

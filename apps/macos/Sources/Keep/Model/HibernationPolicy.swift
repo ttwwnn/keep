@@ -68,11 +68,13 @@ enum KeeperProtocol {
     /// when panes are never let go of: then nobody needs a mirror.
     static func clientOptions(
         hibernating: Bool, scrollback: UInt, grapheme: Bool, blink: Bool, cursor: String? = nil, pid: Int32,
-        take: String?, ground: [UInt8]? = nil
+        take: String?, ground: [UInt8]? = nil, groundPending: Bool = false
     ) -> [String] {
         // The theme's background, with or without hibernation: the client puts the person's messages in a Codex
-        // conversation on the theme's colour for them (`ground.rs`).
-        let ground = ground.flatMap { $0.count == 3 ? [String(format: "ground=%02x%02x%02x", $0[0], $0[1], $0[2])] : nil } ?? []
+        // conversation on the theme's colour for them (`ground.rs`). Not yet the theme's at the app's launch: then the
+        // client waits for the one written beside the surface's file once it is.
+        let ground = (ground.flatMap { $0.count == 3 ? [String(format: "ground=%02x%02x%02x", $0[0], $0[1], $0[2])] : nil } ?? [])
+            + (groundPending ? ["ground-pending=1"] : [])
         guard hibernating, scrollback > 0 else { return ground }
         var lines = [
             "mirror=\(scrollback)", "grapheme=\(grapheme ? 1 : 0)", "blink=\(blink ? 1 : 0)", "app=\(pid)",

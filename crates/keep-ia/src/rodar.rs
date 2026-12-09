@@ -184,6 +184,10 @@ pub fn cli(args: &[String]) -> i32 {
             eprintln!("Keep: {porque}");
             return 1;
         }
+        // O código do Codex nas cores do terminal, como o do Claude (`codex_tema`).
+        if nome(&args[0]) == "codex" {
+            crate::codex_tema::garantir();
+        }
     }
     if ws.is_empty() || modo == Modo::Direto {
         let erro = std::process::Command::new(&args[0]).args(&args[1..]).exec();

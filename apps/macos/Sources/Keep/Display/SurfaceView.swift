@@ -171,6 +171,7 @@ final class TerminalSurfaceView: NSView {
         }
         watchFile = target.watch
         noteShowing()  // a surface born into a hidden host is never told it is hidden
+        noteGround()
         target.path.withCString { wd in
             config.working_directory = wd
             surface = ghostty_surface_new(app, &config)
@@ -184,6 +185,7 @@ final class TerminalSurfaceView: NSView {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.paintVeil()
+                self.noteGround()
                 self.tellScheme(after: 1.0)
                 // A rest asked for before the colour was known did nothing;
                 // now that it is known, honour it.
@@ -228,7 +230,9 @@ final class TerminalSurfaceView: NSView {
             cursor: GhosttyApp.shared.cursorStyle,
             pid: getpid(),
             take: take?.path,
-            ground: GhosttyApp.shared.themeColours.background)
+            ground: GhosttyApp.shared.themeColours.background,
+            // The colour is not known until the config is read for the first surfaces (`paintVeil`).
+            groundPending: GhosttyApp.shared.terminalBackground == nil)
     }
 
     /// A private directory holding this surface's attach target, and the file
@@ -257,6 +261,25 @@ final class TerminalSurfaceView: NSView {
             return (base.path, watch)
         } catch {
             return nil
+        }
+    }
+
+    /// The theme's background beside the showing file once the theme is settled, for the client of a surface made
+    /// before then to put Codex's grounds on the theme's colours (crates/keep-proto/src/ground.rs): at the app's launch
+    /// a `dark:…,light:…` pair is settled only after the first surfaces are made, and their attach files carry the
+    /// other theme's background (`ground-pending`).
+    private var groundNoted: [UInt8]?
+
+    private func noteGround() {
+        // Only the settled theme's: a client told to wait takes the first one written.
+        guard let watchFile, GhosttyApp.shared.terminalBackground != nil,
+            let ground = GhosttyApp.shared.themeColours.background, ground.count == 3, ground != groundNoted
+        else { return }
+        let hex = String(format: "%02x%02x%02x", ground[0], ground[1], ground[2])
+        let file = watchFile.deletingLastPathComponent().appendingPathComponent("ground")
+        if (try? hex.write(to: file, atomically: true, encoding: .utf8)) != nil {
+            Trace.log("ground", "\(workspace)/\(tab) #\(hex)")
+            groundNoted = ground
         }
     }
 
@@ -349,6 +372,123 @@ final class TerminalSurfaceView: NSView {
         }
         ghostty_surface_draw(surface)
         drawCount += 1
+        scheduleCodexRules()
+    }
+
+    // MARK: - rules around Codex's input box
+
+    private var codexRulesLayer: CALayer?
+    private var codexRulesPending = false
+    /// Where the last look found the box, nil for none (`CodexRules.agreed`).
+    private var codexRulesLast: (above: Int, below: Int)?
+    /// What the trace last said of the rules, so it says it again only when it changes.
+    private var codexRulesSaid = "none"
+    private struct CodexRulesShown: Equatable {
+        let rules: [CGRect]
+        let colour: [UInt8]
+        let size: CGSize
+    }
+    private var codexRulesShown: CodexRulesShown?
+
+    /// The rules around Codex's input box, looked for again a moment after a frame: one look at the rows round the
+    /// cursor for a burst of frames, at most twenty a second, while the surface draws (`CodexRules`).
+    private func scheduleCodexRules(after delay: TimeInterval = 0.05) {
+        guard !codexRulesPending else { return }
+        codexRulesPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.codexRulesPending = false
+            self.updateCodexRules()
+        }
+    }
+
+    private func updateCodexRules() {
+        guard let surface else { return }
+        // Out of sight, no frame comes to say when the screen changes: the rules go, and the rows wait for the view to
+        // be back (`syncDisplayLink`).
+        guard isEffectivelyVisible else {
+            hideCodexRules()
+            return
+        }
+        let size = ghostty_surface_size(surface)
+        let height = Int(size.rows)
+        var found: (above: Int, below: Int)?
+        // Scrolled back or in copy mode, there is no box to look for: the rules go at once.
+        let readable = !isScrolledBack && copyMode == nil && height > 0 && size.cell_height_px > 0
+        if readable {
+            // Row by row, as the screen shows them: the text of the whole screen joins the rows the terminal wrapped,
+            // and a line it reflowed in a narrow pane moved the rules off the box.
+            found = CodexRules.rows(height: height, cursor: cursorCell()?.row) { self.rowText($0) ?? "" }
+        }
+        let said = found.map { "rows \($0.above) and \($0.below) of \(height)" } ?? "none"
+        if said != codexRulesSaid {
+            codexRulesSaid = said
+            Trace.log("rules", "\(workspace)/\(tab) \(said)")
+        }
+        // What is drawn changes only where two looks in a row agree; till then it stays, and the rows are looked at
+        // again soon, frames or not.
+        let agreed = !readable || CodexRules.agreed(found, codexRulesLast)
+        codexRulesLast = found
+        guard agreed else {
+            scheduleCodexRules(after: 0.02)
+            return
+        }
+        var rules: [CGRect] = []
+        if let found, let geometry = copyGeometry() {
+            let scale = Double(window?.backingScaleFactor ?? 2.0)
+            let cellPx = Double(size.cell_height_px)
+            // As thick as the terminal draws `─`: the font's underline (the font comes in points, and retained), in
+            // whole pixels, never under one.
+            let font = ghostty_surface_quicklook_font(surface).map { Unmanaged<CTFont>.fromOpaque($0).takeRetainedValue() }
+            let thickPx = max(1, (font.map { Double(CTFontGetUnderlineThickness($0)) * scale } ?? scale).rounded())
+            for row in [found.above, found.below] {
+                // In the middle of the row, on whole pixels, where the terminal puts its own line.
+                let top = (geometry.origin.y * scale + Double(row) * cellPx + ((cellPx - thickPx) / 2).rounded(.down)).rounded() / scale
+                rules.append(CGRect(
+                    x: geometry.origin.x, y: top,
+                    width: Double(size.columns) * geometry.cell.width, height: thickPx / scale))
+            }
+        }
+        if rules.isEmpty, codexRulesLayer == nil { return }
+        guard let host = layer else { return }
+        let shown = codexRulesLayer ?? CALayer()
+        codexRulesLayer = shown
+        // A layer of the rules' own in the one libghostty draws the terminal in, and not a subview: this view hosts
+        // that layer, and AppKit leaves a subview's layer there at no size. First of its sublayers, so over the
+        // terminal and under the subviews' layers: the veil of a resting pane (as the terminal's own lines are), the
+        // size chip, the handle. A resting pane lays its veil first (`isResting`): it is taken back under it here.
+        if host.sublayers?.first !== shown { host.insertSublayer(shown, at: 0) }
+        let palette = GhosttyApp.shared.themeColours.palette
+        let white = palette.count > 7 ? palette[7] : [255, 255, 255]
+        let key = CodexRulesShown(rules: rules, colour: white, size: host.bounds.size)
+        guard key != codexRulesShown else { return }
+        codexRulesShown = key
+        let colour = CGColor(
+            srgbRed: CGFloat(white[0]) / 255, green: CGFloat(white[1]) / 255, blue: CGFloat(white[2]) / 255, alpha: 1)
+        // Moved at once, not slid across as a layer's changes are by default.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shown.frame = host.bounds
+        let fromTop = shown.contentsAreFlipped()
+        shown.sublayers = rules.map { rule in
+            let line = CALayer()
+            line.backgroundColor = colour
+            line.frame = fromTop ? rule : CGRect(x: rule.minX, y: host.bounds.height - rule.maxY, width: rule.width, height: rule.height)
+            return line
+        }
+        CATransaction.commit()
+    }
+
+    /// Out of sight, the rules are taken away, so that none is left over a screen that went on changing meanwhile
+    /// (Codex works on in a tab not shown, or in a window under another or on a locked screen). The last look is kept:
+    /// back in sight, the first look puts back at once rules the screen still has.
+    private func hideCodexRules() {
+        guard let shown = codexRulesLayer, codexRulesShown?.rules.isEmpty == false else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shown.sublayers = nil
+        CATransaction.commit()
+        codexRulesShown = nil
     }
 
     // MARK: - how often to draw
@@ -390,6 +530,7 @@ final class TerminalSurfaceView: NSView {
                 self.lastDraw = now
                 ghostty_surface_draw(surface)
                 self.drawCount += 1
+                self.scheduleCodexRules()
             }
             return kCVReturnSuccess
         }
@@ -416,6 +557,9 @@ final class TerminalSurfaceView: NSView {
         } else if CVDisplayLinkIsRunning(link) {
             CVDisplayLinkStop(link)
         }
+        // Back in sight, one look at once, so that the rules come back with the frame that shows the view; out of
+        // sight, they go.
+        updateCodexRules()
     }
 
     /// Draw now, without waiting to be told the view is visible. The switch
@@ -435,6 +579,7 @@ final class TerminalSurfaceView: NSView {
 
     /// Stop drawing for a surface that is alive but off screen.
     func suspendDrawing() {
+        hideCodexRules()
         if let surface { ghostty_surface_set_occlusion(surface, false) }
         guard let link = displayLink, CVDisplayLinkIsRunning(link) else { return }
         CVDisplayLinkStop(link)
@@ -905,6 +1050,7 @@ final class TerminalSurfaceView: NSView {
         // the overlap free.
         updateSize()
         positionGrip()
+        scheduleCodexRules()
     }
 
     // MARK: - focus
