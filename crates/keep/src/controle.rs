@@ -438,6 +438,12 @@ pub(crate) fn caminhos(e: &Value) -> Resposta {
     Ok((json!({ "ok": true, "casa": keep_conversa::home(), "achados": achados }), 0))
 }
 
+/// The folders the person goes to here, best first, as zoxide keeps them (`keep-conversa`, the Windows app's picker's
+/// reader), for an app elsewhere to open a tab in one: the Android one, through SSH. None without zoxide.
+pub(crate) fn pastas(_: &Value) -> Resposta {
+    Ok((json!({ "ok": true, "pastas": keep_conversa::zoxide::directories() }), 0))
+}
+
 /// The files of the conversation of the Claude Code or the Codex in a tab, read from its transcript here
 /// (`keep-conversa`, the same reader as the apps' panel): the ones the person sent, the ones the conversation made for
 /// them, and this computer's Downloads. Codex's is found by the name its status line gives the conversation, as the

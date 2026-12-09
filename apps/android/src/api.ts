@@ -140,6 +140,16 @@ export interface CaminhosDeLa {
   achados: ({ caminho: string; pasta: boolean } | null)[];
 }
 export const caminhos = (id: string, lista: string[]) => chama<CaminhosDeLa>(id, "caminhos", { caminhos: lista });
+/** The folders zoxide knows on the computer (`keep pastas`), the most visited first; none without zoxide there. */
+export const pastas = (id: string) => chama<{ pastas: string[] }>(id, "pastas", {}).then((r) => r.pastas);
+/** A tab's screen there with its colours (the sequences its daemon repaints a terminal with), on the grid it is held
+ *  on: the palette's picture of it. */
+export interface Previa {
+  colunas: number;
+  linhas: number;
+  texto: string;
+}
+export const previa = (id: string, workspace: string, aba: number) => invoke<Previa>("previa", { id, workspace, aba });
 
 /** The tabs closed last there, still held, back where they were; null when there are none. */
 export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });

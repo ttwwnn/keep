@@ -689,6 +689,17 @@ function DoComputador({
     });
     setPaleta(modo);
   };
+  // The folders zoxide knows on the computer (`keep pastas`), asked each time the palette opens: the list is up on the
+  // tabs' folders, and grows when they come. A `keep` there of before them has none.
+  const [doZoxide, setDoZoxide] = useState<string[]>([]);
+  useEffect(() => {
+    if (paleta !== "tudo") return;
+    let vivo = true;
+    api.pastas(computador.id).then((p) => vivo && setDoZoxide(p), () => {});
+    return () => {
+      vivo = false;
+    };
+  }, [paleta]);
   // The files of a tab's conversation, in a sheet over everything; back closes it.
   // A path tapped in a tab opens it on that file or folder, as one of the conversation's.
   const [arquivosDe, setArquivosDe] = useState<{ workspace: string; aba: number; inicial?: api.ArquivoDaConversa } | null>(null);
@@ -1217,7 +1228,7 @@ function DoComputador({
                 ),
                 // Before the list came (or with it failing), the commands alone.
                 ...abasDaPaleta(workspaces ?? [], recentes),
-                ...pastas(workspaces ?? []),
+                ...pastas(workspaces ?? [], doZoxide),
               ]}
               nomeDaAba={(workspace, aba) => {
                 const w = workspaces?.find((x) => x.nome === workspace);

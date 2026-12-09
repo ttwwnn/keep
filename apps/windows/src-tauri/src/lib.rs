@@ -24,7 +24,6 @@ mod sessions;
 mod settings;
 mod status;
 mod windows;
-mod zoxide;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -245,7 +244,7 @@ async fn preview_vt(workspace: String, tab: u32) -> Answer<daemon::Screen> {
 /// The folders the person goes to, from zoxide; none where it is not installed.
 #[tauri::command]
 async fn directories() -> Answer<Vec<String>> {
-    tauri::async_runtime::spawn_blocking(zoxide::directories).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(keep_conversa::zoxide::directories).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

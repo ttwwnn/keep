@@ -70,6 +70,14 @@ const CLARO: ITheme = {
   brightWhite: "#8c959f",
 };
 
+/** The terminals' colours now: the theme chosen in Aparência, else the phone's light or dark. */
+export async function temaAtual(): Promise<ITheme> {
+  const padrao = matchMedia("(prefers-color-scheme: light)").matches ? CLARO : ESCURO;
+  const nome = temaEscolhido();
+  if (!nome) return padrao;
+  return coresDoTema(nome).then((cores) => cores ?? padrao, () => padrao);
+}
+
 /** The search's marks, read on each ground: the matches a muted amber, the one the search is on a bright one. */
 const BUSCA_ESCURA: ISearchDecorationOptions = {
   matchBackground: "#4d4117",
@@ -280,12 +288,7 @@ export function TelaDaAba({
     corrigeOTeclado(term);
     ajuste.fit();
     // The theme chosen in Aparência, else the phone's light or dark; the font, as Aparência or a pinch left it.
-    const mudouOTema = () => {
-      const padrao = claro.matches ? CLARO : ESCURO;
-      const nome = temaEscolhido();
-      if (!nome) return void (term.options.theme = padrao);
-      void coresDoTema(nome).then((cores) => (term.options.theme = cores ?? padrao), () => (term.options.theme = padrao));
-    };
+    const mudouOTema = () => void temaAtual().then((tema) => (term.options.theme = tema));
     mudouOTema();
     const mudouAAparencia = () => {
       mudouOTema();

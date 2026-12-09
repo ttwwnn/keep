@@ -8,7 +8,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
 const PACOTE = "br.ttwwnn.keep";
@@ -1616,9 +1616,37 @@ async function pelaPagina() {
     const segunda = doHost().abas.find((a) => a.workspace === WORKSPACE && a.aba !== primeira.aba && String(a.aba) !== idGeral);
     execFileSync(KEEP, ["aba", "renomear", WORKSPACE, String(segunda.aba), "paleta-e2e"]);
     await espera("o nome novo na lista", `[...document.querySelectorAll(".linha .nome")].some((n) => n.innerText === "paleta-e2e")`);
+    // A line in green in the second tab, by its shell's printf: the palette's picture of the tab shows it in its colour.
+    execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--texto", "printf '\\033[32mprevia-%s-e2e\\033[0m\\n' $((5+5))", "--tecla", "enter"]);
+    // A folder zoxide knows there and no tab works in: a workspace of its own, named after it, as the computer's apps
+    // open one (`keep pastas`).
+    const pastaDoZoxide = process.env.PASTA_ZOXIDE;
+    if (pastaDoZoxide) {
+      const nome = basename(pastaDoZoxide);
+      await abrePaleta();
+      await digitaNaPaleta(nome);
+      await naPaleta(`Novo workspace em ${nome}`);
+      const nova = await esperaNoHost("a aba nova na pasta do zoxide",
+        (l) => l.abas.find((a) => a.workspace === nome && a.clientes > 0 && a.pasta?.endsWith(`/${nome}`)), 30);
+      await espera("a aba nova na tela", `!document.querySelector(".paleta") && ${naAba}`, 30);
+      passo(`a pasta que o zoxide de lá conhece, escolhida na paleta, abriu o workspace ${nome} nela (aba ${nova.aba})`);
+    } else {
+      console.log("    (sem o zoxide neste Mac: as pastas do zoxide de lá não são conferidas)");
+    }
     for (const [nome, aba] of [["paleta-e2e", segunda.aba], ["painel-e2e", primeira.aba]]) {
       await abrePaleta();
       await digitaNaPaleta(nome);
+      if (nome === "paleta-e2e") {
+        const linha = `[...document.querySelectorAll(".paleta-previa .xterm-rows > div")].find((l) => l.innerText.includes("previa-10-e2e"))`;
+        await espera("a tela da aba na prévia da paleta, com a linha verde", `!!${linha}?.querySelector(".xterm-fg-2")`, 30);
+        const naVista = await avalia(`(() => {
+          const q = document.querySelector(".paleta-previa").getBoundingClientRect();
+          const l = ${linha}.getBoundingClientRect();
+          return l.top >= q.top - 1 && l.bottom <= q.bottom + 1;
+        })()`);
+        if (!naVista) throw new Error("a linha escrita por último ficou fora da prévia");
+        passo("a paleta mostra a tela da aba que vai abrir, com as cores, e a última linha escrita à vista");
+      }
       await naPaleta(nome);
       await esperaNoHost(`o celular em ${nome}`, comCelular(WORKSPACE, aba), 30);
       await espera(`${nome} na tela`, `!document.querySelector(".paleta") && ${naAba}`, 30);
@@ -1634,6 +1662,8 @@ async function pelaPagina() {
     await naPaleta("Avançar ao lugar seguinte");
     await esperaNoHost("o celular adiante de novo", comCelular(WORKSPACE, primeira.aba), 30);
     passo("Voltar e Avançar, na paleta, vão pelos lugares em que o teclado esteve");
+    // The workspace the zoxide folder opened, closed: the rest of the test counts the ones it made.
+    if (pastaDoZoxide) execFileSync(KEEP, ["kill", basename(pastaDoZoxide)]);
 
     await espera("a aba na tela", naAba, 30);
     await digita("echo achado-$((40+2))-e2e");

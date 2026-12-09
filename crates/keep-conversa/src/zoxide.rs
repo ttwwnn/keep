@@ -3,6 +3,8 @@
 //! which is the honest source for somewhere to start something new — the one
 //! the shell's `z` uses, not a list this app invents. Without zoxide the
 //! answer is empty, and the page falls back to the folders its tabs are in.
+//! The Windows app asks here for its own picker; `keep pastas`, for an app
+//! elsewhere (the Android one, through SSH).
 
 use std::ffi::OsString;
 use std::io::Read;

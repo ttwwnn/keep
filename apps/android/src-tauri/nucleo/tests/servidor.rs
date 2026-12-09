@@ -94,7 +94,7 @@ impl Servidor {
              KEEP_ANEXOS={d}/anexos KEEP_RESTAURO_ESTADO={d}/restauro KEEP_STATE_DIR={d}/estado \
              KEEP_STATUS_DIR={d}/status XDG_CACHE_HOME={d}/cache KEEP_IA_HOME={d}/ia KEEP_IA_SECURITY={d}/security \
              KEEP_AUTHORIZED_KEYS={d}/authorized_keys KEEP_CHAVE_DO_HOST={d}/host.pub XDG_CONFIG_HOME={d}/config \
-             KEEP_MEMORIA_TESTE={d}/memoria.json\n\
+             KEEP_MEMORIA_TESTE={d}/memoria.json _ZO_DATA_DIR={d}/zoxide\n\
              LogLevel ERROR\n",
             d = dir.display(),
             keepd = binario("keepd").display(),
@@ -766,6 +766,71 @@ async fn a_busca_acha_a_linha_na_aba_de_la() {
     assert!(conexao.busca("   ", 10).await.unwrap().is_empty());
 }
 
+
+/// A tab's screen there with its colours, as the palette draws it (`previa`): what the shell wrote, in the colour it
+/// wrote it, on the grid the daemon holds the tab on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_previa_da_aba_de_la_com_as_cores() {
+    let servidor = Servidor::novo("previa");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let workspace = format!("previa-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let lista = confere_o_daemon(&conexao, &servidor, pid).await;
+    let aba = aba_de(&lista, &workspace);
+    let grade = lista.iter().find(|w| w.name == workspace).and_then(|w| w.tabs.iter().find(|t| t.id == aba)).map(|t| (t.cols, t.rows));
+    // Red, by the shell's printf: the colour is the screen's, not an echo of what was typed.
+    let feito = servidor
+        .keep(&["enviar", &workspace, &aba.to_string(), "--texto", r"printf '\033[31mprevia-%s\033[0m\n' $((6*7))", "--tecla", "enter"])
+        .output()
+        .unwrap();
+    assert!(feito.status.success(), "keep enviar: {}", String::from_utf8_lossy(&feito.stderr));
+    let fim = Instant::now() + Duration::from_secs(15);
+    let previa = loop {
+        let previa = conexao.previa(&workspace, aba).await.expect("a prévia");
+        if previa.texto.contains("previa-42") || Instant::now() > fim {
+            break previa;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert!(previa.texto.contains("previa-42"), "{:?}", previa.texto);
+    // The red the line was written in, just before it: `ESC[31m`, or as the daemon repaints it, colour 1 of the
+    // palette (`ESC[38;5;1m`).
+    let antes = &previa.texto[..previa.texto.find("previa-42").unwrap()];
+    let sgr: Vec<&str> = antes.rsplit("\x1b[").next().unwrap_or_default().trim_end_matches('m').split(';').collect();
+    let vermelho = sgr.contains(&"31") || sgr.windows(3).any(|t| t == ["38", "5", "1"]);
+    assert!(vermelho, "sem o vermelho antes da linha: {:?}", &antes[antes.len().saturating_sub(40)..]);
+    assert_eq!(Some((previa.colunas, previa.linhas)), grade);
+    // A tab that is not there is an empty screen, as the computer's apps show nothing for it.
+    assert_eq!(conexao.previa(&workspace, 9999).await.expect("a prévia de nenhuma").texto, "");
+}
+
+/// The folders zoxide knows there (`keep pastas`), the palette's: the ones its database has, the most visited first;
+/// none from a database that has none. The database is the test's (`_ZO_DATA_DIR`), never the person's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn as_pastas_do_zoxide_de_la() {
+    let Some(zoxide) = ["/opt/homebrew/bin/zoxide", "/usr/local/bin/zoxide", "/usr/bin/zoxide"].into_iter().map(PathBuf::from).find(|p| p.is_file())
+    else {
+        eprintln!("sem o zoxide neste computador: as pastas de lá não são conferidas");
+        return;
+    };
+    let servidor = Servidor::novo("zox");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    assert_eq!(conexao.chama("pastas", &json!({})).await.expect("pastas")["pastas"], json!([]), "um banco sem nenhuma");
+    let (vendas, api) = (servidor.dir.join("vendas"), servidor.dir.join("api"));
+    for (pasta, vezes) in [(&vendas, 1), (&api, 3)] {
+        std::fs::create_dir_all(pasta).unwrap();
+        for _ in 0..vezes {
+            let feito = Command::new(&zoxide).arg("add").arg(pasta).env("_ZO_DATA_DIR", servidor.dir.join("zoxide")).output().unwrap();
+            assert!(feito.status.success(), "zoxide add: {}", String::from_utf8_lossy(&feito.stderr));
+        }
+    }
+    let r = conexao.chama("pastas", &json!({})).await.expect("pastas");
+    assert_eq!(r["pastas"], json!([api, vendas]), "{r}");
+}
 
 /// The paths a tab printed, asked of the computer as a tap on one asks (`keep caminhos`): which is there, a file or a
 /// folder, and the home there; the tab open meanwhile stays up and takes what is typed.

@@ -7,6 +7,7 @@
 use std::io::Cursor;
 
 use keep_proto::{ClientMsg, Float, SearchHit, ServerMsg, comando_remoto};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::conexao::{Conexao, ESPERA_PONTE};
@@ -25,7 +26,17 @@ pub const METODOS: &[(&str, (u32, u32, u32))] = &[
     ("workspace.mover", (0, 3, 224)),
     ("aba.arquivos", (0, 3, 192)),
     ("caminhos", (0, 3, 214)),
+    ("pastas", (0, 3, 228)),
 ];
+
+/// A tab's screen there, as the palette draws it: the sequences its daemon repaints a terminal with, and the grid it
+/// holds the tab on (a screen drawn on another would come out wrong).
+#[derive(Serialize, Debug)]
+pub struct Previa {
+    pub colunas: u16,
+    pub linhas: u16,
+    pub texto: String,
+}
 
 /// The most of an answer that is read: one tab's or workspace's, a few hundred bytes.
 const RESPOSTA_MAX: usize = 64 << 10;
@@ -168,6 +179,19 @@ impl Conexao {
         match self.pede(&pedido).await? {
             ServerMsg::SearchHits(achados) => Ok(achados),
             _ => Err(Erro::Outro(format!("o Keep de {} respondeu outra coisa à busca: atualize-o", self.computador().nome))),
+        }
+    }
+
+    /// The screen of the tab `aba` of `workspace` there with its colours (`ClientMsg::PreviewVt`, which every daemon a
+    /// bridge reaches knows), and its grid: the palette's picture of a tab, as the computer's apps show one. A tab
+    /// gone is an empty screen. The grid and the screen are asked at once, each on a bridge of its own.
+    pub async fn previa(&self, workspace: &str, aba: u32) -> Result<Previa, Erro> {
+        let pedido = ClientMsg::PreviewVt { workspace: workspace.to_string(), tab: aba };
+        let (grade, tela) = tokio::join!(self.grade(workspace, aba), self.pede(&pedido));
+        let (colunas, linhas) = grade.map_or((80, 24), |(c, l, _)| (c, l));
+        match tela? {
+            ServerMsg::PreviewText(texto) => Ok(Previa { colunas, linhas, texto }),
+            _ => Err(Erro::Outro(format!("o Keep de {} respondeu outra coisa à prévia: atualize-o", self.computador().nome))),
         }
     }
 

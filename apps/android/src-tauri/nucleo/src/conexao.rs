@@ -312,7 +312,7 @@ impl Conexao {
 
     /// A tab's size and how many viewers it has (this phone's attach among them, once made); none when it cannot be
     /// told.
-    async fn grade(&self, workspace: &str, aba: u32) -> Option<(u16, u16, u32)> {
+    pub(crate) async fn grade(&self, workspace: &str, aba: u32) -> Option<(u16, u16, u32)> {
         let (_, workspaces) = self.lista().await.ok()?;
         let t = workspaces.iter().find(|w| w.name == workspace)?.tabs.iter().find(|t| t.id == aba)?;
         Some((t.cols, t.rows, t.clients))

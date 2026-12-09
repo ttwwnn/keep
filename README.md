@@ -311,6 +311,7 @@ keep workspace mover W [--antes OUTRO]  # o lugar na barra do Mac, a ordem da fi
                                         # (sem --antes: por último)
 keep aba arquivos W A                   # os arquivos da conversa do Claude Code ou do Codex da aba
 keep caminhos CAMINHO...                # quais existem aqui (/ no fim: pasta); o app do Android pergunta
+keep pastas                             # as pastas do zoxide daqui, as mais visitadas primeiro; idem
 keep quem                               # versão, daemon, socket, usuário, computador, e a aba
                                         # em que o comando roda
 keep estado 'deploy em produção' [--nivel parado|trabalhando|bloqueado|concluido]

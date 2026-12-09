@@ -151,7 +151,7 @@ StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
-SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys KEEP_CHAVE_DO_HOST=$T/host.pub XDG_CONFIG_HOME=$T/config CODEX_HOME=$T/codex
+SetEnv KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys KEEP_CHAVE_DO_HOST=$T/host.pub XDG_CONFIG_HOME=$T/config CODEX_HOME=$T/codex _ZO_DATA_DIR=$T/zoxide
 LogLevel ERROR
 EOF
 # The AI's home and Keychain there, the test's (the passwords and e-mail sheets): `keep ia` refuses the real
@@ -185,7 +185,16 @@ VISTO=$(ssh -F /dev/null -i "$T/portao" -o IdentitiesOnly=yes -o BatchMode=yes -
 
 export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T/historico" \
     XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro" KEEP_STATE_DIR="$T/estado" \
-    KEEP_IA_HOME="$T/ia" KEEP_IA_SECURITY="$T/security" KEEP_AUTHORIZED_KEYS="$T/authorized_keys" CODEX_HOME="$T/codex"
+    KEEP_IA_HOME="$T/ia" KEEP_IA_SECURITY="$T/security" KEEP_AUTHORIZED_KEYS="$T/authorized_keys" CODEX_HOME="$T/codex" \
+    _ZO_DATA_DIR="$T/zoxide"
+# A folder zoxide knows there (the test's database, never yours), for the palette's folders: none without zoxide here.
+PASTA_ZOXIDE=
+ZOXIDE=$(command -v zoxide || ls /opt/homebrew/bin/zoxide /usr/local/bin/zoxide 2>/dev/null | head -1)
+if [ -n "$ZOXIDE" ]; then
+    PASTA_ZOXIDE="$T/zoxide-e2e"
+    mkdir -p "$PASTA_ZOXIDE"
+    "$ZOXIDE" add "$PASTA_ZOXIDE"
+fi
 # A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
 unset KEEP_WORKSPACE CLAUDECODE
 WORKSPACE="e2e-$RANDOM$RANDOM"
@@ -234,7 +243,8 @@ sleep 1
 # The QR the app draws for another device, read as a camera reads it.
 xcrun swiftc -O -o "$T/le-qr" tools/le-qr.swift
 ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
-    MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" node tools/android-e2e.mjs
+    MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" \
+    PASTA_ZOXIDE="$PASTA_ZOXIDE" node tools/android-e2e.mjs
 
 echo "==> o computador depois"
 wait "$PAREAR_PID" || true

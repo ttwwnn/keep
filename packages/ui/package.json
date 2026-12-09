@@ -12,6 +12,7 @@
     "./reorder": "./reorder.ts",
     "./hits": "./hits.ts",
     "./reveal": "./reveal.ts",
+    "./preview": "./preview.ts",
     "./copyMode": "./copyMode.ts",
     "./copyModeView": "./copyModeView.ts",
     "./core": "./core.ts",
