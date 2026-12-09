@@ -589,6 +589,23 @@ async function pelaPagina() {
     }
   }
   const toca = (texto) => tocaNoElemento(botao(texto), `o botão “${texto}”`);
+  /** With the phone off the network: the computer's end of the connections it left, ended as sshd ends them once it
+   *  notices (minutes later, or never). Until then the daemon counts them as a computer looking at the tab, and the
+   *  phone back on the tab draws it at their size. */
+  const soltaOQueFicou = () => {
+    try { execFileSync("pkill", ["-f", `${KEEP} ponte`]); } catch {}
+  };
+  /** Two fingers on the terminal, from `de` to `ate` px on each side of its middle. */
+  async function pinca(de, ate) {
+    const c = await avalia(meio(`document.querySelector(".terminal")`));
+    const dedos = (d) => [{ x: c.x - d, y: c.y, id: 0 }, { x: c.x + d, y: c.y, id: 1 }];
+    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedos(de) });
+    for (let i = 1; i <= 20; i++) {
+      await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedos(de + ((ate - de) * i) / 20) });
+      await dorme(30);
+    }
+    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
   const tela = () => avalia(`document.querySelector(".xterm-rows")?.innerText ?? ""`);
   const aviso = () => avalia(`document.querySelector(".aviso")?.innerText ?? ""`);
 
@@ -636,6 +653,9 @@ async function pelaPagina() {
     // The shell makes the file before stty writes in it: read once it says something.
     const escrito = () => existsSync(arquivo) && readFileSync(arquivo, "utf8").trim() !== "";
     for (let n = 0; n < 100 && !escrito(); n++) await dorme(100);
+    if (!escrito()) {
+      throw new Error("o stty digitado na aba não rodou: " + await avalia(`JSON.stringify({ ativo: document.activeElement?.className, valor: document.querySelector(".xterm-helper-textarea")?.value, avisos: window.__avisos?.slice(-6), tela: document.querySelector(".xterm-rows").innerText.slice(0, 300) })`));
+    }
     const [linhas, colunas] = readFileSync(arquivo, "utf8").trim().split(/\s+/).map(Number);
     if (linhas !== m.linhas || Math.abs(colunas * m.celula - m.largura) > 2 ||
         m.hArea - linhas * m.h < -1 || m.hArea - linhas * m.h > m.h + 2 ||
@@ -774,6 +794,25 @@ async function pelaPagina() {
         await digita("printf '%0100d\\n' 0");
         await espera("a linha de 100 colunas numa linha só do celular",
           `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100))`);
+        // Two fingers there make the text bigger, and it fits again when they come back, the computer's size the same
+        // throughout (`vistos`): the font, kept as Aparência's, and never the page, which Android zoomed until 0.3.253.
+        const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte")])`;
+        const antesDaPinca = JSON.parse(await avalia(daPinca));
+        await pinca(40, 80);
+        await espera(`16 px na aba do computador (era ${JSON.stringify(antesDaPinca)})`, `${daPinca} === '[1,"16px","16"]'`)
+          .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
+        const fundo = `(() => { const t = document.querySelector(".terminal"); return [t.scrollTop, t.scrollHeight - t.clientHeight]; })()`;
+        const [topo, sobra] = await avalia(fundo);
+        if (sobra < 100) throw new Error(`a tela do computador em 16 px só passa ${sobra} px da do celular`);
+        const t = await avalia(meio(`document.querySelector(".terminal")`));
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: t.x, y: t.y + 60 }] });
+        for (let y = 40; y >= -60; y -= 20) await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: t.x, y: t.y + y }] });
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        const [depois] = await avalia(fundo);
+        if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
+        await pinca(80, 30);
+        await espera("a tela do computador de volta ao que cabe", `${daPinca} === ${JSON.stringify(JSON.stringify([1, antesDaPinca[1], "16"]))}`);
+        await avalia(`(localStorage.removeItem("keep.fonte"), window.__TAURI_INTERNALS__.invoke("prefere", { mudancas: [["keep.fonte", null]] }))`);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
@@ -797,6 +836,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+      passo("na aba que o computador mostra, dois dedos aumentam a letra e a devolvem ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${doCelular}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();
@@ -944,11 +984,15 @@ async function pelaPagina() {
     await espera("a volta depois do Wi-Fi", `window.__avisos.some((a) => a.startsWith("Sem conexão")) && !document.querySelector(".aviso")`, 60);
     passo(`sem Wi-Fi, a aba caiu e voltou pelos dados móveis: ${await avalia("JSON.stringify(window.__avisos)")}`);
     adb("shell", "svc", "wifi", "enable");
+    // From here on, the Wi-Fi alone: after an airplane the tab would come back over the mobile data first, which
+    // Android ends 30 s after the Wi-Fi is up, and what is typed as that connection goes does not get there.
+    adb("shell", "svc", "data", "disable");
     await avalia("window.__avisos = []");
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable");
     await espera("o aviso sem rede", `(document.querySelector(".aviso")?.innerText ?? "").startsWith("Sem conexão")`, 60);
     await dorme(5000);
     if ((await aviso()) === "") throw new Error("sem rede nenhuma, a aba disse que estava conectada");
+    soltaOQueFicou();
     passo(`sem rede nenhuma: ${await aviso()}`);
     adb("shell", "cmd", "connectivity", "airplane-mode", "disable");
     await espera("a volta da rede", `!document.querySelector(".aviso")`, 90);
@@ -1042,6 +1086,8 @@ async function pelaPagina() {
         await dorme(2000);
       }
     };
+    // Nothing in the history before it: two flings may reach the top.
+    await digita("printf '\\033[H\\033[2J\\033[3J'");
     await digita("for i in $(seq 1 300); do echo correndo-$i; sleep 0.04; done; echo fim-da-corrida");
     await espera("a saída correndo", `/correndo-(4|5|6)\\d/.test(document.querySelector(".xterm-rows").innerText)`);
     await rolaComODedo(2);
@@ -1064,6 +1110,7 @@ async function pelaPagina() {
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable");
     try {
       await espera("a aba sem rede", `window.__avisos.some((a) => a.startsWith("Sem conexão"))`, 60);
+      soltaOQueFicou();
     } finally {
       adb("shell", "cmd", "connectivity", "airplane-mode", "disable");
     }
@@ -1308,19 +1355,30 @@ async function pelaPagina() {
 
     console.log("==> a pinça");
     const antesDaPinca = await confereGrade("antes");
-    const c = await avalia(meio(`document.querySelector(".terminal")`));
-    const dedos = (d) => [{ x: c.x - d, y: c.y, id: 0 }, { x: c.x + d, y: c.y, id: 1 }];
-    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedos(40) });
-    for (const d of [50, 60, 70]) await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedos(d) });
-    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    // When each size goes to the computer: while the fingers move, one every 150 ms at most.
+    await avalia(`(() => {
+      const ipc = window.ipc;
+      window.__tamanhos = [];
+      window.__devolveIpc = () => Object.defineProperty(window, "ipc", { value: ipc, configurable: true });
+      Object.defineProperty(window, "ipc", { configurable: true, value: { postMessage(m) {
+        if (JSON.parse(m).cmd === "tamanho") window.__tamanhos.push(performance.now());
+        return ipc.postMessage(m);
+      } } });
+    })()`);
+    await pinca(40, 70);
     await espera("a fonte nova guardada", `localStorage.getItem("keep.fonte") === "23"`);
+    const idos = await avalia(`(window.__devolveIpc(), window.__tamanhos)`);
     const fonte = await avalia(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
     if (fonte !== "23px") throw new Error(`a fonte da aba é ${fonte}, não 23px`);
     const depoisDaPinca = await confereGrade("depois");
     if (depoisDaPinca.linhas >= antesDaPinca.linhas || depoisDaPinca.colunas >= antesDaPinca.colunas) {
       throw new Error("a pinça não reduziu a grade do PTY");
     }
-    passo("dois dedos se afastando levaram a fonte de 13 a 23 px, e ela fica guardada para as próximas abas");
+    const entre = idos.slice(1, -1).map((t, i) => Math.round(t - idos[i]));
+    if (idos.length === 0 || entre.some((ms) => ms < 120)) {
+      throw new Error(`a pinça mandou ${idos.length} tamanhos ao computador, com estes intervalos (ms): ${entre}`);
+    }
+    passo(`dois dedos se afastando levaram a fonte de 13 a 23 px, com ${idos.length} tamanhos mandados ao computador, e ela fica guardada para as próximas abas`);
 
     console.log("==> o tema");
     const noturno = adb("shell", "cmd", "uimode", "night").trim();
@@ -2069,6 +2127,8 @@ async function pelaPagina() {
     if (pastaDoZoxide) execFileSync(KEEP, ["kill", basename(pastaDoZoxide)]);
 
     await espera("a aba na tela", naAba, 30);
+    // On a clean screen: what the real Codex left there runs into the line, which is then not certainly the one found.
+    await digita("printf '\\033[H\\033[2J'");
     await digita("echo achado-$((40+2))-e2e");
     await espera("a linha na tela", `document.querySelector(".xterm-rows").innerText.includes("achado-42-e2e")`);
     await abrePaleta();
@@ -2079,8 +2139,11 @@ async function pelaPagina() {
     await digitaNaPaleta("achado-42");
     await espera("a linha achada, com o trecho marcado",
       `[...document.querySelectorAll(".paleta .linha-achada mark")].some((m) => m.innerText === "achado-42")`, 30);
+    // The mark goes in 1.8 s: noted as it comes.
+    await avalia(`(window.__marcada = false, window.__vigiaDaMarca = new MutationObserver(() => { window.__marcada ||= !!document.querySelector(".xterm-decoration"); }), window.__vigiaDaMarca.observe(document.body, { childList: true, subtree: true }), true)`);
     await tocaNoElemento(`[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector("mark"))`, "a linha achada");
-    await espera("a linha marcada na aba dela", `!document.querySelector(".paleta") && !!document.querySelector(".xterm-decoration")`, 15);
+    await espera("a linha marcada na aba dela", `!document.querySelector(".paleta") && window.__marcada`, 15);
+    await avalia("(window.__vigiaDaMarca.disconnect(), true)");
     await esperaNoHost("o celular na aba da linha", comCelular(WORKSPACE, primeira.aba));
     passo("Buscar em todas as abas acha a linha no keepd de lá, e o toque abre a aba com a linha marcada");
 
@@ -2679,6 +2742,43 @@ async function pelaPagina() {
       await tocaNoElemento(linhaDeSenha, "o computador de senha na tela inicial");
       await espera(`o workspace ${WORKSPACE} pelo servidor de senha, com o app aberto de novo`, peloDeSenha, 60);
       passo("aberto de novo, o app entra no computador de senha com a senha guardada");
+
+      console.log("==> o nome do computador neste celular");
+      // The computer called something else on this phone alone: everywhere its name shows and with the app opened
+      // again. What it is reached by (its addresses, its host key, the sealed password) and its place in the list stay
+      // as they were, and an empty name brings its own back.
+      const pareados = () => JSON.parse(execFileSync(ADB, ["-s", SERIAL, "exec-out",
+        `run-as ${PACOTE} sh -c 'cat $(find . -name computadores.json | head -1)'`], { encoding: "utf8" }));
+      const semNome = (cs) => JSON.stringify(cs.map(({ nome, nome_de_la, ...resto }) => resto));
+      const daNome = async (nome) => {
+        await toca("Renomear este computador");
+        await espera("o campo do nome", `!!document.querySelector(".formulario input")`);
+        await avalia(`(() => {
+          const i = document.querySelector(".formulario input");
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(nome)});
+          i.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await toca("Salvar");
+      };
+      const titulo = (nome) => `document.querySelector(".barra h1")?.innerText === ${JSON.stringify(nome)}`;
+      const antes = pareados();
+      await daNome("  Mac da sala ");
+      await espera("o nome novo no título", titulo("Mac da sala"));
+      const comNome = pareados();
+      if (semNome(comNome) !== semNome(antes)) throw new Error("renomear mudou mais que o nome do computador guardado");
+      await mataLogoDepois(async () => {});
+      inspecao.fecha();
+      inspecao = await inspetor();
+      const naLista = `JSON.stringify([...document.querySelectorAll(".lista .linha .nome")].map((n) => n.innerText))`;
+      const esperados = JSON.stringify(antes.map((c) => (c.nome === "computador-de-senha" ? "Mac da sala" : c.nome)));
+      await espera(`a lista ${esperados} no app aberto de novo`, `${naLista} === ${JSON.stringify(esperados)}`, 30);
+      await tocaNoElemento(`[...document.querySelectorAll(".lista .linha")].find((b) => b.querySelector(".nome")?.innerText === "Mac da sala")`, "o computador renomeado");
+      await espera(`o workspace ${WORKSPACE} do computador renomeado, com a senha guardada`,
+        `${titulo("Mac da sala")} && [...document.querySelectorAll(".workspace")].some((w) => w.dataset.workspace === ${JSON.stringify(WORKSPACE)})`, 60);
+      await daNome("");
+      await espera("o nome dele de volta", titulo("computador-de-senha"));
+      if (JSON.stringify(pareados()) !== JSON.stringify(antes)) throw new Error("o nome vazio não devolveu o computador como era");
+      passo("o computador renomeado no celular mostra o nome novo na lista e no título, com o app aberto de novo, e entra como antes; vazio, volta o nome dele");
     } finally {
       parearSenha.kill();
     }

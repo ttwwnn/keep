@@ -46,11 +46,16 @@ export function escolheTema(nome: string) {
 
 export const fonteAtual = () => Number(localStorage.getItem(FONTE)) || FONTE_PADRAO;
 
+/** The font kept, and the open terminals told. */
+export function guardaFonte(nova: number) {
+  guarda(FONTE, String(nova));
+  window.dispatchEvent(new Event(MUDOU));
+}
+
 /** The font one step bigger (`+1`) or smaller, within the pinch's bounds, or back to the default (`0`). */
 export function mudaFonte(passo: -1 | 0 | 1): number {
   const nova = passo === 0 ? FONTE_PADRAO : Math.min(FONTE_MAX, Math.max(FONTE_MIN, fonteAtual() + passo));
-  guarda(FONTE, String(nova));
-  window.dispatchEvent(new Event(MUDOU));
+  guardaFonte(nova);
   return nova;
 }
 

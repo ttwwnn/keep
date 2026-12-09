@@ -29,6 +29,8 @@ pub use keep_proto::{DaemonInfo, FLOAT_MINIMIZED, FLOAT_NONE, FLOAT_SHOWN, Searc
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Computador {
     pub nome: String,
+    /// The name it gave itself when it was paired, if the person calls it another one on this device (`nome`).
+    pub nome_de_la: Option<String>,
     pub usuario: String,
     pub porta: u16,
     /// Where it may be reached, in the order to try.
@@ -46,6 +48,7 @@ impl Computador {
     pub fn de_codigo(c: &Codigo) -> Computador {
         Computador {
             nome: c.nome.clone(),
+            nome_de_la: None,
             usuario: c.usuario.clone(),
             porta: c.porta,
             enderecos: c.enderecos.clone(),
@@ -57,6 +60,18 @@ impl Computador {
 
     pub fn impressao_digital(&self) -> String {
         keep_proto::pareamento::impressao_digital(&self.chave_do_host)
+    }
+
+    /// The same computer by the name the person gives it on this device; empty, by the one it gave itself again.
+    pub fn renomeado(&self, nome: &str) -> Computador {
+        let de_la = self.nome_de_la.as_ref().unwrap_or(&self.nome).clone();
+        let nome = nome.trim();
+        let outro = !nome.is_empty() && nome != de_la;
+        Computador {
+            nome: if outro { nome.to_string() } else { de_la.clone() },
+            nome_de_la: outro.then_some(de_la),
+            ..self.clone()
+        }
     }
 }
 
@@ -121,3 +136,30 @@ impl std::fmt::Display for Erro {
 }
 
 impl std::error::Error for Erro {}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn o_nome_dado_no_celular_nao_muda_mais_nada_e_vazio_volta_o_de_la() {
+        let estudio = Computador {
+            nome: "estudio".into(),
+            nome_de_la: None,
+            usuario: "ana".into(),
+            porta: 2222,
+            enderecos: vec!["192.168.0.20".into(), "100.99.7.10".into()],
+            chave_do_host: b"chave".to_vec(),
+            keep: Some("/opt/keep".into()),
+            senha: Some(b"selada".to_vec()),
+        };
+        let casa = estudio.renomeado("  Mac de casa ");
+        assert_eq!(casa, Computador { nome: "Mac de casa".into(), nome_de_la: Some("estudio".into()), ..estudio.clone() });
+        let outro = casa.renomeado("Estúdio novo");
+        assert_eq!((outro.nome.as_str(), outro.nome_de_la.as_deref()), ("Estúdio novo", Some("estudio")));
+        for volta in ["", "   ", "estudio"] {
+            assert_eq!(outro.renomeado(volta), estudio, "{volta:?}");
+        }
+        assert_eq!(estudio.renomeado(""), estudio);
+    }
+}

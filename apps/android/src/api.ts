@@ -9,6 +9,8 @@ export interface Computador {
   /** The fingerprint of its host key: what it is known by. */
   id: string;
   nome: string;
+  /** The name it gave itself, if the person calls it another one on this phone. */
+  nome_de_la: string | null;
   usuario: string;
   enderecos: string[];
   porta: number;
@@ -89,6 +91,8 @@ export const SENHA_PERDIDA = "não abriu a senha guardada";
 export const soSenha = (e: unknown) => String(e).includes(SO_SENHA);
 export const senhaRecusada = (e: unknown) => String(e).includes(SENHA_RECUSADA);
 export const senhaPerdida = (e: unknown) => String(e).includes(SENHA_PERDIDA);
+/** The name this phone shows the computer by; empty, its own again. */
+export const renomeia = (id: string, nome: string) => invoke<Computador>("renomeia", { id, nome });
 export const esquecer = (id: string) => invoke<void>("esquecer", { id });
 /** The workspaces and tabs there, with what each one is doing (`keep ls --json` there). */
 export const abas = (id: string) => invoke<Lista>("abas", { id });

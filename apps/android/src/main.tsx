@@ -249,6 +249,7 @@ function App() {
             passo: (por, vivo) => (por < 0 ? historico.current.back(aqui, vivo) : historico.current.forward(aqui, vivo)),
           }}
           segue={(de, para) => segue(tela.computador.id, de, para)}
+          renomeou={(c) => setPilha((p) => p.map((t) => ("computador" in t && t.computador.id === c.id ? { ...t, computador: c } : t)))}
           gaveta={() => tela.qual === "aba" && vai({ ...tela, gaveta: true })}
           abre={(workspace, aba) => {
             const escolhida = { qual: "aba", computador: tela.computador, workspace, aba } as const;
@@ -677,6 +678,56 @@ function NovaSenha({ computador, perdida, entrou }: { computador: Computador; pe
   );
 }
 
+/** The computer's name on this phone, changed in place: the one it gave itself stays, and an empty one brings it back. */
+function Renomear({ computador, renomeou }: { computador: Computador; renomeou: (c: Computador) => void }) {
+  const [nome, setNome] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const campo = useRef<HTMLInputElement>(null);
+  const aberto = nome !== null;
+  useEffect(() => campo.current?.focus(), [aberto]);
+  const fecha = () => {
+    setNome(null);
+    setErro(null);
+  };
+  const salva = async () => {
+    try {
+      renomeou(await api.renomeia(computador.id, nome ?? ""));
+      fecha();
+    } catch (e) {
+      setErro(String(e));
+    }
+  };
+  if (!aberto) {
+    return <button onClick={() => setNome(computador.nome)}>Renomear este computador</button>;
+  }
+  return (
+    <form
+      class="formulario"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void salva();
+      }}
+    >
+      <label class="campo">
+        Nome do computador neste celular
+        <input
+          ref={campo}
+          value={nome}
+          onInput={(e) => setNome((e.target as HTMLInputElement).value)}
+          maxLength={60}
+          placeholder={computador.nome_de_la ?? computador.nome}
+          autocomplete="off"
+          enterkeyhint="done"
+        />
+      </label>
+      <p class="detalhe">Lá nada muda. Vazio, volta a {computador.nome_de_la ?? computador.nome}.</p>
+      {erro && <p class="erro" role="alert">{erro}</p>}
+      <button class="principal" type="submit">Salvar</button>
+      <button type="button" onClick={fecha}>Cancelar</button>
+    </form>
+  );
+}
+
 /** What a tab is called in a list: its name there, else what runs in it. */
 function rotulo(a: Aba): string {
   return a.titulo || a.comando || `aba ${a.id}`;
@@ -730,6 +781,7 @@ function DoComputador({
   sai,
   foca,
   segue,
+  renomeou,
   teclas,
   aparencia,
   recentes,
@@ -745,6 +797,7 @@ function DoComputador({
   sai: (workspace: string, abas: number[] | null) => void;
   foca: (painel: number) => void;
   segue: (de: { workspace: string; aba: number }, para: { workspace: string; aba: number }) => void;
+  renomeou: (c: Computador) => void;
   teclas: () => void;
   aparencia: () => void;
   /** The tabs gone to last on this computer, "workspace␟aba". */
@@ -1340,6 +1393,7 @@ function DoComputador({
       {!ativa && (
         <>
           <p class="detalhe impressao-pequena">{computador.impressao}</p>
+          <Renomear computador={computador} renomeou={renomeou} />
           <button class="perigo" onClick={esquece}>
             {esquecendo ? "Toque de novo para esquecer" : "Esquecer este computador"}
           </button>

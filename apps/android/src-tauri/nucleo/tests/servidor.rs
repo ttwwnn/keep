@@ -224,6 +224,7 @@ impl Servidor {
     fn computador(&self, porta: u16) -> Computador {
         Computador {
             nome: "computador-de-teste".into(),
+            nome_de_la: None,
             usuario: usuario(),
             porta,
             enderecos: vec!["127.0.0.1".into()],
