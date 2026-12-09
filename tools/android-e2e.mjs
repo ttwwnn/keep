@@ -1694,9 +1694,26 @@ async function pelaPagina() {
       }
       return null;
     })()`);
-    const de = await pontoDe("este-trecho", 0);
-    const ate = await pontoDe("este-trecho", "este-trecho".length - 1);
-    if (!de || !ate) throw new Error("a linha para escolher não está na tela");
+    // The keyboard back after copy mode, with Android's clipboard strip over it for the copy just made, lays the page
+    // out again in steps, for seconds: the points are taken once they stayed put for 600 ms.
+    async function pontosParados() {
+      let de = null;
+      let ate = null;
+      for (let fim = Date.now() + 20000, parado = 0; parado < 3; ) {
+        const d = await pontoDe("este-trecho", 0);
+        const a = await pontoDe("este-trecho", "este-trecho".length - 1);
+        const igual = (p, q) => p && q && p.x === q.x && p.y === q.y;
+        parado = igual(d, de) && igual(a, ate) ? parado + 1 : 0;
+        de = d;
+        ate = a;
+        if (parado < 3) {
+          if (Date.now() > fim) throw new Error(`a linha para escolher não parou na tela: ${JSON.stringify({ de, ate })}`);
+          await dorme(200);
+        }
+      }
+      return { de, ate };
+    }
+    let { de, ate } = await pontosParados();
     const dedo = (x, y) => [{ x, y, id: 0 }];
     await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.x, de.y) });
     await espera("o modo de cópia pelo dedo segurado", `!!document.querySelector(".teclas-da-copia") && !!document.querySelector(".copy-mode-selection")`, 5);
@@ -1711,6 +1728,7 @@ async function pelaPagina() {
     if (escolhido !== "este-trecho") throw new Error(`o dedo segurado e arrastado escolheu ${JSON.stringify(escolhido)}`);
     // Again, and up past the screen's top for a second and a half: the screen rolls into the history, and the stretch
     // goes from there down to where the finger was held.
+    ({ de, ate } = await pontosParados());
     const topo = await avalia(`document.querySelector(".xterm-screen").getBoundingClientRect().top`);
     const fileiras = await avalia(`document.querySelectorAll(".xterm-rows > div").length`);
     await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.x, de.y) });
