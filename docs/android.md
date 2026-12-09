@@ -510,16 +510,26 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    vão pelo `keep enviar` de lá, sem anexar o celular à aba.
 24. **As perguntas de verdade** (só o teste): o roteiro do emulador abre na aba o Claude Code e o Codex deste Mac, com o
    ambiente limpo e uma configuração do teste, e responde às perguntas deles pelos botões (abaixo, "Testes").
+25. **Um APK para todo celular** (0.3.241): a biblioteca do app também para `armeabi-v7a` e `x86_64`, e a de 64 bits
+   alinhada a 16 KB, no arquivo e no zip (abaixo, "Compilar e instalar"), conferidas pelo `tools/android-abis.sh`.
 
 ## Compilar e instalar
 
-- Requisitos: JDK 17, Android SDK (plataforma 36, build-tools 35), NDK 27, `rustup target add aarch64-linux-android`,
-  Node 22.
-- `tools/android-build.sh` compila o APK de `arm64-v8a` (todo celular Android recente e o emulador dos Macs com Apple
-  Silicon), com a versão do Keep (`apps/windows/package.json`), e o assina com a chave que fica só no Mac do autor,
-  fora do repositório: `~/.local/share/keep-android/assinatura.jks`, a senha no Chaveiro. Sai em
-  `dist/Keep-<versão>.apk`, com o `.sha256` ao lado. `--debug` faz o APK dos testes, assinado com a chave de depuração
-  e com o inspetor da WebView aberto; esse nunca é publicado.
+- Requisitos: JDK 17, Android SDK (plataforma 36, build-tools 35), NDK 27, `rustup target add aarch64-linux-android
+  armv7-linux-androideabi x86_64-linux-android`, Node 22.
+- `tools/android-build.sh` compila um APK só para todo celular, com a biblioteca do app para `arm64-v8a` (todo celular
+  Android recente), `armeabi-v7a` (os de 32 bits) e `x86_64` (o emulador dos PCs com Intel ou AMD), com a versão do
+  Keep (`apps/windows/package.json`), e o assina com a chave que fica só no Mac do autor, fora do repositório:
+  `~/.local/share/keep-android/assinatura.jks`, a senha no Chaveiro. Sai em `dist/Keep-<versão>.apk`, com o `.sha256`
+  ao lado. `--debug` faz o APK dos testes, só de `arm64-v8a` (o emulador dos Macs com Apple Silicon não roda outra),
+  assinado com a chave de depuração e com o inspetor da WebView aberto; esse nunca é publicado.
+- Páginas de 16 KB: o Android 15 e os seguintes podem rodar com páginas de memória de 16 KB, onde uma biblioteca
+  alinhada a 4 KB não carrega. A de 64 bits sai alinhada a 16 KB (`apps/android/src-tauri/build.rs`; o NDK 27 ainda
+  alinha a 4 KB), e o `zipalign -P 16` a põe no zip numa divisa de 16 KB, porque o Android a lê do APK como está.
+  Até a 0.3.240, a de `arm64-v8a` saía a 4 KB.
+- `tools/android-abis.sh <apk> <abi>...` lê a biblioteca de cada ABI como o Android vai carregá-la: a classe e a
+  máquina certas, os 16 KB nos 64 bits e no zip, e só as bibliotecas do NDK como dependências. O `android-build.sh` o
+  roda em todo APK que faz.
 - Instalar: baixar `Keep-<versão>.apk` dos Releases, conferir o SHA-256 publicado junto e abrir no celular (o
   Android pede para permitir a instalação vinda do navegador ou do gerenciador de arquivos). Um APK novo instala por
   cima do anterior enquanto a chave de assinatura for a mesma.
@@ -666,4 +676,3 @@ Lista viva; cada fatia tira daqui o que fez.
 - Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
   com o dedo.
 - Servidor que só aceita senha (o app entra só pela chave do Keystore).
-- APK para `armeabi-v7a` e `x86_64` (celulares de 32 bits e o emulador em PCs Intel).
