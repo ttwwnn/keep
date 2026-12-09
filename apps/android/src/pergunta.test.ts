@@ -58,6 +58,32 @@ describe("a pergunta no pé da tela", () => {
     });
   });
 
+  it("a dica que quebrou na tela estreita, com um pedaço em cada linha", () => {
+    // The Claude Code 2.1.340's trust in the folder, on the phone with the font of 23 px (27 columns), as the emulator's
+    // test saw it: the hint's "cancel" alone on the last line.
+    const confianca = linhas(
+      [
+        " this folder first.",
+        " Claude Code'll be able to",
+        " read, edit, and execute",
+        " files here.",
+        " Security guide",
+        "",
+        " ❯ No, exit",
+        "   Yes, I trust this folder",
+        "",
+        " Enter to confirm · Esc to",
+        " cancel",
+      ].join("\n"),
+    );
+    expect(perguntaNaTela(confianca)).toMatchObject({ opcoes: [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }], ponteiro: 0 });
+    // Wrapped before the first hint: the head of it, over the last line, is not an option.
+    const outra = linhas("Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEnter to\nconfirm · Esc to cancel");
+    expect(perguntaNaTela(outra)).toMatchObject({ titulo: "Do you want to proceed?", opcoes: [{ texto: "Yes" }, { texto: "No" }] });
+    // A line under a whole hint is not its piece: the question was answered.
+    expect(perguntaNaTela(linhas("Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEnter to confirm · Esc to cancel\ncancel"))).toBeNull();
+  });
+
   it("a opção comprida que quebrou na tela estreita vai inteira no botão", () => {
     const tela = linhas(
       [
