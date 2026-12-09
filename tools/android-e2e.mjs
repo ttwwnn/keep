@@ -1674,10 +1674,10 @@ async function pelaPagina() {
     // it was held), and Copiar takes it. Past the screen's top, the screen rolls into the history while it stays.
     await digita("echo pega-$((1+1))-este-trecho-fim");
     await espera("a linha para escolher", `document.querySelector(".xterm-rows").innerText.includes("pega-2-este-trecho-fim")`);
-    // The middle of a character of the line the shell wrote (not the command's), as the page lays it out.
+    // The middle of a character of the line the shell wrote (not the command's), as the page lays it out. The line
+    // whole: "trecho" has "echo" in it.
     const pontoDe = (texto, desloca) => avalia(`(() => {
-      const linha = [...document.querySelectorAll(".xterm-rows > div")]
-        .find((d) => d.textContent.includes("pega-2-este-trecho-fim") && !d.textContent.includes("echo"));
+      const linha = [...document.querySelectorAll(".xterm-rows > div")].find((d) => d.textContent.trim() === "pega-2-este-trecho-fim");
       if (!linha) return null;
       const alvo = linha.textContent.indexOf(${JSON.stringify(texto)}) + ${desloca};
       const passos = document.createTreeWalker(linha, NodeFilter.SHOW_TEXT);
