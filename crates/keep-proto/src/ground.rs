@@ -206,6 +206,9 @@ mod tests {
         // Keep Escuro, as a real Codex 0.173 painted the person's message and its input box on it.
         assert_eq!(codex([0x24, 0x26, 0x26]), Some(KEEP_ESCURO));
         assert_eq!(codex([0, 0, 0]), Some(Codex { person: [40, 40, 40], input: [30, 30, 30] }));
+        // A ground that is not grey, Ghostty's own: a real Codex 0.173 painted its box `48;2;65;69;76` on it
+        // (09/12/2026), cut and not rounded in each channel (65.8, 69.3, 76.4).
+        assert_eq!(codex([0x28, 0x2c, 0x34]), Some(Codex { person: [74, 77, 84], input: [65, 69, 76] }));
         // A light ground: Codex darkens it by a share not known here.
         assert_eq!(codex([0xfa, 0xfa, 0xfa]), None);
         assert_eq!(parse("242626"), Some([0x24, 0x26, 0x26]));
