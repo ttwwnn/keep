@@ -280,8 +280,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   última linha da tela, ou nas duas últimas quando a tela estreita a quebrou, como o `keep` do computador lê), as
   opções viram botões sobre a barra de teclas; a da vez, em
   negrito e contornada, e uma comprida, que a tela estreita quebrou em duas linhas, inteira. Sem números, as opções
-  são as linhas alinhadas à do ponteiro: um título colado nelas ou a moldura em volta não vira botão. O terminal
-  acima mostra o que a pergunta pede: o botão só poupa o teclado.
+  são as linhas alinhadas à do ponteiro: um título colado nelas ou a moldura em volta não vira botão. Uma opção sem
+  número que a tela estreita quebrou também vai inteira num botão só (0.3.247, achado no Galaxy com o texto em 22 px:
+  "Yes, I trust this folder" virava dois): a linha de baixo é dela quando a primeira palavra não caberia no fim da de
+  cima (o Claude deixa vazia a última coluna) e não começa com maiúscula, como começa uma opção. O terminal acima
+  mostra o que a pergunta pede: o botão só poupa o teclado.
   - Tocado, ele faz o que uma pessoa faria com as teclas, olhando a tela: leva o ponteiro até a opção, uma seta por
     vez, cada uma depois que a tela mostra a anterior, e só aperta Enter com o ponteiro na opção. Uma linha lida como
     opção sem ser uma (uma opção sem número que a tela quebrou) nunca recebe o Enter, nem a opção ao lado dela; uma
@@ -355,7 +358,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     direita da linha e abaixo pela esquerda; no resto da lista, o painel sai da divisão para uma aba só dele, como
     Soltar. Na linha de destino, a metade em que a aba cai (a direita ou a de baixo) fica tingida, como o app do
     Windows pinta o pouso; o workspace de destino acende o cabeçalho, e embaixo da cópia da linha o app diz o que
-    soltar ali faz; sobre a própria aba, os painéis dela, uma aba que acabou ou fora da lista, soltar não muda nada.
+    soltar ali faz, sempre inteiro na tela (a cópia levada para a esquerda, para juntar abaixo, passa da borda, e o
+    texto fica; 0.3.247); sobre a própria aba, os painéis dela, uma aba que acabou ou fora da lista, soltar não muda nada.
     A alça fica fora do leitor de tela, que segue pela folha.
   - Subir e descer as abas de um workspace fica neste celular, por computador, sobre a ordem do keepd, pelo número
     delas, que vale só para o keepd que o deu (um reinício de lá esquece essa ordem).
@@ -613,7 +617,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   na lista (também a do turno que acabou com trabalho deixado rodando), e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
   histórico) e nenhuma numa tela em branco, as letras acima do título (o comando acima de uma descrição comprida e da
   contagem, e nada acima da régua do diálogo), a moldura, a confiança na pasta sem números (também
-  com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
+  com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita (também sem número,
+  pela largura da tela, com as telas do Claude Code 2.1.340 em 24, 27 e 28 colunas),
   as telas de verdade que o `keep` do computador lê (o pedido com a contagem regressiva, que não muda a pergunta, e a
   permissão que mostra um arquivo com outro ponteiro, com a contagem quebrada em outra palavra e duas permissões iguais
   para dois comandos), os diálogos do Codex que o app do computador já lê e as perguntas de hoje como o `keep ver` as

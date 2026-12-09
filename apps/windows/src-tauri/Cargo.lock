@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "keep-app"
-version = "0.3.246"
+version = "0.3.247"
 dependencies = [
  "anyhow",
  "keep-conversa",
