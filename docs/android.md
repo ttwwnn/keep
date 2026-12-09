@@ -349,6 +349,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     `windows.json` do app do Mac), nunca numa cópia do celular; a lista mostra a mudança na hora e a confirma pela
     resposta do computador. Com duas janelas no Mac, cada workspace fica na sua. Num computador sem o app do Mac
     (Linux, Windows, ou com um `keep` de antes da 0.3.224), a lista vem na ordem do keepd de lá e não se move daqui.
+  - Arrastar uma aba ou um painel pela alça da linha dele faz o que a folha faz, sem fechar a lista (`arrasto.ts`, sobre
+    o `drag.ts` comum): sobre outro workspace, o cabeçalho ou uma linha dele, Mover para ele (a tela vai junto); sobre
+    outra aba do mesmo workspace, ou o cabeçalho que tem a aba geral, Juntar ao lado dela, à direita pela metade
+    direita da linha e abaixo pela esquerda; no resto da lista, o painel sai da divisão para uma aba só dele, como
+    Soltar. Na linha de destino, a metade em que a aba cai (a direita ou a de baixo) fica tingida, como o app do
+    Windows pinta o pouso; o workspace de destino acende o cabeçalho, e embaixo da cópia da linha o app diz o que
+    soltar ali faz; sobre a própria aba, os painéis dela, uma aba que acabou ou fora da lista, soltar não muda nada.
+    A alça fica fora do leitor de tela, que segue pela folha.
   - Subir e descer as abas de um workspace fica neste celular, por computador, sobre a ordem do keepd, pelo número
     delas, que vale só para o keepd que o deu (um reinício de lá esquece essa ordem).
   - Na lista, cada aba vem com os painéis dela embaixo, cada um sob o painel de onde saiu, e o painel flutuante diz
@@ -549,6 +557,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 28. **Avisos sem consulta** (0.3.244): o `keep ls --json --seguir` do computador diz o que muda, o celular dorme entre
    as linhas (sem a trava permanente do processador), um alarme refaz o que caiu, e a aba aberta fora da tela solta a
    conexão (acima, "Avisos").
+29. **Arrastar abas e painéis** (0.3.245): a alça de cada linha leva a aba ou o painel a outro workspace, para junto
+   de outra aba do mesmo workspace ou para fora da divisão, pelo `aba.mover` da API, como a folha (acima, "Trabalho
+   nas abas").
 
 ## Compilar e instalar
 
@@ -670,6 +681,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - a ordem dos workspaces: a lista segue a barra do Mac de teste (o `windows.json` do `KEEP_STATE_DIR` do teste),
     arrastar um workspace pela alça e Subir na lista o movem lá (o `windows.json` e o `keep ls --json` do computador
     conferidos), e a ordem mudada no computador (`keep workspace mover`) volta à lista;
+  - arrastar abas e painéis: a segunda aba do workspace novo, levada pela alça à metade direita da linha da primeira,
+    vira painel à direita dela; levada ao cabeçalho do workspace, sai da divisão; e levada a outro workspace, vai para
+    ele, cada passo conferido no `keep ls --json` de lá (o `painelDe`, a `direcao` e o workspace), e a dica sob a linha,
+    antes de soltar;
   - responder pela lista: o script da pergunta numa aba em que o celular não está, que diz esperar você; o
     "Responder" da linha dela abre a folha com a tela da aba e as opções, sem o celular anexar à aba (o computador não
     o vê nela), e No chega à aba como a seta e o Enter (`^[[B`), pelo `keep enviar` de lá; respondida, a folha fecha;
@@ -720,5 +735,3 @@ Lista viva; cada fatia tira daqui o que fez.
 
 - Avisos vistos só no emulador (Android 15): o aviso com a tela apagada por horas, a economia de bateria de cada
   fabricante e o aviso na tela bloqueada não foram vistos num aparelho real.
-- Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
-  com o dedo.
