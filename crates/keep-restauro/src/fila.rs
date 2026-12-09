@@ -335,7 +335,7 @@ fn conta_a_geral(item: &Item, aba: u32, texto: String) {
 
 /// A memória e as conversas vivas de agora (sem o keepd, nenhuma conversa).
 fn situacao() -> memoria::Situacao {
-    daemon::listar().map(|l| memoria::Situacao::de(&l)).unwrap_or(memoria::Situacao { leitura: memoria::ler(), vivas: 0 })
+    daemon::listar().map(|l| memoria::Situacao::de(&l)).unwrap_or(memoria::Situacao { leitura: memoria::ler(), vivas: 0, peso: memoria::peso([]) })
 }
 
 /// Cabem mais `mais` conversas vivas? Sem caber e com `aliviar`, as paradas hibernam antes de dizer que não, e entram

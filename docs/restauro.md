@@ -384,9 +384,12 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
 - **Apertada**: pressão em alerta (ou crítica), ou menos de 1,5 GB disponíveis (ou de 15% da RAM, se for mais: sobra
   sempre 1,5 GB, pedido de 25/11/2026). O swap usado não conta desde 27/11/2026: no macOS ele não volta a baixar
   sozinho, e a fila esperava por ele para sempre; a pressão do kernel já o leva em conta.
-- **Teto de conversas vivas**: (RAM − 3 GB) / 450 MB, no mínimo uma (11 num Mac de 8 GB, 29 num de 16 GB). Conta o
-  Claude e o Codex vivos nas abas.
-- **Hibernar pela memória**: apertada, ou com mais conversas vivas que o teto, a rodada do adormecer (o app, a cada
+- **Lugar para mais uma conversa** (09/12/2026, no lugar do teto fixo de (RAM − 3 GB) / 450 MB, que segurava a fila
+  com 12 conversas de 180 MB, 2,8 GB disponíveis e a pressão normal): com a memória folgada, abre se a disponível,
+  menos o peso de uma conversa, ficar acima do mínimo. O peso é medido: o RSS médio do Claude e do Codex vivos nas
+  abas e metade dele de folga, para os filhos dela e para crescer (450 MB sem nenhuma medida, e fora do macOS).
+  `keep restauro memoria` mostra o `peso` e o `cabeMaisUma`.
+- **Hibernar pela memória**: apertada, a rodada do adormecer (o app, a cada
   minuto) tira do Claude as paradas há 10 min (turno encerrado, sem esperar a pessoa, sem trabalho em segundo plano,
   fora de vista), a parada há mais tempo primeiro e a aba geral por último, uma por vez, medindo de novo entre elas,
   até aliviar. As guardas de sempre valem (rascunho de feedback, worktree, conversa sem fala, a recém-acordada). A
@@ -397,10 +400,10 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   fica sabendo. Uma volta só: a que a fila acordou e ninguém falou com ela desde então terminou, e não volta de
   novo. Sai da fila calada a que acordou antes por outro caminho (a pessoa a mostrou, ou dorme de novo pelo zzz) e a
   de um keepd que se foi. As 12 h e o zzz não põem ninguém na fila.
-- **Segurar abas novas** (`keep nova`): sem lugar para mais uma (memória apertada, ou no teto),
+- **Segurar abas novas** (`keep nova`): sem lugar para mais uma (memória apertada, ou sem disponível para o peso dela),
   as paradas hibernam primeiro (`abrir_vaga`, poupando as abas que o app mostrou nos últimos 5 min, de
   `vistas.json`: a rodada grava as que o app mostra, e o acordar, cada aba mostrada), mas só quando hibernar abre o
-  lugar: no teto de conversas vivas, ou com a disponível abaixo do mínimo. A pressão sozinha não baixa na hora, e a
+  lugar: com a disponível abaixo do mínimo, contado o peso das conversas pedidas. A pressão sozinha não baixa na hora, e a
   fila hibernava uma conversa por minuto sem abrir nada (27/11/2026). Se ainda faltar, o pedido vai
   para a fila (`fila.json`), antes das abas que hibernaram para ele, e `keep nova` responde "na fila: memória cheia
   (X livres, N conversas vivas)", com o motivo e a posição. O texto do pedido vai já para o arquivo que a aba vai
@@ -427,18 +430,18 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
 - **A aba geral automática** (a rodada que abre uma para o workspace) também espera, sem fila: a rodada seguinte tenta.
 
 ```
-keep restauro memoria    a leitura, as conversas vivas, o teto, o aperto e se cabe mais uma
+keep restauro memoria    a leitura, as conversas vivas, o peso de uma, o aperto e se cabe mais uma
 keep restauro fila       os pedidos de aba nova e as abas hibernadas pela memória que esperam memória
 ```
 
 `KEEP_MEMORIA_TESTE` (só nos testes) é um arquivo com a leitura (`{"totalMb", "disponivelMb", "swapUsadoMb",
 "swapTotalMb", "pressao"}`), ou uma lista delas, lidas uma por vez (a última fica).
 
-Testes: `cargo test -p keep-restauro --lib memoria` (os gatilhos, o teto, a leitura do sistema e a de teste) e
+Testes: `cargo test -p keep-restauro --lib memoria` (os gatilhos, o peso medido, a leitura do sistema e a de teste) e
 `cargo build -p keep-ia --examples && cargo test -p keep-restauro --test memoria` (daemon do teste, IA falsa em quatro
 abas: folgada, nada; apertada, a parada há mais tempo primeiro e a geral por último, até aliviar; a recém-acordada fica
 até a mensagem e dorme depois dela; `keep nova` sem memória vai para a fila, que abre quando há memória e avisa a aba
-geral; no teto de conversas, o mesmo) e `--test fila_acorda` (a hibernada pela memória entra na fila, não acorda
+geral; sem disponível para o peso de mais uma, o mesmo) e `--test fila_acorda` (a hibernada pela memória entra na fila, não acorda
 antes de caber, acorda pela ordem, volta uma vez só; as 12 h e o zzz ficam de fora; a pressão sozinha não hiberna
 para abrir lugar; o swap não segura a fila).
 

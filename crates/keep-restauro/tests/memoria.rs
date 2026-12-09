@@ -5,7 +5,7 @@
 //!   aliviar;
 //! - a aba acordada não volta a dormir antes da mensagem que a acordou; depois dela, sim;
 //! - `keep nova` sem memória, e sem parada a hibernar, põe o pedido na fila e diz por quê; a fila abre a aba quando
-//!   houver memória, e a aba geral fica sabendo; no teto de conversas vivas da RAM, o mesmo.
+//!   houver memória, e a aba geral fica sabendo; sem disponível para o peso medido de mais uma conversa, o mesmo.
 #![cfg(unix)]
 
 mod contas;
@@ -234,10 +234,13 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     let eventos = std::fs::read_to_string(restauro.join(keep_ia::geral::EVENTOS)).unwrap_or_default();
     assert!(eventos.contains("abriu da fila de memória o pedido das") && eventos.contains("Tarefa Y") && eventos.contains("Tarefa W"), "{eventos}");
 
-    // ---- no teto de conversas vivas da RAM (2 GB: uma só), o mesmo, sem a memória apertada
-    memoria(&leituras, &[r#"{"totalMb":2048,"disponivelMb":1800}"#]);
+    // ---- sem disponível para o peso medido de mais uma (1 MB acima do mínimo de 1,5 GB), o mesmo, sem a memória apertada
+    memoria(&leituras, &[r#"{"totalMb":8192,"disponivelMb":1537}"#]);
     match fila::nova(&pedido("Tarefa Z")).unwrap() {
-        fila::Desfecho::NaFila { porque, .. } => assert_eq!(porque, "teto de 1 conversa viva para 2,0 GB de RAM"),
-        fila::Desfecho::Aberta(..) => panic!("abriu acima do teto"),
+        fila::Desfecho::NaFila { porque, .. } => assert!(
+            porque.starts_with("só 1,5 GB disponíveis, e uma conversa pesa ") && porque.ends_with(": mais 1 deixaria menos que o mínimo de 1,5 GB"),
+            "{porque}"
+        ),
+        fila::Desfecho::Aberta(..) => panic!("abriu sem lugar para o peso de mais uma"),
     }
 }
