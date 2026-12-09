@@ -846,6 +846,7 @@ mod testes {
     fn computador(enderecos: &[&str]) -> Computador {
         Computador {
             nome: "estudio".into(),
+            nome_de_la: None,
             usuario: "ana".into(),
             porta: 22,
             enderecos: enderecos.iter().map(|e| e.to_string()).collect(),

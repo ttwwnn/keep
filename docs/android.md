@@ -165,7 +165,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - **O tamanho da aba.** O keepd ajusta cada aba ao menor cliente que a olha. Enquanto o computador olha a aba (a
   janela do app ou outro cliente), o celular não diz o tamanho dele (anexa com 0×0, que o keepd não conta) e desenha a
   aba no tamanho do computador, com a fonte menor até caber (até 8 px; além disso, o resto fica a um dedo para o
-  lado); a pinça não muda a fonte nesse modo. Sozinho na aba, o celular dá o tamanho dele, como antes. O núcleo
+  lado ou para baixo). Abrir dois dedos aumenta a letra ali também, sem mudar nada no computador: as colunas seguem as
+  de lá, e o que deixa de caber fica a um dedo; fechá-los a devolve ao tamanho em que cabe. Até a 0.3.253, a pinça ali
+  ampliava a página inteira. Sozinho na aba, o celular dá o tamanho dele, como antes. O núcleo
   pergunta pelos clientes da aba a cada 3 s: o computador que vem olhar retoma o tamanho dele (o celular anexa de
   novo, sem tamanho), e o que sai devolve a aba ao celular. Até 0.3.210, a janela do Mac encolhia para a largura do
   celular enquanto a mesma aba estava aberta nele.
@@ -224,7 +226,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   cursor da aba: o Backspace tira dele a última letra, e uma tecla da barra, uma seta, o Enter ou a resposta a uma
   pergunta o esvaziam, para o teclado não trocar o que já não está lá. As teclas de um teclado ligado ao celular, que o
   xterm.js manda ele mesmo, não entram no campo.
-- **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para as próximas abas. O tema segue o
+- **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, a mesma da Aparência, guardada para as próximas
+  abas: a aba se refaz com mais ou menos colunas, no máximo uma vez a cada 150 ms enquanto os dedos andam, e a página
+  nunca é ampliada. O tema segue o
   do Android, na hora, com a aba aberta: escuro, o de sempre; claro, o Keep Claro dos outros apps (fundo branco e a
   paleta do GitHub Light). A janela, antes de a página aparecer, já tem o fundo do tema.
 - **Lista viva.** A lista de um computador vem do `keep ls --json` de lá, numa execução só pela conexão SSH (o `keep`
@@ -423,6 +427,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - **Voltar e avançar** (na paleta): pelos lugares em que o teclado esteve, abas e painéis, como num navegador e como
   o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que
   fechou é pulado. O voltar do Android segue sendo o das telas.
+- **Renomear um computador**, na tela dele, acima de Esquecer, dá a ele outro nome só neste celular: na lista, nos
+  títulos e nos avisos. O nome do computador, os endereços, a chave do host e a senha selada ficam como estavam, o
+  computador fica no mesmo lugar da lista e pareá-lo de novo mantém o nome dado. Vazio, volta o nome dele (0.3.254).
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
 - **Código.** `apps/android/src-tauri/nucleo` (parear, conectar, listar, anexar, reconectar, enviar arquivos, as
@@ -572,6 +579,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 29. **Arrastar abas e painéis** (0.3.245): a alça de cada linha leva a aba ou o painel a outro workspace, para junto
    de outra aba do mesmo workspace ou para fora da divisão, pelo `aba.mover` da API, como a folha (acima, "Trabalho
    nas abas").
+30. **A sugestão do Gboard composta sobre a palavra** (0.3.253) troca a palavra na aba (acima, "Teclado sem
+   sugestões").
+31. **Pinça e nome do computador** (0.3.254): a pinça muda a fonte também na aba que o computador mostra, sem ampliar
+   a página nem redimensionar a aba a cada quadro (acima, "Pinça e tema" e "O tamanho da aba"); e cada computador pode
+   ter outro nome neste celular (acima, "Renomear um computador").
 
 ## Compilar e instalar
 
@@ -656,11 +668,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40
     (`tools/android-e2e-cliente.py`, como a janela do app do Mac), o celular abre a mesma aba, mostra uma linha de 100
     colunas numa linha só e sai dela sem que o `keep ls` veja outro tamanho; sozinho, o celular a deixa no dele, e o
-    computador que volta a olhar retoma os 120×40;
+    computador que volta a olhar retoma os 120×40. Nela, dois dedos levam a letra de 8 a 16 px sem ampliar a página, um
+    dedo mostra o que deixou de caber, e os dois dedos de volta a devolvem a 8 px, com os 120×40 o tempo todo;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo
     que o `cat -v` lá recebe (`^[x^A^[[D`); o Ctrl-D da barra fecha o `cat`; o joystick para a esquerda leva o
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da
-    aba e Copiar tudo o copia, e o voltar fecha esse texto; dois dedos mudam a fonte; o tema troca com o do Android,
+    aba e Copiar tudo o copia, e o voltar fecha esse texto; dois dedos mudam a fonte, com ao menos 120 ms entre um
+    tamanho e outro mandados ao computador enquanto andam; o tema troca com o do Android,
     com a aba aberta; e as teclas escritas em "Teclas da barra" são as da aba;
   - o link da web: um link OSC 8 tocado e um `location.href` da página para a web abrem no navegador do Android (o
     `START` com `ACTION_VIEW` no log do sistema), e a página continua em `tauri.localhost`, com o terminal; um
@@ -731,7 +745,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - o computador que só aceita senha: o servidor russh dos testes (`nucleo/examples/so_senha.rs`), com uma chave de
     host e uma `authorized_keys` próprias e o mesmo daemon, pareado pelo código dele: o app pede a senha, pareia, lista
     o workspace do teste, guarda a senha só selada (conferida no arquivo dos computadores do app) e, aberto de novo,
-    entra com ela.
+    entra com ela;
+  - o nome do computador neste celular: renomeado, o nome novo está no título e na lista do app aberto de novo, na
+    mesma ordem, o computador entra como antes (com a senha guardada), e no arquivo dos computadores só o nome mudou;
+    vazio, o arquivo volta a ser o que era.
 
   Usa um AVD próprio (`keep-e2e`) sem janela, com a partição de dados esparsa (o emulador da API 35 a quer com 6 GB e se
   recusa a criá-la com menos de 7,4 GB livres; feita pelo `mke2fs` do Android, ocupa só o que ele grava). Num Mac sem

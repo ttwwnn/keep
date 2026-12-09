@@ -30,11 +30,10 @@ import { CaixaDeComposicao } from "./compor";
 import { guardaOFundo } from "./encolher";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
-import { FONTE, FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { espelhaOTeclado } from "./teclado";
-import { MUDOU, coresDoTema, fonteAtual, temaEscolhido } from "./aparencia";
+import { MUDOU, coresDoTema, fonteAtual, guardaFonte, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
-import { guarda } from "./preferencias";
 
 export const FUNDO = "#282c34";
 
@@ -118,6 +117,8 @@ export const ABRIR_CAMINHO = "keep-abrir-caminho";
 const ESPERA_DO_CAMINHO = 5000;
 /** How long a finger stays still on the terminal before it chooses text (copy mode, from where it is held). */
 const SEGURAR_MS = 450;
+/** The least between two sizes a pinch gives the tab. */
+const PINCA_MS = 150;
 /** How often the screen rolls a line under a finger held past its top or foot, choosing text. */
 const BORDA_MS = 80;
 
@@ -400,15 +401,23 @@ export function TelaDaAba({
 
     // While the computer looks at the tab too, the size its window set (the core tells it, `grade`): drawn as it is,
     // never told the phone's, so the computer's window is never narrowed to the phone's. The font gets smaller until
-    // the screen fits, down to FONTE_MIN; past it, the rest is a finger away to the side.
+    // the screen fits, down to FONTE_MIN; past it, the rest is a finger away to the side or below. Two fingers make it
+    // bigger than that (`ampliada`), and the rest goes a finger away too, until they bring it back to where it fits.
     let grade: [number, number] | null = null;
+    let ampliada = false;
+    // Two fingers on the terminal: how far apart they started and the middle between them, the font then, and the
+    // one they ask for now.
+    let pinca: { distancia: number; x: number; y: number; fonte: number; pede: number } | null = null;
     const aplicaGrade = ([cols, rows]: [number, number]) => {
       const fonte = fonteAtual();
       if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
       const cabe = ajuste.proposeDimensions();
       const escala = cabe ? Math.min(cabe.cols / cols, cabe.rows / rows, 1) : 1;
       const menor = Math.max(FONTE_MIN, Math.floor(fonte * escala));
-      if (menor !== fonte) term.options.fontSize = menor;
+      const pedida = pinca?.pede ?? fonte;
+      ampliada &&= pedida > menor;
+      const mostra = ampliada ? pedida : menor;
+      if (mostra !== fonte) term.options.fontSize = mostra;
       if (term.cols !== cols || term.rows !== rows) {
         guardaOFundo(term, rows);
         term.resize(cols, rows);
@@ -571,6 +580,8 @@ export function TelaDaAba({
           break;
         case "grade":
           grade = e.cols > 0 && e.rows > 0 ? [e.cols, e.rows] : null;
+          pinca = null;
+          if (!grade) ampliada = false;
           caixa.current?.classList.toggle("na-grade", grade !== null);
           if (!grade) term.options.fontSize = fonteAtual();
           reajusta();
@@ -616,8 +627,24 @@ export function TelaDaAba({
     document.addEventListener("visibilitychange", reajusta);
 
     // Two fingers: the font follows them, from 8 to 32 px, and is kept for the next tab. Caught before xterm, which
-    // would scroll with them.
-    let pinca: { distancia: number; fonte: number } | null = null;
+    // would scroll with them. The screen gets its new size, here and there, at most once every PINCA_MS while they
+    // move, and at the end.
+    let passoDaPinca = 0;
+    const aplicaPinca = () => {
+      clearTimeout(passoDaPinca);
+      passoDaPinca = 0;
+      const antes = term.options.fontSize ?? 13;
+      if (!pinca || pinca.pede === antes) return;
+      if (grade) ampliada = true;
+      else term.options.fontSize = pinca.pede;
+      reajusta();
+      if (!grade) return;
+      // What is under the fingers stays there: only on the computer's size is there more of the screen than shown.
+      const cresceu = (term.options.fontSize ?? antes) / antes;
+      const { left, top } = el.getBoundingClientRect();
+      el.scrollLeft = (el.scrollLeft + pinca.x - left) * cresceu - (pinca.x - left);
+      el.scrollTop = (el.scrollTop + pinca.y - top) * cresceu - (pinca.y - top);
+    };
     // One finger up or down rolls the history: xterm.js 6 does not roll on touch. A line per line's height the finger
     // went, and on after it leaves, slowing down as a native list does; in a full-screen program (no history there),
     // as a wheel, which xterm hands it as it would a mouse's.
@@ -712,6 +739,7 @@ export function TelaDaAba({
       }
     };
     const rodaPx = (px: number) => {
+      if (mostraORestoDaGrade(px)) return;
       roda += px;
       if (!rodaQuadro) rodaQuadro = requestAnimationFrame(mandaRoda);
     };
@@ -726,7 +754,15 @@ export function TelaDaAba({
       const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (tela) tela.style.transform = resto ? `translateY(${-resto}px)` : "";
     };
+    /** On the computer's size, what of the screen lies above or below the phone's comes first: whether the finger's
+     *  way went to show it. */
+    const mostraORestoDaGrade = (px: number) => {
+      if (!grade || (px > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop) < 1) return false;
+      el.scrollTop += px;
+      return true;
+    };
     const rolaPx = (px: number) => {
+      if (mostraORestoDaGrade(px)) return;
       const { viewportY, baseY } = term.buffer.active;
       const andou = resto + px;
       let linhas = Math.trunc(andou / linha);
@@ -787,9 +823,10 @@ export function TelaDaAba({
         const { x, y } = dedo;
         segura = window.setTimeout(() => segurou(x, y), SEGURAR_MS);
       }
-      // shortcut: no pinch on the computer's size (its font is the one that fits), until a zoom of that view is asked for.
-      if (e.touches.length !== 2 || grade) return;
-      pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
+      if (e.touches.length !== 2) return;
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const fonte = term.options.fontSize ?? 13;
+      pinca = { distancia: distancia(e), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, fonte, pede: fonte };
       e.stopPropagation();
     };
     const move = (e: TouchEvent) => {
@@ -837,11 +874,8 @@ export function TelaDaAba({
       if (!pinca || e.touches.length !== 2) return;
       e.preventDefault();
       e.stopPropagation();
-      const fonte = fontePincada(pinca.fonte, pinca.distancia, distancia(e));
-      if (fonte !== term.options.fontSize) {
-        term.options.fontSize = fonte;
-        reajusta();
-      }
+      pinca.pede = fontePincada(pinca.fonte, pinca.distancia, distancia(e));
+      passoDaPinca ||= window.setTimeout(aplicaPinca, PINCA_MS);
     };
     // A tap on a path the tab printed, of a file or folder that is there on the computer, opens its sheet (as one of
     // the conversation's files): asked of the computer's keep, so it opens a moment after the tap. A long press is not
@@ -889,8 +923,11 @@ export function TelaDaAba({
       }
       if (e.touches.length === 0) dedo = null;
       if (!pinca || e.touches.length >= 2) return;
+      aplicaPinca();
+      const { pede, fonte } = pinca;
       pinca = null;
-      guarda(FONTE, String(term.options.fontSize));
+      // Brought back to where the computer's size fits, the font of the other tabs stays as it was.
+      if (pede !== fonte && (!grade || ampliada)) guardaFonte(pede);
     };
     const el = caixa.current!;
     el.addEventListener("touchstart", comeca, { capture: true, passive: true });
@@ -901,6 +938,7 @@ export function TelaDaAba({
 
     return () => {
       paraAInercia();
+      clearTimeout(passoDaPinca);
       cancelAnimationFrame(rodaQuadro);
       largaASegura();
       paraABorda();

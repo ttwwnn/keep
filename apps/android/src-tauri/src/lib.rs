@@ -24,6 +24,8 @@ mod aparelho;
 struct ComputadorJs {
     id: String,
     nome: String,
+    /// The name it gave itself, if the person calls it another one here.
+    nome_de_la: Option<String>,
     usuario: String,
     enderecos: Vec<String>,
     porta: u16,
@@ -37,6 +39,7 @@ impl From<&Computador> for ComputadorJs {
         ComputadorJs {
             id: c.impressao_digital(),
             nome: c.nome.clone(),
+            nome_de_la: c.nome_de_la.clone(),
             usuario: c.usuario.clone(),
             enderecos: c.enderecos.clone(),
             porta: c.porta,
@@ -52,6 +55,8 @@ impl From<&Computador> for ComputadorJs {
 #[derive(Serialize, Deserialize)]
 struct Guardado {
     nome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nome_de_la: Option<String>,
     usuario: String,
     porta: u16,
     enderecos: Vec<String>,
@@ -65,6 +70,7 @@ impl Guardado {
     fn de(c: &Computador) -> Guardado {
         Guardado {
             nome: c.nome.clone(),
+            nome_de_la: c.nome_de_la.clone(),
             usuario: c.usuario.clone(),
             porta: c.porta,
             enderecos: c.enderecos.clone(),
@@ -77,6 +83,7 @@ impl Guardado {
     fn computador(self) -> Option<Computador> {
         Some(Computador {
             nome: self.nome,
+            nome_de_la: self.nome_de_la,
             usuario: self.usuario,
             porta: self.porta,
             enderecos: self.enderecos,
@@ -122,8 +129,11 @@ impl Estado {
         let js = ComputadorJs::from(&computador);
         {
             let mut conexoes = self.conexoes.lock().unwrap();
-            conexoes.retain(|c| c.computador().impressao_digital() != js.id);
-            conexoes.push(Conexao::nova(computador, Arc::clone(&self.assinador)));
+            let nova = Conexao::nova(computador, Arc::clone(&self.assinador));
+            match conexoes.iter_mut().find(|c| c.computador().impressao_digital() == js.id) {
+                Some(velha) => *velha = nova,
+                None => conexoes.push(nova),
+            }
         }
         self.grava()?;
         Ok(js)
@@ -184,6 +194,17 @@ async fn parear(texto: String, senha: Option<String>, app: AppHandle, estado: St
     let computador = keep_android_nucleo::parear(&codigo, Arc::clone(&estado.assinador), &nome, senha.as_deref())
         .await
         .map_err(|e| e.to_string())?;
+    // Paired again: by the name the person gave it here, if any.
+    match estado.conexao(&computador.impressao_digital()) {
+        Ok(c) if c.computador().nome_de_la.is_some() => estado.guarda(computador.renomeado(&c.computador().nome)),
+        _ => estado.guarda(computador),
+    }
+}
+
+/// The name this device shows a computer by; empty, the one it gave itself again. Nothing of it changes there.
+#[tauri::command]
+fn renomeia(id: String, nome: String, estado: State<'_, Estado>) -> Result<ComputadorJs, String> {
+    let computador = estado.conexao(&id)?.computador().renomeado(&nome);
     estado.guarda(computador)
 }
 
@@ -638,9 +659,8 @@ async fn avisa_novidades(
     gerais: &HashMap<String, u32>,
 ) {
     let estado = app.state::<Estado>();
-    if !estado.conexoes.lock().unwrap().iter().any(|p| p.computador().impressao_digital() == id) {
-        return;
-    }
+    // By the name it has now: the person may have given it another since the watching began.
+    let Ok(nome) = estado.conexao(id).map(|c| c.computador().nome.clone()) else { return };
     let Some(agora) = vigiando(app).await else { return };
     if !agora.ligado {
         return;
@@ -649,7 +669,7 @@ async fn avisa_novidades(
     let aqui = vendo.as_ref().filter(|(v, _, _)| v.as_str() == id).map(|(_, w, aba)| (w.as_str(), *aba));
     let avisos = vigia.lock().unwrap().olha(abas, gerais, Instant::now(), aqui);
     for aviso in avisos {
-        let (a, id, nome) = (app.clone(), id.to_string(), c.computador().nome.clone());
+        let (a, id, nome) = (app.clone(), id.to_string(), nome.clone());
         let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
     }
 }
@@ -890,6 +910,7 @@ pub fn run() {
             le_codigo,
             parear,
             nova_senha,
+            renomeia,
             esquecer,
             abas,
             anexa,
