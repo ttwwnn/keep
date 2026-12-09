@@ -195,10 +195,10 @@ function travasDoVigia() {
     });
 }
 
-/** The notices without asking (0.3.239): with the screen off and Android in Doze (forced, as a still phone gets after
+/** The notices without asking (0.3.244): with the screen off and Android in Doze (forced, as a still phone gets after
  *  a while), a tab that starts waiting still becomes a notification, told by the computer over the connection the
  *  service keeps (its `keep ls --json --seguir`, running there), and the CPU is not held in between: no wake lock of
- *  the watching older than a round's 30 s (until 0.3.238 one was held for as long as the notices were on), and the
+ *  the watching older than a round's 30 s (until 0.3.243 one was held for as long as the notices were on), and the
  *  round's alarm set. */
 async function oAvisoComOAndroidEmRepouso() {
   const nome = "repouso-e2e";
@@ -1323,16 +1323,38 @@ async function pelaPagina() {
     adb("shell", "input", "text", "k3p");
     await espera("o que o teclado do Android escreveu na caixa", `/k3p/i.test(${caixa}.value)`);
     passo("Compor abre a caixa, e o teclado do Android escreve nela");
-    // The keyboard's suggestions, on in the box: the same calls as over the terminal leave the box's text once.
-    await escreveNaCaixa("oi ");
-    for (const parte of ["m", "mu", "mun"]) {
-      await ime(() => manda("Input.imeSetComposition", { text: parte, selectionStart: parte.length, selectionEnd: parte.length }));
-    }
-    await ime(() => manda("Input.insertText", { text: "mundo " }));
-    for (const c of "helo") await ime(() => manda("Input.insertText", { text: c }));
-    await sugere(caixa, 4, "hello ");
-    await espera("as palavras sugeridas na caixa, uma vez só", `${caixa}.value === "oi mundo hello "`, 10).catch(async (e) => {
-      throw new Error(`${e.message}; a caixa tem: ${JSON.stringify(await avalia(`${caixa}.value`))}`);
+    // The keyboard's suggestions, on in the box: the same calls as over the terminal leave the box's text once. The
+    // Android keyboard still settling the k3p it typed answers each change of the box later than the page makes it;
+    // on a busy machine its answers land in the middle of the calls and move where they put the text. So the box is
+    // left still for a moment first, and the calls are made again once from a box written anew: a fault of the app
+    // fails both times.
+    const caixaParada = async () => {
+      let antes = await avalia(`${caixa}.value`);
+      for (let parado = 0, i = 0; parado < 4 && i < 40; i++) {
+        await dorme(250);
+        const agora = await avalia(`${caixa}.value`);
+        parado = agora === antes ? parado + 1 : 0;
+        antes = agora;
+      }
+    };
+    const sugestoesNaCaixa = async () => {
+      await caixaParada();
+      await escreveNaCaixa("oi ");
+      await caixaParada();
+      for (const parte of ["m", "mu", "mun"]) {
+        await ime(() => manda("Input.imeSetComposition", { text: parte, selectionStart: parte.length, selectionEnd: parte.length }));
+      }
+      await ime(() => manda("Input.insertText", { text: "mundo " }));
+      for (const c of "helo") await ime(() => manda("Input.insertText", { text: c }));
+      await sugere(caixa, 4, "hello ");
+      await espera("as palavras sugeridas na caixa, uma vez só", `${caixa}.value === "oi mundo hello "`, 10);
+    };
+    await sugestoesNaCaixa().catch(async () => {
+      const primeira = await avalia(`${caixa}.value`);
+      console.log(`    (a caixa ficou com ${JSON.stringify(primeira)}, com o teclado do Android ainda respondendo; de novo)`);
+      await sugestoesNaCaixa().catch(async (e) => {
+        throw new Error(`${e.message}; a caixa tem: ${JSON.stringify(await avalia(`${caixa}.value`))} (antes: ${JSON.stringify(primeira)})`);
+      });
     });
     passo("na caixa, a palavra composta e a sugestão sobre a já escrita deixam o texto uma vez só: oi mundo hello");
     await escreveNaCaixa("rascunho-42");

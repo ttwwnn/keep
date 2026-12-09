@@ -481,7 +481,7 @@ async fn flutua(
     conexao.flutua(&workspace, aba, modo, quadro.map(|[x, y, w, h]| (x, y, w, h))).await.map_err(|e| e.to_string())
 }
 
-/// How often a computer whose `keep` does not tell by itself (before 0.3.239) is asked what its tabs are doing, while
+/// How often a computer whose `keep` does not tell by itself (before 0.3.244) is asked what its tabs are doing, while
 /// the notifications are on.
 const PASSO: Duration = Duration::from_secs(15);
 /// After this many looks at such a computer, `keep ls --seguir` is tried there again: its `keep` may have been
@@ -609,7 +609,7 @@ async fn segue(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>, ouvido: Arc
     }
 }
 
-/// A computer whose `keep` does not follow (before 0.3.239), asked every `PASSO` as before, with the CPU kept awake
+/// A computer whose `keep` does not follow (before 0.3.244), asked every `PASSO` as before, with the CPU kept awake
 /// until the next look while it answers; after `OLHADAS` looks, following is tried again.
 async fn pergunta(app: &AppHandle, c: &Conexao, id: &str, vigia: &Mutex<Vigia>, ouvido: &Mutex<SystemTime>) {
     for _ in 0..OLHADAS {

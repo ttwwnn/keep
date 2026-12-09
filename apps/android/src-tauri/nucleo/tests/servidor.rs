@@ -664,7 +664,7 @@ async fn o_vigia_le_as_abas_de_la() {
 
 /// The notices without asking (docs/android.md, "Avisos"): `keep ls --json --seguir` there says where things stand at
 /// once, each change that the watching reads as it comes (and nothing for a name given), with the general tabs; and a
-/// `keep` that does not know it (before 0.3.239) ends the stream with its code, for the watching to ask instead.
+/// `keep` that does not know it (before 0.3.244) ends the stream with its code, for the watching to ask instead.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn o_vigia_segue_as_abas_de_la() {
     let servidor = Servidor::novo("segue");
@@ -720,7 +720,7 @@ async fn o_vigia_segue_as_abas_de_la() {
     assert_eq!(gerais.get(&workspace), Some(&aba));
     assert!(seguindo.codigo.is_none());
 
-    // A `keep` of before 0.3.239: it refuses `--seguir` (an option it does not know), and the stream ends with its code.
+    // A `keep` of before 0.3.244: it refuses `--seguir` (an option it does not know), and the stream ends with its code.
     let antigo = servidor.dir.join("keep-antigo");
     std::fs::write(&antigo, format!(
         "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = --seguir ] && {{ echo '{{\"ok\":false,\"erro\":\"uso\",\"mensagem\":\"opção desconhecida: --seguir\"}}'; exit 2; }}; done\nexec {} \"$@\"\n",

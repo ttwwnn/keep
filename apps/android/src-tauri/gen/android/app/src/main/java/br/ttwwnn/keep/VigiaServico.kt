@@ -78,7 +78,7 @@ class VigiaServico : Service() {
 /**
  * The CPU kept awake for the watching, for a while: as a line from a computer is read and its news posted, through a
  * round, or until the next look at a computer whose `keep` does not tell by itself (asked every 15 s, as before
- * 0.3.239). A call never shortens the time already asked for. With nothing asked, the phone sleeps.
+ * 0.3.244). A call never shortens the time already asked for. With nothing asked, the phone sleeps.
  */
 internal object Acordado {
     private var trava: PowerManager.WakeLock? = null

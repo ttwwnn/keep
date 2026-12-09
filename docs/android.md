@@ -235,7 +235,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
   serviço em primeiro plano (`specialUse`), com um aviso fixo: sem ele, com a tela apagada, o Android congela o app e
-  fecha as conexões dele. Desde a 0.3.239 o app não pergunta: cada computador pareado diz o que muda. O app deixa
+  fecha as conexões dele. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
   rodando lá, por computador, um `keep ls --json --seguir`, que escreve uma linha (a lista, com as abas gerais) quando
   muda o que os avisos leem (o lugar e o estado de cada aba, o código de saída, o nível do que ela disse, o turno da
   IA; as abas gerais; o daemon) e fica assim por mais uma olhada de 3 s, e a mesma linha de novo a cada 4 min sem
@@ -243,7 +243,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   5 s para lê-la e avisar. Um computador que ficou 10 min calado é seguido de novo do começo; a conexão que caiu é
   refeita em 2 a 16 s. Como os relógios do app não andam com o celular dormindo, um alarme do Android (permitido no
   Doze, que o espaça para 9 min ou mais) acorda o celular a cada 10 min por 30 s, para refazer o que caiu com a rede.
-  Um computador com `keep` de antes da 0.3.239 recusa o `--seguir` e é perguntado como antes, a cada 15 s (`keep ls
+  Um computador com `keep` de antes da 0.3.244 recusa o `--seguir` e é perguntado como antes, a cada 15 s (`keep ls
   --json` e `keep geral`), com o processador acordado enquanto responde; a cada 40 perguntas o app tenta o `--seguir`
   de novo. Cada computador no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
   outros, e o que mudou enquanto ele estava fora é novidade quando volta. Só dois gatilhos enviam avisos de abas:
@@ -545,7 +545,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 27. **O trabalho que o turno deixou rodando** (0.3.243): o `keep ls --json` diz, no `ia`, o que o rodapé do Claude
    conta quando o turno acabou com shells, monitores ou agentes rodando (`segundoPlano`), e a lista mostra a aba em
    azul, "em segundo plano", como o Mac (acima, "Lista viva").
-28. **Avisos sem consulta** (0.3.239): o `keep ls --json --seguir` do computador diz o que muda, o celular dorme entre
+28. **Avisos sem consulta** (0.3.244): o `keep ls --json --seguir` do computador diz o que muda, o celular dorme entre
    as linhas (sem a trava permanente do processador), um alarme refaz o que caiu, e a aba aberta fora da tela solta a
    conexão (acima, "Avisos").
 

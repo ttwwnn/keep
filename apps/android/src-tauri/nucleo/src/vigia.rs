@@ -159,14 +159,14 @@ struct Lista {
 /// What a line of `keep ls --json --seguir` says: the list, and the general tab of each workspace that has one.
 pub type Olhada = (ListaViva, HashMap<String, u32>);
 
-/// `keep ls --json --seguir` running there (since 0.3.239): a line each time what the watching reads changes, and the
+/// `keep ls --json --seguir` running there (since 0.3.244): a line each time what the watching reads changes, and the
 /// same again every 4 min while nothing does. The watching holds one for each computer while the notices are on: the
 /// computer tells, and the phone sleeps between lines, where it would otherwise have asked every 15 s.
 pub struct Seguindo {
     /// Taken by `drop`, to close it.
     canal: Option<russh::Channel<russh::client::Msg>>,
     lido: Vec<u8>,
-    /// How the command there ended, once it did: a `keep` of before 0.3.239 refuses `--seguir` at once.
+    /// How the command there ended, once it did: a `keep` of before 0.3.244 refuses `--seguir` at once.
     pub codigo: Option<u32>,
 }
 
