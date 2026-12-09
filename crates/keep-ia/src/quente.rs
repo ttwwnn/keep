@@ -1121,9 +1121,8 @@ pub fn reconectar_chrome() -> Vec<(String, String)> {
             let _ = concluir_reconexao(&chave, &r.dono, desde);
             continue;
         }
-        // Ociosa com um shell em segundo plano ("shell"), a sessão aceita um
-        // comando local: só a tela (turno, diálogo, rascunho) decide.
-        let sessao = crate::sessoes::sessao_claude(pid).filter(|s| s.status != "shell");
+        // Ociosa com um shell em segundo plano ("shell"), a sessão aceita um comando local (`trocar::situacao`).
+        let sessao = crate::sessoes::sessao_claude(pid);
         if crate::trocar::situacao(aba, &crate::tela::Programa::Claude, sessao.as_ref()).0
             != crate::tela::Estado::Livre
         {

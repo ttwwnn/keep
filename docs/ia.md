@@ -857,7 +857,8 @@ estavam em branco, e a conversa da worktree acordava fora dela.
 `trocar` (aba, para): de uma conta do Claude para outra com o Claude aberto, a troca a quente (acima):
 nada sai, nada é digitado, vale com a aba trabalhando — salvo com a conversa gravada noutra conta, que sai e volta
 nela (o dono da conversa, acima). Nos outros casos, confere a tela (trabalhando,
-diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; conversa do Claude com
+diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; a sessão `status: "shell"` é o turno
+encerrado com um shell em segundo plano, que o rodapé conta, e não turno em curso; conversa do Claude com
 rascunho de feedback na fila = `rascunho-de-feedback`, porque o Claude pergunta por ele ao sair, e enviar ou
 descartar é da pessoa), sai do programa
 (o Claude como em Sair do Claude, abaixo; o Codex pelo `/quit`), espera o shell, e digita a linha do shell da aba (zsh/bash/fish, PowerShell, cmd)
@@ -866,7 +867,14 @@ com o ambiente da conta (para o Claude, o armazém da aba) e a retomada
 linha entra antes na pasta em que a conversa do Claude começou (ou na casa): a IA não sobe numa pasta
 que não existe. Mudar de motor abre conversa nova no outro, com o
 contexto visível da anterior num arquivo privado. Conta fixa sem login = `precisa-login`: a conversa
-não sai, abre-se a aba do login, e a troca acontece sozinha quando ele termina.
+não sai, abre-se a aba do login, e a troca acontece sozinha quando ele termina. O Claude que sobe na aba
+tem a pergunta de confiança na pasta respondida como no `keep ia confiar` (a casa nunca fica gravada como
+confiável, e o app só responde numa aba desenhada).
+
+A aba parada no limite da conta em que está, que a `sincronizar` precisa tirar dela, sai mesmo com trabalho em
+segundo plano (pedido de 09/12/2026): o trabalho para com a saída do Claude, sem Esc nenhum (o Esc numa aba parada
+devolvia à caixa a última mensagem da pessoa), a espera de 5 min por ele não a segura, e a aba geral recebe "bateu
+o limite e retomou a conversa na IA·N; o trabalho em segundo plano dela (…) parou na saída do Claude".
 
 O resumo chega pronto na primeira mensagem: `keep ia iniciar-com-contexto` lê o cartão local e passa
 seu conteúdo diretamente como argumento da IA, sem inserir mensagens no comando do shell. O arquivo
