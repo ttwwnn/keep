@@ -31,7 +31,7 @@ import { guardaOFundo } from "./encolher";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE, FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
-import { corrigeOTeclado } from "./teclado";
+import { espelhaOTeclado } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 import { guarda } from "./preferencias";
@@ -288,8 +288,8 @@ export function TelaDaAba({
     // the shell (Chromium tells Android TYPE_TEXT_FLAG_NO_SUGGESTIONS for autocomplete="off", which xterm.js does not
     // set). Composed words came back changed, a letter of an earlier word put into the next.
     term.textarea?.setAttribute("autocomplete", "off");
-    // Gboard may suggest all the same: a suggestion tapped sends the word it changed, not all that was typed again.
-    corrigeOTeclado(term);
+    // Gboard may suggest all the same: what it changes in the field goes to the tab as the change it is.
+    const esqueceOTeclado = espelhaOTeclado(term);
     ajuste.fit();
     // The theme chosen in Aparência, else the phone's light or dark; the font, as Aparência or a pinch left it.
     const mudouOTema = () => void temaAtual().then((tema) => (term.options.theme = tema));
@@ -421,6 +421,11 @@ export function TelaDaAba({
       aberta.escreve(codificador.encode(dados));
       return true;
     };
+    // From the bar or a question's buttons, not from Android's keyboard: its field no longer says what the tab has.
+    const mandaTecla = (dados: string) => {
+      esqueceOTeclado();
+      return manda(dados);
+    };
 
     // Ctrl and Alt of the bar go to the next key, from the bar or typed; what xterm sends by itself (a sequence, a
     // paste) goes as it is and leaves them lit.
@@ -434,17 +439,18 @@ export function TelaDaAba({
     };
     term.onData((d) => {
       // In copy mode nothing typed reaches the program (the phone's keyboard hands text, not keys).
-      if (vistaDaCopia.current && inCopyMode(vistaDaCopia.current)) return;
+      if (vistaDaCopia.current && inCopyMode(vistaDaCopia.current)) return esqueceOTeclado();
       if ((presas.ctrl || presas.alt) && [...d].length === 1) {
         d = comModificadores(d, presas.ctrl, presas.alt);
         solta();
+        esqueceOTeclado();
       }
       manda(d);
     });
     term.onBinary((d) => aberta?.escreve(Uint8Array.from(d, (c) => c.charCodeAt(0) & 0xff)));
 
     const umaSeta = (s: Seta) => {
-      manda(seta(s, term.modes.applicationCursorKeysMode, presas.ctrl, presas.alt));
+      mandaTecla(seta(s, term.modes.applicationCursorKeysMode, presas.ctrl, presas.alt));
       solta();
     };
     // An option chosen. The question read again first: one gone or changed since the buttons showed, one drawn a
@@ -457,7 +463,7 @@ export function TelaDaAba({
       escolhendo = true;
       solta();
       try {
-        if (await escolhe(p, n, lePergunta, manda, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
+        if (await escolhe(p, n, lePergunta, mandaTecla, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
       } finally {
         escolhendo = false;
       }
@@ -486,7 +492,7 @@ export function TelaDaAba({
             prende({ ...presas, [t.mod]: !presas[t.mod] });
             break;
           case "texto":
-            manda(comModificadores(t.dados, presas.ctrl, presas.alt));
+            mandaTecla(comModificadores(t.dados, presas.ctrl, presas.alt));
             solta();
             break;
           case "seta":

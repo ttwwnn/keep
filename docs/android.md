@@ -215,10 +215,15 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
   `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
   entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
-  palavra anterior entrou na seguinte. O Gboard sugere mesmo assim; a sugestão tocada chega à aba como a troca da
-  palavra (um DEL por letra que sai, depois a escolhida), e não como tudo o que foi digitado desde o último Enter, que
-  o xterm.js mandava de novo a cada toque. A mudança que chega ao campo depois da olhada do xterm.js vai no keyup da
-  mesma tecla, em vez de se perder (`teclado.ts`, desde a 0.3.216).
+  palavra anterior entrou na seguinte. O Gboard sugere mesmo assim, e a sugestão tocada chega à aba como a troca da
+  palavra (`teclado.ts`): o que o teclado muda no campo, seja como for (escrito, apagado ou composto de novo por cima
+  da palavra), vai à aba na hora como a diferença, um DEL por letra que sai (um emoji é uma letra só) e depois o texto
+  novo, e o xterm.js não vê os eventos do teclado. Até a 0.3.252 ele cuidava das composições e, na sugestão que o
+  Gboard compõe sobre a palavra já escrita, mandava só o que passava do fim antigo do campo: "hello" no lugar de
+  "helo" virava "heloo", e "você" no lugar de "voce" não mudava nada. O campo fica com o que está escrito antes do
+  cursor da aba: o Backspace tira dele a última letra, e uma tecla da barra, uma seta, o Enter ou a resposta a uma
+  pergunta o esvaziam, para o teclado não trocar o que já não está lá. As teclas de um teclado ligado ao celular, que o
+  xterm.js manda ele mesmo, não entram no campo.
 - **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para as próximas abas. O tema segue o
   do Android, na hora, com a aba aberta: escuro, o de sempre; claro, o Keep Claro dos outros apps (fundo branco e a
   paleta do GitHub Light). A janela, antes de a página aparecer, já tem o fundo do tema.
@@ -641,6 +646,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
     Android dele, e o foco fica no terminal, não vai para a seta de voltar, que o espaço seguinte apertaria), e o
     campo do terminal sem sugestões do teclado (o `inputType` que o `dumpsys input_method` mostra);
+  - as sugestões do teclado sobre o terminal, apagadas e escritas ou compostas sobre a palavra, no fim e no meio da
+    linha, com acento e logo depois do Enter;
   - a proteção de tela ligada no código e no pedido de senha, e desligada depois;
   - o Wi-Fi desligado e o modo avião, com a aba de volta e a tela como era;
   - a rolagem num programa de tela cheia que pega a roda (`tools/android-e2e-tela-cheia.py`, pelo mouse como o Claude
