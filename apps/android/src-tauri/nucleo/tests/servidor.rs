@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keep_android_nucleo::{
-    Assinador, Aba, Codigo, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, le_codigo, nova_senha, parear,
+    Assinador, Aba, Codigo, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, le_codigo, le_seguida, nova_senha,
+    parear,
 };
 use russh::MethodKind;
 use serde_json::json;
@@ -193,6 +194,15 @@ impl Servidor {
         let feito = self.keep(&["new", nome]).output().unwrap();
         assert!(feito.status.success(), "keep new: {}", String::from_utf8_lossy(&feito.stderr));
         self.pid_do_daemon().expect("o daemon de teste não está rodando")
+    }
+
+    /// The `estado` of the tab `aba` of `workspace` (idle, running, exited), as `keep ls --json` says it here.
+    fn estado_da(&self, workspace: &str, aba: u32) -> Option<String> {
+        let saida = self.keep(&["ls", "--json"]).output().ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&saida.stdout).ok()?;
+        v["abas"].as_array()?.iter()
+            .find(|a| a["workspace"] == workspace && a["aba"] == aba)
+            .and_then(|a| a["estado"].as_str().map(str::to_string))
     }
 
     fn pid_do_daemon(&self) -> Option<u32> {
@@ -650,6 +660,92 @@ async fn o_vigia_le_as_abas_de_la() {
     let abas = conexao.abas().await.expect("a lista após a conclusão da aba geral");
     let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(55), None);
     assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::WorkspaceConcluido)]);
+}
+
+/// The notices without asking (docs/android.md, "Avisos"): `keep ls --json --seguir` there says where things stand at
+/// once, each change that the watching reads as it comes (and nothing for a name given), with the general tabs; and a
+/// `keep` that does not know it (before 0.3.244) ends the stream with its code, for the watching to ask instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_vigia_segue_as_abas_de_la() {
+    let servidor = Servidor::novo("segue");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave.clone());
+    let workspace = format!("segue-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    let aba_texto = aba.to_string();
+
+    let mut seguindo = conexao.segue().await.expect("keep ls --json --seguir");
+    let (lista, gerais) = le_seguida("computador-de-teste", &proxima_linha(&mut seguindo, "a primeira").await).unwrap();
+    assert!(na_lista(&lista.abas, &workspace, aba).is_some() && gerais.is_empty());
+    let mut vigia = Vigia::default();
+    let agora = Instant::now();
+    assert!(vigia.olha(&lista.abas, &gerais, agora, None).is_empty());
+
+    // A tab that starts waiting, said while a command runs in it (at its prompt, keepd ends a working or blocked state
+    // within seconds: Tab::state): told within moments, without asking.
+    assert!(servidor.keep(&["enviar", &workspace, &aba_texto, "--texto", "sleep 600", "--tecla", "enter"]).output().unwrap().status.success());
+    let ocupada = Instant::now();
+    while servidor.estado_da(&workspace, aba).as_deref() != Some("running") {
+        assert!(ocupada.elapsed() < Duration::from_secs(15), "a aba não ficou ocupada com o sleep");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(servidor
+        .keep(&["estado", "autorizar", "--nivel", "bloqueado", "--workspace", &workspace, "--aba", &aba_texto])
+        .output().unwrap().status.success());
+    let mut avisos = Vec::new();
+    let lista = loop {
+        let (lista, gerais) = le_seguida("computador-de-teste", &proxima_linha(&mut seguindo, "o pedido de ação").await).unwrap();
+        avisos.extend(vigia.olha(&lista.abas, &gerais, agora + Duration::from_secs(25), None));
+        if na_lista(&lista.abas, &workspace, aba).and_then(|a| a.estado_da_aba.as_ref()).is_some_and(|d| d.nivel == "bloqueado") {
+            break lista;
+        }
+    };
+    assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::EsperaVoce)]);
+
+    // A name given to the tab is nothing the watching reads: no line.
+    conexao.chama("aba.renomear", &json!({ "workspace": workspace, "aba": aba, "nome": "outro nome" })).await.expect("renomear");
+    assert!(tokio::time::timeout(Duration::from_secs(8), seguindo.proxima()).await.is_err(), "uma linha sem mudar o que os avisos leem");
+
+    // The general tab, as the round there writes it: in the line.
+    let daemon = &lista.inicio_ms;
+    let restauro = servidor.dir.join("restauro");
+    std::fs::create_dir_all(&restauro).unwrap();
+    std::fs::write(restauro.join("geral.json"), json!({
+        "keepd": { "pid": pid, "inicio_ms": daemon },
+        "abas": [{ "workspace": &workspace, "aba": aba }],
+    }).to_string()).unwrap();
+    let (_, gerais) = le_seguida("computador-de-teste", &proxima_linha(&mut seguindo, "a aba geral").await).unwrap();
+    assert_eq!(gerais.get(&workspace), Some(&aba));
+    assert!(seguindo.codigo.is_none());
+
+    // A `keep` of before 0.3.244: it refuses `--seguir` (an option it does not know), and the stream ends with its code.
+    let antigo = servidor.dir.join("keep-antigo");
+    std::fs::write(&antigo, format!(
+        "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = --seguir ] && {{ echo '{{\"ok\":false,\"erro\":\"uso\",\"mensagem\":\"opção desconhecida: --seguir\"}}'; exit 2; }}; done\nexec {} \"$@\"\n",
+        binario("keep").display(),
+    )).unwrap();
+    std::fs::set_permissions(&antigo, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let velho = Conexao::nova(Computador { keep: Some(antigo.to_string_lossy().into_owned()), ..servidor.computador(servidor.porta) }, chave);
+    let mut recusado = velho.segue().await.expect("o keep antigo começa");
+    let fim = tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(l) = recusado.proxima().await {
+            assert!(le_seguida("computador-de-teste", &l).is_err(), "o keep antigo deu uma lista: {}", String::from_utf8_lossy(&l));
+        }
+    });
+    fim.await.expect("o fluxo do keep antigo não acabou");
+    assert_eq!(recusado.codigo, Some(2));
+    // Its list, asked as before, is there.
+    assert!(na_lista(&velho.abas().await.expect("a lista pelo keep antigo"), &workspace, aba).is_some());
+}
+
+/// The next line of `seguindo`, within 20 s; `quando` says which, if none comes.
+async fn proxima_linha(seguindo: &mut keep_android_nucleo::Seguindo, quando: &str) -> Vec<u8> {
+    tokio::time::timeout(Duration::from_secs(20), seguindo.proxima())
+        .await
+        .unwrap_or_else(|_| panic!("{quando}: nenhuma linha em 20 s"))
+        .unwrap_or_else(|| panic!("{quando}: o fluxo acabou"))
 }
 
 /// The tab of `workspace` numbered `aba` in the list there, if it is there.

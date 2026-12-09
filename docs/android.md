@@ -234,10 +234,20 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   --json` (`ia.segundoPlano`, desde a 0.3.243): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
-  serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
-  a tela apagada, o Android para o app e nada é perguntado. A cada 15 s o app pede o `keep ls --json` de cada
-  computador pareado (cada um no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
-  outros) e consulta `keep geral` para identificar a aba principal. Só dois gatilhos enviam avisos de abas:
+  serviço em primeiro plano (`specialUse`), com um aviso fixo: sem ele, com a tela apagada, o Android congela o app e
+  fecha as conexões dele. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
+  rodando lá, por computador, um `keep ls --json --seguir`, que escreve uma linha (a lista, com as abas gerais) quando
+  muda o que os avisos leem (o lugar e o estado de cada aba, o código de saída, o nível do que ela disse, o turno da
+  IA; as abas gerais; o daemon) e fica assim por mais uma olhada de 3 s, e a mesma linha de novo a cada 4 min sem
+  mudança. Entre uma linha e outra o processador do celular dorme: a linha que chega o acorda, e ele fica acordado
+  5 s para lê-la e avisar. Um computador que ficou 10 min calado é seguido de novo do começo; a conexão que caiu é
+  refeita em 2 a 16 s. Como os relógios do app não andam com o celular dormindo, um alarme do Android (permitido no
+  Doze, que o espaça para 9 min ou mais) acorda o celular a cada 10 min por 30 s, para refazer o que caiu com a rede.
+  Um computador com `keep` de antes da 0.3.244 recusa o `--seguir` sem dizer nada e é perguntado como antes, a cada
+  15 s (`keep ls --json` e `keep geral`), com o processador acordado enquanto responde; a cada 40 perguntas o app tenta
+  o `--seguir` de novo. O `--seguir` que acaba com um código depois de dizer algo (um erro lá) é refeito como a conexão
+  que caiu. Cada computador no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
+  outros, e o que mudou enquanto ele estava fora é novidade quando volta. Só dois gatilhos enviam avisos de abas:
   - **Espera você.** Pergunta ou autorização do Claude ou do Codex, ou pendência declarada com
     `keep estado --nivel bloqueado`, quando só a pessoa pode dar a resposta, permissão ou ação.
   - **O workspace terminou.** A aba geral confirma `keep estado --nivel concluido`, e nenhuma outra aba do
@@ -250,7 +260,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   notificação por aba, trocada pela seguinte; tocada, abre a aba (com o app aberto, por cima do que estiver na tela, e
   o voltar devolve). Um computador fora do alcance não avisa nada até voltar. Tirar o app dos recentes para o serviço
   e os avisos até o app abrir de novo, quando voltam sozinhos (a chave fica ligada); sair pelo voltar não os para;
-  desligar a chave para os dois.
+  desligar a chave para os dois. A aba aberta que fica 1 min fora da tela (o app atrás de outro, a gaveta por cima)
+  solta a conexão dela, para o que ela escreve não manter o celular e o rádio acordados; de volta à tela, ela se
+  anexa de novo e a tela vem inteira.
 - **O processo acaba com a atividade.** Tirado dos recentes, ou encerrado pelo Android, o app termina o próprio
   processo antes da desmontagem nativa do Tauri: o Tauri não refaz a atividade no mesmo processo (a página aberta
   depois não falaria com o Rust, e o app abriria sem a lista e sem os avisos), e essa desmontagem cai sozinha (um
@@ -534,6 +546,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 27. **O trabalho que o turno deixou rodando** (0.3.243): o `keep ls --json` diz, no `ia`, o que o rodapé do Claude
    conta quando o turno acabou com shells, monitores ou agentes rodando (`segundoPlano`), e a lista mostra a aba em
    azul, "em segundo plano", como o Mac (acima, "Lista viva").
+28. **Avisos sem consulta** (0.3.244): o `keep ls --json --seguir` do computador diz o que muda, o celular dorme entre
+   as linhas (sem a trava permanente do processador), um alarme refaz o que caiu, e a aba aberta fora da tela solta a
+   conexão (acima, "Avisos").
 
 ## Compilar e instalar
 
@@ -671,10 +686,15 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     registro de eventos do Android), a lista fica na tela, e o processo é o mesmo;
   - os avisos: ligados, o pedido de permissão do Android (permitido como uma pessoa permite) e o serviço em primeiro
     plano de pé; com o app atrás pelo voltar da tela inicial (o mesmo processo e o serviço de pé, sem acabar a
-    atividade), o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste, a
+    atividade), o `keep estado --nivel bloqueado` dado no computador vira, na aba do teste (com um comando rodando
+    nela: no prompt, o keepd apaga o estado em segundos), a
     notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; com o app atrás
     pelo Home e a pergunta numa aba nova que diz esperar você, o "Responder" da notificação abre a folha da pergunta
-    sobre a lista, Yes chega à aba como o Enter, e a notificação sai da gaveta; o app tirado dos
+    sobre a lista, Yes chega à aba como o Enter, e a notificação sai da gaveta; com a tela apagada e o Android em
+    repouso (`deviceidle force-idle`), a aba que passa a esperar vira notificação pelo `keep ls --json --seguir` de
+    lá, sem trava do processador mais velha que a ronda e com o alarme da ronda marcado; a aba aberta que fica 1 min
+    fora da tela solta a conexão (o computador deixa de contar o celular entre os que a veem) e, de volta, se anexa
+    com o que ela escreveu nesse meio-tempo; o app tirado dos
     recentes (a mesma remoção da tarefa que a tela de recentes pede ao Android) termina o processo, sem cair (nenhuma
     linha fatal dele no `logcat`), para o serviço, e o `keep estado` dado depois não vira notificação; aberto de novo, os avisos voltam sozinhos, com a chave ligada; desligados, o serviço
     para;
@@ -698,9 +718,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço
-  de push de terceiros; com os avisos ligados, o celular gasta mais bateria. Visto só no emulador (Android 15): o aviso
-  com a tela apagada por horas, a economia de bateria de cada fabricante e o aviso na tela bloqueada não foram vistos
-  num aparelho real.
+- Avisos vistos só no emulador (Android 15): o aviso com a tela apagada por horas, a economia de bateria de cada
+  fabricante e o aviso na tela bloqueada não foram vistos num aparelho real.
 - Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem
   com o dedo.

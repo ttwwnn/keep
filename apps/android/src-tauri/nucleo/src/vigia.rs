@@ -6,6 +6,7 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use keep_proto::comando_remoto;
+use russh::ChannelMsg;
 use serde::Deserialize;
 
 use crate::Erro;
@@ -126,6 +127,13 @@ struct NomeDoWorkspace {
     nome: Option<String>,
 }
 
+/// A workspace's general tab (`keep geral`, and `gerais` in a line of `keep ls --json --seguir`).
+#[derive(Deserialize)]
+struct Geral {
+    workspace: String,
+    aba: u32,
+}
+
 #[derive(Deserialize)]
 struct Lista {
     ok: bool,
@@ -140,9 +148,68 @@ struct Lista {
     daemon: Option<Daemon>,
     #[serde(default)]
     abas: Vec<AbaVista>,
+    /// Only in a line of `keep ls --json --seguir`.
+    #[serde(default)]
+    gerais: Vec<Geral>,
     /// Whether `workspaces` is in the order of the Mac app's sidebar, which `workspace.mover` changes (0.3.224).
     #[serde(default, rename = "ordemDoApp")]
     ordem_do_app: bool,
+}
+
+/// What a line of `keep ls --json --seguir` says: the list, and the general tab of each workspace that has one.
+pub type Olhada = (ListaViva, HashMap<String, u32>);
+
+/// `keep ls --json --seguir` running there (since 0.3.244): a line each time what the watching reads changes, and the
+/// same again every 4 min while nothing does. The watching holds one for each computer while the notices are on: the
+/// computer tells, and the phone sleeps between lines, where it would otherwise have asked every 15 s.
+pub struct Seguindo {
+    /// Taken by `drop`, to close it.
+    canal: Option<russh::Channel<russh::client::Msg>>,
+    lido: Vec<u8>,
+    /// How the command there ended, once it did: a `keep` of before 0.3.244 refuses `--seguir` at once.
+    pub codigo: Option<u32>,
+}
+
+impl Seguindo {
+    /// The next line, as it comes; none once the stream ended: `codigo` then says whether the command there ended,
+    /// else the connection went. A line longer than `LISTA_MAX` ends it too.
+    pub async fn proxima(&mut self) -> Option<Vec<u8>> {
+        loop {
+            while let Some(fim) = self.lido.iter().position(|&b| b == b'\n') {
+                let mut linha: Vec<u8> = self.lido.drain(..=fim).collect();
+                linha.pop();
+                if !linha.iter().all(u8::is_ascii_whitespace) {
+                    return Some(linha);
+                }
+            }
+            if self.lido.len() > LISTA_MAX {
+                return None;
+            }
+            match self.canal.as_mut()?.wait().await? {
+                ChannelMsg::Data { data } => self.lido.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => self.codigo = Some(exit_status),
+                ChannelMsg::Close => return None,
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Drop for Seguindo {
+    /// The command there ends with its channel, not with the session: closed here, it stops at once (it would go on
+    /// asking its daemon until the session went).
+    fn drop(&mut self) {
+        if let (Some(canal), Ok(rt)) = (self.canal.take(), tokio::runtime::Handle::try_current()) {
+            rt.spawn(async move {
+                let _ = canal.close().await;
+            });
+        }
+    }
+}
+
+/// A line of `keep ls --json --seguir`, from the computer called `nome`.
+pub fn le_seguida(nome: &str, linha: &[u8]) -> Result<Olhada, Erro> {
+    le_lista_e_gerais(nome, linha, Some(0))
 }
 
 impl Conexao {
@@ -150,6 +217,25 @@ impl Conexao {
     /// tabs. Never starts the daemon there.
     pub async fn abas(&self) -> Result<Vec<AbaVista>, Erro> {
         self.lista_viva().await.map(|l| l.abas)
+    }
+
+    /// `keep ls --json --seguir` started there, to be read line by line (`Seguindo`). Never starts the daemon there.
+    pub async fn segue(&self) -> Result<Seguindo, Erro> {
+        let c = self.computador();
+        let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &["ls", "--json", "--seguir"]);
+        let sessao = self.sessao().await?;
+        let aberto = async {
+            let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+            canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
+            Ok::<_, Erro>(canal)
+        };
+        match tokio::time::timeout(ESPERA_PONTE, aberto).await {
+            Ok(canal) => Ok(Seguindo { canal: Some(canal?), lido: Vec::new(), codigo: None }),
+            Err(_) => {
+                self.esquece(&sessao).await;
+                Err(Erro::SemRede(format!("{} parou de responder", c.nome)))
+            }
+        }
     }
 
     /// `abas`, with the names the app there shows for its workspaces and when its daemon started.
@@ -170,11 +256,6 @@ impl Conexao {
 
     /// The authoritative general-tab roots. An older host still supplies its ordinary tab list.
     pub async fn gerais(&self) -> HashMap<String, u32> {
-        #[derive(Deserialize)]
-        struct Geral {
-            workspace: String,
-            aba: u32,
-        }
         #[derive(Deserialize)]
         struct Gerais {
             abas: Vec<Geral>,
@@ -212,6 +293,11 @@ pub struct ListaViva {
 
 /// What `keep ls --json` wrote, ending with `codigo`.
 fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<ListaViva, Erro> {
+    le_lista_e_gerais(nome, saida, codigo).map(|(lista, _)| lista)
+}
+
+/// `le_lista`, with the general tabs a line of `keep ls --json --seguir` says.
+fn le_lista_e_gerais(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Olhada, Erro> {
     match codigo {
         // 127 where there is none; 126 where there is one that does not run there.
         Some(126 | 127) => return Err(Erro::Ponte(format!("não achei o Keep em {nome}: instale-o lá e pareie de novo"))),
@@ -221,10 +307,11 @@ fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<ListaViva, 
     let lista: Lista = serde_json::from_slice(saida)
         .map_err(|_| Erro::Outro(format!("o Keep de {nome} respondeu o que este app não lê: atualize os dois")))?;
     match lista {
-        Lista { ok: true, abas, workspaces, daemon, ordem_do_app, .. } => {
+        Lista { ok: true, abas, workspaces, daemon, gerais, ordem_do_app, .. } => {
             let ordem = workspaces.iter().map(|w| w.workspace.clone()).collect();
             let nomes = workspaces.into_iter().filter_map(|w| Some((w.workspace, w.nome.filter(|n| !n.trim().is_empty())?))).collect();
-            Ok(ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms: daemon.map_or(0, |d| d.inicio_ms) })
+            let gerais = gerais.into_iter().filter(|g| g.aba != 0).map(|g| (g.workspace, g.aba)).collect();
+            Ok((ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms: daemon.map_or(0, |d| d.inicio_ms) }, gerais))
         }
         Lista { erro, .. } if erro == "sem-keepd" => Err(Erro::Ponte(format!("o Keep não está rodando em {nome}"))),
         Lista { mensagem, .. } => Err(Erro::Keepd(mensagem)),
@@ -505,6 +592,20 @@ mod testes {
         assert_eq!(AbaVista { nome: " ".into(), titulo: "vim".into(), ..aba(1, "idle") }.rotulo(), "vim");
         assert_eq!(AbaVista { nome: String::new(), comando: "zsh".into(), ..aba(1, "idle") }.rotulo(), "zsh");
         assert_eq!(AbaVista { nome: String::new(), ..aba(7, "idle") }.rotulo(), "aba 7");
+    }
+
+    #[test]
+    fn a_linha_seguida_traz_as_abas_gerais() {
+        let linha = br#"{"ok":true,"daemon":{"pid":7,"inicioMs":1},"workspaces":[],
+            "abas":[{"workspace":"w","aba":1,"estado":"idle"}],"gerais":[{"workspace":"w","aba":1},{"workspace":"x","aba":0}]}"#;
+        let (lista, gerais) = le_seguida("mac", linha).unwrap();
+        assert_eq!((lista.abas.len(), lista.inicio_ms), (1, 1));
+        // `aba` 0: kept from another daemon, waiting for its conversation; no tab of this one.
+        assert_eq!(gerais, HashMap::from([("w".to_string(), 1)]));
+        // The daemon not running there: no list, and the stream goes on.
+        assert!(matches!(le_seguida("mac", br#"{"ok":false,"erro":"sem-keepd","mensagem":"x"}"#), Err(Erro::Ponte(_))));
+        // `keep ls --json`, without them: none.
+        assert!(le_lista_e_gerais("mac", br#"{"ok":true,"abas":[]}"#, Some(0)).unwrap().1.is_empty());
     }
 
     #[test]

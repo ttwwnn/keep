@@ -1,28 +1,31 @@
 package br.ttwwnn.keep
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import java.util.UUID
 
 /**
  * Keeps the app's process, and the watching in it (src-tauri/src/lib.rs, `vigia`), alive while the app is out of
- * sight, for the notifications of what happens in the tabs. A notification of its own says so for as long as it
- * runs, and a partial wake lock keeps the CPU awake for it: with the screen off, the phone would otherwise stop asking
- * the computers until something woke it. It does nothing else.
+ * sight, for the notifications of what happens in the tabs: a foreground service keeps its connections to the
+ * computers open, Doze or not. A notification of its own says so for as long as it runs. The CPU is not held: the
+ * computers tell what changes over those connections, and a line that comes wakes the phone (Acordado holds it
+ * awake while the line is read); the round (Ronda) wakes it now and then to see a computer gone quiet. It does
+ * nothing else.
  */
 class VigiaServico : Service() {
-    private var acordado: PowerManager.WakeLock? = null
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -40,11 +43,7 @@ class VigiaServico : Service() {
             .build()
         val tipo = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, ID, aviso, tipo)
-        if (acordado == null) {
-            acordado = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keep:vigia")
-                .apply { setReferenceCounted(false); acquire() }
-        }
+        Ronda.marca(this)
         // Ended by the system, it is not started again by itself: the watching it stands for ended with the process.
         return START_NOT_STICKY
     }
@@ -56,8 +55,8 @@ class VigiaServico : Service() {
     }
 
     override fun onDestroy() {
-        acordado?.release()
-        acordado = null
+        Ronda.desmarca(this)
+        Acordado.solta()
         super.onDestroy()
     }
 
@@ -73,6 +72,70 @@ class VigiaServico : Service() {
          */
         @Volatile
         var ligado = false
+    }
+}
+
+/**
+ * The CPU kept awake for the watching, for a while: as a line from a computer is read and its news posted, through a
+ * round, or until the next look at a computer whose `keep` does not tell by itself (asked every 15 s, as before
+ * 0.3.244). A call never shortens the time already asked for. With nothing asked, the phone sleeps.
+ */
+internal object Acordado {
+    private var trava: PowerManager.WakeLock? = null
+    private var ate = 0L
+
+    @Synchronized
+    fun por(contexto: Context, ms: Long) {
+        if (ms <= 0) return
+        val agora = SystemClock.elapsedRealtime()
+        val t = trava ?: contexto.applicationContext.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keep:vigia")
+            .apply { setReferenceCounted(false) }
+            .also { trava = it }
+        if (t.isHeld && ate >= agora + ms) return
+        ate = agora + ms
+        t.acquire(ms)
+    }
+
+    @Synchronized
+    fun solta() {
+        trava?.takeIf { it.isHeld }?.release()
+        ate = 0
+    }
+}
+
+/**
+ * The watching's round while the notices are on: about every 10 min, in Doze too (an alarm allowed while idle, which
+ * Android spaces out to 9 min or more there), the CPU awake for 30 s. The watching needs that to see a computer that
+ * went quiet and to connect to it again: its timers do not count the time the phone sleeps, and a connection that died
+ * with the network wakes nothing.
+ */
+internal object Ronda {
+    private const val INTERVALO_MS = 10 * 60 * 1000L
+    const val ACORDADO_MS = 30 * 1000L
+
+    private fun intencao(contexto: Context): PendingIntent = PendingIntent.getBroadcast(
+        contexto, 0, Intent(contexto, RondaReceptor::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun marca(contexto: Context) {
+        contexto.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + INTERVALO_MS, intencao(contexto),
+        )
+    }
+
+    fun desmarca(contexto: Context) {
+        contexto.getSystemService(AlarmManager::class.java).cancel(intencao(contexto))
+    }
+}
+
+/** A round come due: the CPU awake for it, and the next one set, while the notices are on. */
+class RondaReceptor : BroadcastReceiver() {
+    override fun onReceive(contexto: Context, intent: Intent) {
+        if (!VigiaServico.ligado) return
+        Acordado.por(contexto, Ronda.ACORDADO_MS)
+        Ronda.marca(contexto)
     }
 }
 

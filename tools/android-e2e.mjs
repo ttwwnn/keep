@@ -8,6 +8,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
@@ -107,7 +108,10 @@ async function oAvisoAbreAAba(abriu) {
     throw new Error(`o voltar da tela inicial acabou com o processo do app (${processo} → ${pidDoApp() || "nenhum"}) ou com os avisos`);
   }
   const aba = abaDoTeste();
-  const nome = [aba.nome, aba.titulo, aba.comando].map((t) => (t ?? "").trim()).find(Boolean) ?? `aba ${aba.aba}`;
+  await ocupa(aba.aba);
+  // Named by what runs in it, when it has no name of its own: by then, the sleep.
+  const ocupada = abaDoTeste();
+  const nome = [ocupada.nome, ocupada.titulo, ocupada.comando].map((t) => (t ?? "").trim()).find(Boolean) ?? `aba ${aba.aba}`;
   execFileSync(KEEP, ["estado", "aprovar o plano", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
   adb("shell", "cmd", "statusbar", "expand-notifications");
   const aviso = await esperaTela("a notificação da aba", (ns) => ns.find((n) => n.texto === "Espera você."), 60);
@@ -118,6 +122,7 @@ async function oAvisoAbreAAba(abriu) {
   tocaEm(aviso);
   await esperaFrente("o app de volta pela notificação", "MainActivity");
   await abriu();
+  desocupa(aba.aba);
   passo("tocada, a notificação abriu a aba");
 }
 
@@ -152,6 +157,129 @@ async function oResponderDoAviso(abriu) {
   if (ficou.length) throw new Error(`a notificação ficou depois do Responder: ${ficou.join(" | ")}`);
   passo("com o app atrás pelo Home, o Responder da notificação abriu a folha da pergunta sobre a lista (a tela da aba e as opções, sem entrar nela); Yes, escolhido lá, foi como o Enter, e a notificação saiu");
   execFileSync(KEEP, ["aba", "fechar", WORKSPACE, String(aba.aba)]);
+}
+
+/** A command left running in the test's tab `aba`, so that a waiting state said of it from outside stays: at its
+ *  prompt, keepd ends a working or blocked state within seconds (Tab::state, STATE_QUIET_MS), and the computer's
+ *  `keep ls --seguir` tells only what holds for two of its looks. `desocupa` gives the prompt back. */
+async function ocupa(aba) {
+  execFileSync(KEEP, ["enviar", WORKSPACE, String(aba), "--texto", "sleep 900", "--tecla", "enter"]);
+  const fim = Date.now() + 15_000;
+  const estado = () => JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE && a.aba === aba)?.estado;
+  while (estado() !== "running") {
+    if (Date.now() > fim) throw new Error(`a aba ${aba} não ficou ocupada com o sleep (${estado()})`);
+    await dorme(200);
+  }
+}
+function desocupa(aba) {
+  execFileSync(KEEP, ["enviar", WORKSPACE, String(aba), "--tecla", "ctrl-c"]);
+}
+
+/** The tab's notification posted (AparelhoPlugin.avisa: tagged with its computer and workspace, numbered by the tab),
+ *  as the notification manager lists it. */
+function notificacaoDaAba(aba) {
+  return adb("shell", "dumpsys", "notification", "--noredact")
+    .split("\n")
+    .some((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `) && l.includes(` id=${aba} `) && new RegExp(`tag=\\S*/${WORKSPACE} `).test(l));
+}
+
+/** The watching's wake locks ("keep:vigia", VigiaServico.kt) held now, with how long ago each was taken ("ACQ=-1m2s345ms"). */
+function travasDoVigia() {
+  const unidade = { d: 86400, h: 3600, m: 60, s: 1, ms: 0.001 };
+  return adb("shell", "dumpsys", "power").split("\n")
+    .filter((l) => l.includes("'keep:vigia'") && l.includes("ACQ=-"))
+    .map((l) => {
+      const acq = l.match(/ACQ=-(\S+)/)?.[1] ?? "";
+      const segundos = [...acq.matchAll(/(\d+)(ms|d|h|m|s)/g)].reduce((t, [, n, u]) => t + Number(n) * unidade[u], 0);
+      return { linha: l.trim(), segundos };
+    });
+}
+
+/** The notices without asking (0.3.244): with the screen off and Android in Doze (forced, as a still phone gets after
+ *  a while), a tab that starts waiting still becomes a notification, told by the computer over the connection the
+ *  service keeps (its `keep ls --json --seguir`, running there), and the CPU is not held in between: no wake lock of
+ *  the watching older than a round's 30 s (until 0.3.243 one was held for as long as the notices were on), and the
+ *  round's alarm set. */
+async function oAvisoComOAndroidEmRepouso() {
+  const nome = "repouso-e2e";
+  execFileSync(KEEP, ["aba", "nova", WORKSPACE, "--pasta", dirname(MARCA), "--nome", nome]);
+  const aba = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE && a.nome === nome);
+  if (!aba) throw new Error(`a aba ${nome} não apareceu no computador`);
+  await ocupa(aba.aba);
+  adb("shell", "input", "keyevent", "KEYCODE_HOME");
+  for (let i = 0; i < 40 && daFrente().includes(PACOTE); i++) await dorme(250);
+  // The tab seen as it is before it waits (a line goes once two looks of 3 s agree): what is so then is no news.
+  await dorme(9000);
+  // The emulator's image ships with Doze off (config_enableAutoPowerModes), and dumpsys answers 0 even to a refusal:
+  // turned on for the test, as it is on a phone, and back as it was.
+  const dozeAntes = adb("shell", "dumpsys", "deviceidle", "enabled", "deep").trim() === "1";
+  if (!dozeAntes) adb("shell", "dumpsys", "deviceidle", "enable", "deep");
+  adb("shell", "dumpsys", "battery", "unplug");
+  adb("shell", "input", "keyevent", "KEYCODE_SLEEP");
+  try {
+    const apagada = () => /mWakefulness=(Asleep|Dozing)/.test(adb("shell", "dumpsys", "power"));
+    for (let i = 0; i < 40 && !apagada(); i++) await dorme(250);
+    if (!apagada()) throw new Error("a tela não apagou");
+    const fundo = () => adb("shell", "dumpsys", "deviceidle", "get", "deep").trim();
+    // Forced, or step by step as the Android documentation tests Doze, while a step still moves it.
+    const passos = [adb("shell", "dumpsys", "deviceidle", "force-idle", "deep").trim()];
+    for (let i = 0; i < 8 && fundo() !== "IDLE"; i++) passos.push(adb("shell", "dumpsys", "deviceidle", "step", "deep").trim());
+    if (fundo() !== "IDLE") {
+      const estado = adb("shell", "dumpsys", "deviceidle").split("\n")
+        .filter((l) => /^\s*m(State|ForceIdle|ScreenOn|Charging|DeepEnabled|LightEnabled)=/.test(l)).map((l) => l.trim()).join(" ");
+      throw new Error(`o Android não entrou em repouso (${fundo()}): ${passos.join(" | ")}; ${estado}`);
+    }
+    // What the last line held (5 s) gone: nothing holds the CPU for longer than a round.
+    await dorme(8000);
+    const presas = travasDoVigia().filter((t) => t.segundos > 35);
+    if (presas.length) throw new Error(`o processador ficou seguro sem nada chegar: ${presas.map((t) => t.linha).join(" | ")}`);
+    if (!adb("shell", "dumpsys", "alarm").includes(`${PACOTE}/.RondaReceptor`)) throw new Error("a ronda dos avisos não está marcada");
+    execFileSync(KEEP, ["estado", "repouso", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
+    const fim = Date.now() + 40_000;
+    while (!notificacaoDaAba(aba.aba)) {
+      if (Date.now() > fim) throw new Error("em repouso, a aba que espera não virou notificação em 40 s");
+      await dorme(500);
+    }
+    if (adb("shell", "dumpsys", "deviceidle", "get", "deep").trim() !== "IDLE") throw new Error("o Android saiu do repouso antes do aviso");
+  } finally {
+    adb("shell", "dumpsys", "deviceidle", "unforce");
+    if (!dozeAntes) adb("shell", "dumpsys", "deviceidle", "disable", "deep");
+    adb("shell", "dumpsys", "battery", "reset");
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
+    adb("shell", "wm", "dismiss-keyguard");
+  }
+  passo("com a tela apagada e o Android em repouso, a aba que espera virou notificação pelo keep ls --json --seguir de lá, sem trava do processador entre as linhas e com a ronda marcada");
+  execFileSync(KEEP, ["aba", "fechar", WORKSPACE, String(aba.aba)]);
+}
+
+/** An open tab out of sight (the app behind the launcher) lets its connection go after a minute, so that what it
+ *  writes does not keep the phone awake: the computer stops counting the phone among its viewers. Back on the screen,
+ *  it attaches again, with what the tab wrote meanwhile. `abre` opens the test's tab from the list; `mostra` waits for
+ *  a text on its screen. */
+async function aAbaDescansaForaDaTela(abre, mostra) {
+  const clientes = () => abaDoTeste().clientes;
+  adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+  await abre();
+  const fim = Date.now() + 20_000;
+  while (clientes() < 1) {
+    if (Date.now() > fim) throw new Error("a aba aberta no celular não aparece entre os que a veem no computador");
+    await dorme(300);
+  }
+  adb("shell", "input", "keyevent", "KEYCODE_HOME");
+  for (let i = 0; i < 40 && daFrente().includes(PACOTE); i++) await dorme(250);
+  await dorme(50_000);
+  if (clientes() < 1) throw new Error("a aba soltou a conexão antes de um minuto fora da tela");
+  const solta = Date.now() + 30_000;
+  while (clientes() > 0) {
+    if (Date.now() > solta) throw new Error(`fora da tela por mais de um minuto, a aba segue anexada (${clientes()} a veem)`);
+    await dorme(500);
+  }
+  const marca = `descansou-${Date.now() % 100000}`;
+  execFileSync(KEEP, ["enviar", WORKSPACE, String(abaDoTeste().aba), "--texto", `echo ${marca}`, "--tecla", "enter"]);
+  adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+  await mostra(marca);
+  if (clientes() < 1) throw new Error("de volta à tela, a aba não se anexou de novo");
+  passo("fora da tela por um minuto, a aba soltou a conexão (o computador deixou de contar o celular); de volta, anexou de novo com o que ela escreveu nesse meio-tempo");
 }
 
 /** A question at the bottom of the tab, drawn as the Claude draws one (the pointer on the first of two numbered
@@ -246,6 +374,15 @@ async function tiradoDosRecentes() {
   if (!tarefa) throw new Error("a tarefa do app não está na lista do Android");
   const processo = pidDoApp();
   if (!processo) throw new Error("antes de tirá-lo dos recentes, o app não tem processo de pé");
+  // What it posted before (the resting step's, of a tab closed since) stays: only what comes after counts.
+  const notificacoes = () => adb("shell", "dumpsys", "notification", "--noredact")
+    .split("\n")
+    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
+  const chave = (l) => l.match(/ key=(\S+)/)?.[1] ?? l;
+  const antes = new Set(notificacoes().map(chave));
+  const daAba = `|${abaDoTeste().aba}|`;
+  const velha = [...antes].find((k) => k.includes(daAba) && k.includes(`/${WORKSPACE}|`));
+  if (velha) throw new Error(`antes de tirá-lo dos recentes, a aba do teste já tem notificação: ${velha}`);
   adb("logcat", "-c");
   adb("shell", "am", "stack", "remove", tarefa);
   // The process ends with the activity, ended by the app itself, never fallen in its native teardown: one left alive
@@ -260,9 +397,7 @@ async function tiradoDosRecentes() {
   execFileSync(KEEP, ["estado", "pronto", "--nivel", "concluido", "--workspace", WORKSPACE, "--aba", String(abaDoTeste().aba)]);
   // Longer than the watching's interval (15 s): alive, it would have posted it.
   await dorme(20000);
-  const postadas = adb("shell", "dumpsys", "notification", "--noredact")
-    .split("\n")
-    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
+  const postadas = notificacoes().filter((l) => !antes.has(chave(l)));
   if (postadas.length) throw new Error(`tirado dos recentes, o app ainda notifica: ${postadas.join(" | ")}`);
   passo("tirado dos recentes, o processo termina com a atividade (sem cair), o serviço para, e o que a aba diz depois não vira notificação");
   adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
@@ -917,32 +1052,42 @@ async function pelaPagina() {
     passo(`um dedo para baixo traz de volta o que passou do alto da tela, com a saída correndo (correndo-${Math.min(...durante)}) e depois dela (correndo-${Math.min(...passada)}), e a tela inteira mandada de novo fica onde estava`);
 
     console.log("==> a rolagem lisa");
-    // Long flings through a long history, as a finger does them (400 px in about 120 ms, then let go): the history
-    // keeps sliding after the finger leaves, as a native list does, and the frames Android drew meanwhile are mostly
-    // on time (dumpsys gfxinfo).
+    // Long flings through a long history, as a finger does them (400 px in 120 ms by the events' own times, then let
+    // go): the history keeps sliding after the finger leaves, as a native list does, and the frames Android drew
+    // meanwhile are mostly on time (dumpsys gfxinfo).
     await digita("clear; seq -f 'lisa-%g' 1 3000");
     await espera("as 3000 linhas", `document.querySelector(".xterm-rows").innerText.includes("lisa-3000")`, 40);
     const lisas = () => numeros("lisa");
     const centro = await avalia(meio(`document.querySelector(".terminal")`));
-    adb("shell", "dumpsys", "gfxinfo", PACOTE, "reset");
-    const deslizou = [];
-    for (let f = 0; f < 4; f++) {
-      await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: centro.x, y: centro.y - 200, id: 0 }] });
-      for (let d = 25; d <= 400; d += 25) {
-        await dorme(7);
-        await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: centro.x, y: centro.y - 200 + d, id: 0 }] });
+    let deslizou, lentos, p90, rolagem;
+    for (let tentativa = 1; ; tentativa++) {
+      adb("shell", "dumpsys", "gfxinfo", PACOTE, "reset");
+      deslizou = [];
+      for (let f = 0; f < 4; f++) {
+        const toque = await dedoComHora(7.5);
+        await toque("touchStart", [{ x: centro.x, y: centro.y - 200, id: 0 }]);
+        for (let d = 25; d <= 400; d += 25) {
+          await dorme(7);
+          await toque("touchMove", [{ x: centro.x, y: centro.y - 200 + d, id: 0 }]);
+        }
+        await toque("touchEnd", []);
+        const solto = Math.min(...(await lisas()));
+        await dorme(1200);
+        deslizou.push(solto - Math.min(...(await lisas())));
       }
-      await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      const solto = Math.min(...(await lisas()));
-      await dorme(1200);
-      deslizou.push(solto - Math.min(...(await lisas())));
+      const quadros = adb("shell", "dumpsys", "gfxinfo", PACOTE);
+      const total = Number(quadros.match(/Total frames rendered: (\d+)/)?.[1] ?? 0);
+      lentos = Number(quadros.match(/Janky frames: \d+ \(([\d.]+)%\)/)?.[1] ?? 100);
+      p90 = Number(quadros.match(/90th percentile: (\d+)ms/)?.[1] ?? 999);
+      rolagem = `${total} quadros, ${lentos}% lentos, 90% em até ${p90} ms; depois de soltar, ${JSON.stringify(deslizou)} linhas`;
+      console.log(`    medida: ${rolagem}`);
+      const passou = !deslizou.some((l) => l < 5) && lentos <= LENTOS_MAX && p90 <= P90_MAX;
+      // Nine frames in ten late is the emulator left without CPU by this Mac's other work, not the app (in a good run,
+      // 31%), and the finger's moves then come late too: measured again once the Mac quiets down, at most three times.
+      if (passou || !COM_GPU || lentos < 90 || tentativa === 3) break;
+      console.log(`    o emulador ficou sem processador (carga ${loadavg()[0].toFixed(1)}): medindo de novo com o Mac mais calmo`);
+      for (let espera = 0; espera < 30 && loadavg()[0] >= 10; espera++) await dorme(10_000);
     }
-    const quadros = adb("shell", "dumpsys", "gfxinfo", PACOTE);
-    const total = Number(quadros.match(/Total frames rendered: (\d+)/)?.[1] ?? 0);
-    const lentos = Number(quadros.match(/Janky frames: \d+ \(([\d.]+)%\)/)?.[1] ?? 100);
-    const p90 = Number(quadros.match(/90th percentile: (\d+)ms/)?.[1] ?? 999);
-    const rolagem = `${total} quadros, ${lentos}% lentos, 90% em até ${p90} ms; depois de soltar, ${JSON.stringify(deslizou)} linhas`;
-    console.log(`    medida: ${rolagem}`);
     if (deslizou.some((l) => l < 5)) throw new Error(`o histórico parou com o dedo, sem inércia: ${rolagem}`);
     if (lentos > LENTOS_MAX || p90 > P90_MAX) {
       throw new Error(`a rolagem engasga: ${rolagem} (o limite é ${LENTOS_MAX}% lentos e 90% em até ${P90_MAX} ms)`);
@@ -968,6 +1113,7 @@ async function pelaPagina() {
       const medidas = [];
       for (let f = 0; f < 2; f++) {
         const antes = passos().length;
+        const toque = await dedoComHora(7.5);
         // How long the screen takes to move after the finger does: the program's answer, from the computer.
         await avalia(`(() => {
           const linhas = document.querySelector(".xterm-rows");
@@ -977,12 +1123,12 @@ async function pelaPagina() {
           o.observe(linhas, { childList: true, subtree: true, characterData: true });
         })()`);
         const comecou = Date.now();
-        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: meioDela.x, y: meioDela.y - 200, id: 0 }] });
+        await toque("touchStart", [{ x: meioDela.x, y: meioDela.y - 200, id: 0 }]);
         for (let d = 25; d <= 400; d += 25) {
           await dorme(7);
-          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: meioDela.x, y: meioDela.y - 200 + d, id: 0 }] });
+          await toque("touchMove", [{ x: meioDela.x, y: meioDela.y - 200 + d, id: 0 }]);
         }
-        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await toque("touchEnd", []);
         const soltou = Date.now();
         await dorme(1800);
         const deste = passos().slice(antes);
@@ -1186,16 +1332,38 @@ async function pelaPagina() {
     adb("shell", "input", "text", "k3p");
     await espera("o que o teclado do Android escreveu na caixa", `/k3p/i.test(${caixa}.value)`);
     passo("Compor abre a caixa, e o teclado do Android escreve nela");
-    // The keyboard's suggestions, on in the box: the same calls as over the terminal leave the box's text once.
-    await escreveNaCaixa("oi ");
-    for (const parte of ["m", "mu", "mun"]) {
-      await ime(() => manda("Input.imeSetComposition", { text: parte, selectionStart: parte.length, selectionEnd: parte.length }));
-    }
-    await ime(() => manda("Input.insertText", { text: "mundo " }));
-    for (const c of "helo") await ime(() => manda("Input.insertText", { text: c }));
-    await sugere(caixa, 4, "hello ");
-    await espera("as palavras sugeridas na caixa, uma vez só", `${caixa}.value === "oi mundo hello "`, 10).catch(async (e) => {
-      throw new Error(`${e.message}; a caixa tem: ${JSON.stringify(await avalia(`${caixa}.value`))}`);
+    // The keyboard's suggestions, on in the box: the same calls as over the terminal leave the box's text once. The
+    // Android keyboard still settling the k3p it typed answers each change of the box later than the page makes it;
+    // on a busy machine its answers land in the middle of the calls and move where they put the text. So the box is
+    // left still for a moment first, and the calls are made again once from a box written anew: a fault of the app
+    // fails both times.
+    const caixaParada = async () => {
+      let antes = await avalia(`${caixa}.value`);
+      for (let parado = 0, i = 0; parado < 4 && i < 40; i++) {
+        await dorme(250);
+        const agora = await avalia(`${caixa}.value`);
+        parado = agora === antes ? parado + 1 : 0;
+        antes = agora;
+      }
+    };
+    const sugestoesNaCaixa = async () => {
+      await caixaParada();
+      await escreveNaCaixa("oi ");
+      await caixaParada();
+      for (const parte of ["m", "mu", "mun"]) {
+        await ime(() => manda("Input.imeSetComposition", { text: parte, selectionStart: parte.length, selectionEnd: parte.length }));
+      }
+      await ime(() => manda("Input.insertText", { text: "mundo " }));
+      for (const c of "helo") await ime(() => manda("Input.insertText", { text: c }));
+      await sugere(caixa, 4, "hello ");
+      await espera("as palavras sugeridas na caixa, uma vez só", `${caixa}.value === "oi mundo hello "`, 10);
+    };
+    await sugestoesNaCaixa().catch(async () => {
+      const primeira = await avalia(`${caixa}.value`);
+      console.log(`    (a caixa ficou com ${JSON.stringify(primeira)}, com o teclado do Android ainda respondendo; de novo)`);
+      await sugestoesNaCaixa().catch(async (e) => {
+        throw new Error(`${e.message}; a caixa tem: ${JSON.stringify(await avalia(`${caixa}.value`))} (antes: ${JSON.stringify(primeira)})`);
+      });
     });
     passo("na caixa, a palavra composta e a sugestão sobre a já escrita deixam o texto uma vez só: oi mundo hello");
     await escreveNaCaixa("rascunho-42");
@@ -2242,6 +2410,25 @@ async function pelaPagina() {
       await tocaNoElemento(`[...document.querySelectorAll(".resposta .opcao")].find((b) => b.textContent === "Yes")`, "a opção Yes");
       await espera("a folha fechada", `!document.querySelector(".folha")`, 30);
     });
+    console.log("==> os avisos com o Android em repouso");
+    await oAvisoComOAndroidEmRepouso();
+    console.log("==> a aba fora da tela");
+    await aAbaDescansaForaDaTela(async () => {
+      // The app comes back on the screen it was left on: the tab a notice opened before is left for the list. Back
+      // from it returns to the screen the notice opened it over, the start screen here: then the computer's line.
+      if (await avalia(`!!document.querySelector(".xterm-rows")`)) {
+        await voltar();
+        await espera("a lista ou a tela inicial depois da aba", `!document.querySelector(".xterm-rows") && (!!document.querySelector(".workspace") || !!${botao("Avisos das abas")})`);
+        if (!(await avalia(`!!document.querySelector(".workspace")`))) {
+          await tocaNoElemento(`document.querySelector(".lista button.linha")`, "o computador na tela inicial");
+          await espera("a lista antes de abrir a aba", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+        }
+      }
+      await abreAAba();
+    }, (marca) =>
+      espera(`o que a aba escreveu fora da tela (${marca})`, `document.querySelector(".xterm-rows")?.innerText.includes(${JSON.stringify(marca)})`, 30));
+    await voltar();
+    await espera("a lista depois da aba", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
     await tiradoDosRecentes();
     inspecao.fecha();
     inspecao = await inspetor();

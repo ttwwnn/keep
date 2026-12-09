@@ -212,9 +212,20 @@ struct Liga {
     liga: bool,
 }
 
-/// The foreground service that keeps the app alive out of sight, and the CPU awake, for the notifications; or off.
+/// The foreground service that keeps the app and its connections alive out of sight, for the notifications; or off.
 pub fn servico(app: &AppHandle, liga: bool) -> Result<(), String> {
     chama::<serde_json::Value>(app, "servico", Liga { liga }).map(|_| ())
+}
+
+#[derive(Serialize)]
+struct Acorda {
+    ms: u64,
+}
+
+/// The CPU awake for `por` (VigiaServico.kt, Acordado), never for less than already asked: with the notices on and
+/// the screen off, nothing else keeps it awake.
+pub fn acorda(app: &AppHandle, por: std::time::Duration) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "acorda", Acorda { ms: por.as_millis() as u64 }).map(|_| ())
 }
 
 /// Whether the notices are on (VigiaServico.ligado), and whether the app is in front.
