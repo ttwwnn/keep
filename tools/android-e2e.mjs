@@ -1305,7 +1305,17 @@ async function pelaPagina() {
     await espera("o nome no título", `${semFolha} && document.querySelector(".main .barra h1")?.innerText === "painel-e2e"`);
     passo("Renomear, no painel, deu o nome à aba dele lá, e o título mostra");
 
+    // Put away, the pane that had the keyboard hands it to the split, as on the computer (0.3.238), and "Ações desta
+    // aba" is then the split's: the one put away is taken again from the strip of the tab's panes, drawn over the tab
+    // while it has the keyboard, and its sheet puts it back in the split.
+    const guardadoNaFaixa =
+      `[...document.querySelectorAll(".faixa-de-paineis button")].find((b) => b.querySelector(".flutua")?.textContent.trim() === "guardado")`;
     for (const [acao, modo] of [["Flutuar sobre a aba", "mostrado"], ["Guardar numa cápsula", "guardado"], ["Voltar à divisão", null]]) {
+      if (modo === null) {
+        await espera("o teclado de volta à divisão", `${guardadoNaFaixa}?.getAttribute("aria-selected") === "false"`);
+        await tocaNoElemento(guardadoNaFaixa, "o painel guardado na faixa");
+        await espera("o painel guardado com o teclado", `${guardadoNaFaixa}?.getAttribute("aria-selected") === "true"`);
+      }
       await acoesDaAba();
       await naFolha(acao);
       await esperaNoHost(`o painel ${modo ?? "de volta à divisão"}`, (l) => {
@@ -1314,7 +1324,7 @@ async function pelaPagina() {
       });
       await espera("a folha fechada", semFolha);
     }
-    passo("o painel flutua, se guarda numa cápsula e volta à divisão, pelo keepd de lá");
+    passo("o painel flutua, se guarda numa cápsula (e o teclado volta à divisão) e, tomado na faixa, volta à divisão, pelo keepd de lá");
 
     const naPaleta = (texto) => tocaNoElemento(
       `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText === ${JSON.stringify(texto)})`,
@@ -1359,6 +1369,39 @@ async function pelaPagina() {
     await tocaNoElemento(`${faixa}[1]`, "o segundo painel na faixa");
     await esperaNoHost("o celular de volta ao painel novo", comCelular(WORKSPACE, painel.aba), 30);
     passo("a faixa sobre o terminal mostra os painéis da aba, e o toque passa o teclado de um para o outro, fechando a barra de busca do que o tinha; a lupa também a fecha");
+
+    // On the phone too, a floating pane is drawn over the tab where the daemon keeps it, a terminal of its own over the
+    // pane of the split; a tap gives the keyboard to the one under the finger, and the one put away leaves it to the
+    // pane under it. Until 0.3.237 the phone showed only the pane with the keyboard, the floating ones in the row.
+    await acoesDaAba();
+    await naFolha("Flutuar sobre a aba");
+    const noCelular = `document.querySelector(".flutuante[data-painel='${painel.aba}']")`;
+    const embaixo = `document.querySelector(".painel-caixa[data-painel='${primeira.aba}']")`;
+    await espera("no celular, o flutuante por cima do painel da divisão, na fração da aba que o keepd guarda", `(() => {
+      const f = ${noCelular}, b = ${embaixo}, v = document.querySelector(".paineis");
+      if (!f || !b || !v || !f.querySelector(".xterm-rows") || !b.querySelector(".xterm-rows")) return false;
+      const a = f.getBoundingClientRect(), t = v.getBoundingClientRect();
+      return Math.abs((a.left - t.left) / t.width - 0.15) < 0.02 && Math.abs(a.width / t.width - 0.7) < 0.02;
+    })()`, 30);
+    await esperaNoHost("os dois painéis anexados no celular",
+      (l) => comCelular(WORKSPACE, primeira.aba)(l) && comCelular(WORKSPACE, painel.aba)(l), 30);
+    // The pane underneath, touched beside the floating one: the keyboard goes to it, and the floating one stays.
+    const aoLado = await avalia(`(() => { const t = document.querySelector(".paineis").getBoundingClientRect(); return { x: t.left + t.width * 0.06, y: t.top + t.height * 0.5 }; })()`);
+    await manda("Input.synthesizeTapGesture", { x: aoLado.x, y: aoLado.y, gestureSourceType: "touch" });
+    await espera("o teclado no painel de baixo, o flutuante ainda por cima",
+      `${faixa}[0].getAttribute("aria-selected") === "true" && !!${noCelular} && !${noCelular}.classList.contains("atual")`);
+    await tocaNoElemento(`${noCelular}?.querySelector(".barra-do-flutuante .nome")`, "a barra do flutuante");
+    await espera("o teclado no flutuante", `${noCelular}?.classList.contains("atual") && ${faixa}[1].getAttribute("aria-selected") === "true"`);
+    await tocaNoElemento(`${noCelular}?.querySelector('button[aria-label="Guardar numa cápsula"]')`, "guardar o flutuante");
+    await esperaNoHost("o painel guardado", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && a.flutua?.modo === "guardado"));
+    await espera("guardado, o teclado no painel de baixo", `!${noCelular} && ${faixa}[0].getAttribute("aria-selected") === "true"`);
+    // Taken from the row, the one put away is drawn over the tab while it has the keyboard; back to the split.
+    await tocaNoElemento(`${faixa}[1]`, "o painel guardado na faixa");
+    await espera("o guardado por cima enquanto tem o teclado", `${noCelular}?.classList.contains("atual")`);
+    await tocaNoElemento(`${noCelular}?.querySelector('button[aria-label="Voltar à divisão"]')`, "voltar à divisão");
+    await esperaNoHost("o painel de volta à divisão", (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.aba === painel.aba && !a.flutua));
+    await espera("só o painel com o teclado na tela", `!${noCelular} && ${faixa}[1].getAttribute("aria-selected") === "true" && document.querySelectorAll(".painel-caixa").length === 1`, 30);
+    passo("no celular, o flutuante fica por cima do painel da divisão, cada um com o seu terminal; o toque passa o teclado, e o guardado o devolve ao de baixo");
 
     // Wide, the split side by side, each pane its own terminal there at once; a floating one over it, and put away,
     // a capsule at its foot. The phone turned on its side (914 px across, the width the wide layout takes), as a

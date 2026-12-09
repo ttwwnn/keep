@@ -1,7 +1,7 @@
 // A tab on the screen with its panes, as the computer's apps draw them (packages/ui/panes.ts). Wide, the split side
 // by side, each divider moved by a finger; the panes floating over it, moved by their bar and sized by their corner;
-// the ones put away as capsules at its foot. On a phone, the pane with the keyboard, and over it a row of the tab's
-// panes to go from one to another. Each pane is a terminal of its own (TelaDaAba), at its own size; only the one with
+// the ones put away as capsules at its foot. On a phone, one pane of the split (the one with the keyboard, or the one
+// it was on last) with the floating ones over it, and over all a row of the tab's panes to go from one to another. Each pane is a terminal of its own (TelaDaAba), at its own size; only the one with
 // the keyboard shows the keys bar. Every pane drawn stands in one place of the page, put where it goes by its frame:
 // a change of shape (a pane more or less, the phone turned, a pane floating) moves its terminal, never makes it again.
 
@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { FLOAT_SHOWN, HALF, clampShare, firstLeaf, floatFrame, shareAt } from "@keep/ui/panes";
 import * as api from "./api";
 import type { Aba } from "./api";
-import { DIVISORIA, type Divisoria, type Medida, type Quadro, TUDO, abaDesenhada, dispoe } from "./paineis";
+import { DIVISORIA, type Divisoria, type Medida, type Quadro, TUDO, abaDesenhada, baseNoCelular, dispoe } from "./paineis";
 import { type Revelar, TelaDaAba } from "./terminal";
 import type { Tecla } from "./teclas";
 
@@ -62,6 +62,13 @@ export function VistaDaAba(p: Props) {
   const desenho = p.doWorkspace ? abaDesenhada(p.doWorkspace, p.focado) : null;
   const varios = !!desenho && desenho.todos.length >= 2;
   const largo = varios && p.largo;
+  // On a phone, the split's pane under the floating ones: the one the keyboard was on last, while a floating one has it.
+  const ultimaDaDivisao = useRef<number | null>(null);
+  const base = desenho ? baseNoCelular(desenho, p.focado, ultimaDaDivisao.current) : p.focado;
+  if (desenho && base === p.focado) ultimaDaDivisao.current = p.focado;
+  /** Where the keyboard goes when the floating pane that has it is put away: the split's first pane wide, as on the
+   *  computer; on a phone, the one drawn under it. */
+  const paraADivisao = () => (largo ? firstLeaf(desenho!.arvore) : base);
 
   // The pane with the keyboard put away (by its bar, its sheet or the computer) hands the keyboard to the split, as
   // on the computer: wide, it would stay drawn over the tab. One put away that takes the keyboard later (from the
@@ -71,9 +78,7 @@ export function VistaDaAba(p: Props) {
   useEffect(() => {
     const era = antes.current;
     antes.current = { id: p.focado, modo: modoDoFocado };
-    if (largo && desenho && era.id === p.focado && era.modo === "mostrado" && modoDoFocado === "guardado") {
-      p.foca(firstLeaf(desenho.arvore));
-    }
+    if (varios && era.id === p.focado && era.modo === "mostrado" && modoDoFocado === "guardado") p.foca(paraADivisao());
   }, [p.focado, modoDoFocado]);
 
   const painel = (id: number) => (
@@ -170,20 +175,25 @@ export function VistaDaAba(p: Props) {
     alvo.addEventListener("pointercancel", solta);
   };
 
-  // Wide, the split's panes and the ones over it; else the one with the keyboard, over the whole area. A pane put
-  // away that has the keyboard is drawn over the tab as a floating one while it has it, here only: put away it stays,
-  // for the computer.
+  // Wide, the split's panes and the ones over it; on a phone, one pane of the split over the whole area and the ones
+  // over it. A pane put away that has the keyboard is drawn over the tab as a floating one while it has it, here only:
+  // put away it stays, for the computer.
   let desenhados: { id: number; quadro: Quadro; sobre?: Aba }[] = [{ id: p.focado, quadro: TUDO }];
   let divisorias: Divisoria[] = [];
-  if (largo) {
-    const disposto = dispoe(desenho.arvore, partes);
-    divisorias = disposto.divisorias;
+  if (varios) {
     const guardadoComFoco = desenho.guardados.find((a) => a.id === p.focado);
-    const porCima = guardadoComFoco ? [...desenho.flutuantes, guardadoComFoco] : desenho.flutuantes;
-    desenhados = [
-      ...[...disposto.paineis].map(([id, quadro]) => ({ id, quadro })),
-      ...porCima.map((a) => ({ id: a.id, quadro: doDaemon(movendo?.id === a.id ? movendo.quadro : a.flutua!.quadro), sobre: a })),
-    ];
+    const porCima = (guardadoComFoco ? [...desenho.flutuantes, guardadoComFoco] : desenho.flutuantes).map((a) => ({
+      id: a.id,
+      quadro: doDaemon(movendo?.id === a.id ? movendo.quadro : a.flutua!.quadro),
+      sobre: a,
+    }));
+    if (largo) {
+      const disposto = dispoe(desenho.arvore, partes);
+      divisorias = disposto.divisorias;
+      desenhados = [...[...disposto.paineis].map(([id, quadro]) => ({ id, quadro })), ...porCima];
+    } else {
+      desenhados = [{ id: base, quadro: TUDO }, ...porCima];
+    }
   }
 
   return (
@@ -213,7 +223,7 @@ export function VistaDaAba(p: Props) {
             role={sobre ? "group" : undefined}
             aria-label={sobre ? `Painel flutuante ${p.rotulo(sobre)}` : undefined}
             style={noQuadro(quadro)}
-            onPointerDown={largo ? () => id !== p.focado && p.foca(id) : undefined}
+            onPointerDown={desenhados.length > 1 ? () => id !== p.focado && p.foca(id) : undefined}
           >
             {/* One put away, drawn here while it has the keyboard, is not moved nor sized: that would show it on the
                 computer too. Its button shows it there; the other puts it back in the split. */}
@@ -230,7 +240,7 @@ export function VistaDaAba(p: Props) {
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       // The keyboard to the split at once, not when the list comes: drawn over it would stay till then.
-                      if (id === p.focado) p.foca(firstLeaf(desenho!.arvore));
+                      if (id === p.focado) p.foca(paraADivisao());
                       flutua(sobre, "guardado");
                     }}
                   >
