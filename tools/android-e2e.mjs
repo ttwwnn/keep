@@ -430,6 +430,14 @@ async function pelaPagina() {
     }
   }
 
+  /** A finger's touch events, each saying when it was made: one every `ms` from now, as a finger makes them. A busy
+   *  emulator's inspector makes the events up to a second apart (09/12, the software GPU, by each event's time on the
+   *  page), and the app goes by when they were made: whether the finger held (terminal.tsx) and how fast it left. */
+  async function dedoComHora(ms) {
+    let quando = (await avalia("Date.now()")) / 1000;
+    return (type, touchPoints) => manda("Input.dispatchTouchEvent", { type, touchPoints, timestamp: (quando += ms / 1000) });
+  }
+
   async function confereGrade(sufixo) {
     const medida = await avalia(`(() => {
       const t = document.querySelector(".xterm-rows");
@@ -833,13 +841,12 @@ async function pelaPagina() {
     const rolaComODedo = async (vezes) => {
       const c = await avalia(meio(`document.querySelector(".terminal")`));
       for (let v = 0; v < vezes; v++) {
-        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y - 150, id: 0 }] });
-        for (let d = 20; d <= 300; d += 20) {
-          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: c.x, y: c.y - 150 + d, id: 0 }] });
-        }
-        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        // The history slides on after the finger (about a second): what is read after, it has stopped at.
-        await dorme(1300);
+        const toque = await dedoComHora(16);
+        await toque("touchStart", [{ x: c.x, y: c.y - 150, id: 0 }]);
+        for (let d = 20; d <= 300; d += 20) await toque("touchMove", [{ x: c.x, y: c.y - 150 + d, id: 0 }]);
+        await toque("touchEnd", []);
+        // The history slides on after the finger (a second and a half at most): what is read after, it has stopped at.
+        await dorme(2000);
       }
     };
     await digita("for i in $(seq 1 300); do echo correndo-$i; sleep 0.04; done; echo fim-da-corrida");

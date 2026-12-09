@@ -195,17 +195,26 @@ export function placeCursor(view: TermView, clientX: number, clientY: number): v
   draw(view, session);
 }
 
-/** A finger held on the screen (a phone's): a selection by character starts at the cell under it, the cursor there. */
-export function holdAt(view: TermView, clientX: number, clientY: number): void {
+/** A finger held on the screen (a phone's): a selection by character starts at the cell under it, the cursor there.
+ *  Said back: what puts the cursor and the selection back as they were, for a touch that turns out not to have held. */
+export function holdAt(view: TermView, clientX: number, clientY: number): () => void {
   const session = sessions.get(view);
   const screen = session?.layer.parentElement;
-  if (!session || !screen) return;
+  if (!session || !screen) return () => {};
   const { mode } = session;
+  const { cursor, anchor, selection } = mode;
+  const { heldY } = session;
   mode.cursor = cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length);
   mode.anchor = { ...mode.cursor };
   mode.selection = "chars";
   session.heldY = clientY;
   draw(view, session);
+  return () => {
+    if (sessions.get(view) !== session) return;
+    Object.assign(mode, { cursor, anchor, selection });
+    session.heldY = heldY;
+    draw(view, session);
+  };
 }
 
 /** Which way the screen rolls under a finger held at `heldY` and now at `y`: up (-1) within half a row of the screen's
