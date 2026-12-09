@@ -81,12 +81,16 @@ pub struct Dito {
 }
 
 /// The AI in a tab.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Ia {
     /// `claude` or `codex`.
     pub programa: String,
     /// `trabalhando`, `esperando`, `parado` or `desconhecido`.
     pub estado: String,
+    /// The work its turn left running, as the Claude there counts it (`1 shell`, `2 monitors`): `trabalhando`, but
+    /// not its turn. Absent from a `keep` of before it.
+    #[serde(default, rename = "segundoPlano")]
+    pub segundo_plano: Vec<String>,
 }
 
 impl AbaVista {
@@ -387,7 +391,7 @@ mod testes {
     }
 
     fn com_ia(id: u32, estado: &str) -> AbaVista {
-        AbaVista { ia: Some(Ia { programa: "claude".into(), estado: estado.into() }), ..aba(id, "running") }
+        AbaVista { ia: Some(Ia { programa: "claude".into(), estado: estado.into(), ..Ia::default() }), ..aba(id, "running") }
     }
 
     fn disse(id: u32, nivel: &str, desde_ms: u64) -> AbaVista {
@@ -426,7 +430,7 @@ mod testes {
         let mut v = Vigia::default();
         let sem_geral = HashMap::new();
         let codex = |estado: &str| AbaVista {
-            ia: Some(Ia { programa: "codex".into(), estado: estado.into() }),
+            ia: Some(Ia { programa: "codex".into(), estado: estado.into(), ..Ia::default() }),
             ..aba(2, "running")
         };
         v.olha(&[com_ia(1, "trabalhando"), codex("trabalhando")], &sem_geral, t, None);
@@ -504,6 +508,17 @@ mod testes {
     }
 
     #[test]
+    fn o_trabalho_que_o_turno_deixou_vem_no_ia() {
+        // As `keep ls --json` writes it since 0.3.243: the turn over, with a shell and a monitor it left.
+        let ia: Ia = serde_json::from_str(r#"{"programa":"claude","estado":"trabalhando","segundoPlano":["1 shell","1 monitor"]}"#)
+            .unwrap();
+        assert_eq!(ia.segundo_plano, ["1 shell", "1 monitor"]);
+        // At work, for the notices: the workspace is not over while it runs.
+        let aba = AbaVista { ia: Some(ia), ..aba(1, "idle") };
+        assert!(pendente(&aba));
+    }
+
+    #[test]
     fn a_lista_de_la() {
         // As `keep ls --json` writes it (0.3.156), a field this app does not read included.
         let saida = r#"{"ok":true,"daemon":{"pid":7,"inicioMs":1},"abas":[
@@ -522,7 +537,7 @@ mod testes {
         assert_eq!(abas[0].nome, "Revisão");
         assert!(abas[0].ocupada() && !abas[0].acabou());
         assert_eq!(abas[0].estado_da_aba, Some(Dito { nivel: "bloqueado".into(), texto: "aprovar".into(), desde_ms: 5 }));
-        assert_eq!(abas[0].ia, Some(Ia { programa: "claude".into(), estado: "esperando".into() }));
+        assert_eq!(abas[0].ia, Some(Ia { programa: "claude".into(), estado: "esperando".into(), ..Ia::default() }));
         assert_eq!(abas[1].painel_de, Some(1));
         assert_eq!(abas[1].rotulo(), "zsh");
 

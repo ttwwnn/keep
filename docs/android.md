@@ -226,9 +226,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   de lá lê a IA de cada aba pela sessão do Claude e, na falta dela, pela tela, como o app do computador), e se pede de
   novo a cada 5 s enquanto está na tela. Os nomes são os dados no app do computador. O ponto de cada aba: laranja
   quando ela espera você (`keep estado --nivel bloqueado`, ou o Claude ou o Codex com uma pergunta aberta), âmbar
-  trabalhando (a IA no turno, ou um comando na frente do shell), verde com alguém olhando, azul parada, vazio quando
-  acabou; o que a aba disse vem antes da IA dela, como no computador. Embaixo do nome, o que ela disse, senão o pé do
-  turno da IA ("trabalhando", "espera você", "turno encerrado"), senão a pasta.
+  trabalhando (a IA no turno, ou um comando na frente do shell), azul cheio quando o turno do Claude acabou com
+  trabalho deixado rodando (shells, monitores, agentes, que o trazem de volta ao terminar: o azul do Mac para isso),
+  verde com alguém olhando, um anel azul-acinzentado parada, vazio quando acabou; o que a aba disse vem antes da IA
+  dela, como no computador. Embaixo do nome, o que ela disse, senão o pé do turno da IA ("trabalhando", "espera você",
+  "em segundo plano: 1 shell, 1 monitor", "turno encerrado"), senão a pasta. O trabalho deixado vem do `keep ls
+  --json` (`ia.segundoPlano`, desde a 0.3.243): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
+  rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
   serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
   a tela apagada, o Android para o app e nada é perguntado. A cada 15 s o app pede o `keep ls --json` de cada
@@ -527,6 +531,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    alinhada a 16 KB, no arquivo e no zip (abaixo, "Compilar e instalar"), conferidas pelo `tools/android-abis.sh`.
 26. **Servidor que só aceita senha** (0.3.242): o pareamento pela senha da conta (acima, "Parear") e a senha selada
    pelo Keystore (acima, "Segurança"), com a nova pedida na lista quando a guardada é recusada ou não abre.
+27. **O trabalho que o turno deixou rodando** (0.3.243): o `keep ls --json` diz, no `ia`, o que o rodapé do Claude
+   conta quando o turno acabou com shells, monitores ou agentes rodando (`segundoPlano`), e a lista mostra a aba em
+   azul, "em segundo plano", como o Mac (acima, "Lista viva").
 
 ## Compilar e instalar
 
@@ -577,7 +584,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, os erros da senha (conhecidos pelas palavras que o núcleo diz), as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
   caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
-  na lista, e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
+  na lista (também a do turno que acabou com trabalho deixado rodando), e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no
   histórico) e nenhuma numa tela em branco, as letras acima do título (o comando acima de uma descrição comprida e da
   contagem, e nada acima da régua do diálogo), a moldura, a confiança na pasta sem números (também
   com o título colado nas opções, e numa moldura), a dica de duas linhas, o Codex, a opção quebrada na tela estreita,
@@ -692,8 +699,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 Lista viva; cada fatia tira daqui o que fez.
 
 - Avisos sem consulta: o app pergunta a cada 15 s, porque não há como o computador acordar o celular sem um serviço
-  de push de terceiros; com os avisos ligados, o celular gasta mais bateria. O trabalho que um turno deixou rodando
-  (agentes, shells) não se distingue do turno em andamento, como no Mac. Visto só no emulador (Android 15): o aviso
+  de push de terceiros; com os avisos ligados, o celular gasta mais bateria. Visto só no emulador (Android 15): o aviso
   com a tela apagada por horas, a economia de bateria de cada fabricante e o aviso na tela bloqueada não foram vistos
   num aparelho real.
 - Arrastar abas e painéis para mover ou juntar (a folha faz isso por toque); as divisórias e os flutuantes se movem

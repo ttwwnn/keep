@@ -40,6 +40,9 @@ export interface Aba {
   estado_texto: string;
   /** Where the turn of the Claude or Codex in it stands: trabalhando, esperando, parado or desconhecido. */
   ia: string | null;
+  /** The work its turn left running, as the Claude there counts it ("1 shell", "2 monitors"): at work, but not its
+   *  turn. Empty from a `keep` of before it. */
+  segundo_plano: string[];
   clientes: number;
   /** A pane over its tab, or put away as a capsule; null in the split. */
   flutua: Flutua | null;

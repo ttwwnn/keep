@@ -284,21 +284,31 @@ pub fn situacao(prog: &Programa, linhas: &[String], limpas: &[String]) -> (Estad
 
 // ------------------------------------------------- trabalho em segundo plano
 
-/// O que o rodapé do Claude conta em segundo plano ("2 shells"), nas três
-/// últimas linhas com texto. O "← for agents" aparece sempre e não conta.
+/// O que o rodapé do Claude conta em segundo plano ("2 shells", "1 shell, 1
+/// monitor"), nas três últimas linhas com texto. O "← for agents" aparece
+/// sempre e não conta. A lista começa no início da linha ou depois de um "·",
+/// e a vírgula só a continua: o rascunho da caixa ("❯ revise isso, 2 tasks
+/// pendentes") não é rodapé.
 pub fn segundo_plano_no_rodape(linhas: &[String]) -> Vec<String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let pilula = re(
-        r"(?i)(?:^|·)\s*(\d+)\s+((?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?)\b",
+    static P: OnceLock<Regex> = OnceLock::new();
+    let lista = re(
+        r"(?i)(?:^|·)\s*(\d+\s+(?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?\b(?:\s*,\s*\d+\s+(?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?\b)*)",
         &R,
     );
+    let pilula = re(r"(?i)(\d+)\s+((?:background\s+)?(?:shell|monitor|agent|subagent|task|workflow|teammate|job|loop)s?)\b", &P);
     let com_texto: Vec<&String> = linhas.iter().filter(|l| !l.trim().is_empty()).collect();
     let mut achados = Vec::new();
     for l in com_texto.iter().skip(com_texto.len().saturating_sub(3)) {
         let l = l.replace('\u{a0}', " ");
-        for c in pilula.captures_iter(&l) {
-            if c[1].parse::<u32>().unwrap_or(0) > 0 {
-                achados.push(format!("{} {}", &c[1], &c[2]));
+        if l.trim_start().starts_with('❯') {
+            continue;
+        }
+        for grupo in lista.captures_iter(&l) {
+            for c in pilula.captures_iter(&grupo[1]) {
+                if c[1].parse::<u32>().unwrap_or(0) > 0 {
+                    achados.push(format!("{} {}", &c[1], &c[2]));
+                }
             }
         }
     }
@@ -591,6 +601,14 @@ mod testes {
         // O 2.1.337 com duas tarefas do Bash em segundo plano (medido numa aba de rascunho, 05/12/2026).
         let rodape = l("❯ \n\n  ⏵⏵ bypass permissions on · 2 shells · ↓ to manage");
         assert_eq!(segundo_plano_no_rodape(&rodape), ["2 shells"]);
+        // O 2.1.339 com um shell e um monitor (lido numa aba de verdade, 08/12/2026).
+        let rodape = l("❯ continue\n\n  ⏵⏵ bypass permissions on · 1 shell, 1 monitor · ↓ to manage");
+        assert_eq!(segundo_plano_no_rodape(&rodape), ["1 shell", "1 monitor"]);
+        // O rascunho da caixa, com vírgula, na linha do prompt ou na seguinte, não é rodapé.
+        let rascunho = l("❯ revise isso, 2 tasks pendentes\n\n  ⏵⏵ bypass permissions on · ↓ to manage");
+        assert!(segundo_plano_no_rodape(&rascunho).is_empty());
+        let rascunho = l("❯ revise isso\n  e depois, 2 tasks pendentes\n  ⏵⏵ bypass permissions on · ↓ to manage");
+        assert!(segundo_plano_no_rodape(&rascunho).is_empty());
         let pergunta = l(
             "Background work is running\nThe following will stop when you exit:\nshell · sleep 900\n❯ 1. Exit and stop tasks\n  2. Move to background and exit\n  3. Stay\nEnter to confirm · Esc to cancel",
         );
