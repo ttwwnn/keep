@@ -376,6 +376,8 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
         }).unwrap();
         contas::gpt();
         keep_ia::contas::desligar("gpt:principal", true, false).unwrap();
+        // Cheia: só na reserva de ritmo, a conversa voltaria nela (09/12/2026).
+        contas::claude("principal", 99.0, 24.0);
         let espera = adormecer::acordar("A", nova).unwrap();
         assert_eq!(espera["acordadas"], 0, "{espera:#}");
         assert!(espera["falhas"][0].as_str().unwrap().contains(keep_ia::uso::AGUARDA_CONTA), "{espera:#}");

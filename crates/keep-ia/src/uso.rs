@@ -564,9 +564,16 @@ pub(crate) fn destino_ao_subir(
             && l.folga_de_ritmo(agora, minutos, tempo) == Folga::Tem
             && login(&l.account)
     };
+    // A reserva de ritmo ordena, não barra (pedido de 09/12/2026: a fila, o `keep nova` e o acordar paravam aguardando
+    // conta com a IA·2 ligada em 70% e na reserva): sem outra, a ligada disponível na ordem, a com folga medida antes.
+    let ligada = |l: &Linha, folga: Folga| {
+        l.account.engine == Motor::Claude && l.account.roda && l.folga_para(agora, fable) == folga && login(&l.account)
+    };
     linhas.iter().find(|l| l.account.engine == Motor::Claude && pode(l, fable))
         .or_else(|| geral.then(|| linhas.iter().find(|l| l.claude_com_cota(agora, fable) && login(&l.account))).flatten())
         .or_else(|| pode_gpt.then(|| linhas.iter().find(|l| l.account.e("gpt:principal") && pode(l, false))).flatten())
+        .or_else(|| linhas.iter().find(|l| ligada(l, Folga::Tem)))
+        .or_else(|| linhas.iter().find(|l| ligada(l, Folga::Desconhecida)))
         .map(|l| &l.account)
 }
 
@@ -1099,15 +1106,21 @@ pub(crate) mod testes {
         assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "com 180 min por 1%, a reserva cai para 7");
         fila[2].account.minutes_per_percent = None;
         fila[0].account.off = true;
-        assert_eq!(destino(&fila), None, "GPT desligado nunca entra");
+        assert_eq!(destino(&fila).as_deref(), Some("claude:principal"), "GPT desligado nunca entra; sem ele, a reserva cede, na ordem");
+        fila[1].reading.as_mut().unwrap().windows[0].percent = 100.0;
+        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "a cheia não entra nem quando a reserva cede");
         fila[2].reading.as_mut().unwrap().windows[0].percent = 5.0;
         fila[2].measured_at = Some(t - MEDIDA_VALE - 1.0);
-        assert_eq!(destino(&fila), None, "a leitura velha não dá folga");
+        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "a leitura velha não dá folga, mas a ligada disponível recebe");
         fila[2].account.minutes_per_percent = Some(0);
-        assert_eq!(destino(&fila), None, "zero tira a reserva, não a exigência de folga medida");
+        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"));
         fila[2].measured_at = Some(t - MEDIDA_VALE);
         fila[2].reading = None;
-        assert_eq!(destino(&fila), None, "sem leitura, também não");
+        assert_eq!(destino(&fila).as_deref(), Some("claude:reserva"), "sem leitura, também: benefício da dúvida");
+        fila[2].account.off = true;
+        assert_eq!(destino(&fila), None, "nenhuma ligada disponível: a conversa espera");
+        fila[2].account.off = false;
+        fila[1].reading.as_mut().unwrap().windows[0].percent = 90.0;
 
         fila[0].account.off = false;
         fila[1].account.off = true;
@@ -1131,6 +1144,34 @@ pub(crate) mod testes {
         assert_eq!(destino_geral(&fila).as_deref(), Some("claude:reserva"), "sem leitura, não se presume que a cota acabou");
         fila[2].account.off = true;
         assert_eq!(destino_geral(&fila).as_deref(), Some("gpt:principal"), "a chavinha continua valendo para a geral");
+    }
+
+    #[test]
+    fn a_reserva_cede_quando_so_ela_separa_a_conversa_de_uma_conta_ligada() {
+        // 09/12/2026, Tempo de 1% em 200 min: a IA·1 em 99%, a IA·2 ligada em 70% (30 pontos contra a reserva de 33), a
+        // IA·3 e o GPT desligados. A fila, o `keep nova` e o acordar paravam "aguardando a escolha de uma conta".
+        let t = 1_900_000_000.0;
+        let linha = |motor: Motor, apelido: &str, pct: f64, horas: f64| {
+            let mut l = crate::abas::testes::linha(motor, apelido, &[("7d", t + horas * 3600.0)]);
+            l.account.order_key = motor.chave(apelido);
+            l.measured_at = Some(t - 60.0);
+            l.reading.as_mut().unwrap().windows[0].percent = pct;
+            l
+        };
+        let destino = |fila: &[Linha]| destino_ao_subir(fila, t, 200, false, true, false, |_| true).map(|c| c.order_key.clone());
+        let mut ia3 = linha(Motor::Claude, "reserva", 10.0, 7.0);
+        ia3.account.off = true;
+        let mut gpt = linha(Motor::Codex, "principal", 48.0, 70.0);
+        gpt.account.off = true;
+        let mut fila = vec![linha(Motor::Claude, "emilia", 99.0, 111.0), linha(Motor::Claude, "assinaturas", 70.0, 116.0), ia3, gpt];
+        assert_eq!(fila[1].folga_de_ritmo(t, minutos_ate_reset(&fila, t), 200), Folga::Cheia, "a IA·2 está na reserva");
+        assert_eq!(destino(&fila).as_deref(), Some("claude:assinaturas"));
+        // A reserva ainda ordena: uma fora dela vem antes, mesmo mais abaixo na fila; e a desligada nunca entra.
+        fila.push(linha(Motor::Claude, "folgada", 10.0, 116.0));
+        assert_eq!(destino(&fila).as_deref(), Some("claude:folgada"));
+        fila[4].account.off = true;
+        fila[1].account.off = true;
+        assert_eq!(destino(&fila), None);
     }
 
     #[test]

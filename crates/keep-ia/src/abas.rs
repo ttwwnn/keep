@@ -107,9 +107,13 @@ pub fn conta_do_ambiente(var: impl Fn(&str) -> Option<String>, agente: &str, con
         };
         return (escolha, atual);
     }
+    // O login global mora na `~/.claude`: o Claude com outra pasta de configuração (um de teste, com casa própria) usa
+    // o login dela, que o Keep não conhece (09/12/2026: um assim "seguia na IA·3, desligada").
+    let config_global = var("CLAUDE_CONFIG_DIR").is_none_or(|d| mesma_pasta(Path::new(&d), &crate::caminhos::claude()));
     let atual = match &fixa {
         Some(p) => dona(contas, |a| matches!(a, Armazem::Fixa { pasta } if mesma_pasta(pasta, Path::new(p)))),
-        None => dona(contas, |a| matches!(a, Armazem::Global)),
+        None if config_global => dona(contas, |a| matches!(a, Armazem::Global)),
+        None => None,
     }
     .filter(|c| c.engine == Motor::Claude)
     .map(|c| c.order_key.clone());
@@ -476,6 +480,7 @@ pub(crate) mod testes {
                 .env_remove("CODEX_HOME")
                 .env_remove("KEEP_IA_ESCOLHA")
                 .env_remove("CLAUDE_KIT_CONTA")
+                .env_remove("CLAUDE_CONFIG_DIR")
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
             for (n, v) in vars {
@@ -503,5 +508,14 @@ pub(crate) mod testes {
             p.kill().ok();
             p.wait().ok();
         }
+        // Sem armazém da aba, o login global só com a pasta de configuração da `~/.claude`: com outra (09/12/2026, um
+        // Claude de teste com casa própria), a conta é a do login dela, que o Keep não conhece.
+        let amb = |pares: Vec<(&'static str, String)>| move |n: &str| pares.iter().find(|(k, _)| *k == n).map(|(_, v)| v.clone());
+        let global = crate::caminhos::claude().to_string_lossy().into_owned();
+        assert_eq!(conta_do_ambiente(amb(vec![("CLAUDE_CONFIG_DIR", global)]), "claude", &contas).1, Some("claude:ana".into()));
+        let outra = c.raiz.join("teste").join("cfg").to_string_lossy().into_owned();
+        assert_eq!(conta_do_ambiente(amb(vec![("CLAUDE_CONFIG_DIR", outra.clone())]), "claude", &contas), ("claude:ordem".into(), None));
+        let com_armazem = vec![("CLAUDE_CONFIG_DIR", outra), ("CLAUDE_SECURESTORAGE_CONFIG_DIR", pasta.clone())];
+        assert_eq!(conta_do_ambiente(amb(com_armazem), "claude", &contas).1, Some("claude:bia".into()), "a IA presa segue no armazém");
     }
 }

@@ -335,8 +335,9 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   acordar, a rodada a deixa (`acordada há N min, à espera da mensagem que a acordou`) por até 30 min; e a parada dela
   conta do acordar, não da última fala de dias atrás (`acordadas.json`, por keepd). O zzz da pessoa vale sempre.
   A retomada automática do Claude segue a [reserva de ritmo](ia.md#reserva-de-ritmo-do-claude), inclusive depois de
-  um reinício. Sem Claude com folga, o GPT ligado e com folga pode retomar pelo contexto local. Sem nenhum
-  destino, a conversa continua guardada. A seleção de conta feita à mão enquanto a aba espera vale ao acordar.
+  um reinício. Sem Claude com folga, o GPT ligado e com folga pode retomar pelo contexto local; sem ele, a reserva
+  cede e vale a primeira conta ligada do Claude disponível. Sem nenhuma conta ligada disponível, a conversa continua
+  guardada. A seleção de conta feita à mão enquanto a aba espera vale ao acordar.
 - **Reinício**: o retrato leva a aba adormecida com a conversa (`adormecida`)
   e a restauração a recria adormecida, sem subir a conversa; ela acorda do
   mesmo jeito. A varredura de worktrees não a toma por órfã (o shell da aba

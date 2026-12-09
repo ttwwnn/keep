@@ -221,18 +221,22 @@ fn parou_na_trava_de_creditos(fala: Option<&Value>, nasceu: u64) -> bool {
 /// teto da semanal, ou com a chavinha do Fable desligada) sem nenhuma com folga para o Fable vai à primeira com folga
 /// fora dele: o modelo acompanha a conta (o Jev troca na mensagem seguinte); sem isso, ela ficava na conta acima do
 /// teto quando só essa tinha o Fable ligado. O contrário não: a conversa fora do Fable não vai sozinha a uma conta só
-/// com o Fable. O GPT (`gpt`) só para a aba que precisa sair (`sai`) e sem nenhuma do Claude: o último da fila, onde
-/// quer que esteja nela (pedido de 05/12/2026). Nenhuma com folga: a aba fica onde está; conta no limite nunca é
-/// destino (05/12/2026: o "refúgio" levava a aba da conta acima do teto para uma em 100%).
+/// com o Fable. A aba que precisa sair (`sai`) e não acha nenhuma fora da reserva de ritmo vai à primeira com folga
+/// dentro dela (`na_reserva_de`; pedido de 09/12/2026: nenhuma aba fica numa conta desligada com uma ligada disponível).
+/// O GPT (`gpt`) só para a aba que precisa sair e sem nenhuma do Claude: o último da fila, onde quer que esteja nela
+/// (pedido de 05/12/2026). Nenhuma com folga: a aba fica onde está; conta no limite nunca é destino (05/12/2026: o
+/// "refúgio" levava a aba da conta acima do teto para uma em 100%).
 fn destino<'a>(
     fable: bool,
     reservada_atual: bool,
     sai: bool,
-    alvo_de: &impl Fn(bool) -> Option<&'a Conta>,
-    gpt: &impl Fn() -> Option<&'a Conta>,
+    alvo_de: &dyn Fn(bool) -> Option<&'a Conta>,
+    na_reserva_de: &dyn Fn(bool) -> Option<&'a Conta>,
+    gpt: &dyn Fn() -> Option<&'a Conta>,
 ) -> Option<&'a Conta> {
-    alvo_de(fable)
-        .or_else(|| if fable && reservada_atual { alvo_de(false) } else { None })
+    let para_o_modelo = |de: &dyn Fn(bool) -> Option<&'a Conta>| de(fable).or_else(|| if fable && reservada_atual { de(false) } else { None });
+    para_o_modelo(alvo_de)
+        .or_else(|| if sai { para_o_modelo(na_reserva_de) } else { None })
         .or_else(|| if sai { gpt() } else { None })
 }
 
@@ -494,6 +498,7 @@ pub fn rodada() -> Value {
     let posicao = |chave: &str| contas.iter().position(|c| c.e(chave));
     // Na ordem da fila, a primeira do Claude com folga; o GPT, depois de todas (`destino`).
     let alvo_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && livre(c, fable));
+    let na_reserva_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && folga(c, fable) == uso::Folga::Tem);
     let gpt = || contas.iter().find(|c| c.e("gpt:principal") && livre(c, false));
     let alvo: Option<&Conta> = alvo_de(false);
     let reservada = |c: &Conta, fable: bool| {
@@ -519,7 +524,7 @@ pub fn rodada() -> Value {
             continue;
         }
         let reservada_atual = atual.is_some_and(|c| reservada(c, s.fable));
-        let para = destino(s.fable, reservada_atual, !atual_livre, &alvo_de, &gpt);
+        let para = destino(s.fable, reservada_atual, !atual_livre, &alvo_de, &na_reserva_de, &gpt);
         // O GPT é o último da fila, mas a troca de motor abre outra conversa, só com um resumo desta (`trocar`): a
         // aba não vai para ele sem a pessoa escolher no menu, e fica como as que não têm para onde ir: na pendência,
         // sem aviso no rodapé nem na aba geral (pedido de 05/12/2026: o aviso de que ficou era desnecessário).
@@ -882,12 +887,46 @@ mod testes {
 
     /// O destino, como a rodada o pede: a primeira do Claude com folga para o modelo, e o GPT por último.
     fn destino_na_fila(fila: &[(Conta, Option<uso::Linha>)], fable: bool, reservada_atual: bool, sai: bool, t: f64) -> Option<String> {
+        destino_com_reserva(fila, &[], fable, reservada_atual, sai, t)
+    }
+
+    /// O mesmo, com as contas (a chave) na reserva de ritmo.
+    fn destino_com_reserva(
+        fila: &[(Conta, Option<uso::Linha>)], reserva: &[&str], fable: bool, reservada_atual: bool, sai: bool, t: f64,
+    ) -> Option<String> {
         let folga = |c: &Conta, f: bool| {
             let medida = fila.iter().find(|(x, _)| x.key == c.key).and_then(|(_, l)| l.as_ref());
             folga_da_conta(c, medida, None, || true, f, t)
         };
-        let primeira = |motor: Motor, f: bool| fila.iter().map(|(c, _)| c).find(|c| c.engine == motor && folga(c, f) == uso::Folga::Tem);
-        destino(fable, reservada_atual, sai, &|f| primeira(Motor::Claude, f), &|| primeira(Motor::Codex, false)).map(|c| c.order_key.clone())
+        let primeira = |motor: Motor, f: bool, dentro: bool| {
+            fila.iter().map(|(c, _)| c).find(|c| c.engine == motor && folga(c, f) == uso::Folga::Tem && (dentro || !reserva.contains(&c.key.as_str())))
+        };
+        destino(
+            fable,
+            reservada_atual,
+            sai,
+            &|f| primeira(Motor::Claude, f, false),
+            &|f| primeira(Motor::Claude, f, true),
+            &|| primeira(Motor::Codex, false, false),
+        )
+        .map(|c| c.order_key.clone())
+    }
+
+    #[test]
+    fn a_aba_que_precisa_sair_vai_a_uma_ligada_na_reserva_antes_do_gpt() {
+        // 09/12/2026: a galaxy-provas#3 "seguia na IA·3, desligada" com a IA·2 ligada em 70%, só que na reserva de ritmo.
+        let t = 1_900_000_000.0;
+        let mut desligada = da_fila("claude:c", Motor::Claude, Some(10.0), t);
+        desligada.0.off = true;
+        let fila = vec![
+            da_fila("gpt:principal", Motor::Codex, Some(5.0), t),
+            da_fila("claude:a", Motor::Claude, Some(99.0), t),
+            da_fila("claude:b", Motor::Claude, Some(70.0), t),
+            desligada,
+        ];
+        assert_eq!(destino_com_reserva(&fila, &["claude:b"], false, true, true, t).as_deref(), Some("claude:b"));
+        assert_eq!(destino_com_reserva(&fila, &["claude:b"], false, false, false, t), None, "a que pode ficar não vai à reserva");
+        assert_eq!(destino_com_reserva(&fila[..2], &[], false, true, true, t).as_deref(), Some("gpt:principal"));
     }
 
     #[test]

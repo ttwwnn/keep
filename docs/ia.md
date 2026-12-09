@@ -210,14 +210,18 @@ A reserva é arredondada ao inteiro mais próximo. Se faltam 20,4 h, são 1.224 
 A 88% de uso ainda há folga, a 90% não.
 
 - `keep nova --pedido` e `--passagem` escolhem a primeira conta do Claude apta da fila. Sem nenhuma, tentam
-  `gpt:principal` somente se estiver ligada e com folga medida. Senão, não abrem uma aba. `--argumentos` continua
-  sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
+  `gpt:principal` somente se estiver ligada e com folga medida. Sem ele, a reserva cede (09/12/2026): a primeira
+  conta ligada do Claude com folga medida e, sem ela, a primeira ligada sem leitura recente que não esteja no
+  limite. A conversa só espera ("aguardando a escolha de uma conta") sem nenhuma conta ligada disponível.
+  `--argumentos` continua sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
 - Ao voltar da hibernação ou do restauro, o Claude segue a mesma seleção. Se for para o GPT, o Codex recebe o
-  contexto local da conversa, sem perder o transcrito do Claude. Sem destino, a conversa fica guardada. A retomada
+  contexto local da conversa, sem perder o transcrito do Claude. Sem destino (nenhuma conta ligada disponível), a
+  conversa fica guardada. A retomada
   de uma conversa do próprio Codex continua na conta dele. Uma conta fixada pela pessoa ignora a reserva, mas
   respeita os limites e chavinhas em vigor.
 - O ritmo não interrompe nem promove uma aba em curso por ela ter atingido a reserva. Também não há aviso no rodapé
-  quando todas estão sem folga. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou
+  quando todas estão sem folga. A aba que precisa sair da conta dela (desligada no rodapé, cheia ou acima do teto) e
+  não acha conta fora da reserva vai à primeira ligada com folga dentro dela, antes do GPT. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou
   `keep ia trocar --para=CONTA` não passa pelo filtro de ritmo.
 - No rodapé, edite o **Tempo de 1%** global ou, com o rodapé expandido, o de cada conta do Claude. Aceita
   minutos inteiros de 1 a 43.200 (30 dias) ou uma duração como `2h` ou `1h30`. Use `0` para desligar a

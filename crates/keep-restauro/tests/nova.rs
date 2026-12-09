@@ -133,9 +133,16 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
     assert_eq!(rodada["alteradas"], serde_json::json!([]), "a conversa em curso não muda de conta: {rodada}");
     assert!(rodada["aviso"].is_null(), "falta de folga não é um aviso no rodapé: {rodada}");
     keep_ia::contas::desligar("gpt:principal", true, false).unwrap();
+    // Sem o GPT, a reserva cede (09/12/2026): a conversa abre na conta ligada disponível, e não espera.
+    let (_, tab_reserva, _) = nova::abrir(&p).unwrap();
+    assert!(tela_tem("W", tab_reserva, "FALSO claude"), "a reserva não segura a conversa nova");
+    let infos = keep_ia::abas::das_abas(&daemon::listar().unwrap(), &keep_ia::contas::listar(false));
+    assert_eq!(infos.iter().find(|a| a.aba == tab_reserva).and_then(|a| a.atual.as_deref()), Some("claude:reserva"));
+    keep_ia::contas::desligar("claude:reserva", true, false).unwrap();
     let antes = daemon::listar().unwrap().abas.len();
-    assert_eq!(nova::abrir(&p).unwrap_err(), keep_ia::uso::AGUARDA_CONTA);
+    assert_eq!(nova::abrir(&p).unwrap_err(), keep_ia::uso::AGUARDA_CONTA, "nenhuma conta ligada disponível");
     assert_eq!(daemon::listar().unwrap().abas.len(), antes, "não abre nem uma aba vazia");
+    keep_ia::contas::desligar("claude:reserva", false, false).unwrap();
     let manual = Pedido { para: Some("claude:reserva".into()), ..p };
     let (_, tab_manual, _) = nova::abrir(&manual).unwrap();
     assert!(tela_tem("W", tab_manual, "FALSO claude"), "a escolha explícita vale mesmo dentro da reserva");
