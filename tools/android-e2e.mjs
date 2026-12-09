@@ -1045,9 +1045,9 @@ async function pelaPagina() {
     passo(`um dedo para baixo traz de volta o que passou do alto da tela, com a saída correndo (correndo-${Math.min(...durante)}) e depois dela (correndo-${Math.min(...passada)}), e a tela inteira mandada de novo fica onde estava`);
 
     console.log("==> a rolagem lisa");
-    // Long flings through a long history, as a finger does them (400 px in about 120 ms, then let go): the history
-    // keeps sliding after the finger leaves, as a native list does, and the frames Android drew meanwhile are mostly
-    // on time (dumpsys gfxinfo).
+    // Long flings through a long history, as a finger does them (400 px in 120 ms by the events' own times, then let
+    // go): the history keeps sliding after the finger leaves, as a native list does, and the frames Android drew
+    // meanwhile are mostly on time (dumpsys gfxinfo).
     await digita("clear; seq -f 'lisa-%g' 1 3000");
     await espera("as 3000 linhas", `document.querySelector(".xterm-rows").innerText.includes("lisa-3000")`, 40);
     const lisas = () => numeros("lisa");
@@ -1057,12 +1057,13 @@ async function pelaPagina() {
       adb("shell", "dumpsys", "gfxinfo", PACOTE, "reset");
       deslizou = [];
       for (let f = 0; f < 4; f++) {
-        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: centro.x, y: centro.y - 200, id: 0 }] });
+        const toque = await dedoComHora(7.5);
+        await toque("touchStart", [{ x: centro.x, y: centro.y - 200, id: 0 }]);
         for (let d = 25; d <= 400; d += 25) {
           await dorme(7);
-          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: centro.x, y: centro.y - 200 + d, id: 0 }] });
+          await toque("touchMove", [{ x: centro.x, y: centro.y - 200 + d, id: 0 }]);
         }
-        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await toque("touchEnd", []);
         const solto = Math.min(...(await lisas()));
         await dorme(1200);
         deslizou.push(solto - Math.min(...(await lisas())));
@@ -1105,6 +1106,7 @@ async function pelaPagina() {
       const medidas = [];
       for (let f = 0; f < 2; f++) {
         const antes = passos().length;
+        const toque = await dedoComHora(7.5);
         // How long the screen takes to move after the finger does: the program's answer, from the computer.
         await avalia(`(() => {
           const linhas = document.querySelector(".xterm-rows");
@@ -1114,12 +1116,12 @@ async function pelaPagina() {
           o.observe(linhas, { childList: true, subtree: true, characterData: true });
         })()`);
         const comecou = Date.now();
-        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: meioDela.x, y: meioDela.y - 200, id: 0 }] });
+        await toque("touchStart", [{ x: meioDela.x, y: meioDela.y - 200, id: 0 }]);
         for (let d = 25; d <= 400; d += 25) {
           await dorme(7);
-          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: meioDela.x, y: meioDela.y - 200 + d, id: 0 }] });
+          await toque("touchMove", [{ x: meioDela.x, y: meioDela.y - 200 + d, id: 0 }]);
         }
-        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await toque("touchEnd", []);
         const soltou = Date.now();
         await dorme(1800);
         const deste = passos().slice(antes);
