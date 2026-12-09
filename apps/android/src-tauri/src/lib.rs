@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -481,13 +481,28 @@ async fn flutua(
     conexao.flutua(&workspace, aba, modo, quadro.map(|[x, y, w, h]| (x, y, w, h))).await.map_err(|e| e.to_string())
 }
 
-/// How often the computers are asked what their tabs are doing, while the notifications are on.
+/// How often a computer whose `keep` does not tell by itself (before 0.3.239) is asked what its tabs are doing, while
+/// the notifications are on.
 const PASSO: Duration = Duration::from_secs(15);
+/// After this many looks at such a computer, `keep ls --seguir` is tried there again: its `keep` may have been
+/// updated.
+const OLHADAS: u32 = 40;
+/// The CPU kept awake for a line from a computer: read, and its news posted.
+const ACORDADO_POR_LINHA: Duration = Duration::from_secs(5);
+/// A computer that said nothing for this long, by the wall clock (the phone may have slept through it), is followed
+/// again from the start: its `keep ls --seguir` says the same again every 4 min.
+const CALADO: Duration = Duration::from_secs(10 * 60);
+/// How often, while awake, the watching looks over the computers it follows: paired since, forgotten, gone quiet.
+const RONDA: Duration = Duration::from_secs(20);
+/// The longest wait before following a computer again after its connection went (from 2 s, doubling): short enough
+/// for one of the phone's rounds (30 s awake, VigiaServico.kt) to try it.
+const RETOMA_MAX: Duration = Duration::from_secs(16);
 
-/// The notifications on or off. On, a foreground service keeps the app alive out of sight, and the CPU awake for
-/// this (VigiaServico.kt); every `PASSO`, each paired computer is asked what its tabs are doing and which are general.
-/// The Android policy lives in nucleo/src/vigia.rs. Turned on again, the watching starts over: what is so by
-/// then is no news.
+/// The notifications on or off. On, a foreground service keeps the app and its connections alive out of sight
+/// (VigiaServico.kt), and each paired computer is followed: its `keep ls --json --seguir` says what its tabs are doing
+/// as it changes, and the phone sleeps in between; one whose `keep` does not know it is asked every `PASSO`, with the
+/// CPU kept awake for it. The Android policy lives in nucleo/src/vigia.rs. Turned on again, the watching starts over:
+/// what is so by then is no news.
 #[tauri::command]
 async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
     // One call at a time, the service and the watching together: one turning them on and one turning them off,
@@ -505,75 +520,141 @@ async fn vigia(liga: bool, app: AppHandle, estado: State<'_, Estado>) -> Result<
 }
 
 async fn vigia_roda(app: AppHandle) {
-    let mut vigias: HashMap<String, Vigia> = HashMap::new();
-    // The looks under way, by computer: one at a time for each, and a computer away or asleep (each of its addresses
-    // tried for seconds) holds back only its own news, never the others'.
-    let mut olhando = tokio::task::JoinSet::new();
-    let mut sob_olhar: HashMap<tokio::task::Id, String> = HashMap::new();
+    // What each computer's tabs were, kept while it is followed again after a drop: what changed meanwhile is news.
+    let mut vigias: HashMap<String, Arc<Mutex<Vigia>>> = HashMap::new();
+    let mut seguidos: HashMap<String, Seguido> = HashMap::new();
     let mut sem_resposta = 0;
     loop {
-        // Android not reached (a call to the plugin that failed): asked again at the next look. A minute without it,
-        // the watching ends; the activity that ends takes the process with it (MainActivity.onDestroy).
+        // Android not reached (a call to the plugin that failed): asked again at the next round. Four in a row, the
+        // watching ends; the activity that ends takes the process with it (MainActivity.onDestroy).
         let Some(situacao) = vigiando(&app).await else {
             sem_resposta += 1;
             if sem_resposta >= 4 {
                 return;
             }
-            tokio::time::sleep(PASSO).await;
+            tokio::time::sleep(RONDA).await;
             continue;
         };
         sem_resposta = 0;
         if !situacao.ligado {
             return;
         }
-        let estado = app.state::<Estado>();
-        let conexoes: Vec<Conexao> = estado.conexoes.lock().unwrap().clone();
+        let conexoes: Vec<Conexao> = app.state::<Estado>().conexoes.lock().unwrap().clone();
         let pareados: HashSet<String> = conexoes.iter().map(|c| c.computador().impressao_digital()).collect();
         vigias.retain(|id, _| pareados.contains(id));
+        let agora = SystemTime::now();
+        seguidos.retain(|id, s| pareados.contains(id) && !s.calado(agora));
         for c in conexoes {
             let id = c.computador().impressao_digital();
-            if !sob_olhar.values().any(|v| *v == id) {
-                let tarefa = olhando.spawn(async move {
-                    let (abas, gerais) = tokio::join!(c.abas(), c.gerais());
-                    (c, abas, gerais)
-                });
-                sob_olhar.insert(tarefa.id(), id);
+            if !seguidos.contains_key(&id) {
+                let vigia = Arc::clone(vigias.entry(id.clone()).or_default());
+                seguidos.insert(id, Seguido::novo(app.clone(), c, vigia));
             }
         }
-        // The answers as they come, until the next look is due.
-        let proxima = tokio::time::Instant::now() + PASSO;
-        while let Ok(Some(olhado)) = tokio::time::timeout_at(proxima, olhando.join_next_with_id()).await {
-            let (c, abas, gerais) = match olhado {
-                Ok((tarefa, feito)) => {
-                    sob_olhar.remove(&tarefa);
-                    feito
+        tokio::time::sleep(RONDA).await;
+    }
+}
+
+/// A computer the watching follows: its task, and when it last said something, by the wall clock. Dropped, the task
+/// ends.
+struct Seguido {
+    tarefa: tauri::async_runtime::JoinHandle<()>,
+    ouvido: Arc<Mutex<SystemTime>>,
+}
+
+impl Seguido {
+    fn novo(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>) -> Seguido {
+        let ouvido = Arc::new(Mutex::new(SystemTime::now()));
+        let tarefa = tauri::async_runtime::spawn(segue(app, c, vigia, Arc::clone(&ouvido)));
+        Seguido { tarefa, ouvido }
+    }
+
+    /// Nothing from it for `CALADO`, or a clock put back since.
+    fn calado(&self, agora: SystemTime) -> bool {
+        !agora.duration_since(*self.ouvido.lock().unwrap()).is_ok_and(|d| d < CALADO)
+    }
+}
+
+impl Drop for Seguido {
+    fn drop(&mut self) {
+        self.tarefa.abort();
+    }
+}
+
+/// Follows one computer: its `keep ls --json --seguir`, each line read with the CPU awake for it, and followed again
+/// when the connection goes; asked every `PASSO` instead while its `keep` does not know it.
+async fn segue(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>, ouvido: Arc<Mutex<SystemTime>>) {
+    let id = c.computador().impressao_digital();
+    let mut retoma = Duration::from_secs(2);
+    loop {
+        if let Ok(mut seguindo) = c.segue().await {
+            while let Some(linha) = seguindo.proxima().await {
+                acorda(&app, ACORDADO_POR_LINHA).await;
+                *ouvido.lock().unwrap() = SystemTime::now();
+                retoma = Duration::from_secs(2);
+                // A daemon not running there, or a line this app does not read: no news, and the stream goes on.
+                if let Ok((lista, gerais)) = keep_android_nucleo::le_seguida(&c.computador().nome, &linha) {
+                    avisa_novidades(&app, &c, &id, &vigia, &lista.abas, &gerais).await;
                 }
-                Err(e) => {
-                    sob_olhar.remove(&e.id());
-                    continue;
-                }
-            };
-            let id = c.computador().impressao_digital();
-            // A computer away or asleep: no news, and its next look asks again. One forgotten meanwhile: none.
-            let Ok(abas) = abas else { continue };
-            if !estado.conexoes.lock().unwrap().iter().any(|p| p.computador().impressao_digital() == id) {
+            }
+            if seguindo.codigo.is_some() {
+                // The command there ended: a `keep` that does not follow, which refuses `--seguir` at once.
+                pergunta(&app, &c, &id, &vigia, &ouvido).await;
                 continue;
             }
-            // Asked again as each answer comes: turned off, or the app in front on that tab, since the look began.
-            // Android not reached: nothing posted, and the news stays news for the next look.
-            let Some(agora) = vigiando(&app).await else { continue };
-            if !agora.ligado {
-                return;
-            }
-            let vendo = if agora.frente { estado.vendo.lock().unwrap().clone() } else { None };
-            let aqui = vendo.as_ref().filter(|(v, _, _)| *v == id).map(|(_, w, aba)| (w.as_str(), *aba));
-            for aviso in vigias.entry(id.clone()).or_default().olha(&abas, &gerais, Instant::now(), aqui) {
-                let (a, id, nome) = (app.clone(), id.clone(), c.computador().nome.clone());
-                let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
-            }
         }
-        tokio::time::sleep_until(proxima).await;
+        // Away, asleep, or the connection went: again in a while.
+        tokio::time::sleep(retoma).await;
+        retoma = (retoma * 2).min(RETOMA_MAX);
     }
+}
+
+/// A computer whose `keep` does not follow (before 0.3.239), asked every `PASSO` as before, with the CPU kept awake
+/// until the next look while it answers; after `OLHADAS` looks, following is tried again.
+async fn pergunta(app: &AppHandle, c: &Conexao, id: &str, vigia: &Mutex<Vigia>, ouvido: &Mutex<SystemTime>) {
+    for _ in 0..OLHADAS {
+        let (abas, gerais) = tokio::join!(c.abas(), c.gerais());
+        if let Ok(abas) = abas {
+            acorda(app, PASSO + ACORDADO_POR_LINHA).await;
+            *ouvido.lock().unwrap() = SystemTime::now();
+            avisa_novidades(app, c, id, vigia, &abas, &gerais).await;
+        }
+        tokio::time::sleep(PASSO).await;
+    }
+}
+
+/// The news in what a computer said of its tabs, posted. Asked again first: turned off, or the app in front on that
+/// tab (news of it is no news). Android not reached: nothing posted, and the news stays news for the next look. A
+/// computer forgotten meanwhile: none.
+async fn avisa_novidades(
+    app: &AppHandle,
+    c: &Conexao,
+    id: &str,
+    vigia: &Mutex<Vigia>,
+    abas: &[AbaVista],
+    gerais: &HashMap<String, u32>,
+) {
+    let estado = app.state::<Estado>();
+    if !estado.conexoes.lock().unwrap().iter().any(|p| p.computador().impressao_digital() == id) {
+        return;
+    }
+    let Some(agora) = vigiando(app).await else { return };
+    if !agora.ligado {
+        return;
+    }
+    let vendo = if agora.frente { estado.vendo.lock().unwrap().clone() } else { None };
+    let aqui = vendo.as_ref().filter(|(v, _, _)| v.as_str() == id).map(|(_, w, aba)| (w.as_str(), *aba));
+    let avisos = vigia.lock().unwrap().olha(abas, gerais, Instant::now(), aqui);
+    for aviso in avisos {
+        let (a, id, nome) = (app.clone(), id.to_string(), c.computador().nome.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
+    }
+}
+
+/// The CPU awake for `por`, through the plugin (a call to Android blocks, on a thread of its own).
+async fn acorda(app: &AppHandle, por: Duration) {
+    let a = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || aparelho::acorda(&a, por)).await;
 }
 
 /// The person's word, as the page last gave it, until the app's task goes (VigiaServico.ligado), and whether the app

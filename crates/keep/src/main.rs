@@ -90,6 +90,10 @@ fn run() -> Result<()> {
         Some("encaminhar") => std::process::exit(remoto::encaminhar(&args[1..])),
         #[cfg(unix)]
         Some("abrir") => std::process::exit(remoto::abrir(&args[1..])),
+        // The list again each time what a phone watching for notices reads in it changes (docs/android.md, "Avisos").
+        Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") && args[1..].iter().any(|a| a == "--seguir") => {
+            std::process::exit(controle::seguir())
+        }
         // In JSON, for a script: the daemon is asked, never started. Each is a method of `api`, read from the
         // command line by the method's own schema.
         Some("ls" | "list") if args[1..].iter().any(|a| a == "--json") => std::process::exit(api::cli("ls", &args[1..])),

@@ -293,6 +293,9 @@ keep ls --json                          # cada aba: workspace, aba, nome, tamanh
                                         # (idle/running/exited), pasta, o estado próprio
                                         # dela e o do Claude/Codex, quando houver, e o
                                         # painel flutuante (flutua: modo e quadro)
+keep ls --json --seguir                 # uma linha de novo a cada mudança no que os avisos
+                                        # do celular leem (com as abas gerais), e a cada
+                                        # 4 min sem mudança; sai quando o leitor vai embora
 keep ver W A [--vt] [--linhas N]        # a tela e o histórico, em texto puro
 keep enviar W A --texto 'make test' --tecla enter
                                         # digita na ordem dada; Enter só se pedido

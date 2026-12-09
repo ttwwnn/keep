@@ -401,6 +401,99 @@ pub(crate) fn ls(_: &Value) -> Resposta {
     ))
 }
 
+/// How often `keep ls --json --seguir` looks again.
+const SEGUIR_PASSO: Duration = Duration::from_secs(3);
+/// How long it goes without a line while nothing changes: the same line again tells whoever reads that the stream
+/// still stands (a phone watching for notices, docs/android.md, "Avisos", gives it up after 10 min without one).
+const SEGUIR_FOLEGO: Duration = Duration::from_secs(240);
+
+/// `keep ls --json --seguir`: the list as `ls` says it, with the general tabs (`gerais`, as `keep geral` says them),
+/// a line each time what a phone watching for notices reads in it changes and stays so for one more look, and the same
+/// line again after `SEGUIR_FOLEGO` without one. A daemon not running is a line too, and the stream goes on until it is
+/// back. It ends when whoever reads it went: the channel of the ssh that ran it closed, or a line that cannot be
+/// written.
+pub(crate) fn seguir() -> i32 {
+    let mut out = std::io::stdout();
+    let mut seguida = Seguida::default();
+    loop {
+        if leitor_foi() {
+            return 0;
+        }
+        let linha = linha_a_seguir();
+        if seguida.vale(o_que_o_vigia_le(&linha), Instant::now()) && writeln!(out, "{linha}").and_then(|_| out.flush()).is_err() {
+            return 0;
+        }
+        std::thread::sleep(SEGUIR_PASSO);
+    }
+}
+
+/// Whether the other end of the output went (the ssh channel closed, the pipe read by nobody), asked of the system
+/// without writing: sshd closes it with the channel, and a line that says the same would only go after
+/// `SEGUIR_FOLEGO`.
+#[cfg(unix)]
+fn leitor_foi() -> bool {
+    let mut saida = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLOUT, revents: 0 };
+    // SAFETY: one pollfd of this frame, for as long as the call.
+    unsafe { libc::poll(&mut saida, 1, 0) > 0 && saida.revents & (libc::POLLHUP | libc::POLLERR) != 0 }
+}
+
+#[cfg(not(unix))]
+fn leitor_foi() -> bool {
+    false
+}
+
+/// When a line of `seguir` goes out: the first at once (the reader needs where things stand); then only what was read
+/// twice in a row (a screen read mid-redraw, a turn read as unknown for a moment, is not news), when it changed or
+/// `SEGUIR_FOLEGO` went by since the last.
+#[derive(Default)]
+struct Seguida {
+    mandada: Option<(Value, Instant)>,
+    lida: Option<Value>,
+}
+
+impl Seguida {
+    fn vale(&mut self, agora: Value, quando: Instant) -> bool {
+        let firme = self.lida.as_ref() == Some(&agora);
+        self.lida = Some(agora.clone());
+        let vale = match &self.mandada {
+            None => true,
+            Some((mandada, em)) => firme && (*mandada != agora || quando.duration_since(*em) >= SEGUIR_FOLEGO),
+        };
+        if vale {
+            self.mandada = Some((agora, quando));
+        }
+        vale
+    }
+}
+
+/// A line of `seguir`: `ls`, with the general tabs; or what kept it from the daemon.
+fn linha_a_seguir() -> Value {
+    match ls(&json!({})) {
+        Ok((mut v, _)) => {
+            v["gerais"] = keep_restauro::geral::listar().ok().and_then(|g| g.get("abas").cloned()).unwrap_or_else(|| json!([]));
+            v
+        }
+        Err(f) => json!({ "ok": false, "erro": f.motivo, "mensagem": f.mensagem }),
+    }
+}
+
+/// What, of a line of `seguir`, the phone's watching reads (apps/android/src-tauri/nucleo/src/vigia.rs, `olha`): each
+/// tab's place and state, its exit code, the level of what it said, its AI's turn; the general tabs; the daemon; the
+/// error. A change in anything else (a title, a size, a folder, a name, the clients, the work a turn left running) is
+/// no reason for a line.
+fn o_que_o_vigia_le(linha: &Value) -> Value {
+    let aba = |a: &Value| {
+        json!({
+            "workspace": a["workspace"], "aba": a["aba"], "painelDe": a["painelDe"], "estado": a["estado"],
+            "codigoDeSaida": a["codigoDeSaida"],
+            "estadoDaAba": a["estadoDaAba"].get("nivel").map(|_| json!([a["estadoDaAba"]["nivel"], a["estadoDaAba"]["desdeMs"]])),
+            "ia": a["ia"].get("programa").map(|_| json!([a["ia"]["programa"], a["ia"]["estado"]])),
+        })
+    };
+    let abas: Vec<Value> = linha["abas"].as_array().map(|abas| abas.iter().map(aba).collect()).unwrap_or_default();
+    json!({ "ok": linha["ok"], "erro": linha["erro"], "daemon": linha["daemon"], "gerais": linha["gerais"], "abas": abas })
+}
+
 /// Each workspace, in `ordem`, with the name the app shows for it.
 fn workspaces_json(ordem: &[String], nomes: &Nomes) -> Vec<Value> {
     ordem.iter().map(|w| json!({ "workspace": w, "nome": nomes.workspaces.get(w) })).collect()
@@ -1235,6 +1328,54 @@ mod testes {
         assert_eq!(lido.get(), 1, "a tela foi lida sem trabalho deixado pelo turno");
         // A status it does not know: the screen says.
         assert_eq!(turno_da_sessao("", rodape), None);
+    }
+
+    #[test]
+    fn a_linha_seguida_sai_no_comeco_na_mudanca_firme_e_no_folego() {
+        let t0 = Instant::now();
+        let s = |n: u64| t0 + Duration::from_secs(n);
+        let mut seguida = Seguida::default();
+        assert!(seguida.vale(json!(1), s(0)), "the first line, at once");
+        assert!(!seguida.vale(json!(1), s(3)), "the same, again");
+        // A change read once (a screen mid-redraw) is not news; read twice, it is, once.
+        assert!(!seguida.vale(json!(2), s(6)));
+        assert!(!seguida.vale(json!(1), s(9)));
+        assert!(!seguida.vale(json!(2), s(12)));
+        assert!(seguida.vale(json!(2), s(15)));
+        assert!(!seguida.vale(json!(2), s(18)));
+        // Nothing new for SEGUIR_FOLEGO: the same line again, and then not until the next.
+        assert!(!seguida.vale(json!(2), s(15 + 239)));
+        assert!(seguida.vale(json!(2), s(15 + 240)));
+        assert!(!seguida.vale(json!(2), s(15 + 243)));
+        // Due again, but read mid-redraw: not that; the next firm reading goes.
+        assert!(!seguida.vale(json!(3), s(15 + 480)));
+        assert!(!seguida.vale(json!(2), s(15 + 483)));
+        assert!(seguida.vale(json!(2), s(15 + 486)));
+    }
+
+    #[test]
+    fn a_linha_seguida_so_muda_com_o_que_o_vigia_do_celular_le() {
+        let linha = |titulo: &str, estado_ia: &str, fundo: &[&str], gerais: Value| {
+            json!({
+                "ok": true, "daemon": { "pid": 7, "inicioMs": 1 }, "gerais": gerais,
+                "workspaces": [{ "workspace": "w", "nome": titulo }],
+                "abas": [{
+                    "workspace": "w", "aba": 1, "nome": titulo, "titulo": titulo, "painelDe": null, "estado": "running",
+                    "tamanho": { "colunas": 80, "linhas": 24 }, "pasta": titulo, "comando": "claude", "clientes": 1,
+                    "codigoDeSaida": null, "saidas": 3, "estadoDaAba": { "nivel": "trabalhando", "texto": titulo, "desdeMs": 5 },
+                    "ia": { "programa": "claude", "estado": estado_ia, "segundoPlano": fundo },
+                }],
+            })
+        };
+        let base = o_que_o_vigia_le(&linha("um", "trabalhando", &[], json!([])));
+        // A title, a name, a folder, what the tab wrote, the work left running: the same for the phone.
+        assert_eq!(o_que_o_vigia_le(&linha("dois", "trabalhando", &["1 shell"], json!([]))), base);
+        // The turn, the general tabs: news.
+        assert_ne!(o_que_o_vigia_le(&linha("um", "esperando", &[], json!([]))), base);
+        assert_ne!(o_que_o_vigia_le(&linha("um", "trabalhando", &[], json!([{ "workspace": "w", "aba": 1 }]))), base);
+        // The daemon gone, and back.
+        let sem = json!({ "ok": false, "erro": "sem-keepd", "mensagem": "o keepd não está rodando" });
+        assert_ne!(o_que_o_vigia_le(&sem), base);
     }
 
     #[test]

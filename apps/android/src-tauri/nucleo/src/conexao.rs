@@ -30,6 +30,10 @@ const ESPERA_MIN: Duration = Duration::from_secs(1);
 const ESPERA_MAX: Duration = Duration::from_secs(10);
 /// How often an open tab's viewers are asked for: whether the computer came to look at it, or left it to the phone.
 const OLHA_OS_OUTROS: Duration = Duration::from_secs(3);
+/// Out of sight this long (0×0: the app behind another, the drawer over the tab), an open tab lets its channel go:
+/// what it writes would keep waking the phone and its radio. On the screen again, it attaches again, and the screen
+/// comes whole.
+const DESCANSO: Duration = Duration::from_secs(60);
 /// What the remote shell's startup files may write before the bridge's mark, as `keep` allows.
 const RUIDO_MAX: usize = 64 * 1024;
 
@@ -602,7 +606,8 @@ impl Aba {
 }
 
 /// The open tab's task: attach, relay, and when the channel drops, attach again (backing off from 1 s to 10 s, at
-/// once when the network changes) until the tab ends, the computer refuses this device, or the `Aba` goes.
+/// once when the network changes) until the tab ends, the computer refuses this device, or the `Aba` goes. Out of
+/// sight for `DESCANSO`, it lets the channel go, and attaches again once the tab is on the screen.
 ///
 /// The daemon fits a tab to the smallest viewer looking at it, so a phone that told its size would narrow the
 /// computer's window on the same tab. While another viewer looks at the tab, the phone tells none (0×0, which the
@@ -619,8 +624,10 @@ async fn segura(
 ) {
     let mut rede = c.0.rede.subscribe();
     let mut espera = ESPERA_MIN;
+    let escondida = |t: (u16, u16)| t.0 == 0 || t.1 == 0;
     loop {
         rede.mark_unchanged();
+        let mut descansa = false;
         // Another viewer's size, when one looks: what this attach draws at.
         let mut segue = match tamanho {
             (0, _) | (_, 0) => None,
@@ -636,6 +643,8 @@ async fn segura(
                 let mut olha = tokio::time::interval(OLHA_OS_OUTROS);
                 olha.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 olha.tick().await;
+                let descanso = tokio::time::sleep(DESCANSO);
+                tokio::pin!(descanso);
                 match envia(&escrita, &pedido).await {
                     Err(e) => Some(e.to_string()),
                     Ok(()) => loop {
@@ -670,6 +679,9 @@ async fn segura(
                                     }
                                 }
                                 Some(Pedido::Tamanho(cols, rows)) => {
+                                    if escondida((cols, rows)) && !escondida(tamanho) {
+                                        descanso.as_mut().reset(tokio::time::Instant::now() + DESCANSO);
+                                    }
                                     tamanho = (cols, rows);
                                     if segue.is_none() {
                                         if let Err(e) = envia(&escrita, &ClientMsg::Resize { cols, rows }).await {
@@ -698,11 +710,31 @@ async fn segura(
                                 }
                             }
                             _ = rede.changed() => break Some("a rede deste aparelho mudou".to_string()),
+                            () = &mut descanso, if escondida(tamanho) => {
+                                let _ = escrita.close().await;
+                                descansa = true;
+                                break None;
+                            }
                         }
                     },
                 }
             }
         };
+        if descansa {
+            // Nothing attached until the tab is on the screen again; what is typed meanwhile goes nowhere.
+            loop {
+                match pedidos.recv().await {
+                    Some(Pedido::Tamanho(cols, rows)) if !escondida((cols, rows)) => {
+                        tamanho = (cols, rows);
+                        break;
+                    }
+                    Some(Pedido::Tamanho(..) | Pedido::Entrada(_)) => {}
+                    Some(Pedido::Fecha) | None => return,
+                }
+            }
+            espera = ESPERA_MIN;
+            continue;
+        }
         let Some(motivo) = motivo else { continue };
         aviso(Evento::Caiu(motivo));
         // The wait, with what is typed meanwhile thrown away and the size kept; a network change cuts it short.

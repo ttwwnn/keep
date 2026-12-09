@@ -81,6 +81,11 @@ class LigaArgs {
 }
 
 @InvokeArg
+class AcordaArgs {
+    var ms: Long = 0
+}
+
+@InvokeArg
 class AbaDoAtalho {
     lateinit var computador: String
     lateinit var workspace: String
@@ -553,6 +558,14 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             // Android 12 and later refuse it to an app out of sight.
             invoke.reject("os avisos não ligaram (${e.javaClass.simpleName})")
         }
+    }
+
+    /** The CPU awake for the watching for `ms` (VigiaServico.kt, Acordado): a line from a computer being read, or the
+     *  next look at one whose `keep` does not tell by itself. */
+    @Command
+    fun acorda(invoke: Invoke) {
+        Acordado.por(activity.applicationContext, invoke.parseArgs(AcordaArgs::class.java).ms)
+        invoke.resolve()
     }
 
     /** Whether the notices are on, and whether the app is in front: the tab on its screen then has no news. */

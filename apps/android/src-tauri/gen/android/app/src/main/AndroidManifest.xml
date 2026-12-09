@@ -51,8 +51,12 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Asks the person's own computers, over SSH, what their terminal tabs are doing, to notify when one waits on the person or finishes." />
+                android:value="Keeps a connection over SSH to the person's own computers, which tell through it what their terminal tabs are doing, to notify when one waits on the person or finishes." />
         </service>
+        <!-- The watching's round (VigiaServico.kt, Ronda): an alarm of this app's own, never another's. -->
+        <receiver
+            android:name=".RondaReceptor"
+            android:exported="false" />
 
         <provider
           android:name="androidx.core.content.FileProvider"
