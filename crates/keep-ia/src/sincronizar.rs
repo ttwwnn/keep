@@ -584,8 +584,11 @@ pub fn rodada() -> Value {
             continue;
         }
         let chave_aba = historico::chave(&r, &i.workspace, i.aba);
+        // Parada no limite da conta em que está, a aba sai mesmo com trabalho em segundo plano (pedido de 09/12/2026),
+        // e a espera por ele, de antes do limite, não a segura mais.
+        let parar_fundo = s.limite && !atual_livre;
         if let Some(e) = anterior.esperas.get(&chave_aba) {
-            if e.alvo == alvo.order_key && e.ate > t {
+            if e.alvo == alvo.order_key && e.ate > t && !(parar_fundo && e.detalhe.contains("segundo plano")) {
                 esperas.insert(chave_aba.clone(), e.clone());
                 pendentes.push(refe(&e.motivo, &e.detalhe));
                 continue;
@@ -597,12 +600,24 @@ pub fn rodada() -> Value {
             para: SEGUIR_ORDEM.into(),
             conta: Some(alvo.order_key.clone()),
             cancelar_limite: s.limite,
+            parar_fundo,
             interromper: false,
             por: "sincronização da ordem de prioridade".into(),
             ..Default::default()
         };
         match trocar::trocar(&p) {
             Ok(feito) => {
+                // O que parou com a saída do Claude é da conversa: a aba geral sabe, para decidir se o refaz.
+                if parar_fundo && feito.contains("segundo plano") {
+                    novidades.push(crate::geral::Evento {
+                        quando_ms: crate::contas::donos::agora_ms(),
+                        workspace: i.workspace.clone(),
+                        aba: i.aba,
+                        nome: String::new(),
+                        tipo: "conta".into(),
+                        texto: format!("bateu o limite e {feito}."),
+                    });
+                }
                 alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));
                 if let Some(de) = atual {
                     // O teto só quando foi ele: a chavinha desligada foi pedido da pessoa, sem aviso. A aba presa

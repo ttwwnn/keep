@@ -44,6 +44,7 @@ impl Drop for Casa {
             "KEEP_IA_TESTE_ARMAZEM",
             "KEEP_SOCKET",
             "FALSA_DONO",
+            "FALSA_CONFIANCA",
             "USER",
         ] {
             // SAFETY: a trava garante um teste por vez mexendo no ambiente.

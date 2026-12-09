@@ -63,6 +63,9 @@ pub struct Pedido {
     pub interromper: bool,
     /// A aba está parada na tela de limite: um Esc fecha a espera.
     pub cancelar_limite: bool,
+    /// A aba bateu o limite e precisa sair da conta (a sincronização): o trabalho em segundo plano não a segura e para
+    /// com a saída do Claude, sem Esc nenhum (pedido de 09/12/2026: a geral da Clinica ficou no limite por um shell).
+    pub parar_fundo: bool,
     /// Para `claude:ordem`: a conta em que rodar (a sincronização decide).
     pub conta: Option<String>,
     /// De onde veio o pedido (o menu da aba, a sincronização da ordem...), para o registro da escolha da aba.
@@ -342,7 +345,8 @@ pub(crate) fn situacao(a: &daemon::Aba, prog: &Programa, sessao: Option<&SessaoC
     let (mut est, mut detalhe) = tela::situacao(prog, &linhas, &limpas);
     if est == Estado::Livre {
         if let Some(s) = sessao {
-            if s.trabalhando() {
+            // "shell" é o turno encerrado com trabalho em segundo plano, que o rodapé conta (`trabalho`): não é turno.
+            if s.status == "busy" {
                 (est, detalhe) = (Estado::Ocupada, "trabalhando".into());
             } else if s.esperando() {
                 (est, detalhe) = (Estado::Dialogo, "com uma pergunta aberta".into());
@@ -1021,6 +1025,8 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     }
 
     let conta_agora = atual_agora.clone().or(escolha_agora.clone());
+    // O trabalho em segundo plano que parou com a saída do Claude sem a pessoa mandar (`parar_fundo`).
+    let mut parado: Vec<String> = Vec::new();
     match &prog {
         Programa::Claude if anexo.is_some() => {
             let j = anexo.clone().expect("conferido acima");
@@ -1044,7 +1050,7 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
             origem = Some(Origem { motor: "claude".into(), id: Some(j.id.clone()), conta: conta_agora.clone() });
         }
         Programa::Claude => {
-            if !trabalho.is_empty() && !p.interromper {
+            if !trabalho.is_empty() && !p.interromper && !p.parar_fundo {
                 return Err(Recusa::nova(
                     "ocupada",
                     format!("A conversa tem trabalho em segundo plano ({}), que para quando ela sai do Claude.", trabalho.join(", ")),
@@ -1070,7 +1076,10 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 })?;
                 remote_control::anotar_reabertura(id, frente.and_then(processos::inicio_ms).unwrap_or(u64::MAX));
             }
-            sai_do_claude(&p.ws, p.aba, p.interromper, sintaxe)?;
+            if p.parar_fundo && !p.interromper {
+                parado = if trabalho.is_empty() { frente.map(sessoes::trabalho_de_fundo).unwrap_or_default() } else { trabalho.clone() };
+            }
+            sai_do_claude(&p.ws, p.aba, p.interromper || p.parar_fundo, sintaxe)?;
             let na_tela = tela::id_na_tela(&tela_de(&p.ws, p.aba).0, "claude");
             anterior_claude = na_tela.or(sid);
             origem = Some(Origem { motor: "claude".into(), id: anterior_claude.clone(), conta: conta_agora.clone() });
@@ -1211,6 +1220,11 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
             "A IA escolhida não iniciou nesta aba. O histórico e o contexto da tarefa continuam salvos; escolha novamente a conta para retomar.",
         ));
     }
+    // A pergunta de confiança na pasta (a casa, que o Claude Code nunca grava como confiável): o app só a responde
+    // numa aba desenhada, e a da sincronização pode estar fora da tela (pedido de 09/12/2026).
+    if let (Motor::Claude, Some(v)) = (destino.motor(), vinc) {
+        crate::confiar::cli(&[v.shell.to_string()]);
+    }
     historico::anota(&chave_hist, |e| {
         e.conta = Some(destino.escolha.clone());
         e.contexto = contexto_arq.as_ref().map(|c| c.display().to_string());
@@ -1229,6 +1243,9 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     }
     if let Some(porque) = sem_passar {
         feito.push_str(&format!("; a conversa não passou para esta conta ({porque}), e o Claude pergunta se a copia"));
+    }
+    if !parado.is_empty() {
+        feito.push_str(&format!("; o trabalho em segundo plano dela ({}) parou na saída do Claude", parado.join(", ")));
     }
     Ok(feito)
 }
@@ -1486,6 +1503,8 @@ mod ponta_a_ponta {
     /// belongs to another account" até alguém responder). Sem conversa gravada, a troca é a quente; com ela, o Claude sai
     /// e volta na mesma conversa, já passada para a conta nova, sem a pergunta; trabalhando, a aba espera ficar livre. A
     /// sincronização leva sozinha a aba que segue a ordem, e ela responde na conta nova. Sem o Keep, a pergunta aparece.
+    /// E como a geral da Clinica em 09/12/2026: parada no limite com um shell em segundo plano, a aba sai sozinha (o
+    /// shell para, e a aba geral sabe), e a pergunta de confiança na pasta de cada retomada é respondida.
     #[test]
     fn a_conversa_muda_de_conta_sem_a_pergunta_do_claude() {
         use std::sync::Arc;
@@ -1514,6 +1533,7 @@ mod ponta_a_ponta {
             std::env::set_var("SHELL", "/bin/sh");
             std::env::set_var("PS1", "$ ");
             std::env::set_var("FALSA_DONO", "1");
+            std::env::set_var("FALSA_CONFIANCA", "1");
         }
         let ana_cheia = Arc::new(AtomicBool::new(false));
         let cheia = Arc::clone(&ana_cheia);
@@ -1559,14 +1579,25 @@ mod ponta_a_ponta {
         tecla("T", tab, b"\x1b").unwrap();
         assert!(tela_tem("T", tab, "Interrompido"));
 
-        // Sozinha: a aba segue a ordem, a Ana chega ao limite, e a sincronização a leva para a Bia; ela responde lá.
+        // Sozinha: a aba segue a ordem, a Ana chega ao limite com um shell em segundo plano na conversa (a sessão diz
+        // "shell", que a troca lia como turno em curso), e a sincronização a leva para a Bia; ela responde lá.
         assert_eq!(trocar(&p("claude:ordem")).unwrap(), "passou para a IA·1 sem sair do Claude (seguindo a ordem)");
         ana_cheia.store(true, Ordering::SeqCst);
         let _ = crate::uso::medir(false, Some("claude:ana"));
+        assert!(digita("T", tab, "/limite - You've hit your weekly limit, resets Dec 14 at 2am", true).unwrap());
+        assert!(tela_tem("T", tab, "You've hit your weekly limit"));
+        assert!(digita("T", tab, "/fundo", true).unwrap());
+        assert!(tela_tem("T", tab, "1 shell · ↓ to manage"), "{}", tela());
         let r = crate::sincronizar::rodada();
         assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
-        assert_eq!(r["alteradas"][0]["feito"], "retomou a conversa na IA·2 (seguindo a ordem)", "{r}");
+        assert_eq!(
+            r["alteradas"][0]["feito"],
+            "retomou a conversa na IA·2 (seguindo a ordem); o trabalho em segundo plano dela (1 shell) parou na saída do Claude",
+            "{r}"
+        );
         assert!(tela_tem("T", tab, &format!("id={id} conta=F")), "{}", tela());
+        let eventos = std::fs::read_to_string(crate::caminhos::restauro().join(crate::geral::EVENTOS)).unwrap_or_default();
+        assert!(eventos.contains("bateu o limite e retomou a conversa na IA·2 (seguindo a ordem); o trabalho em segundo plano"), "{eventos}");
         assert!(digita("T", tab, "tres", true).unwrap());
         assert!(tela_tem("T", tab, "Feito: tres, conta=F"), "{}", tela());
         assert!(!tela().contains(pergunta), "{}", tela());
@@ -1577,7 +1608,7 @@ mod ponta_a_ponta {
         // Sem o Keep, a mesma conversa retomada noutra conta (o login global, da Ana) para na pergunta do Claude.
         assert!(digita("T", tab, "/exit", true).unwrap());
         assert!(tela_tem("T", tab, &format!("claude --resume {id}")), "{}", tela());
-        let mao = format!("env -u CLAUDE_SECURESTORAGE_CONFIG_DIR {} --resume {id}", bin.join("claude").display());
+        let mao = format!("FALSA_CONFIANCA=0 env -u CLAUDE_SECURESTORAGE_CONFIG_DIR {} --resume {id}", bin.join("claude").display());
         assert!(digita("T", tab, &mao, true).unwrap());
         assert!(tela_tem("T", tab, "This session belongs to another account"), "{}", tela());
         tecla("T", tab, b"\x1b").unwrap();
@@ -1590,6 +1621,7 @@ mod ponta_a_ponta {
             }
             std::env::remove_var("PS1");
             std::env::remove_var("FALSA_DONO");
+            std::env::remove_var("FALSA_CONFIANCA");
         }
     }
 

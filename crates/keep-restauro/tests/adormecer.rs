@@ -171,6 +171,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
         para: para.clone(),
         conta: None,
         cancelar_limite: false,
+        parar_fundo: false,
         interromper: false,
         por: "teste".into(),
         reabrir: false,

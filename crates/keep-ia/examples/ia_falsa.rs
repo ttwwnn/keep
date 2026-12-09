@@ -26,7 +26,7 @@
 //! grava (`error: rate_limit` e a recusa da janela de 5 h, com o recomeço em
 //! segundos unix). Com `-` no recomeço, só a frase, como as versões antigas. `/espera` mostra a espera do
 //! limite no rodapé ("continuing automatically"), sem gravar nada; `/limpar` limpa a tela; `/fundo`
-//! deixa a sessão ociosa com um shell em segundo plano (status "shell").
+//! deixa a sessão ociosa com um shell em segundo plano (status "shell", e "1 shell" no rodapé).
 //!
 //! O que se mediu no 2.1.337 (05/12/2026) e o Claude falso repete:
 //! - O SIGTERM é o mesmo encerramento do `/exit`, sem pergunta nenhuma: as tarefas em segundo plano morrem, a
@@ -597,10 +597,15 @@ mod falsa {
                             );
                             let _ = out.flush();
                         }
-                        // Ocioso com um shell em segundo plano: a sessão diz "shell", como o 2.1.318.
+                        // Ocioso com um shell em segundo plano: a sessão diz "shell", como o 2.1.318, e o rodapé o conta.
                         "/fundo" if !codex => {
                             anota("shell");
-                            caixa(&mut out, "\r\n● Rodando em segundo plano · 1 shell");
+                            let linha = "─".repeat(30);
+                            let _ = write!(
+                                out,
+                                "\r\n● Rodando em segundo plano.\r\n{linha}\r\n{marca} \x1b7\r\n{linha}\r\n  ⏵⏵ bypass permissions on · 1 shell · ↓ to manage\x1b8"
+                            );
+                            let _ = out.flush();
                         }
                         // Um comando em segundo plano como o Bash do Claude o deixa: um filho num grupo dele, que sobe
                         // pelo retrato do shell; a sessão segue ociosa e o rodapé, limpo.
