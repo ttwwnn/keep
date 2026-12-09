@@ -150,6 +150,10 @@ export interface Previa {
   texto: string;
 }
 export const previa = (id: string, workspace: string, aba: number) => invoke<Previa>("previa", { id, workspace, aba });
+/** Keys pressed in a tab there, by name (`keep enviar`: "enter", "baixo", "cima"…), which enters the tab at its own
+ *  size: no attach of this phone's. */
+export const teclas = (id: string, workspace: string, aba: number, nomes: string[]) =>
+  chama<{ ok: true }>(id, "enviar", { workspace, aba, sequencia: nomes.map((tecla) => ({ tecla })) });
 
 /** The tabs closed last there, still held, back where they were; null when there are none. */
 export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });
@@ -200,12 +204,14 @@ export const vigia = (liga: boolean) => invoke<void>("vigia", { liga });
 /** The tab on the screen, or none: while the app is in front, news of it is no news. */
 export const vendo = (v: { id: string; workspace: string; aba: number } | null) => invoke<void>("vendo", v ?? {});
 
-/** The tab a tapped notification opens. */
+/** The tab a tapped notification opens, or whose question its "Responder" answers without opening it. */
 export interface Abertura {
   /** The computer's fingerprint. */
   computador: string;
   workspace: string;
   aba: number;
+  /** The notification's "Responder": the question's sheet over the list, not the tab. */
+  responder?: boolean;
   nome: string;
 }
 /** The tab of the notification that started the app, or of one tapped before the page was there; once. */

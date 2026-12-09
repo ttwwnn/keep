@@ -118,6 +118,39 @@ async function oAvisoAbreAAba(abriu) {
   passo("tocada, a notificação abriu a aba");
 }
 
+/** A question in a tab of its own (the test's script draws the Claude's), with the app out of sight by the Home key
+ *  and the tab saying it waits: the notification has "Responder", which opens the question's sheet over the
+ *  computer's list (`abriu`, the tab's screen and the options there, answered with Yes), never the tab; and the
+ *  notification goes. */
+async function oResponderDoAviso(abriu) {
+  const nome = "responder-e2e";
+  execFileSync(KEEP, ["aba", "nova", WORKSPACE, "--pasta", dirname(MARCA), "--nome", nome]);
+  const aba = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE && a.nome === nome);
+  if (!aba) throw new Error(`a aba ${nome} não apareceu no computador`);
+  execFileSync(KEEP, ["enviar", WORKSPACE, String(aba.aba), "--texto", `bash ${scriptDaPergunta("aviso")}`, "--tecla", "enter"]);
+  await esperaArquivo("o script da pergunta na aba nova", `${MARCA}.aviso.iniciou`, "", 30);
+  adb("shell", "input", "keyevent", "KEYCODE_HOME");
+  for (let i = 0; i < 40 && daFrente().includes(PACOTE); i++) await dorme(250);
+  if (daFrente().includes(PACOTE)) throw new Error(`o Home não tirou o app da frente: ${daFrente()}`);
+  // The tab seen as it is before it waits: what is so when it comes is no news.
+  await dorme(3000);
+  execFileSync(KEEP, ["estado", "escolha", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
+  adb("shell", "cmd", "statusbar", "expand-notifications");
+  const responder = await esperaTela("o Responder na notificação da aba",
+    (ns) => ns.some((n) => n.texto === nome) && ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^responder$/i.test(n.texto)), 60);
+  if (nos().some((n) => n.texto.includes("Do you want to proceed?"))) throw new Error("a notificação mostrou o que a aba disse");
+  tocaEm(responder);
+  await esperaFrente("o app pelo Responder da notificação", "MainActivity");
+  await abriu(nome);
+  await esperaArquivo("o que a pergunta do aviso recebeu", `${MARCA}.aviso`, "escolheu:", 30);
+  const ficou = adb("shell", "dumpsys", "notification", "--noredact")
+    .split("\n")
+    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `) && l.includes(` id=${aba.aba} `) && l.includes(`/${WORKSPACE}`));
+  if (ficou.length) throw new Error(`a notificação ficou depois do Responder: ${ficou.join(" | ")}`);
+  passo("com o app atrás pelo Home, o Responder da notificação abriu a folha da pergunta sobre a lista (a tela da aba e as opções, sem entrar nela); Yes, escolhido lá, foi como o Enter, e a notificação saiu");
+  execFileSync(KEEP, ["aba", "fechar", WORKSPACE, String(aba.aba)]);
+}
+
 /** A question at the bottom of the tab, drawn as the Claude draws one (the pointer on the first of two numbered
  *  options, and the hint under them), under a screen full of lines unlike each other, as a conversation: the buttons,
  *  shown, make the terminal shorter, and its top scrolls into the history with nothing written. By a script that
@@ -126,12 +159,12 @@ async function oAvisoAbreAAba(abriu) {
  *  as the Claude does. Then it writes what came before the Enter to a file (`^[[B` when the pointer was taken one
  *  down), and takes the question off the screen, as the Claude does once it is answered: up over its five lines, and
  *  cleared. */
-function scriptDaPergunta() {
-  const script = `${MARCA}.pergunta.sh`;
+function scriptDaPergunta(nome = "pergunta") {
+  const script = `${MARCA}.${nome}.sh`;
   writeFileSync(
     script,
     [
-      `: > ${MARCA}.pergunta.iniciou`,
+      `: > ${MARCA}.${nome}.iniciou`,
       "velho=$(stty -g)",
       "esc=$(printf '\\033')",
       "p=1",
@@ -152,7 +185,7 @@ function scriptDaPergunta() {
       "  esac",
       "done",
       'stty "$velho"',
-      `printf 'escolheu:%s' "$recebido" | cat -v > ${MARCA}.pergunta`,
+      `printf 'escolheu:%s' "$recebido" | cat -v > ${MARCA}.${nome}`,
       "printf '\\033[5A\\033[J'",
       "",
     ].join("\n"),
@@ -1612,6 +1645,28 @@ async function pelaPagina() {
       await espera(`a lista sem ${nome}`, `${semFolha} && !${doWorkspace(nome)}`, 20);
     }
 
+    console.log("==> responder pela lista");
+    // A question in a tab the phone is not on (the Claude's, as the test's script draws it), and the tab says it
+    // waits: its "Responder" in the list opens the question's sheet, with the tab's screen and the options, and No,
+    // chosen there, goes to the tab as the arrow and the Enter, by the computer's `keep enviar`, without the phone
+    // ever attaching to the tab (which would make it the phone's size).
+    const daLista = criada.aba;
+    execFileSync(KEEP, ["enviar", terceiro, String(daLista), "--texto", `bash ${scriptDaPergunta("lista")}`, "--tecla", "enter"]);
+    await esperaArquivo("o script da pergunta na aba da lista", `${MARCA}.lista.iniciou`, "", 30);
+    execFileSync(KEEP, ["estado", "escolha", "--nivel", "bloqueado", "--workspace", terceiro, "--aba", String(daLista)]);
+    const responderNaLista = `${secao(terceiro)}?.querySelector('button.responder')`;
+    await espera("o Responder na linha da aba que espera", `!!${responderNaLista}`, 30);
+    await tocaNoElemento(responderNaLista, "o Responder da aba na lista");
+    await espera("as opções da pergunta na folha", `JSON.stringify([...document.querySelectorAll(".resposta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
+    await espera("a tela da aba na folha", `[...document.querySelectorAll(".resposta .paleta-previa .xterm-rows > div")].some((l) => l.innerText.includes("Do you want to proceed?"))`, 30);
+    if (doHost().abas.find((a) => a.workspace === terceiro && a.aba === daLista)?.clientes) throw new Error("a folha da resposta entrou na aba");
+    // A question drawn a moment ago takes no tap (the second of a double tap, meant for the one before): read first.
+    await dorme(1000);
+    await naFolha("No");
+    await esperaArquivo("o que a pergunta da lista recebeu", `${MARCA}.lista`, "escolheu:^[[B", 30);
+    await espera("a folha fechada, com a pergunta respondida", semFolha, 30);
+    passo("o Responder da lista abre a folha da pergunta, com a tela da aba e as opções, sem entrar nela; No leva o ponteiro uma opção abaixo e aperta Enter, pelo keep enviar de lá: ^[[B");
+
     console.log("==> paleta e busca");
     const segunda = doHost().abas.find((a) => a.workspace === WORKSPACE && a.aba !== primeira.aba && String(a.aba) !== idGeral);
     execFileSync(KEEP, ["aba", "renomear", WORKSPACE, String(segunda.aba), "paleta-e2e"]);
@@ -2084,6 +2139,13 @@ async function pelaPagina() {
     await espera("a chave ligada", `document.querySelector(".chave")?.getAttribute("aria-checked") === "true"`);
     await oAvisoAbreAAba(async () => {
       await espera("a aba aberta pela notificação", `!!document.querySelector(".xterm-rows") && document.querySelector(".main .barra p")?.innerText.startsWith(${JSON.stringify(WORKSPACE + " · ")})`, 30);
+    });
+    await oResponderDoAviso(async (nome) => {
+      await espera("a folha da pergunta pelo Responder", `document.querySelector(".resposta h2")?.innerText === ${JSON.stringify(nome)}`, 30);
+      await espera("as opções da pergunta na folha", `JSON.stringify([...document.querySelectorAll(".resposta .opcao")].map((b) => b.textContent)) === '["Yes","No"]'`, 30);
+      await dorme(1000);
+      await tocaNoElemento(`[...document.querySelectorAll(".resposta .opcao")].find((b) => b.textContent === "Yes")`, "a opção Yes");
+      await espera("a folha fechada", `!document.querySelector(".folha")`, 30);
     });
     await tiradoDosRecentes();
     inspecao.fecha();

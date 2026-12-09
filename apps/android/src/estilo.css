@@ -1136,6 +1136,39 @@ button.perigo-cheio {
   pointer-events: none;
 }
 
+/* A tab's question answered from the list (folhaDaResposta.tsx): its screen taller than the palette's picture, and
+   moved sideways by the finger when it is wider than the phone (a long command is read to its end); the options as
+   the tab's buttons over its keys bar. */
+.resposta .paleta-previa {
+  height: min(45vh, 360px);
+  overflow: auto hidden;
+  pointer-events: auto;
+}
+
+.pergunta-da-folha {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.titulo-da-pergunta {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* In the list, on a tab whose question waits: the sheet that answers it without opening the tab. */
+.linha-com-acoes .responder,
+.cabecalho-workspace .responder {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--esperando);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--esperando) 14%, var(--fundo));
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .paleta-lista {
   flex: 1;
   min-height: 0;
