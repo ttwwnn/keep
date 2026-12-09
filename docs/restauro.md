@@ -241,7 +241,9 @@ Quando o login cai, a rede some ou o limite de uso estoura no meio de um
 trabalho, o Claude Code grava uma fala de erro e a conversa PARA ali, mesmo
 depois de a causa passar. O app roda `keep continuar` a cada 15 s: a conversa
 cuja última fala é esse erro recebe "continue: …; siga exatamente de onde
-parou." quando a causa volta.
+parou." quando a causa volta. No limite, se a troca de conta parou o trabalho
+em segundo plano da conversa na última hora (`trocar::fundo_parado`), o
+"continue" diz o que parou, para ela não esperar por ele.
 
 - Quem diz que parou é o transcrito (última fala da conversa principal, depois
   da abertura do processo); a sessão estacionada em segundo plano conta pela

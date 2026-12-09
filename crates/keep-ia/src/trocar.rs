@@ -53,6 +53,12 @@ fn erro(detalhe: impl Into<String>) -> Recusa {
     Recusa::nova("erro", detalhe)
 }
 
+/// O trabalho em segundo plano que a troca parou na conversa `id` (`parar_fundo`), para o "continue" do `keep
+/// continuar` dizê-lo a ela (pedido de 09/12/2026: a aba geral da Clinica teve de avisar a conversa à mão).
+pub fn fundo_parado(id: &str) -> PathBuf {
+    caminhos::estado().join("fundo-parado").join(id)
+}
+
 /// O pedido de uma troca.
 #[derive(Clone, Debug, Default)]
 pub struct Pedido {
@@ -1225,6 +1231,11 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     if let (Motor::Claude, Some(v)) = (destino.motor(), vinc) {
         crate::confiar::cli(&[v.shell.to_string()]);
     }
+    if let (false, Some(id)) = (parado.is_empty(), ident.as_deref()) {
+        let arq = fundo_parado(id);
+        let _ = arq.parent().map(std::fs::create_dir_all);
+        let _ = caminhos::grava_privado(&arq, parado.join(", ").as_bytes());
+    }
     historico::anota(&chave_hist, |e| {
         e.conta = Some(destino.escolha.clone());
         e.contexto = contexto_arq.as_ref().map(|c| c.display().to_string());
@@ -1598,6 +1609,8 @@ mod ponta_a_ponta {
         assert!(tela_tem("T", tab, &format!("id={id} conta=F")), "{}", tela());
         let eventos = std::fs::read_to_string(crate::caminhos::restauro().join(crate::geral::EVENTOS)).unwrap_or_default();
         assert!(eventos.contains("bateu o limite e retomou a conversa na IA·2 (seguindo a ordem); o trabalho em segundo plano"), "{eventos}");
+        // E a própria conversa sabe pelo "continue" do `keep continuar`.
+        assert_eq!(std::fs::read_to_string(fundo_parado(&id)).ok().as_deref(), Some("1 shell"));
         assert!(digita("T", tab, "tres", true).unwrap());
         assert!(tela_tem("T", tab, "Feito: tres, conta=F"), "{}", tela());
         assert!(!tela().contains(pergunta), "{}", tela());
