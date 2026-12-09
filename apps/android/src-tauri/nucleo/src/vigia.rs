@@ -509,7 +509,7 @@ mod testes {
 
     #[test]
     fn o_trabalho_que_o_turno_deixou_vem_no_ia() {
-        // As `keep ls --json` writes it since 0.3.238: the turn over, with a shell and a monitor it left.
+        // As `keep ls --json` writes it since 0.3.243: the turn over, with a shell and a monitor it left.
         let ia: Ia = serde_json::from_str(r#"{"programa":"claude","estado":"trabalhando","segundoPlano":["1 shell","1 monitor"]}"#)
             .unwrap();
         assert_eq!(ia.segundo_plano, ["1 shell", "1 monitor"]);

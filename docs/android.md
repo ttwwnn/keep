@@ -231,7 +231,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   verde com alguém olhando, um anel azul-acinzentado parada, vazio quando acabou; o que a aba disse vem antes da IA
   dela, como no computador. Embaixo do nome, o que ela disse, senão o pé do turno da IA ("trabalhando", "espera você",
   "em segundo plano: 1 shell, 1 monitor", "turno encerrado"), senão a pasta. O trabalho deixado vem do `keep ls
-  --json` (`ia.segundoPlano`, desde a 0.3.238): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
+  --json` (`ia.segundoPlano`, desde a 0.3.243): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
   serviço em primeiro plano (`specialUse`), com um aviso fixo e o processador acordado enquanto ligado: sem isso, com
@@ -531,7 +531,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    alinhada a 16 KB, no arquivo e no zip (abaixo, "Compilar e instalar"), conferidas pelo `tools/android-abis.sh`.
 26. **Servidor que só aceita senha** (0.3.242): o pareamento pela senha da conta (acima, "Parear") e a senha selada
    pelo Keystore (acima, "Segurança"), com a nova pedida na lista quando a guardada é recusada ou não abre.
-27. **O trabalho que o turno deixou rodando** (0.3.238): o `keep ls --json` diz, no `ia`, o que o rodapé do Claude
+27. **O trabalho que o turno deixou rodando** (0.3.243): o `keep ls --json` diz, no `ia`, o que o rodapé do Claude
    conta quando o turno acabou com shells, monitores ou agentes rodando (`segundoPlano`), e a lista mostra a aba em
    azul, "em segundo plano", como o Mac (acima, "Lista viva").
 
