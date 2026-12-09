@@ -1723,7 +1723,9 @@ núcleo do Android (`conexao.rs`), que faz a conexão SSH dele mesmo.
 No app do Android, a sugestão do Gboard tocada sobre o terminal troca a palavra na aba em vez de colar de novo tudo o
 que foi digitado desde o último Enter. A falha é do xterm.js (`CompositionHelper._handleAnyTextareaChanges`, que manda
 o campo inteiro quando a mudança fora de composição não é um acréscimo no fim, e perde a que chega depois da olhada);
-o app troca essa peça pela diferença do fim do campo, olhada também no keyup da tecla (`apps/android/src/teclado.ts`).
+o app troca essa peça pela diferença do fim do campo (`apps/android/src/teclado.ts`). Desde a 0.3.253, também a
+sugestão composta sobre a palavra já escrita, que o xterm.js manda errada (só o que passa do fim antigo do campo): o
+app manda a diferença a cada mudança do campo, e o xterm.js não vê os eventos do teclado.
 
 - [x] Núcleo comum: nada muda.
 - [ ] Windows: o mesmo xterm.js, sem a troca. Lacuna sem fatia: o teclado de toque do Windows com sugestões passaria

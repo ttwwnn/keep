@@ -1,69 +1,56 @@
-// What reaches the terminal when Android's keyboard changes the text of xterm.js's hidden field by itself, outside a
-// composition: a suggestion or a correction tapped, a word deleted, each key when the keyboard composes nothing.
-// xterm.js 6 looks at that field a moment after the keyboard's key (keyCode 229) and sends only an addition at its
-// end right; any other change went as the field's whole text (CompositionHelper._handleAnyTextareaChanges, still so in
-// xterm.js's master), and the field keeps all that was typed since the last Enter: each suggestion tapped with Gboard
-// pasted all of it again after what the tab had. A change landing after that moment was lost (xterm.js #6259).
+// Android's keyboard over the terminal. It writes in xterm.js's hidden field, and what it changed there goes to the tab
+// as it lands: one DEL for each letter gone, then what is new. xterm.js 6 never sees those events: it sends the field's
+// whole text when a change is not an addition at its end, and, of a composition, only what lies past where the field
+// ended as it began. Gboard composes the word already written over again to put a suggestion in its place (Android's
+// setComposingRegion): "hello" over "helo" sent one "o", and the tab got "heloo" (until 0.3.252).
 
 import type { Terminal } from "@xterm/xterm";
 
-/** What takes the text the terminal has from `antes` to `depois`: one DEL for each character gone after the part
- *  both begin with, then what is new from there. The keyboard writes where its cursor is, at the end of the field. */
+const segmentos = new Intl.Segmenter();
+/** The letters of a text as a person sees them, an emoji of several characters as one: a DEL takes one of these. */
+const letras = (texto: string) => Array.from(segmentos.segment(texto), (s) => s.segment);
+
+/** What takes the text the tab has from `antes` to `depois`: one DEL for each letter gone after the part both begin
+ *  with, then what is new from there. The tab's cursor is at the end of the field's text. */
 export function mudanca(antes: string, depois: string): { apaga: number; poe: string } {
-  const a = Array.from(antes);
-  const d = Array.from(depois);
+  const a = letras(antes);
+  const d = letras(depois);
   let comum = 0;
   while (comum < a.length && comum < d.length && a[comum] === d[comum]) comum++;
   return { apaga: a.length - comum, poe: d.slice(comum).join("") };
 }
 
-/** The part of xterm.js's CompositionHelper this replaces, as xterm.js 6 names it (not public API: the tests read
- *  these names in the xterm.js the app ships). */
-interface Ajudante {
-  _textarea: HTMLTextAreaElement;
-  _isComposing: boolean;
-  /** What a composition ending right after this must not send again. */
-  _dataAlreadySent: string;
-  _coreService: { triggerDataEvent(dados: string, daPessoa?: boolean): void };
-  _handleAnyTextareaChanges(): void;
-}
-
-/** Makes `term` (already open) send what the keyboard changed in its field, instead of the field's whole text.
- *  False when this xterm.js no longer has the part replaced: the terminal works as xterm.js has it. */
-export function corrigeOTeclado(term: Terminal): boolean {
-  const ajudante = (term as unknown as { _core?: { _compositionHelper?: Ajudante } })._core?._compositionHelper;
-  const caixa = term.element;
-  if (typeof ajudante?._handleAnyTextareaChanges !== "function" || !ajudante._textarea || !ajudante._coreService || !caixa) {
-    console.warn("teclado: o xterm.js mudou por dentro; as sugestões do teclado podem repetir o texto na aba");
-    return false;
+/** Makes `term` (already open) send what the keyboard changes in its field. The field has to hold what is written just
+ *  before the tab's cursor, for what the keyboard takes back from it to be what the tab has: the function returned
+ *  empties it, for what changes the tab's line or moves its cursor by another way (the bar's keys). */
+export function espelhaOTeclado(term: Terminal): () => void {
+  const campo = term.textarea!;
+  const caixa = term.element!;
+  const esquece = () => {
+    if (campo.value) campo.value = "";
+  };
+  // Captured around the field, before xterm.js's listeners on it.
+  caixa.addEventListener("keydown", (e) => e.keyCode === 229 && e.stopPropagation(), true);
+  for (const tipo of ["compositionstart", "compositionupdate", "compositionend"]) {
+    caixa.addEventListener(tipo, (e) => e.stopPropagation(), true);
   }
-  const campo = ajudante._textarea;
-  // The field when the keyboard's key came, while the change it brings is awaited.
-  let antes: string | null = null;
-  // `ultima`: the key's change has surely landed (its keyup, another key, the focus going): stop waiting for it.
-  const olha = (ultima: boolean) => {
-    if (antes === null) return;
-    // A composition begun meanwhile sends its own text when it ends.
-    if (ajudante._isComposing) return void (antes = null);
+  let antes = "";
+  caixa.addEventListener("beforeinput", () => (antes = campo.value), true);
+  caixa.addEventListener("input", (e) => {
+    e.stopPropagation();
     const { apaga, poe } = mudanca(antes, campo.value);
-    if (apaga === 0 && poe === "") {
-      if (ultima) antes = null;
-      return;
-    }
-    antes = null;
-    ajudante._dataAlreadySent = poe;
-    ajudante._coreService.triggerDataEvent("\x7f".repeat(apaga) + poe, true);
-  };
-  ajudante._handleAnyTextareaChanges = () => {
-    // What an earlier key changed goes first: a suggestion comes as two keys, the word deleted and the new one put.
-    olha(true);
     antes = campo.value;
-    setTimeout(() => olha(false), 0);
-  };
-  // Chromium sends the key's keyup after its change. Another key, or the focus going, looks before xterm.js handles
-  // them (capture, on the terminal around the field): an Enter or a blur empties the field.
-  campo.addEventListener("keyup", (e) => e.keyCode === 229 && olha(true));
-  caixa.addEventListener("keydown", (e) => e.keyCode !== 229 && olha(true), true);
-  caixa.addEventListener("blur", () => olha(true), true);
-  return true;
+    if (apaga > 0 || poe !== "") term.input("\x7f".repeat(apaga) + poe);
+  }, true);
+  // The keys xterm.js sends itself leave the field as it was: a Backspace takes its last letter too.
+  term.onKey(({ key }) => {
+    if (key === "\x7f" && campo.value) campo.value = letras(campo.value).slice(0, -1).join("");
+    else esquece();
+  });
+  // A key of a keyboard plugged in that xterm.js sends at its keypress (a space, a capital): not in the field too,
+  // which would send it again.
+  caixa.addEventListener("keypress", (e) => e.preventDefault(), true);
+  // A tap that goes to the program as the mouse's may move its cursor.
+  caixa.addEventListener("mousedown", () => term.modes.mouseTrackingMode !== "none" && esquece(), true);
+  return esquece;
 }

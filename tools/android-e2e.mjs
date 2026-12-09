@@ -897,16 +897,37 @@ async function pelaPagina() {
     await sugere(doTerminal, 4, "hello ");
     for (const c of "teh") await ime(() => manda("Input.insertText", { text: c }));
     await sugere(doTerminal, 3, "the");
+    // Gboard's other way to put a suggestion in: the word already there composed over again (Android's
+    // setComposingRegion), at the end, then one with an accent and a word after it.
+    const recompoe = async (texto, de, ate) => {
+      await ime(() => manda("Input.imeSetComposition", {
+        text: texto, selectionStart: texto.length, selectionEnd: texto.length, replacementStart: de, replacementEnd: ate,
+      }));
+      await ime(() => manda("Input.insertText", { text: texto }));
+    };
+    for (const c of " voce helo") await ime(() => manda("Input.insertText", { text: c }));
+    const fimDoCampo = await avalia(`${doTerminal}.value.length`);
+    await recompoe("hello", fimDoCampo - 4, fimDoCampo);
+    await recompoe("você", fimDoCampo - 9, fimDoCampo - 5);
     await dorme(500);
     for (const type of ["keyDown", "keyUp"]) {
       await manda("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
     }
     const linhaSo = (texto) =>
       `document.querySelector(".xterm-rows").innerText.split("\\n").some((l) => l.trim() === ${JSON.stringify(texto)})`;
-    await espera("a linha com as palavras sugeridas, uma vez só", linhaSo("sug-5 world hello the"), 15).catch(async (e) => {
+    await espera("a linha com as palavras sugeridas, uma vez só", linhaSo("sug-5 world hello the você hello"), 15).catch(async (e) => {
       throw new Error(`${e.message}; a linha que chegou: ${await avalia(`document.querySelector(".xterm-rows").innerText.split("\\n").filter((l) => l.includes("sug-")).join(" | ")`)}`);
     });
-    passo("a palavra composta e as sugestões sobre palavras já escritas chegam trocadas, sem o texto de novo: sug-5 world hello the");
+    passo("a palavra composta e as sugestões sobre palavras já escritas chegam trocadas, sem o texto de novo: sug-5 world hello the você hello");
+    // Right after a message is sent: the suggestion is for the new one alone.
+    for (const c of "ehco") await ime(() => manda("Input.insertText", { text: c }));
+    await recompoe("echo", 0, 4);
+    for (const c of " enviada-$((4+3))") await ime(() => manda("Input.insertText", { text: c }));
+    for (const type of ["keyDown", "keyUp"]) {
+      await manda("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+    }
+    await espera("a sugestão aceita logo depois do Enter", linhaSo("enviada-7"), 15);
+    passo("a sugestão aceita logo depois do Enter troca só a palavra nova: enviada-7");
 
     console.log("==> senha na tela");
     // The shell there counts what was read: `lido-7` is its answer, not an echo of the keys.
