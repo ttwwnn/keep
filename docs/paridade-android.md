@@ -72,6 +72,13 @@ versionados de `apps/macos` na linha de recursos e build.
 | Terminal rápido, várias janelas e vidro | `QuickTerminal`, `KeepWindow`, `Glass`, `CursorEffect`, `SurfacePool` | **Já** (0.3.206) a vista rápida pelos atalhos do ícone. **Limite** vistas independentes (ver acima). **Nativo** atalhos globais, Liquid Glass, shaders de cursor e superfície Metal pertencem ao AppKit/libghostty. No Android há estilo equivalente sem o material, o cursor do xterm e navegação dentro do app. |
 | Diagnóstico, recursos e build | `Trace`, `ARCHITECTURE.md`, `Keep.xcodeproj/**`, `project.yml`, `Sources/Keep/Assets.xcassets/**` | **A–E** documentação, diagnóstico de regressões sem texto do terminal, recursos visuais e APK testado por fatia. **Nativo** Xcode, xcassets e rastreamento AppKit compilam ou inspecionam o Mac. Android usa Tauri, Gradle, os recursos Android e logcat. |
 
+## O chat do Codex nas cores do Claude (0.3.235)
+
+O tema de sintaxe `ansi` do Codex vale no Android sem nada dele: é o Codex do computador que pinta. Os fundos da
+mensagem da pessoa e da caixa (`ground.rs`) e as linhas da caixa (`codexRules.ts` do Windows) não chegam ao app do
+Android: o terminal dele (`terminal.tsx`) não passa pelo filtro nem desenha as linhas. Lacuna sem fatia; o caminho é
+levar `codexRules.ts` para `packages/ui` e aplicar o filtro no fluxo que o app recebe.
+
 ## Limites das plataformas
 
 - O Android não é servidor Keep nem executa PTYs locais. As ações sobre processos, cofre, restauro, confinamento

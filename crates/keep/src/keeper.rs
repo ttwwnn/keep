@@ -125,6 +125,10 @@ pub struct Options {
     /// The theme's background (`rrggbb`), from which the ground Codex gives the person's messages is worked out
     /// (`ground`). None: the stream goes to the surface untouched.
     pub ground: Option<[u8; 3]>,
+    /// The app had not yet settled its theme when it made the surface (at its launch, a `dark:…,light:…` pair is
+    /// settled a moment after the first surfaces): `ground` may be the wrong one, and the right one comes beside the
+    /// surface's file (`ground::FILE`).
+    pub ground_pending: bool,
 }
 
 impl Options {
@@ -146,6 +150,7 @@ impl Options {
                 }
                 "app" => options.app = value.parse().ok().filter(|&p: &i32| p > 0),
                 "ground" => options.ground = keep_proto::ground::parse(value),
+                "ground-pending" => options.ground_pending = value == "1",
                 _ => {}
             }
         }
@@ -1071,7 +1076,10 @@ mod tests {
         assert!(options.blink);
         assert_eq!(options.take.as_deref(), Some(Path::new("/tmp/keep-attach/x")));
         assert_eq!(options.app, Some(123));
+        assert!(!options.ground_pending);
         assert_eq!(Options::parse(["take=relative", "mirror=0"].into_iter()), Options::default());
+        let options = Options::parse(["ground=ffffff", "ground-pending=1"].into_iter());
+        assert_eq!((options.ground, options.ground_pending), (Some([0xff; 3]), true));
     }
 
     #[test]

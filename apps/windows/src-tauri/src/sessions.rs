@@ -50,8 +50,8 @@ fn frame(kind: u8, payload: &[u8]) -> InvokeResponseBody {
     InvokeResponseBody::Raw(out)
 }
 
-/// What the tab wrote, with the ground Codex gives the person's messages turned into the theme's colour 8.
-fn tint(target: Option<[u8; 3]>, held: &mut Vec<u8>, data: Vec<u8>) -> Vec<u8> {
+/// What the tab wrote, with the grounds Codex gives the person's messages and its input box turned into the theme's.
+fn tint(target: Option<keep_proto::ground::Codex>, held: &mut Vec<u8>, data: Vec<u8>) -> Vec<u8> {
     let Some(target) = target else { return data };
     let mut out = Vec::with_capacity(data.len());
     keep_proto::ground::recolour(held, target, &data, &mut out);
@@ -86,9 +86,9 @@ impl Sessions {
             .name(format!("keep-tab-{id}"))
             .spawn(move || {
                 let mut reader = reader;
-                // The person's messages in a Codex conversation, on the theme's colour for them: worked out from the
-                // theme's background the page gave (`keep_proto::ground`). None: the stream goes by untouched.
-                let target = ground.as_deref().and_then(keep_proto::ground::parse).and_then(keep_proto::ground::codex_person);
+                // The person's messages and the input box of a Codex conversation, on the theme's colours: worked out
+                // from the theme's background the page gave (`keep_proto::ground`). None: the stream goes by untouched.
+                let target = ground.as_deref().and_then(keep_proto::ground::parse).and_then(keep_proto::ground::codex);
                 let mut held = Vec::new();
                 loop {
                     let message = match ServerMsg::read(&mut reader) {

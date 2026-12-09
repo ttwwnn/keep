@@ -278,6 +278,10 @@ pub fn attach(
 
     #[cfg(unix)]
     let watching_now = watching.clone();
+    // The theme's background as the app writes it beside the surface's file once its theme is settled
+    // (`ground::FILE`).
+    #[cfg(unix)]
+    let ground_file = watching.as_ref().map(|p| p.with_file_name(keep_proto::ground::FILE));
     let watching_abre = watching.clone();
     let mut marcas = keep_proto::mark::Scanner::default();
 
@@ -329,9 +333,16 @@ pub fn attach(
     // terminal output.
     #[cfg(unix)]
     let stdout = std::io::stdout();
-    // On its way to the surface, the person's messages in a Codex conversation take the theme's colour (`ground`).
+    // On its way to the surface, the person's messages and the input box of a Codex conversation take the theme's colours (`ground`).
+    // Made at the app's launch, before it settled its theme: the first screen waits, a second at most, for the theme's
+    // background the app writes once it has (`ground::FILE`), so as not to be painted with another theme's grounds.
     #[cfg(unix)]
-    let mut out = keep_proto::ground::Recolour::new(stdout.lock(), options.ground.and_then(keep_proto::ground::codex_person));
+    let ground = match ground_file.as_deref().filter(|_| options.ground_pending) {
+        Some(file) => keep_proto::ground::wait(file, Duration::from_secs(1)).or(options.ground),
+        None => options.ground,
+    };
+    #[cfg(unix)]
+    let mut out = keep_proto::ground::Recolour::new(stdout.lock(), ground.and_then(keep_proto::ground::codex));
     #[cfg(windows)]
     let mut out = crate::console::Output::stdout();
     // Reported after the lock is released — the raw-mode guard writes to

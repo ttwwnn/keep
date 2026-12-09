@@ -12,6 +12,7 @@ pub mod automacao;
 pub mod caminhos;
 pub mod cli;
 pub mod codex_daemon;
+pub mod codex_tema;
 pub mod confiar;
 pub mod confinar;
 pub mod confinar_win;

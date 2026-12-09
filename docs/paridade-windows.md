@@ -1782,3 +1782,20 @@ escreveu antes de ler.
   agora em `packages/ui`) e Subir e Descer pelo `workspace.mover`; a ordem dos workspaces guardada no aparelho saiu.
   `tools/android-test.sh` e `tools/android-e2e.sh` (a lista segue o `windows.json` escrito ao contrário; o arrasto
   pela alça e o Subir na lista chegam ao arquivo e ao `keep ls` de lá; o movido no computador volta à lista).
+
+## O chat do Codex nas cores do Claude (0.3.235)
+
+docs/ia.md, "O chat do Codex nas cores do Claude".
+
+- [x] Núcleo comum: `tui.theme = "ansi"` no `config.toml` do Codex na primeira subida numa aba (`keep ia rodar` no Mac,
+  `keep ia confinar` no Windows; `cargo test -p keep-ia codex_tema`, com sabotagem) e os fundos da mensagem e da caixa
+  (`keep-proto/src/ground.rs`, `cargo test -p keep-proto ground`, com sabotagem).
+- [x] Mac: as linhas da caixa (`CodexRules.swift`, com a regra das duas leituras e sem linhas fora de vista;
+  `tools/codex-rules-test.sh`, com sabotagem) e, na partida do app, a espera do cliente pelo fundo do tema resolvido
+  (`ground-pending`, `ground` ao lado de `showing`; `tools/hibernate-logic-test.sh` e `cargo test -p keep-proto
+  ground`, com sabotagem); captura lado a lado num Keep isolado, antes e depois, também com o app relançado sobre abas
+  já abertas.
+- [~] Windows: as linhas (`codexRules.ts`, com a mesma regra das duas leituras; vitest, com sabotagem) e os fundos
+  pela sessão do app (`sessions.rs`, o mesmo filtro). A espera da partida não faz falta: a página resolve o tema antes
+  de anexar as abas. Nos dois, o fundo do filtro é o da anexação. Não visto num Windows de verdade.
+

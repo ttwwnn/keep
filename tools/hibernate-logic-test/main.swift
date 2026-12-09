@@ -95,6 +95,9 @@ lines("the theme's ground, for the person's messages in a Codex conversation, wi
           + KeeperProtocol.clientOptions(hibernating: false, scrollback: 1, grapheme: true, blink: true, pid: 1, take: nil, ground: [0, 10, 255])
           + KeeperProtocol.clientOptions(hibernating: false, scrollback: 1, grapheme: true, blink: true, pid: 1, take: nil, ground: [1, 2]),
       ["mirror=1", "grapheme=1", "blink=1", "app=1", "ground=242626", "ground=000aff"])
+lines("a theme not yet settled at the app's launch: the client is told to wait for it",
+      KeeperProtocol.clientOptions(hibernating: false, scrollback: 1, grapheme: true, blink: true, pid: 1, take: nil, ground: [0xff, 0xff, 0xff], groundPending: true),
+      ["ground=ffffff", "ground-pending=1"])
 lines("a cursor word it does not know is not passed on",
       KeeperProtocol.clientOptions(hibernating: true, scrollback: 1, grapheme: true, blink: true, cursor: "sideways", pid: 1, take: nil),
       ["mirror=1", "grapheme=1", "blink=1", "app=1"])
