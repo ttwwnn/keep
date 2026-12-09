@@ -343,6 +343,7 @@ fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str)>) -> V
 pub(crate) fn ls(_: &Value) -> Resposta {
     let (daemon, lista, _) = listar()?;
     let nomes = nomes();
+    let ordem = ordem(&lista);
     let retrato = keep_ia::daemon::Retrato {
         daemon,
         abas: lista
@@ -368,15 +369,50 @@ pub(crate) fn ls(_: &Value) -> Resposta {
             "ok": true,
             "daemon": { "pid": daemon.pid, "inicioMs": daemon.started_ms },
             "abas": abas,
-            "workspaces": workspaces_json(&lista, &nomes),
+            "workspaces": workspaces_json(&ordem.0, &nomes),
+            "ordemDoApp": ordem.1,
         }),
         0,
     ))
 }
 
-/// Each workspace, in the daemon's order, with the name the app shows for it.
-fn workspaces_json(lista: &[WorkspaceInfo], nomes: &Nomes) -> Vec<Value> {
-    lista.iter().map(|w| json!({ "workspace": w.name, "nome": nomes.workspaces.get(&w.name) })).collect()
+/// Each workspace, in `ordem`, with the name the app shows for it.
+fn workspaces_json(ordem: &[String], nomes: &Nomes) -> Vec<Value> {
+    ordem.iter().map(|w| json!({ "workspace": w, "nome": nomes.workspaces.get(w) })).collect()
+}
+
+/// The workspaces in the order of the app's sidebar here, which the memory's queue opens by (`keep_restauro::fila`),
+/// and whether it is the Mac app's, which `workspace.mover` changes. With `KEEP_SOCKET` naming another daemon than the
+/// app's and no `KEEP_STATE_DIR` beside it, the app's sidebar is about that other one: the daemon's order.
+fn ordem(lista: &[WorkspaceInfo]) -> (Vec<String>, bool) {
+    let nomes: Vec<String> = lista.iter().map(|w| w.name.clone()).collect();
+    let amb = keep_ia::worktrees::ambiente::Ambiente::do_sistema();
+    let do_app = std::env::var_os("KEEP_STATE_DIR").is_some() || amb.socket == keep_proto::default_socket_path();
+    keep_restauro::fila::ordem_dos_workspaces(amb.app.as_deref().filter(|_| do_app), &nomes)
+}
+
+/// A workspace's place in the Mac app's sidebar, the order the memory's queue opens by: right before `antes`, or last.
+/// The app reads it back within seconds and shows it, as `keep ls --json` does at once.
+pub(crate) fn workspace_mover(e: &Value) -> Resposta {
+    let (_, lista, _) = listar()?;
+    let nomes = nomes();
+    let achado = |quer: String| um_so(&lista, &quer, |w| nomes.do_workspace(w), "workspace").map(|w| w.name.clone());
+    let ws = achado(campo(e, "workspace").unwrap_or_default())?;
+    let antes = campo(e, "antes").map(achado).transpose()?;
+    if antes.as_ref() == Some(&ws) {
+        return Err(falha(USO, "uso", format!("“{ws}” não vai antes de si mesmo")));
+    }
+    let amb = keep_ia::worktrees::ambiente::Ambiente::do_sistema();
+    if std::env::var_os("KEEP_STATE_DIR").is_none() && amb.socket != keep_proto::default_socket_path() {
+        return Err(falha(
+            FALHA,
+            "sem-app",
+            "a ordem dos workspaces fica no app, que mostra outro keepd: com KEEP_SOCKET, defina também KEEP_STATE_DIR",
+        ));
+    }
+    let app = amb.app.as_deref().ok_or_else(|| falha(FALHA, "sem-app", "o app do Keep não guarda a ordem dos workspaces neste computador"))?;
+    keep_restauro::fila::mover(app, &ws, antes.as_deref()).map_err(|m| falha(FALHA, "sem-app", m))?;
+    Ok((json!({ "ok": true, "workspace": ws, "ordem": ordem(&lista).0 }), 0))
 }
 
 // -------------------------------------------------------------- arquivos da conversa
@@ -1101,13 +1137,14 @@ mod testes {
 
     #[test]
     fn cada_workspace_vem_com_o_nome_que_o_app_mostra() {
+        let ordem: Vec<String> = ["clinica", "keep", "Keep-dev", "Keep"].map(String::from).to_vec();
         assert_eq!(
-            workspaces_json(&lista(), &nomes()),
+            workspaces_json(&ordem, &nomes()),
             vec![
+                json!({ "workspace": "clinica", "nome": "Clínica" }),
                 json!({ "workspace": "keep", "nome": null }),
                 json!({ "workspace": "Keep-dev", "nome": null }),
                 json!({ "workspace": "Keep", "nome": null }),
-                json!({ "workspace": "clinica", "nome": "Clínica" }),
             ]
         );
     }

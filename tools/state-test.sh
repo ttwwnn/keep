@@ -9,10 +9,12 @@ import sys
 from pathlib import Path
 s=Path('apps/macos/Sources/Keep/Model/SidebarStateStore.swift').read_text()
 parts=['import Foundation\nimport CryptoKit\nimport Darwin\n',
-       'struct TabID: Equatable { let workspace: String; let root: UInt32 }',
-       'enum Daemon { static let socketPath = "/tmp/keep-state-test.sock" }']
+       'struct TabID: Equatable, Codable { let workspace: String; let root: UInt32 }',
+       'struct WindowID: Hashable { let slot: Int; static let first = WindowID(slot: 0) }',
+       'enum Daemon { static let socketPath = "/tmp/keep-state-test.sock"; static let startedAt: Date? = nil }']
 for head in ['enum KeepStateFile {','func stateDirectory() -> URL {','struct FileStamp: Equatable {',
-             'final class NameStore {','final class TabOrderStore {']:
+             'final class NameStore {','final class TabOrderStore {','struct WindowRecord: Codable, Equatable {',
+             'final class WindowStateStore {']:
     start=s.index(head);end=s.index('\n}\n',start)+3
     parts.append(('@MainActor\n' if head.startswith('final class') else '')+s[start:end])
 Path(sys.argv[1]).write_text('\n'.join(parts))

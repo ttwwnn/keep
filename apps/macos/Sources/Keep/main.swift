@@ -288,6 +288,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // What a window carries is written down as it changes, not only at
         // quit: see `WindowStateStore`.
         session.onArrangementChange = { [weak self] in self?.rememberSoon() }
+        // What somebody else wrote (`keep workspace mover`, which the phone asks for) is taken in; then this app's own
+        // arrangement is written over it, with that order in it, if a write of its own was refused meanwhile.
+        session.windowOrdersWrittenElsewhere = { [weak self] in
+            guard let self, let records = self.windowStore.readIfChanged() else { return nil }
+            self.rememberSoon()
+            return Dictionary(uniqueKeysWithValues: records.map { (WindowID(slot: $0.key), $0.value.workspaces) })
+        }
 
         // Every window this run will have, made here, in one turn of the run
         // loop. A tiling window manager reacts to each window that appears;

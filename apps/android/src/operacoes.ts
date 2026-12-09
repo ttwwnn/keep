@@ -1,5 +1,6 @@
 // What can be done to a tab, a pane or a workspace from the phone (docs/android.md, "Trabalho nas abas"), the names
-// the Keep there takes, and the order of the list: the computer's, with what the person moved on this phone over it.
+// the Keep there takes, and the order of the list: the computer's workspaces in its order (moved there, `antesDe`), each
+// one's tabs with what the person moved on this phone over the computer's.
 
 import type { Aba } from "./api";
 
@@ -64,6 +65,22 @@ export function naOrdem<T, K>(itens: T[], chave: (t: T) => K, ordem: K[]): T[] {
   return [...conhecidos, ...itens.filter((t) => !lugar.has(chave(t)))];
 }
 
+/** `nomes` with `nome` right before `antes`, or last without it: a workspace moved as the computer moves it
+ *  (`keep workspace mover`). */
+export function antesDe<K>(nomes: K[], nome: K, antes: K | null): K[] {
+  const resto = nomes.filter((n) => n !== nome);
+  const em = antes === null ? -1 : resto.indexOf(antes);
+  return em < 0 ? [...resto, nome] : [...resto.slice(0, em), nome, ...resto.slice(em)];
+}
+
+/** What goes right after `nome` when it moves `passo` places (-1 up, +1 down) among `nomes`, as `antesDe` takes it;
+ *  undefined when it cannot go that way. */
+export function antesDoPasso<K>(nomes: K[], nome: K, passo: -1 | 1): K | null | undefined {
+  const em = nomes.indexOf(nome);
+  if (em < 0 || em + passo < 0 || em + passo >= nomes.length) return undefined;
+  return passo < 0 ? nomes[em - 1] : (nomes[em + 2] ?? null);
+}
+
 /** The keys as shown, with `chave` one place up (-1) or down (+1); the same at either end. */
 export function movida<K>(mostradas: K[], chave: K, passo: -1 | 1): K[] {
   const de = mostradas.indexOf(chave);
@@ -124,7 +141,7 @@ export function alvosParaJuntar(aba: Aba, doWorkspace: Aba[]): Aba[] {
 
 export type AcaoDoWorkspace = "nova-aba" | "renomear" | "subir" | "descer" | "fechar";
 
-/** What can be done to a workspace shown at `em` among `total`. */
+/** What can be done to a workspace shown at `em` among `total` (-1 where the computer does not keep their order). */
 export function acoesDoWorkspace(em: number, total: number): AcaoDoWorkspace[] {
   const acoes: AcaoDoWorkspace[] = ["nova-aba", "renomear"];
   if (em > 0) acoes.push("subir");
@@ -140,10 +157,10 @@ export function pastaDaNova(doWorkspace: Aba[], naTela: number | null): string |
   return (vista ?? doWorkspace.find((a) => !a.acabou && a.pasta))?.pasta || undefined;
 }
 
-/** What the phone keeps of the order of a computer's list: the workspaces by name, and each one's tabs by number
- *  for the daemon that gave them (`inicio`); another daemon's numbers name other tabs. */
+/** What the phone keeps of the order of a computer's list: each workspace's tabs by number for the daemon that gave
+ *  them (`inicio`); another daemon's numbers name other tabs. The workspaces' order is the computer's, not kept here
+ *  (what an earlier version kept of it is left unread). */
 export interface Ordem {
-  workspaces: string[];
   inicio: number;
   abas: Record<string, number[]>;
 }
@@ -151,16 +168,15 @@ export interface Ordem {
 export function ordemLida(texto: string | null, inicio: number): Ordem {
   try {
     const o = JSON.parse(texto ?? "null") as Partial<Ordem> | null;
-    const workspaces = Array.isArray(o?.workspaces) ? o.workspaces.filter((w): w is string => typeof w === "string") : [];
     const abas: Record<string, number[]> = {};
     if (o?.inicio === inicio && o.abas && typeof o.abas === "object") {
       for (const [w, ids] of Object.entries(o.abas)) {
         if (Array.isArray(ids)) abas[w] = ids.filter((n): n is number => Number.isInteger(n));
       }
     }
-    return { workspaces, inicio, abas };
+    return { inicio, abas };
   } catch {
-    return { workspaces: [], inicio, abas: {} };
+    return { inicio, abas: {} };
   }
 }
 

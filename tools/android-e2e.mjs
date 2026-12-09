@@ -489,10 +489,19 @@ async function pelaPagina() {
     await espera("o cabeçalho como aba geral, sem uma cópia na lista",
       `${geral} && !${workspace}.querySelector(".lista").innerText.includes("Geral de teste") &&
         ${workspace}.querySelectorAll(".lista li").length === 2`);
+    // Working and blocked are a command's, and the general tab's shell sits at its prompt: the keepd drops them at the
+    // first look at the list 2 s after one found the shell idle (STATE_QUIET_MS), and the footer's memory reading looks
+    // every 5 s besides the list. Said again each second until the list shows it, the level is there when the app looks.
     for (const [nivel, rotulo] of [["trabalhando", "trabalhando"], ["bloqueado", "espera você"], ["concluido", "terminou"]]) {
-      execFileSync(KEEP, ["estado", "estado do roteiro", "--nivel", nivel, "--workspace", WORKSPACE, "--aba", idGeral]);
-      await espera(`a geral marcada como ${rotulo}`,
-        `${geral}?.querySelector(".estado-geral")?.innerText === ${JSON.stringify(rotulo)}`);
+      const declara = () => execFileSync(KEEP, ["estado", "estado do roteiro", "--nivel", nivel, "--workspace", WORKSPACE, "--aba", idGeral]);
+      declara();
+      const deNovo = setInterval(() => { try { declara(); } catch {} }, 1000);
+      try {
+        await espera(`a geral marcada como ${rotulo}`,
+          `${geral}?.querySelector(".estado-geral")?.innerText === ${JSON.stringify(rotulo)}`);
+      } finally {
+        clearInterval(deNovo);
+      }
     }
     await tocaNoElemento(geral, "abrir a aba geral pelo título do workspace");
     await espera("a geral anexada", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`);
@@ -1432,16 +1441,79 @@ async function pelaPagina() {
     await espera("a lista de novo", `!document.querySelector(".xterm-rows") && !!${secao(terceiro)}`);
     passo(`Novo workspace fez ${terceiro} lá, na pasta dada, e Nova aba, a segunda, na pasta da primeira`);
 
-    const ordemNaTela = `JSON.stringify([...document.querySelectorAll(".workspace h2 .nome")].map((n) => n.innerText))`;
-    const ordemAntes = JSON.parse(await avalia(ordemNaTela));
-    const em = ordemAntes.indexOf(terceiro);
-    if (em < 1) throw new Error(`o workspace novo não está depois de outro na lista: ${JSON.stringify(ordemAntes)}`);
-    const ordemDepois = [...ordemAntes];
-    [ordemDepois[em - 1], ordemDepois[em]] = [ordemDepois[em], ordemDepois[em - 1]];
-    await acoesDoWorkspace(terceiro);
+    // The order of the workspaces is the Mac's sidebar's, the one its memory's queue opens by: the app's windows.json,
+    // here the test's (KEEP_STATE_DIR), as the Mac app writes it. Written backwards, the list follows it; the phone
+    // moves them there, never in a copy of its own, and what the computer changes comes back to the list.
+    const janelas = join(process.env.KEEP_STATE_DIR, "windows.json");
+    const ordemNaLista = `JSON.stringify([...document.querySelectorAll(".workspace")].map((s) => s.dataset.workspace))`;
+    const naOrdem = (ordem) => `${semFolha} && ${ordemNaLista} === ${JSON.stringify(JSON.stringify(ordem))}`;
+    const daBarra = () => JSON.parse(readFileSync(janelas, "utf8"))["0"]?.workspaces ?? [];
+    const doLs = () => JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).workspaces.map((w) => w.workspace);
+    async function esperaNaBarra(descricao, ordem, segundos = 20) {
+      const fim = Date.now() + segundos * 1000;
+      const quer = JSON.stringify(ordem);
+      while (Date.now() < fim) {
+        if (JSON.stringify(daBarra()) === quer && JSON.stringify(doLs()) === quer) return;
+        await dorme(300);
+      }
+      throw new Error(`${segundos} s sem ${descricao} no computador: a barra ${JSON.stringify(daBarra())}, o keep ls ${JSON.stringify(doLs())}`);
+    }
+    /** A finger on the element, carried in small steps to the height `ate` gives (the page's, asked once the element
+     *  is in view), and let go: touches as Android's input gives them to the page. */
+    async function arrasta(elemento, descricao, ate) {
+      const p = await espera(descricao, meio(elemento));
+      if (!p.acerta) throw new Error(`o dedo em ${descricao} cairia em “${p.sob}”, que está por cima`);
+      const y = await avalia(ate);
+      const toque = (type, em) => manda("Input.dispatchTouchEvent", { type, touchPoints: em ? [{ x: p.x, y: em, id: 0 }] : [] });
+      await toque("touchStart", p.y);
+      for (let i = 1; i <= 12; i++) {
+        await toque("touchMove", p.y + ((y - p.y) * i) / 12);
+        await dorme(40);
+      }
+      await dorme(200);
+      await toque("touchEnd");
+    }
+    const doWorkspace = (nome) => `document.querySelector(${JSON.stringify(`.workspace[data-workspace="${nome}"]`)})`;
+    // One carried past another takes three: the steps before leave two (the test's and the third), and what is missing
+    // is opened from the computer and closed at the end.
+    const deMais = [];
+    for (let i = 1; i <= 3 && doLs().length < 3; i++) {
+      const nome = `${WORKSPACE}-ordem${i}`;
+      execFileSync(KEEP, ["aba", "nova", nome, "--pasta", dirname(MARCA)]);
+      const { aba } = await esperaNoHost(`o workspace ${nome}`, (l) => l.abas.find((a) => a.workspace === nome));
+      deMais.push([nome, aba]);
+    }
+    const invertida = doLs().reverse();
+    if (invertida.length < 3) throw new Error(`poucos workspaces para mover: ${JSON.stringify(invertida)}`);
+    mkdirSync(dirname(janelas), { recursive: true });
+    writeFileSync(janelas, JSON.stringify({ 0: { x: 40, y: 160, width: 1100, height: 700, workspaces: invertida, showing: invertida } }));
+    await espera("a lista na ordem da barra do Mac", naOrdem(invertida), 20);
+    passo("A lista vem na ordem da barra do Mac, a que a fila da memória segue");
+
+    const [antepenultimo, vizinho, ultimo] = invertida.slice(-3);
+    const arrastada = [...invertida.slice(0, -2), ultimo, vizinho];
+    await arrasta(`${doWorkspace(ultimo)}?.querySelector(".alca")`, `a alça de ${ultimo}`,
+      `${doWorkspace(vizinho)}.getBoundingClientRect().top + 6`);
+    await esperaNaBarra("o workspace arrastado acima do vizinho", arrastada);
+    await espera("a lista com ele acima", naOrdem(arrastada), 20);
+    passo("Arrastar o workspace pela alça o põe acima do vizinho na barra do Mac e no keep ls de lá, e a lista mostra");
+
+    const subida = [...invertida.slice(0, -3), ultimo, antepenultimo, vizinho];
+    await tocaNoElemento(`${doWorkspace(ultimo)}?.querySelector('button[aria-label^="Ações do workspace"]')`, `as ações de ${ultimo}`);
     await naFolha("Subir na lista");
-    await espera("o workspace uma posição acima", `${semFolha} && ${ordemNaTela} === ${JSON.stringify(JSON.stringify(ordemDepois))}`);
-    passo("Subir na lista põe o workspace acima do vizinho, neste celular");
+    await esperaNaBarra("o workspace mais uma posição acima", subida);
+    await espera("a lista com ele mais acima", naOrdem(subida), 20);
+    passo("Subir na lista, na folha, o sobe mais um na barra do Mac");
+
+    // The Mac moves it (its sidebar writes the same file; `keep workspace mover` is how the phone writes it): the list
+    // follows at its next look.
+    execFileSync(KEEP, ["workspace", "mover", ultimo]);
+    await espera("a ordem mudada no computador na lista", naOrdem(invertida), 20);
+    passo("A ordem mudada no computador chega à lista");
+    for (const [nome, aba] of deMais) {
+      execFileSync(KEEP, ["aba", "fechar", nome, String(aba)]);
+      await espera(`a lista sem ${nome}`, `${semFolha} && !${doWorkspace(nome)}`, 20);
+    }
 
     console.log("==> paleta e busca");
     const segunda = doHost().abas.find((a) => a.workspace === WORKSPACE && a.aba !== primeira.aba && String(a.aba) !== idGeral);

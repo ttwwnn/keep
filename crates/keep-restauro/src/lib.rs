@@ -284,7 +284,7 @@ pub fn tirar_nome_no_app(amb: &keep_ia::worktrees::ambiente::Ambiente, nasceu: O
 }
 
 /// A mesma trava com que o app grava o estado dele (`.state.lock`): esperada até ser dada, e solta ao largar o arquivo.
-fn trava_do_app(app: &std::path::Path) -> Option<std::fs::File> {
+pub(crate) fn trava_do_app(app: &std::path::Path) -> Option<std::fs::File> {
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(app.join(".state.lock")).ok()?;
     // A trava do sistema de arquivos de cada sistema: `flock` no Unix, `LockFileEx` no Windows.
     f.lock().ok()?;

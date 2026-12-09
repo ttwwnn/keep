@@ -13,9 +13,9 @@ import {
   acoesDaAba,
   acoesDoWorkspace,
   alvosParaJuntar,
+  antesDoPasso,
   emArvore,
   movida,
-  naOrdem,
   nomeRecusado,
   pastaDaNova,
 } from "./operacoes";
@@ -41,12 +41,16 @@ export type Resultado =
 
 interface Props {
   computador: Computador;
+  /** In the order the list shows them: the computer's. */
   workspaces: Workspace[];
   pedido: Pedido;
   /** The tab on the screen, if any. */
   naTela: { workspace: string; aba: number } | null;
   ordem: Ordem;
   guardaOrdem: (o: Ordem) => void;
+  /** Whether the computer keeps the workspaces' order (its Mac app does), and moves one in it there. */
+  ordemDoApp: boolean;
+  moveWorkspace: (nome: string, antes: string | null) => void;
   /** Close the sheet, as the back does. */
   fecha: () => void;
   feito: (r: Resultado) => void;
@@ -84,7 +88,18 @@ const ROTULO_DO_WORKSPACE: Record<AcaoDoWorkspace, string> = {
 
 type Passo = "acoes" | "nome" | "mover" | "juntar" | "fechar";
 
-export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem, guardaOrdem, fecha, feito }: Props) {
+export function FolhaDeTrabalho({
+  computador,
+  workspaces,
+  pedido,
+  naTela,
+  ordem,
+  guardaOrdem,
+  ordemDoApp,
+  moveWorkspace,
+  fecha,
+  feito,
+}: Props) {
   const [passo, setPasso] = useState<Passo>(
     pedido.tipo === "novo-workspace" ? "nome" : pedido.tipo === "aba" && pedido.passo ? pedido.passo : "acoes",
   );
@@ -95,7 +110,7 @@ export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem,
 
   const workspace = pedido.tipo === "novo-workspace" ? undefined : workspaces.find((w) => w.nome === pedido.workspace);
   const aba = pedido.tipo === "aba" ? workspace?.abas.find((a) => a.id === pedido.aba) : undefined;
-  const ordemDosWorkspaces = naOrdem(workspaces, (w) => w.nome, ordem.workspaces).map((w) => w.nome);
+  const ordemDosWorkspaces = workspaces.map((w) => w.nome);
   // The tabs in the order the list shows them, the general one (in the header) apart.
   const raizes = workspace
     ? emArvore(workspace.abas, ordem.abas[workspace.nome])
@@ -284,7 +299,7 @@ export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem,
       </ul>
     );
   } else if (workspace) {
-    const em = ordemDosWorkspaces.indexOf(workspace.nome);
+    const em = ordemDoApp ? ordemDosWorkspaces.indexOf(workspace.nome) : -1;
     corpo = (
       <ul class="acoes-da-folha">
         {acoesDoWorkspace(em, ordemDosWorkspaces.length).map((acao) => (
@@ -305,9 +320,12 @@ export function FolhaDeTrabalho({ computador, workspaces, pedido, naTela, ordem,
                       return { tipo: "abrir", workspace: r.workspace, aba: r.aba, nome: "" };
                     });
                   case "subir":
-                  case "descer":
-                    guardaOrdem({ ...ordem, workspaces: movida(ordemDosWorkspaces, workspace.nome, acao === "subir" ? -1 : 1) });
+                  case "descer": {
+                    // There, in the Mac's sidebar: the list shows it moved at once, and the computer's answer after.
+                    const antes = antesDoPasso(ordemDosWorkspaces, workspace.nome, acao === "subir" ? -1 : 1);
+                    if (antes !== undefined) moveWorkspace(workspace.nome, antes);
                     return feito({ tipo: "mudou" });
+                  }
                 }
               }}
             >

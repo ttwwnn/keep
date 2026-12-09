@@ -5,6 +5,8 @@ import {
   acoesDaAba,
   acoesDoWorkspace,
   alvosParaJuntar,
+  antesDe,
+  antesDoPasso,
   emArvore,
   movida,
   naOrdem,
@@ -103,6 +105,32 @@ describe("as ações", () => {
   test("o workspace: aba nova, nome, ordem e fechar", () => {
     expect(acoesDoWorkspace(0, 1)).toEqual(["nova-aba", "renomear", "fechar"]);
     expect(acoesDoWorkspace(1, 3)).toEqual(["nova-aba", "renomear", "subir", "descer", "fechar"]);
+    // Where the computer keeps no order of them (no Mac app there), none to change.
+    expect(acoesDoWorkspace(-1, 3)).toEqual(["nova-aba", "renomear", "fechar"]);
+  });
+});
+
+describe("a ordem dos workspaces, a do computador", () => {
+  test("o workspace vai logo antes do outro, ou para o fim, como o keep workspace mover o põe", () => {
+    expect(antesDe(["a", "b", "c", "d"], "d", "b")).toEqual(["a", "d", "b", "c"]);
+    expect(antesDe(["a", "b", "c", "d"], "a", "d")).toEqual(["b", "c", "a", "d"]);
+    expect(antesDe(["a", "b", "c", "d"], "b", null)).toEqual(["a", "c", "d", "b"]);
+    // One the list does not have (it closed meanwhile): the end, as there.
+    expect(antesDe(["a", "b", "c"], "a", "z")).toEqual(["b", "c", "a"]);
+  });
+
+  test("subir e descer dizem quem fica logo depois", () => {
+    const nomes = ["a", "b", "c"];
+    expect(antesDoPasso(nomes, "b", -1)).toBe("a");
+    expect(antesDoPasso(nomes, "a", 1)).toBe("c");
+    expect(antesDoPasso(nomes, "b", 1)).toBeNull();
+    expect(antesDoPasso(nomes, "a", -1)).toBeUndefined();
+    expect(antesDoPasso(nomes, "c", 1)).toBeUndefined();
+    for (const [nome, passo] of [["b", -1], ["a", 1], ["b", 1]] as const) {
+      const antes = antesDoPasso(nomes, nome, passo);
+      const em = nomes.indexOf(nome);
+      expect(antesDe(nomes, nome, antes ?? null).indexOf(nome)).toBe(em + passo);
+    }
   });
 });
 
@@ -119,11 +147,12 @@ describe("a ordem guardada no celular", () => {
   });
 
   test("os números das abas valem só para o keepd que os deu", () => {
+    // The workspaces an earlier version kept are not read: their order is the computer's.
     const guardada = JSON.stringify({ workspaces: ["b", "a", 3], inicio: 10, abas: { a: [2, 1, "x"] } });
-    expect(ordemLida(guardada, 10)).toEqual({ workspaces: ["b", "a"], inicio: 10, abas: { a: [2, 1] } });
-    expect(ordemLida(guardada, 11)).toEqual({ workspaces: ["b", "a"], inicio: 11, abas: {} });
-    expect(ordemLida("{lixo", 5)).toEqual({ workspaces: [], inicio: 5, abas: {} });
-    expect(ordemLida(null, 5)).toEqual({ workspaces: [], inicio: 5, abas: {} });
+    expect(ordemLida(guardada, 10)).toEqual({ inicio: 10, abas: { a: [2, 1] } });
+    expect(ordemLida(guardada, 11)).toEqual({ inicio: 11, abas: {} });
+    expect(ordemLida("{lixo", 5)).toEqual({ inicio: 5, abas: {} });
+    expect(ordemLida(null, 5)).toEqual({ inicio: 5, abas: {} });
   });
 });
 

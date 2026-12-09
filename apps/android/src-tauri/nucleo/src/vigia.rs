@@ -114,7 +114,8 @@ struct Daemon {
     inicio_ms: u64,
 }
 
-/// A workspace and the name the app there shows for it (`keep ls --json`, `workspaces`; 0.3.188).
+/// A workspace and the name the app there shows for it (`keep ls --json`, `workspaces`; 0.3.188), in the order of the
+/// app's sidebar there (0.3.224).
 #[derive(Deserialize)]
 struct NomeDoWorkspace {
     workspace: String,
@@ -135,6 +136,9 @@ struct Lista {
     daemon: Option<Daemon>,
     #[serde(default)]
     abas: Vec<AbaVista>,
+    /// Whether `workspaces` is in the order of the Mac app's sidebar, which `workspace.mover` changes (0.3.224).
+    #[serde(default, rename = "ordemDoApp")]
+    ordem_do_app: bool,
 }
 
 impl Conexao {
@@ -193,6 +197,11 @@ pub struct ListaViva {
     pub abas: Vec<AbaVista>,
     /// The names the app there shows for its workspaces, by the workspace's own (0.3.188).
     pub nomes: HashMap<String, String>,
+    /// The workspaces in the order of the app's sidebar there, the one the memory's queue opens by (the daemon's
+    /// before 0.3.224, and none before 0.3.188).
+    pub ordem: Vec<String>,
+    /// Whether that is the Mac app's order, which `workspace.mover` changes: where it is not, it cannot be changed.
+    pub ordem_do_app: bool,
     /// When the daemon there started, in milliseconds: its tab numbers are its own, and start over with another.
     pub inicio_ms: u64,
 }
@@ -208,9 +217,10 @@ fn le_lista(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<ListaViva, 
     let lista: Lista = serde_json::from_slice(saida)
         .map_err(|_| Erro::Outro(format!("o Keep de {nome} respondeu o que este app não lê: atualize os dois")))?;
     match lista {
-        Lista { ok: true, abas, workspaces, daemon, .. } => {
+        Lista { ok: true, abas, workspaces, daemon, ordem_do_app, .. } => {
+            let ordem = workspaces.iter().map(|w| w.workspace.clone()).collect();
             let nomes = workspaces.into_iter().filter_map(|w| Some((w.workspace, w.nome.filter(|n| !n.trim().is_empty())?))).collect();
-            Ok(ListaViva { abas, nomes, inicio_ms: daemon.map_or(0, |d| d.inicio_ms) })
+            Ok(ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms: daemon.map_or(0, |d| d.inicio_ms) })
         }
         Lista { erro, .. } if erro == "sem-keepd" => Err(Erro::Ponte(format!("o Keep não está rodando em {nome}"))),
         Lista { mensagem, .. } => Err(Erro::Keepd(mensagem)),
@@ -503,8 +513,9 @@ mod testes {
              "ia":{"programa":"claude","estado":"esperando"},"codigoDeSaida":null,"saidas":3},
             {"workspace":"w","aba":2,"nome":"","titulo":"","painelDe":1,"estado":"idle","pasta":"","comando":"zsh",
              "clientes":0,"estadoDaAba":null,"ia":null,"saidas":0}]}"#;
-        let ListaViva { abas, nomes, inicio_ms } = le_lista("mac", saida.as_bytes(), Some(0)).unwrap();
+        let ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms } = le_lista("mac", saida.as_bytes(), Some(0)).unwrap();
         assert!(nomes.is_empty(), "a keep of before 0.3.188 names no workspace");
+        assert!(ordem.is_empty() && !ordem_do_app, "nor gives their order");
         assert_eq!(inicio_ms, 1);
         assert_eq!(abas.len(), 2);
         assert_eq!(abas[0].flutua, None);
@@ -520,12 +531,19 @@ mod testes {
             {"workspace":"w","aba":3,"nome":"","titulo":"zsh","painelDe":1,
              "flutua":{"modo":"guardado","x":1500,"y":1200,"largura":7000,"altura":7200},"estado":"idle"}],
             "workspaces":[{"workspace":"w","nome":"Projeto"},{"workspace":"v","nome":null},{"workspace":"x","nome":" "}]}"#;
-        let ListaViva { abas, nomes, .. } = le_lista("mac", com_nomes.as_bytes(), Some(0)).unwrap();
+        let ListaViva { abas, nomes, ordem, ordem_do_app, .. } = le_lista("mac", com_nomes.as_bytes(), Some(0)).unwrap();
         assert_eq!(nomes, HashMap::from([("w".to_string(), "Projeto".to_string())]));
+        assert_eq!((ordem, ordem_do_app), (vec!["w".to_string(), "v".into(), "x".into()], false));
         assert_eq!(
             abas[0].flutua,
             Some(Flutua { modo: "guardado".into(), x: 1500, y: 1200, largura: 7000, altura: 7200 })
         );
+
+        // 0.3.224: the workspaces in the order of the Mac app's sidebar, which the phone can change.
+        let do_app = r#"{"ok":true,"daemon":{"pid":7,"inicioMs":1},"abas":[],"ordemDoApp":true,
+            "workspaces":[{"workspace":"x","nome":null},{"workspace":"w","nome":"Projeto"}]}"#;
+        let ListaViva { ordem, ordem_do_app, .. } = le_lista("mac", do_app.as_bytes(), Some(0)).unwrap();
+        assert_eq!((ordem, ordem_do_app), (vec!["x".to_string(), "w".into()], true));
 
         let sem = r#"{"ok":false,"erro":"sem-keepd","mensagem":"o Keep não está rodando (/tmp/k.sock: ...)"}"#;
         assert_eq!(le_lista("mac", sem.as_bytes(), Some(4)), Err(Erro::Ponte("o Keep não está rodando em mac".into())));

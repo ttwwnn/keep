@@ -307,6 +307,8 @@ keep aba mover W A --para W2            # a aba (ou o painel, com os seus) para 
 keep aba mover W A --junto B [--abaixo] # o painel para junto de outro (--solta: aba só dele)
 keep aba fechar W A                     # como o app fecha: reabre-se em 1 minuto (⇧⌘T)
 keep workspace renomear W NOME          # o nome que os apps mostram (vazio: volta o dele)
+keep workspace mover W [--antes OUTRO]  # o lugar na barra do Mac, a ordem da fila da memória
+                                        # (sem --antes: por último)
 keep aba arquivos W A                   # os arquivos da conversa do Claude Code ou do Codex da aba
 keep caminhos CAMINHO...                # quais existem aqui (/ no fim: pasta); o app do Android pergunta
 keep quem                               # versão, daemon, socket, usuário, computador, e a aba
@@ -337,7 +339,12 @@ keep api listar | descrever M | chamar M '<json>' | llms
 - `dividir` e `aba`: o painel novo abre na pasta do dividido. Os nomes são os do app (o
   `names.json` da pasta dele, que os dois apps releem): `aba nova --nome`, `aba renomear` e o nome
   que acompanha `aba mover --para`; `workspace renomear` dá ao workspace o nome que os apps mostram,
-  e o `keep ls --json` o diz em `workspaces` (o workspace guarda o nome dele, que os comandos usam). `aba mover --junto`/`--solta` segue a regra de arrastar um
+  e o `keep ls --json` o diz em `workspaces` (o workspace guarda o nome dele, que os comandos usam).
+  `workspace mover` põe o workspace logo antes de outro, ou por último, na barra lateral do app do
+  Mac (o `windows.json` dele), a ordem pela qual a fila da memória abre: quem está acima abre
+  primeiro. Com duas janelas, cada workspace fica na sua. O app relê em segundos; o `keep ls
+  --json` lista os workspaces nessa ordem, e `ordemDoApp` diz se ela é a do app do Mac (sem ele,
+  é a do keepd, e o `workspace mover` falha com `sem-app`). `aba mover --junto`/`--solta` segue a regra de arrastar um
   painel no app: os painéis que pendiam do que sai ficam no lugar dele. `aba fechar` é o fechar
   do app, reversível por 1 minuto.
 - `quem`: com `--json`, `versao`, `usuario`, `uid`, `host`, `socket`, `daemon` (`pid`,

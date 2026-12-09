@@ -59,10 +59,13 @@ export interface Workspace {
   abas: Aba[];
 }
 
-/** A computer's list, and when its daemon started: its tab numbers are that daemon's. */
+/** A computer's list, in the order of the app's sidebar there, and when its daemon started: its tab numbers are that
+ *  daemon's. */
 export interface Lista {
   workspaces: Workspace[];
   inicio: number;
+  /** Whether that order is the Mac app's, the one its memory's queue opens by, which `moveWorkspace` changes. */
+  ordemDoApp: boolean;
 }
 
 export const computadores = () => invoke<Computador[]>("computadores");
@@ -104,6 +107,10 @@ export const fechaAba = (id: string, workspace: string, aba: number) =>
 /** The name the apps there show for the workspace; empty gives back its own. */
 export const renomeiaWorkspace = (id: string, workspace: string, nome: string) =>
   chama<unknown>(id, "workspace.renomear", { workspace, nome });
+/** The workspace right before `antes` in the Mac app's sidebar there, or last (null): the order the memory's queue
+ *  opens by. */
+export const moveWorkspace = (id: string, workspace: string, antes: string | null) =>
+  chama<{ ordem: string[] }>(id, "workspace.mover", antes === null ? { workspace } : { workspace, antes });
 /** Every tab of the workspace closed as `fechaAba` closes one: `reabre` brings them all back. */
 export const fechaWorkspace = (id: string, workspace: string) => invoke<void>("fecha_workspace", { id, workspace });
 /** A file of a conversation, on the computer. */

@@ -287,8 +287,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - Renomear o workspace grava o nome que os apps de lá mostram (`keep workspace renomear`, no `names.json` de lá); o
     workspace guarda o nome dele, que os comandos usam. **Novo workspace**, no fim da lista, pede o nome e a pasta da
     primeira aba (vazia: a pasta pessoal de lá).
-  - Subir e descer na lista, para workspaces e abas, ficam neste celular, por computador, sobre a ordem do keepd: as
-    abas pelo número delas, que vale só para o keepd que o deu (um reinício de lá esquece essa ordem).
+  - A ordem dos workspaces é a da barra lateral do Mac, a mesma pela qual a fila da memória de lá abre (quem está acima
+    abre primeiro): a lista vem nela (`keep ls --json`, com `ordemDoApp`) e acompanha o Mac a cada leitura. Arrastar o
+    workspace pela alça do cabeçalho, ou Subir e Descer na lista na folha dele, o move lá (`keep workspace mover`, no
+    `windows.json` do app do Mac), nunca numa cópia do celular; a lista mostra a mudança na hora e a confirma pela
+    resposta do computador. Com duas janelas no Mac, cada workspace fica na sua. Num computador sem o app do Mac
+    (Linux, Windows, ou com um `keep` de antes da 0.3.224), a lista vem na ordem do keepd de lá e não se move daqui.
+  - Subir e descer as abas de um workspace fica neste celular, por computador, sobre a ordem do keepd, pelo número
+    delas, que vale só para o keepd que o deu (um reinício de lá esquece essa ordem).
   - Na lista, cada aba vem com os painéis dela embaixo, cada um sob o painel de onde saiu, e o painel flutuante diz
     "flutua" ou "guardado". Os painéis da aba geral vêm logo abaixo do cabeçalho.
 - **Os painéis da aba.** A aba aberta mostra os painéis dela como o computador os desenha (`packages/ui/panes.ts`,
@@ -532,7 +538,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     direita faz o painel e o abre, Renomear dá o nome à aba dele (o título mostra), o painel flutua, se guarda e volta
     à divisão, e Mover o leva a um workspace novo com a tela junto; na lista, o workspace renomeado mostra o nome,
     fechado sai e o Reabrir do aviso o traz com a aba na tela; Fechar a aba na tela volta à lista; Novo workspace o
-    faz na pasta dada, e Nova aba faz a segunda na pasta da primeira; Subir na lista troca o workspace com o vizinho;
+    faz na pasta dada, e Nova aba faz a segunda na pasta da primeira;
+  - a ordem dos workspaces: a lista segue a barra do Mac de teste (o `windows.json` do `KEEP_STATE_DIR` do teste),
+    arrastar um workspace pela alça e Subir na lista o movem lá (o `windows.json` e o `keep ls --json` do computador
+    conferidos), e a ordem mudada no computador (`keep workspace mover`) volta à lista;
   - os painéis da aba: a faixa mostra os dois painéis, e o toque passa o teclado (o computador vê o celular anexado
     ao escolhido); na largura, os dois lado a lado, anexados ao mesmo tempo, o flutuante por cima na fração que o
     keepd guarda, guardado numa cápsula ao pé, mostrado de novo pela cápsula e de volta à divisão;

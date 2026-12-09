@@ -214,6 +214,10 @@ final class Session {
     /// the app quits — a crash or a power cut used to take the arrangement.
     var onArrangementChange: (() -> Void)?
     private var lastArrangement: [Arrangement] = []
+    /// What each window carries, in the order somebody else wrote it down —
+    /// `keep workspace mover`, which the phone asks for — or nil when nobody
+    /// did since this app last wrote it (`WindowStateStore.readIfChanged`).
+    var windowOrdersWrittenElsewhere: (() -> [WindowID: [String]]?)?
 
     private struct Arrangement: Equatable {
         let window: WindowID
@@ -436,6 +440,12 @@ final class Session {
             refreshOpenLists()
             changed = true
         }
+        // A workspace moved in a window's list from outside: the window shows
+        // it there, as though it had been dragged here, and the memory's queue
+        // already opens by it.
+        if let orders = windowOrdersWrittenElsewhere?(), adoptOrders(orders) {
+            changed = true
+        }
         let newDaemon = checkDaemon()
         changed = changed || newDaemon
         // What the core said about the tabs' accounts is about one daemon,
@@ -586,6 +596,21 @@ final class Session {
             }
         }
         return placed
+    }
+
+    /// Each window's list in the order written elsewhere, which also gives
+    /// the places of what it carries and does not show now. True if a list a
+    /// window shows changed.
+    private func adoptOrders(_ orders: [WindowID: [String]]) -> Bool {
+        var changed = false
+        for (id, order) in orders where views[id] != nil {
+            remembered[id] = order
+            let arranged = WindowStateStore.arranged(views[id]?.workspaces ?? [], by: order)
+            guard arranged != views[id]?.workspaces else { continue }
+            views[id]?.workspaces = arranged
+            changed = true
+        }
+        return changed
     }
 
     /// What a window carries, with what it carried and does not show right

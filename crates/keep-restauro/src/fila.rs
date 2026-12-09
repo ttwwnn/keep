@@ -225,6 +225,74 @@ fn do_app(app: &Path, keepd: &Keepd) -> (Vec<String>, HashMap<String, Vec<u32>>)
     (workspaces, if deste { abas(comum.get("tabOrder")) } else { HashMap::new() })
 }
 
+/// A ordem dos workspaces de agora (`keepd`, na ordem do keepd) com que a fila abre, para quem a mostra de fora (`keep
+/// ls --json`, o celular): os das janelas do app daqui, de cima para baixo, e depois os outros, na ordem do keepd.
+/// `true` quando as janelas são as do app do Mac (`windows.json`), cuja ordem `mover` muda.
+pub fn ordem_dos_workspaces(app: Option<&Path>, keepd: &[String]) -> (Vec<String>, bool) {
+    let janelas = app.map(|p| do_app(p, &Keepd::default()).0).unwrap_or_default();
+    let mut ordem: Vec<String> = janelas.into_iter().filter(|w| keepd.contains(w)).collect();
+    for w in keepd {
+        if !ordem.contains(w) {
+            ordem.push(w.clone());
+        }
+    }
+    (ordem, app.is_some_and(|p| janelas_do_mac(p).is_some()))
+}
+
+/// As janelas que o app do Mac guardou (`windows.json`: o número de cada uma e o que ela mostra); nenhuma sem o arquivo.
+fn janelas_do_mac(app: &Path) -> Option<serde_json::Map<String, Value>> {
+    crate::ler::<Value>(&app.join("windows.json"))?.as_object().filter(|j| !j.is_empty()).cloned()
+}
+
+/// `ws` logo antes de `antes` (no fim, sem ele) na barra lateral do app do Mac, a ordem da fila (pedido de 08/12/2026:
+/// o celular reordena a mesma barra, não uma cópia dele). Cada janela fica com os seus workspaces, na ordem nova; o que
+/// nenhuma mostra entra na janela de `antes` (sem ela, na última), como o app poria um workspace novo. Gravado sob a
+/// trava com que o app grava o estado dele, que o relê na volta seguinte e mostra a ordem nova.
+pub fn mover(app: &Path, ws: &str, antes: Option<&str>) -> Result<(), String> {
+    let _trava = crate::trava_do_app(app);
+    let Some(mut janelas) = janelas_do_mac(app) else {
+        return Err("não achei a barra lateral do app do Keep neste computador: a ordem dos workspaces é a do app do Mac, aberto".into());
+    };
+    let lista = |j: &Value| -> Vec<String> {
+        j.get("workspaces").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    };
+    // As janelas pela ordem do número, como `do_app` as lê.
+    let mut chaves: Vec<String> = janelas.keys().cloned().collect();
+    chaves.sort_by_key(|k| k.parse::<u64>().unwrap_or(u64::MAX));
+    let mut ordem: Vec<String> = Vec::new();
+    for k in &chaves {
+        for w in lista(&janelas[k]) {
+            if !ordem.contains(&w) {
+                ordem.push(w);
+            }
+        }
+    }
+    if !ordem.iter().any(|w| w == ws) {
+        let dela = antes.and_then(|a| chaves.iter().find(|k| lista(&janelas[k.as_str()]).iter().any(|w| w == a)));
+        let destino = dela.or(chaves.last()).cloned().unwrap_or_default();
+        if let Some(Value::Array(l)) = janelas.get_mut(&destino).and_then(|j| j.get_mut("workspaces")) {
+            l.push(Value::String(ws.to_string()));
+        }
+    }
+    ordem.retain(|w| w != ws);
+    let em = antes.and_then(|a| ordem.iter().position(|w| w == a)).unwrap_or(ordem.len());
+    ordem.insert(em, ws.to_string());
+    let lugar = |w: &Value| w.as_str().and_then(|w| ordem.iter().position(|o| o == w)).unwrap_or(usize::MAX);
+    let antigas = janelas.clone();
+    for j in janelas.values_mut() {
+        // `showing`: o que a barra mostrava, na mesma ordem.
+        for campo in ["workspaces", "showing"] {
+            if let Some(Value::Array(l)) = j.get_mut(campo) {
+                l.sort_by_key(lugar);
+            }
+        }
+    }
+    if janelas == antigas {
+        return Ok(());
+    }
+    crate::gravar(&app.join("windows.json"), &janelas).map_err(|e| format!("não gravei a ordem dos workspaces: {e}"))
+}
+
 /// As abas hibernadas pela memória, para voltar pela fila (que se ordena pela barra lateral ao andar).
 fn com_as_que_voltam(a: &mut Arquivo, abas: &[(String, u32)]) {
     let Some(keepd) = keepd_de_agora().filter(|_| !abas.is_empty()) else { return };
@@ -586,6 +654,60 @@ mod testes {
         // Sem nada guardado: a ordem do keepd.
         let vazia = tempfile::tempdir().unwrap();
         assert_eq!(do_app(&vazia.path().join("Keep"), &keepd()), (Vec::new(), HashMap::new()));
+    }
+
+    #[test]
+    fn mover_muda_a_barra_do_app_e_a_fila_segue() {
+        let d = tempfile::tempdir().unwrap();
+        let janelas = d.path().join("windows.json");
+        // Como o app do Mac grava: o quadro, os workspaces (com o lugar do que não roda agora, "velho") e o que mostra.
+        std::fs::write(
+            &janelas,
+            r#"{"0":{"height":700,"showing":["a","b","c"],"tab":{"root":1,"workspace":"a"},"width":1100,"workspaces":["a","velho","b","c"],"x":40,"y":160}}"#,
+        )
+        .unwrap();
+        let fila = |barra: &[String]| {
+            let barra = Barra::de(barra.to_vec(), HashMap::new(), &[], retrato(&[("a", 1, 0), ("b", 2, 0), ("c", 3, 0)]));
+            let mut itens: Vec<NaFila> =
+                ["a", "b", "c"].into_iter().enumerate().map(|(i, w)| NaFila { desde_ms: i as u64, item: Item::Nova { pedido: pedido(Some(w)) } }).collect();
+            barra.ordenar(&mut itens);
+            itens.iter().map(|f| de_quem(&f.item).0).collect::<Vec<_>>()
+        };
+        assert_eq!(fila(&do_app(d.path(), &keepd()).0), ["a", "b", "c"]);
+
+        mover(d.path(), "c", Some("a")).unwrap();
+        let v: Value = crate::ler(&janelas).unwrap();
+        assert_eq!(v["0"]["workspaces"], json!(["c", "a", "velho", "b"]));
+        assert_eq!(v["0"]["showing"], json!(["c", "a", "b"]));
+        // O resto do que o app guardou fica como estava.
+        assert_eq!((&v["0"]["x"], &v["0"]["width"], &v["0"]["tab"]["workspace"]), (&json!(40), &json!(1100), &json!("a")));
+        // A fila lê a mesma barra: o pedido de c abre primeiro.
+        assert_eq!(fila(&do_app(d.path(), &keepd()).0), ["c", "a", "b"]);
+        let keepd_agora = ["a".to_string(), "b".into(), "c".into(), "fora".into()];
+        assert_eq!(ordem_dos_workspaces(Some(d.path()), &keepd_agora), (vec!["c".into(), "a".into(), "b".into(), "fora".into()], true));
+
+        // Para o fim; e um que nenhuma janela mostra entra na de `antes`, no lugar pedido.
+        mover(d.path(), "c", None).unwrap();
+        assert_eq!(crate::ler::<Value>(&janelas).unwrap()["0"]["workspaces"], json!(["a", "velho", "b", "c"]));
+        mover(d.path(), "fora", Some("b")).unwrap();
+        assert_eq!(crate::ler::<Value>(&janelas).unwrap()["0"]["workspaces"], json!(["a", "velho", "fora", "b", "c"]));
+
+        // Sem as janelas do app do Mac, nada a mover, e a ordem é a do keepd.
+        let vazia = tempfile::tempdir().unwrap();
+        assert!(mover(vazia.path(), "a", None).is_err());
+        assert_eq!(ordem_dos_workspaces(Some(vazia.path()), &keepd_agora), (keepd_agora.to_vec(), false));
+        assert_eq!(ordem_dos_workspaces(None, &keepd_agora), (keepd_agora.to_vec(), false));
+    }
+
+    #[test]
+    fn com_duas_janelas_cada_workspace_fica_na_sua() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("windows.json"), r#"{"1":{"workspaces":["c","d"]},"0":{"workspaces":["a","b"]}}"#).unwrap();
+        // d antes de a: a janela 1 não perde d, que passa à frente de c.
+        mover(d.path(), "d", Some("a")).unwrap();
+        let v: Value = crate::ler(&d.path().join("windows.json")).unwrap();
+        assert_eq!((&v["0"]["workspaces"], &v["1"]["workspaces"]), (&json!(["a", "b"]), &json!(["d", "c"])));
+        assert_eq!(do_app(d.path(), &keepd()).0, ["a", "b", "d", "c"]);
     }
 
     #[test]
