@@ -58,8 +58,8 @@ function opcao(l: string): { ponteiro: boolean; texto: string } | null {
 
 /** The question at the bottom of the screen, or null when there is none: from the screen's lines, the last one at the
  *  bottom, and the ALCANCE lines of the history over them (`historia`, the last one just over the screen). The
- *  question is read in both, as one: a screen made shorter (by the buttons themselves, by the keyboard) scrolls the
- *  top of the question and the lines over it into the history, and the question stays the same. Its hint has to be
+ *  question is read in both, as one: a screen made shorter (by the keyboard) scrolls the top of the question and the
+ *  lines over it into the history, and the question stays the same. Its hint has to be
  *  on the screen: a blank screen has none, also with one in the history. */
 export function perguntaNaTela(linhas: string[], historia: string[] = []): Pergunta | null {
   const fim = [...historia, ...linhas].map(semMoldura);

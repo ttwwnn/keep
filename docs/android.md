@@ -269,14 +269,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     com a mesma descrição, e a escolha que estava no meio para sem Enter. A contagem regressiva do Claude sobre a
     pergunta não a muda, nem quebrada em outra palavra na tela estreita, nem a conversa que segue acima da régua. O
     ponteiro movido, pela pessoa ou pelas setas, é a mesma pergunta: o toque logo depois vale, e a respondida fica.
-  - A pergunta é lida na tela e no histórico logo acima dela: os botões, ao aparecer, encolhem o terminal (e o
-    teclado, mais), o topo da tela sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o
-    título e a primeira opção já fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
+  - Os botões, ao aparecer, cobrem o alto da tela sem mudar a grade: o terminal mostra o fundo, com as opções e a
+    dica, acima deles. Com menos linhas, o Claude Code 2.1.340 refaz a pergunta com menos opções à vista, e os botões
+    sumiam e voltavam sem parar, com o toque caindo no terminal.
+  - A pergunta é lida na tela e no histórico logo acima dela: o teclado, ao abrir, encolhe o terminal, o topo da tela
+    sobe para o histórico sem nada escrito, e a pergunta continua a mesma, também com o título e a primeira opção já
+    fora da tela. A dica tem de estar na tela: numa tela em branco não há pergunta, nem a
     que ficou no fim do histórico.
   - A tela que encolhe guarda o que está abaixo do cursor, como a tmux: o topo sobe para o histórico, e o cursor vai
     junto com a linha em que estava. O xterm.js, sozinho, apaga as linhas abaixo do cursor, e o Claude Code 2.1.340
-    deixa o cursor na opção sob o ponteiro e só redesenha o que mudou: a dica sumia de vez quando os botões apareciam,
-    e os botões com ela.
+    deixa o cursor na opção sob o ponteiro: a dica sumia quando o teclado abria sobre uma pergunta.
 - **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
   você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta

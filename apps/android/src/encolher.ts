@@ -2,7 +2,7 @@
 // screen gets shorter, blank or not (Buffer.resize: "The line is a blank line below the cursor, remove it"), and a
 // program that leaves its cursor up in the screen and draws again only what changed never draws them again: the
 // Claude Code 2.1.340 leaves it on the option under the pointer, and the hint under the options went for good when
-// the question's buttons or the keyboard made the screen shorter (and the buttons with it, the question no longer
+// the keyboard made the screen shorter over a question (and the question's buttons with it, the question no longer
 // read). As tmux does, the lines over the cursor go into the history instead, as many as it takes for the lines that
 // go to be blank ones, and the cursor goes up with what it was on.
 import type { Terminal } from "@xterm/xterm";

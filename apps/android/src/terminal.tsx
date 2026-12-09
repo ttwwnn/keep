@@ -216,6 +216,9 @@ export function TelaDaAba({
   const pintou = useRef(false);
   // A question of the Claude or the Codex at the bottom of the screen: its options as buttons over the bar.
   const [pergunta, setPergunta] = useState<Pergunta | null>(null);
+  // Whether the question's buttons are up, for reajusta.
+  const comBotoes = useRef(false);
+  comBotoes.current = focado && pergunta !== null;
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
   // What the bar and the compose box do, given by the terminal once it is up.
   const acoes = useRef<{
@@ -582,10 +585,20 @@ export function TelaDaAba({
       if (mostrando.current) {
         if (grade) aplicaGrade(grade);
         else {
-          // Shorter (the question's buttons, the keyboard), what is under the cursor stays on the screen.
+          // With the question's buttons up, the grid keeps its rows, and the screen shows its bottom (the options and
+          // the hint) over them. Made shorter for them, the Claude Code 2.1.340 laid the question out again with fewer
+          // options in view: the question read went, the buttons with it, the screen grew back, and again, and a tap
+          // landed on the terminal.
           const cabe = ajuste.proposeDimensions();
-          if (cabe) guardaOFundo(term, cabe.rows);
-          ajuste.fit();
+          const segura = !!cabe && comBotoes.current && cabe.rows < term.rows;
+          caixa.current?.classList.toggle("segura-linhas", segura);
+          if (segura) {
+            if (cabe.cols !== term.cols) term.resize(cabe.cols, term.rows);
+          } else {
+            // Shorter (the keyboard), what is under the cursor stays on the screen.
+            if (cabe) guardaOFundo(term, cabe.rows);
+            ajuste.fit();
+          }
         }
       }
       const [c, r] = tamanho();

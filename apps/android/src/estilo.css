@@ -530,6 +530,18 @@ textarea {
   overflow-x: auto;
 }
 
+/* The question's buttons up, the grid taller than the room left (reajusta): its bottom in view, over the buttons. */
+.terminal.segura-linhas {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.terminal.segura-linhas > .xterm {
+  flex: none;
+}
+
 .aviso {
   position: absolute;
   top: 0;
