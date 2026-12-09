@@ -550,13 +550,18 @@ function Confere({
   const c = codigo.computador;
   const [fazendo, setFazendo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // An sshd that takes only a password takes no code either: the pairing asks for the password there.
+  const [pedeSenha, setPedeSenha] = useState(false);
+  const [senha, setSenha] = useState("");
   const pareia = async () => {
     setFazendo(true);
     setErro(null);
     try {
-      pareado(await api.parear(texto));
+      pareado(await api.parear(texto, pedeSenha ? senha : undefined));
     } catch (e) {
-      setErro(String(e));
+      if (api.soSenha(e)) setPedeSenha(true);
+      else setErro(String(e));
+      setSenha("");
       setFazendo(false);
     }
   };
@@ -571,15 +576,104 @@ function Confere({
         <p>A impressão digital dele tem de ser a mesma que o terminal mostra em “Este computador”:</p>
         <pre class="impressao">{grupos(c.impressao)}</pre>
         <p class="detalhe">Se for diferente, não continue: outro computador pode estar se passando por ele.</p>
-        <button class="principal" disabled={fazendo} onClick={pareia}>
-          {fazendo ? "Pareando…" : "É a mesma: parear"}
-        </button>
+        {pedeSenha ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void pareia();
+            }}
+          >
+            <p>
+              {c.nome} só aceita senha pelo SSH. Digite a senha de <strong>{c.usuario}</strong> nele: o app a guarda
+              cifrada por uma chave do Keystore deste aparelho e entra com ela a cada conexão.
+            </p>
+            <CampoDeSenha valor={senha} muda={setSenha} />
+            <button class="principal" type="submit" disabled={fazendo || !senha}>
+              {fazendo ? "Pareando…" : "Entrar e parear"}
+            </button>
+          </form>
+        ) : (
+          <button class="principal" disabled={fazendo} onClick={pareia}>
+            {fazendo ? "Pareando…" : "É a mesma: parear"}
+          </button>
+        )}
         <button disabled={fazendo} onClick={volta}>
           Cancelar
         </button>
         {erro && <p class="erro">{erro}</p>}
       </main>
     </div>
+  );
+}
+
+/** A password typed for a computer: no autofill and no saving it elsewhere (the app keeps it, sealed). */
+function CampoDeSenha({ valor, muda }: { valor: string; muda: (v: string) => void }) {
+  return (
+    <label class="campo">
+      Senha
+      <input
+        type="password"
+        value={valor}
+        onInput={(e) => muda((e.target as HTMLInputElement).value)}
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck={false}
+        autoFocus
+      />
+    </label>
+  );
+}
+
+/** The password of a computer paired by its password, once the one kept is refused (it changed there): the core
+ *  stops trying the old one, and this is how the connection comes back. Kept out of screenshots, as the pairing is. */
+/** The password kept for a computer paired by its password, given again: refused there (changed), or not opened on
+ *  this device (`perdida`). */
+function NovaSenha({ computador, perdida, entrou }: { computador: Computador; perdida: boolean; entrou: () => void }) {
+  const [senha, setSenha] = useState("");
+  const [fazendo, setFazendo] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    const dono = {};
+    void api.protege(dono, true).catch(() => {});
+    return () => void api.protege(dono, false).catch(() => {});
+  }, []);
+  const entra = async () => {
+    setFazendo(true);
+    setErro(null);
+    try {
+      await api.novaSenha(computador.id, senha);
+      entrou();
+    } catch (e) {
+      setErro(String(e));
+      setSenha("");
+      setFazendo(false);
+    }
+  };
+  return (
+    <form
+      class="nova-senha"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void entra();
+      }}
+    >
+      {perdida ? (
+        <p>
+          Este aparelho não abriu a senha de <strong>{computador.usuario}</strong> em {computador.nome} que tinha
+          guardado. Digite-a de novo.
+        </p>
+      ) : (
+        <p>
+          A senha de <strong>{computador.usuario}</strong> em {computador.nome} mudou? Digite a nova; o app não tenta
+          mais a antiga, para a conta não ser bloqueada.
+        </p>
+      )}
+      <CampoDeSenha valor={senha} muda={setSenha} />
+      <button class="principal" type="submit" disabled={fazendo || !senha}>
+        {fazendo ? "Entrando…" : "Entrar"}
+      </button>
+      {erro && <p class="erro">{erro}</p>}
+    </form>
   );
 }
 
@@ -1072,6 +1166,16 @@ function DoComputador({
       }
     >
       {erro && <p class="erro" role="status">{erro}</p>}
+      {erro && computador.senha && (api.senhaRecusada(erro) || api.senhaPerdida(erro)) && (
+        <NovaSenha
+          computador={computador}
+          perdida={api.senhaPerdida(erro)}
+          entrou={() => {
+            setErro(null);
+            void recarrega.current();
+          }}
+        />
+      )}
       {/* Each address is given seconds before the next: the wait is said, not left blank. */}
       {!workspaces && !erro && <p class="detalhe" role="status">Conectando a {computador.nome}…</p>}
       {workspaces?.length === 0 && <p class="vazio">Nenhum workspace aberto em {computador.nome}.</p>}

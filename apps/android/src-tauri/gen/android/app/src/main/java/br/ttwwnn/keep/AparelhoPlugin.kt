@@ -50,6 +50,10 @@ import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 @InvokeArg
 class DadosArgs {
@@ -125,6 +129,7 @@ class CaminhoArgs {
 )
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     private val apelido = "keep-aparelho"
+    private val apelidoDoCofre = "keep-senhas"
     private var pagina: WebView? = null
 
     /** A tab a tapped notification opens, kept until the page asks for it (`abertura`). */
@@ -195,6 +200,47 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(JSObject().put("assinatura", Base64.encodeToString(assinatura, Base64.NO_WRAP)))
         } catch (e: Exception) {
             invoke.reject("o aparelho não assinou (${e.javaClass.simpleName})")
+        }
+    }
+
+    /** The key that seals the password of a computer whose sshd takes only a password: AES-256-GCM, made the first
+     *  time it is asked for, in the Keystore and never out of it (nor in a backup). */
+    private fun cofre(): SecretKey {
+        (keystore().getKey(apelidoDoCofre, null) as? SecretKey)?.let { return it }
+        val spec = KeyGenParameterSpec.Builder(apelidoDoCofre, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
+    }
+
+    /** The data sealed: the IV the Keystore chose (12 bytes), then the ciphertext with its tag. */
+    @Command
+    fun sela(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(DadosArgs::class.java)
+            val cifra = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, cofre()) }
+            val selado = cifra.iv + cifra.doFinal(Base64.decode(args.dados, Base64.NO_WRAP))
+            invoke.resolve(JSObject().put("dados", Base64.encodeToString(selado, Base64.NO_WRAP)))
+        } catch (e: Exception) {
+            invoke.reject("o aparelho não guardou a senha (${e.javaClass.simpleName})")
+        }
+    }
+
+    /** What `sela` sealed. */
+    @Command
+    fun abre(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(DadosArgs::class.java)
+            val selado = Base64.decode(args.dados, Base64.NO_WRAP)
+            val cifra = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, cofre(), GCMParameterSpec(128, selado, 0, 12))
+            }
+            val dados = cifra.doFinal(selado, 12, selado.size - 12)
+            invoke.resolve(JSObject().put("dados", Base64.encodeToString(dados, Base64.NO_WRAP)))
+        } catch (e: Exception) {
+            invoke.reject("o aparelho não abriu a senha guardada (${e.javaClass.simpleName})")
         }
     }
 

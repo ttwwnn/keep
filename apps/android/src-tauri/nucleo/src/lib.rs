@@ -16,7 +16,7 @@ mod preferencias;
 mod trabalho;
 mod vigia;
 
-pub use conexao::{Aba, Conexao, Evento, impressao_do_aparelho, parear};
+pub use conexao::{Aba, Conexao, Evento, impressao_do_aparelho, nova_senha, parear};
 pub use envio::{LIMITE, nome_limpo};
 pub use parear_outro::{CodigoNovo, Fim, Pareando, qr_de};
 pub use preferencias::Preferencias;
@@ -37,6 +37,9 @@ pub struct Computador {
     pub chave_do_host: Vec<u8>,
     /// The `keep` there, when it is not in `~/.local/bin` or the PATH.
     pub keep: Option<String>,
+    /// For a computer whose sshd takes only a password: the password, as this device sealed it (`Assinador::sela`),
+    /// opened only to log in. None for one that takes the device's key.
+    pub senha: Option<Vec<u8>>,
 }
 
 impl Computador {
@@ -48,6 +51,7 @@ impl Computador {
             enderecos: c.enderecos.clone(),
             chave_do_host: c.chave_do_host.clone(),
             keep: c.keep.clone(),
+            senha: None,
         }
     }
 
@@ -63,6 +67,11 @@ pub trait Assinador: Send + Sync + 'static {
     fn ponto_publico(&self) -> Result<Vec<u8>, String>;
     /// An ECDSA signature of `dados` with SHA-256, in DER, as `Signature("SHA256withECDSA")` gives it.
     fn assina(&self, dados: &[u8]) -> Result<Vec<u8>, String>;
+    /// `dados` sealed with a key of the device's that never leaves it (AES-GCM in the Keystore): how the password of a
+    /// computer that takes only a password is kept.
+    fn sela(&self, dados: &[u8]) -> Result<Vec<u8>, String>;
+    /// What `sela` sealed.
+    fn abre(&self, selado: &[u8]) -> Result<Vec<u8>, String>;
 }
 
 /// What can go wrong, said so the app can tell the person what to do.
@@ -76,6 +85,13 @@ pub enum Erro {
     /// The computer did not take the device's key (removed from its `authorized_keys`, or a pairing code already
     /// used).
     Recusado,
+    /// Its sshd takes only a password (it offers no key), and none was given: the pairing asks the person for it.
+    SoSenha,
+    /// The password given, or the one kept, did not log in.
+    SenhaRecusada,
+    /// The password kept does not open on this device (its Keystore key gone, the file brought from another one):
+    /// the page asks for it again.
+    SenhaPerdida,
     /// The bridge there did not answer: no `keep` there, the shell's startup files writing too much…
     Ponte(String),
     /// The daemon there said no: a tab that ended, a workspace not found.
@@ -93,6 +109,10 @@ impl std::fmt::Display for Erro {
                  no meio; nada foi enviado. Se a chave do computador mudou de verdade, pareie de novo"
             ),
             Erro::Recusado => write!(f, "o computador não aceitou a chave deste aparelho; pareie de novo"),
+            // The page knows these three by their words (api.ts).
+            Erro::SoSenha => write!(f, "este computador só aceita senha: entre com a senha dele"),
+            Erro::SenhaRecusada => write!(f, "o computador recusou a senha"),
+            Erro::SenhaPerdida => write!(f, "este aparelho não abriu a senha guardada deste computador: digite-a de novo"),
             Erro::Ponte(e) => write!(f, "{e}"),
             Erro::Keepd(e) => write!(f, "o Keep de lá disse: {e}"),
             Erro::Outro(e) => write!(f, "{e}"),

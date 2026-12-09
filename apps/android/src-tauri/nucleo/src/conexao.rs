@@ -4,13 +4,15 @@
 //! size said last, and the daemon there answers with the whole screen.
 
 use std::borrow::Cow;
+use std::future::Future;
 use std::net::{IpAddr, UdpSocket};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use keep_proto::pareamento::{Codigo, impressao_digital, limpa_comentario, linha_de_chave, tipo_da_chave};
 use keep_proto::{ClientMsg, DaemonInfo, MARCA_DA_PONTE, MAX_FRAME, ServerMsg, WorkspaceInfo, comando_remoto};
-use russh::client::{self, Handle};
+use russh::{MethodKind, MethodSet};
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::ssh_key::private::Ed25519Keypair;
 use russh::keys::{Algorithm, EcdsaCurve, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred};
@@ -131,21 +133,126 @@ fn dica_do_tailscale(c: &Computador, pela: impl Fn(&str) -> bool) -> Option<Stri
         .then(|| format!("o Tailscale deste celular está desligado: ligue-o para chegar a {} fora da rede dele", c.nome))
 }
 
-/// The connection, logged in with the device's key.
+/// The connection, logged in with the device's key, or, for a computer paired by its password (its sshd takes no key),
+/// with the password kept.
 async fn entra(c: &Computador, assinador: &Arc<dyn Assinador>) -> Result<Handle<Cliente>, Erro> {
-    let chave = PublicKey::from_bytes(&blob_do_aparelho(assinador).await?).map_err(|e| Erro::Outro(e.to_string()))?;
+    // The password kept, opened before anything is asked there: one that does not open touches nothing there.
+    let senha = match &c.senha {
+        Some(selada) => Some(abre(assinador, selada).await?),
+        None => None,
+    };
     let mut sessao = conecta(c).await?;
-    let entrou = tokio::time::timeout(
-        ESPERA_PONTE,
-        sessao.authenticate_publickey_with(c.usuario.as_str(), chave, None, &mut Assina(Arc::clone(assinador))),
-    )
-    .await;
-    match entrou {
-        Ok(Ok(r)) if r.success() => Ok(sessao),
-        Ok(Ok(_)) => Err(Erro::Recusado),
-        Ok(Err(ErroDeAssinatura::Assinador(e))) => Err(Erro::Outro(format!("o aparelho não assinou o login ({e})"))),
-        Ok(Err(ErroDeAssinatura::Sessao)) | Err(_) => Err(Erro::SemRede(format!("a conexão com {} caiu no login", c.nome))),
+    // Paired by its password: what the server takes is asked first, and the device's key goes only to one that takes
+    // keys now. A key refused at every login would count against the phone's address (MaxAuthTries, fail2ban).
+    let mut metodos = None;
+    if senha.is_some() {
+        match espera(sessao.authenticate_none(&c.usuario)).await? {
+            AuthResult::Success => return Ok(sessao),
+            AuthResult::Failure { remaining_methods, .. } => metodos = Some(remaining_methods),
+        }
     }
+    if metodos.as_ref().is_none_or(|m| m.contains(&MethodKind::PublicKey)) {
+        let chave = PublicKey::from_bytes(&blob_do_aparelho(assinador).await?).map_err(|e| Erro::Outro(e.to_string()))?;
+        let entrou = tokio::time::timeout(
+            ESPERA_PONTE,
+            sessao.authenticate_publickey_with(c.usuario.as_str(), chave, None, &mut Assina(Arc::clone(assinador))),
+        )
+        .await;
+        match entrou {
+            Ok(Ok(r)) if r.success() => return Ok(sessao),
+            Ok(Ok(AuthResult::Failure { remaining_methods, .. })) if senha.is_some() => metodos = Some(remaining_methods),
+            Ok(Ok(_)) => return Err(Erro::Recusado),
+            Ok(Err(ErroDeAssinatura::Assinador(e))) => return Err(Erro::Outro(format!("o aparelho não assinou o login ({e})"))),
+            Ok(Err(ErroDeAssinatura::Sessao)) | Err(_) => {
+                return Err(Erro::SemRede(format!("a conexão com {} caiu no login", c.nome)));
+            }
+        }
+    }
+    let Some(senha) = senha else { return Err(Erro::Recusado) };
+    if com_senha(&mut sessao, &c.usuario, &senha, metodos).await? { Ok(sessao) } else { Err(Erro::SenhaRecusada) }
+}
+
+/// A step of a login, within the bridge's time.
+async fn espera<T>(f: impl Future<Output = Result<T, russh::Error>>) -> Result<T, Erro> {
+    match tokio::time::timeout(ESPERA_PONTE, f).await {
+        Ok(Ok(r)) => Ok(r),
+        Ok(Err(e)) => Err(Erro::SemRede(e.to_string())),
+        Err(_) => Err(Erro::SemRede("o computador parou de responder no login".into())),
+    }
+}
+
+/// Logged in with a password, as the server takes one: `password`, or `keyboard-interactive` asking for it alone (as
+/// an sshd with PAM does). False when the server took none of them, or did not take the password. `metodos`: what
+/// the server said it takes, when a login on this session already asked; else a login with nothing asks it (a second
+/// one would count as a failed try there).
+async fn com_senha(sessao: &mut Handle<Cliente>, usuario: &str, senha: &str, metodos: Option<MethodSet>) -> Result<bool, Erro> {
+    let metodos = match metodos {
+        Some(m) => m,
+        None => match espera(sessao.authenticate_none(usuario)).await? {
+            AuthResult::Success => return Ok(true),
+            AuthResult::Failure { remaining_methods, .. } => remaining_methods,
+        },
+    };
+    if metodos.contains(&MethodKind::Password) {
+        return Ok(espera(sessao.authenticate_password(usuario, senha)).await?.success());
+    }
+    if !metodos.contains(&MethodKind::KeyboardInteractive) {
+        return Ok(false);
+    }
+    let mut resposta = espera(sessao.authenticate_keyboard_interactive_start(usuario, None)).await?;
+    // A few rounds at most: the password, then the empty one PAM may end with.
+    for _ in 0..4 {
+        let respostas = match resposta {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => match prompts.as_slice() {
+                [] => Vec::new(),
+                [p] if !p.echo => vec![senha.to_string()],
+                // A code, a new password: not what the password kept answers.
+                _ => return Ok(false),
+            },
+        };
+        resposta = espera(sessao.authenticate_keyboard_interactive_respond(respostas)).await?;
+    }
+    Ok(false)
+}
+
+/// Whether the server takes a password, and no key: an sshd with `PubkeyAuthentication no`.
+fn so_senha(metodos: &[MethodKind]) -> bool {
+    !metodos.contains(&MethodKind::PublicKey)
+        && (metodos.contains(&MethodKind::Password) || metodos.contains(&MethodKind::KeyboardInteractive))
+}
+
+/// A password sealed by the device, to keep.
+async fn sela(assinador: &Arc<dyn Assinador>, senha: &str) -> Result<Vec<u8>, Erro> {
+    let (a, dados) = (Arc::clone(assinador), senha.as_bytes().to_vec());
+    tokio::task::spawn_blocking(move || a.sela(&dados))
+        .await
+        .map_err(|e| Erro::Outro(e.to_string()))?
+        .map_err(|e| Erro::Outro(format!("o aparelho não guardou a senha ({e})")))
+}
+
+/// A password the device sealed, opened to log in. One that does not open (the Keystore's key gone, the file brought
+/// from another device) is asked of the person again.
+async fn abre(assinador: &Arc<dyn Assinador>, selada: &[u8]) -> Result<String, Erro> {
+    let (a, selada) = (Arc::clone(assinador), selada.to_vec());
+    let dados = tokio::task::spawn_blocking(move || a.abre(&selada))
+        .await
+        .map_err(|e| Erro::Outro(e.to_string()))?
+        .map_err(|_| Erro::SenhaPerdida)?;
+    String::from_utf8(dados).map_err(|_| Erro::SenhaPerdida)
+}
+
+/// Another password for a computer paired by its password, when the one kept no longer logs in: tried, and sealed to
+/// keep once it does.
+pub async fn nova_senha(c: &Computador, assinador: Arc<dyn Assinador>, senha: &str) -> Result<Computador, Erro> {
+    let mut sessao = conecta(c).await?;
+    let entrou = com_senha(&mut sessao, &c.usuario, senha, None).await;
+    let _ = sessao.disconnect(Disconnect::ByApplication, "", "").await;
+    if !entrou? {
+        return Err(Erro::SenhaRecusada);
+    }
+    Ok(Computador { senha: Some(sela(&assinador, senha).await?), ..c.clone() })
 }
 
 /// The device's public key as SSH writes it, asked of the Keystore off the session's threads.
@@ -285,6 +392,11 @@ struct Interna {
     /// The version the `keep` there said, on the session it said it on (trabalho.rs): asked once a connection. The
     /// session is held weakly, so another made at the same address is never taken for it.
     versao: Mutex<Option<(Weak<Handle<Cliente>>, (u32, u32, u32))>>,
+    /// The password kept was refused (changed there), or does not open here: not tried again until another is given
+    /// (`nova_senha`, and a new connection with it), so that the list, the tabs and the notifications, asking every few
+    /// seconds, neither lock the account (PAM's faillock) nor get the phone's address barred (sshd's penalties,
+    /// fail2ban). Which of the two, to say it again.
+    senha_parada: Mutex<Option<Erro>>,
 }
 
 impl Conexao {
@@ -295,6 +407,7 @@ impl Conexao {
             sessao: tokio::sync::Mutex::new(None),
             rede: watch::channel(0).0,
             versao: Mutex::new(None),
+            senha_parada: Mutex::new(None),
         }))
     }
 
@@ -369,7 +482,16 @@ impl Conexao {
             return Ok(Arc::clone(viva));
         }
         *sessao = None;
-        let nova = Arc::new(entra(&self.0.computador, &self.0.assinador).await?);
+        if let Some(parada) = self.0.senha_parada.lock().unwrap().clone() {
+            return Err(parada);
+        }
+        let nova = match entra(&self.0.computador, &self.0.assinador).await {
+            Err(e @ (Erro::SenhaRecusada | Erro::SenhaPerdida)) => {
+                *self.0.senha_parada.lock().unwrap() = Some(e.clone());
+                return Err(e);
+            }
+            entrou => Arc::new(entrou?),
+        };
         *sessao = Some(Arc::clone(&nova));
         Ok(nova)
     }
@@ -505,7 +627,7 @@ async fn segura(
             _ => c.grade(&workspace, aba).await.filter(|g| g.2 > 0).map(|g| (g.0, g.1)),
         };
         let motivo = match c.ponte(true).await {
-            Err(Erro::Recusado) => return aviso(Evento::Erro(Erro::Recusado)),
+            Err(e @ (Erro::Recusado | Erro::SenhaRecusada | Erro::SenhaPerdida)) => return aviso(Evento::Erro(e)),
             Err(e) => Some(e.to_string()),
             Ok(Ponte { mut leitor, escrita, sessao: _sessao }) => {
                 let (cols, rows) = if segue.is_some() { (0, 0) } else { tamanho };
@@ -606,32 +728,60 @@ async fn segura(
 /// Pair with the computer whose code this is: logged in with the code's one-use key (its host key checked against
 /// the code's), the device's public key is handed to `keep host aceitar-aparelho` there, which puts it in its
 /// `authorized_keys`. The app has shown the person the fingerprint before calling this.
-pub async fn parear(codigo: &Codigo, assinador: Arc<dyn Assinador>, nome_do_aparelho: &str) -> Result<Computador, Erro> {
+///
+/// An sshd that takes only a password takes no one-use key either: without `senha` that is `Erro::SoSenha`, and the
+/// app asks the person for it. With it, the login is the password's, `aceitar-aparelho --pela-senha` finds the pairing
+/// there by the one-use key, and the computer comes back with the password sealed, for every login after.
+pub async fn parear(
+    codigo: &Codigo,
+    assinador: Arc<dyn Assinador>,
+    nome_do_aparelho: &str,
+    senha: Option<&str>,
+) -> Result<Computador, Erro> {
     let semente = codigo
         .semente
         .ok_or_else(|| Erro::Outro("este código não traz a chave de pareamento: gere outro com keep host parear".into()))?;
-    let computador = Computador::de_codigo(codigo);
+    let mut computador = Computador::de_codigo(codigo);
     let blob = blob_do_aparelho(&assinador).await?;
     let linha = linha_de_chave(&blob, &limpa_comentario(nome_do_aparelho))
         .ok_or_else(|| Erro::Outro("a chave deste aparelho não é de um tipo conhecido".into()))?;
     let mut sessao = conecta(&computador).await?;
-    let chave = PrivateKeyWithHashAlg::new(Arc::new(PrivateKey::from(Ed25519Keypair::from_seed(&semente))), None);
-    match tokio::time::timeout(ESPERA_PONTE, sessao.authenticate_publickey(computador.usuario.as_str(), chave)).await {
-        Ok(Ok(r)) if r.success() => {}
-        Ok(Ok(_)) => {
-            return Err(Erro::Outro(
-                "o computador não aceitou o código: ele vale uma vez, por 10 minutos, enquanto o keep host parear está \
-                 aberto; gere outro"
-                    .into(),
-            ));
+    let temporaria = Ed25519Keypair::from_seed(&semente);
+    let comando = match senha {
+        None => {
+            let chave = PrivateKeyWithHashAlg::new(Arc::new(PrivateKey::from(temporaria)), None);
+            match tokio::time::timeout(ESPERA_PONTE, sessao.authenticate_publickey(computador.usuario.as_str(), chave)).await {
+                Ok(Ok(r)) if r.success() => {}
+                Ok(Ok(AuthResult::Failure { remaining_methods, .. })) if so_senha(&remaining_methods) => {
+                    let _ = sessao.disconnect(Disconnect::ByApplication, "", "").await;
+                    return Err(Erro::SoSenha);
+                }
+                Ok(Ok(_)) => {
+                    return Err(Erro::Outro(
+                        "o computador não aceitou o código: ele vale uma vez, por 10 minutos, enquanto o keep host parear \
+                         está aberto; gere outro"
+                            .into(),
+                    ));
+                }
+                Ok(Err(e)) => return Err(Erro::SemRede(e.to_string())),
+                Err(_) => return Err(Erro::SemRede(format!("{} parou de responder", computador.nome))),
+            }
+            // The one-use key runs `aceitar-aparelho` whatever is asked (its forced command); this names it all the same.
+            "keep host aceitar-aparelho".to_string()
         }
-        Ok(Err(e)) => return Err(Erro::SemRede(e.to_string())),
-        Err(_) => return Err(Erro::SemRede(format!("{} parou de responder", computador.nome))),
-    }
+        Some(senha) => {
+            if !com_senha(&mut sessao, &computador.usuario, senha, None).await? {
+                let _ = sessao.disconnect(Disconnect::ByApplication, "", "").await;
+                return Err(Erro::SenhaRecusada);
+            }
+            computador.senha = Some(sela(&assinador, senha).await?);
+            let publica: String = temporaria.public.0.iter().map(|b| format!("{b:02x}")).collect();
+            comando_remoto(computador.keep.as_deref().unwrap_or("keep"), &["host", "aceitar-aparelho", "--pela-senha", &publica])
+        }
+    };
     let feito = tokio::time::timeout(ESPERA_PONTE, async {
         let mut canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
-        // The one-use key runs `aceitar-aparelho` whatever is asked (its forced command); this names it all the same.
-        canal.exec(false, "keep host aceitar-aparelho").await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        canal.exec(false, comando.as_str()).await.map_err(|e| Erro::SemRede(e.to_string()))?;
         canal.data(format!("{linha}\n").as_bytes()).await.map_err(|e| Erro::SemRede(e.to_string()))?;
         canal.eof().await.map_err(|e| Erro::SemRede(e.to_string()))?;
         let (mut saida, mut erro, mut codigo) = (Vec::new(), Vec::new(), None);
@@ -669,6 +819,7 @@ mod testes {
             enderecos: enderecos.iter().map(|e| e.to_string()).collect(),
             chave_do_host: Vec::new(),
             keep: None,
+            senha: None,
         }
     }
 

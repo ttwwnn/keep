@@ -77,7 +77,7 @@ struct Chave {
     modelo: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Dados {
     dados: String,
 }
@@ -100,6 +100,16 @@ impl Assinador for Keystore {
     fn assina(&self, dados: &[u8]) -> Result<Vec<u8>, String> {
         let r: Assinatura = chama(&self.0, "assina", Dados { dados: B64.encode(dados) })?;
         B64.decode(r.assinatura).map_err(|e| e.to_string())
+    }
+
+    fn sela(&self, dados: &[u8]) -> Result<Vec<u8>, String> {
+        let r: Dados = chama(&self.0, "sela", Dados { dados: B64.encode(dados) })?;
+        B64.decode(r.dados).map_err(|e| e.to_string())
+    }
+
+    fn abre(&self, selado: &[u8]) -> Result<Vec<u8>, String> {
+        let r: Dados = chama(&self.0, "abre", Dados { dados: B64.encode(selado) })?;
+        B64.decode(r.dados).map_err(|e| e.to_string())
     }
 }
 
