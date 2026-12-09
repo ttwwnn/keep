@@ -374,6 +374,15 @@ async function tiradoDosRecentes() {
   if (!tarefa) throw new Error("a tarefa do app não está na lista do Android");
   const processo = pidDoApp();
   if (!processo) throw new Error("antes de tirá-lo dos recentes, o app não tem processo de pé");
+  // What it posted before (the resting step's, of a tab closed since) stays: only what comes after counts.
+  const notificacoes = () => adb("shell", "dumpsys", "notification", "--noredact")
+    .split("\n")
+    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
+  const chave = (l) => l.match(/ key=(\S+)/)?.[1] ?? l;
+  const antes = new Set(notificacoes().map(chave));
+  const daAba = `|${abaDoTeste().aba}|`;
+  const velha = [...antes].find((k) => k.includes(daAba) && k.includes(`/${WORKSPACE}|`));
+  if (velha) throw new Error(`antes de tirá-lo dos recentes, a aba do teste já tem notificação: ${velha}`);
   adb("logcat", "-c");
   adb("shell", "am", "stack", "remove", tarefa);
   // The process ends with the activity, ended by the app itself, never fallen in its native teardown: one left alive
@@ -388,9 +397,7 @@ async function tiradoDosRecentes() {
   execFileSync(KEEP, ["estado", "pronto", "--nivel", "concluido", "--workspace", WORKSPACE, "--aba", String(abaDoTeste().aba)]);
   // Longer than the watching's interval (15 s): alive, it would have posted it.
   await dorme(20000);
-  const postadas = adb("shell", "dumpsys", "notification", "--noredact")
-    .split("\n")
-    .filter((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `));
+  const postadas = notificacoes().filter((l) => !antes.has(chave(l)));
   if (postadas.length) throw new Error(`tirado dos recentes, o app ainda notifica: ${postadas.join(" | ")}`);
   passo("tirado dos recentes, o processo termina com a atividade (sem cair), o serviço para, e o que a aba diz depois não vira notificação");
   adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
