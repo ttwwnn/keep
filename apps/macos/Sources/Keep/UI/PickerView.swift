@@ -710,7 +710,7 @@ final class PickerView: NSView {
     private static func previewName(_ item: PickerModel.Item) -> String {
         switch item.kind {
         case .running:
-            let name = item.title.isEmpty ? item.path : item.title
+            let name = item.title.isEmpty ? item.path : item.drawnTitle
             return item.context.isEmpty ? name : "\(item.context)  ·  \(name)"
         case .destination:
             return item.detail.isEmpty ? item.title : item.detail
@@ -1741,7 +1741,7 @@ extension PickerView: NSTableViewDataSource, NSTableViewDelegate {
         context.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         cell.addSubview(context)
 
-        let title = NSTextField(labelWithString: item.title)
+        let title = NSTextField(labelWithString: item.drawnTitle)
         title.font = identifierFont
         title.textColor = .labelColor
         title.lineBreakMode = .byTruncatingTail
@@ -1753,10 +1753,12 @@ extension PickerView: NSTableViewDataSource, NSTableViewDelegate {
         // What the row is here for, when the query is what put it here.
         if let hit = litColumns[item.id] {
             let target = hit.column == .context ? context : title
-            let text = hit.column == .context ? item.context : item.title
+            let text = hit.column == .context ? item.context : item.drawnTitle
+            // The query was found in the title without the number.
+            let shift = hit.column == .title ? item.drawnTitle.count - item.title.count : 0
             if hit.column == .context || hit.column == .title {
                 target.attributedStringValue = Self.lit(
-                    text, marks: hit.marks, font: identifierFont)
+                    text, marks: hit.marks.map { $0 + shift }, font: identifierFont)
             }
         }
 

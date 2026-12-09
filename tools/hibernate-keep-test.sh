@@ -436,8 +436,8 @@ check "the title set while hibernated reached the app at once" "yes" \
 if [ -n "$LOCKED" ]; then
     skip "and the strip"
 else
-    until_true 20 '[ "$(ask_ax value "strip-title-$WS/1")" = renamed-while-hibernated ]'
-    check "and the strip" "renamed-while-hibernated" "$(ask_ax value "strip-title-$WS/1")"
+    until_true 20 '[ "$(ask_ax value "strip-title-$WS/1")" = "1 renamed-while-hibernated" ]'
+    check "and the strip" "1 renamed-while-hibernated" "$(ask_ax value "strip-title-$WS/1")"
 fi
 SHOWN_ANSWERS=$(cat "$WORK/answers-${PID[2]}-1" 2>/dev/null)
 KEPT_ANSWERS=$(cat "$WORK/answers-${PID[2]}-2" 2>/dev/null)

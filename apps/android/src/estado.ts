@@ -76,6 +76,12 @@ export function detalhe(a: Aba): string {
   return a.pasta;
 }
 
+/** A tab's name as the app shows it: the number the computer knows the tab by (`keep enviar W N`) between the mark
+ *  its AI writes and the rest. Drawn only: no name, search or title carries it. */
+export function comNumero(id: number, nome: string): string {
+  return nome.replace(/^[✳◐◑◒◓✻✽\s]*/u, (marca) => `${marca}${id} `);
+}
+
 /** The tab a notification opens, as the tab's screen needs it: its number and its name. */
 export function abaDoAviso(id: number, nome: string): Aba {
   return {

@@ -1119,7 +1119,8 @@ final class Session {
                 label = "everywhere"
             } else if let tab = shownTab(in: window) {
                 let title = displayTitle(of: tab)
-                label = "\(tab.id.workspace) › \(title.isEmpty ? "tab \(tab.id.root)" : title)"
+                label = "\(tab.id.workspace) › "
+                    + Self.numberedTitle(title.isEmpty ? "tab \(tab.id.root)" : title, of: tab.id)
             } else {
                 label = "this pane"
             }
@@ -2493,6 +2494,15 @@ final class Session {
             .drop { Self.spinnerMarks.contains($0) || $0.isWhitespace }
             .trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? fallback : trimmed
+    }
+
+    /// A title as a row draws it: the tab's number, the one `keep geral abas` and `keep enviar W N` know it by, between
+    /// the AI's mark and the rest. Drawn only: no name, search or title a program set carries it.
+    static func numberedTitle(_ title: String, of tab: TabID) -> String {
+        let plain = title.drop { Self.spinnerMarks.contains($0) || $0.isWhitespace }
+        // A tab with no title is already called by its number: "Tab 4".
+        guard plain.lowercased() != "tab \(tab.root)" else { return title }
+        return "\(title[..<plain.startIndex])\(tab.root) \(plain)"
     }
 
     /// The marks Claude Code writes at the head of every title it sets: its

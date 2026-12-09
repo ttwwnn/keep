@@ -6,11 +6,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import type { Achado } from "./api";
+import { comNumero } from "./estado";
 import { type Item, filtra } from "./paleta";
 import { PreviaDaAba } from "./previaDaAba";
 
-/** What was chosen: an item of the list, or a line found in a tab. */
-export type Escolha = Item | { tipo: "achado"; achado: Achado; rotulo: string };
+/** What was chosen: an item of the list, or a line found in a tab (`onde`, its workspace). */
+export type Escolha = Item | { tipo: "achado"; achado: Achado; onde: string; rotulo: string };
 
 /** How long the typing rests before the computer is asked. */
 const ESPERA_BUSCA_MS = 300;
@@ -20,8 +21,8 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
   /** The list, or the search in all tabs. */
   modo: "tudo" | "busca";
   itens: Item[];
-  /** How a found line's tab is called. */
-  nomeDaAba: (workspace: string, aba: number) => string;
+  /** How a found line's tab is called, and its workspace. */
+  nomeDaAba: (workspace: string, aba: number) => { onde: string; rotulo: string };
   escolhe: (e: Escolha) => void;
   fecha: () => void;
 }) {
@@ -54,7 +55,7 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
 
   const lista: Escolha[] =
     modo === "busca"
-      ? (achados ?? []).map((achado) => ({ tipo: "achado", achado, rotulo: nomeDaAba(achado.workspace, achado.aba) }))
+      ? (achados ?? []).map((achado) => ({ tipo: "achado", achado, ...nomeDaAba(achado.workspace, achado.aba) }))
       : filtra(itens, texto);
   const atual = Math.min(em, Math.max(0, lista.length - 1));
   const naVez = lista[atual];
@@ -103,7 +104,13 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
           {lista.map((item, n) => (
             <li key={chave(item, n)} id={`paleta-${n}`} role="option" aria-selected={n === atual}>
               <button class={n === atual ? "item-da-paleta atual" : "item-da-paleta"} tabIndex={-1} onClick={() => escolhe(item)}>
-                <span class="nome">{item.rotulo}</span>
+                <span class="nome">
+                  {item.tipo === "aba"
+                    ? comNumero(item.aba, item.rotulo)
+                    : item.tipo === "achado"
+                      ? `${item.onde} · ${comNumero(item.achado.aba, item.rotulo)}`
+                      : item.rotulo}
+                </span>
                 {item.tipo === "achado" ? (
                   <span class="detalhe linha-achada">
                     {item.achado.texto.slice(0, item.achado.inicio)}

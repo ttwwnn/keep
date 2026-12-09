@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import type { Aba, Computador, Direcao, Workspace } from "./api";
+import { comNumero } from "./estado";
 import { IaDaAba } from "./iaDaAba";
 import {
   type AcaoDaAba,
@@ -141,7 +142,7 @@ export function FolhaDeTrabalho({
     pedido.tipo === "novo-workspace"
       ? "Novo workspace"
       : aba
-        ? `${aba.painel_de !== null ? "Painel" : "Aba"} “${rotuloDaAba(aba)}”`
+        ? `${aba.painel_de !== null ? "Painel" : "Aba"} “${comNumero(aba.id, rotuloDaAba(aba))}”`
         : workspace
           ? `Workspace “${rotuloDoWorkspace(workspace)}”`
           : "Já não está lá";
@@ -489,7 +490,7 @@ function Juntar({ alvos, fazendo, confirma }: {
         {alvos.map(({ aba, nivel }) => (
           <li key={aba.id} style={{ paddingInlineStart: `${nivel * 20}px` }}>
             <button disabled={fazendo} onClick={() => confirma(aba.id, direcao)}>
-              {rotuloDaAba(aba)}
+              {comNumero(aba.id, rotuloDaAba(aba))}
             </button>
           </li>
         ))}

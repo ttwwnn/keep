@@ -137,14 +137,14 @@ field() {  # field <key>: that key of window 0 in windows.json
     python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["0"].get(sys.argv[2]) or []))' \
         "$KEEP_STATE_DIR/windows.json" "$1" 2>/dev/null
 }
-# Which of two tab names the sidebar shows first.
+# Which of two tab names the sidebar shows first. A row says its tab's number before the name (0.3.252).
 first_of() {  # first_of <a> <b>
     "$AXTEXT" "$APP_NAME" 2>/dev/null | awk -v a="$1" -v b="$2" '
-        { n = split($0, part, ", "); for (i = 1; i <= n; i++) if (part[i] == a || part[i] == b) { print part[i]; exit } }'
+        { n = split($0, part, ", "); for (i = 1; i <= n; i++) { sub(/^[0-9]+ /, "", part[i]); if (part[i] == a || part[i] == b) { print part[i]; exit } } }'
 }
 shows() {  # shows <tab name>: yes if some sidebar row is titled that
     "$AXTEXT" "$APP_NAME" 2>/dev/null | awk -v t="$1" '
-        { n = split($0, part, ", "); for (i = 1; i <= n; i++) if (part[i] == t) found = 1 }
+        { n = split($0, part, ", "); for (i = 1; i <= n; i++) { sub(/^[0-9]+ /, "", part[i]); if (part[i] == t) found = 1 } }
         END { print found ? "yes" : "no" }'
 }
 carried() {  # what windows.json says window 0 carries

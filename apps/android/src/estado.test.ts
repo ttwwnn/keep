@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Aba } from "./api";
-import { abaDoAviso, atividade, detalhe, ponto, abasDoWorkspace, estadoDaGeral } from "./estado";
+import { abaDoAviso, atividade, comNumero, detalhe, ponto, abasDoWorkspace, estadoDaGeral } from "./estado";
+
+it("o número da aba vai entre a marca da IA e o nome", () => {
+  expect(comNumero(15, "APK: pinça muda a fonte")).toBe("15 APK: pinça muda a fonte");
+  expect(comNumero(15, "✳ APK: pinça")).toBe("✳ 15 APK: pinça");
+  expect(comNumero(3, "◐ 2 coisas")).toBe("◐ 3 2 coisas");
+  expect(comNumero(3, "zsh")).toBe("3 zsh");
+});
 
 const aba = (mais: Partial<Aba>): Aba => ({ ...abaDoAviso(1, "aba"), pasta: "/p", ...mais });
 

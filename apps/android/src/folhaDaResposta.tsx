@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
+import { comNumero } from "./estado";
 import { type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { useRetrato } from "./previaDaAba";
 
@@ -110,7 +111,7 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, abre, fecha 
     <>
       <div class="folha-fundo" aria-hidden="true" onClick={respondendo ? undefined : fecha} />
       <section class="folha resposta" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
-        <h2 id="folha-titulo">{nome}</h2>
+        <h2 id="folha-titulo">{comNumero(aba, nome)}</h2>
         <div class="paleta-previa" ref={quadro} role="img" aria-label={texto || "A tela da aba"}>
           <div class="paleta-tela" ref={tela} />
         </div>

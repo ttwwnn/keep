@@ -8,7 +8,7 @@ import { FocusHistory } from "@keep/ui/focusHistory";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
-import { abaDoAviso, abasDoWorkspace, atividade, detalhe, estadoDaGeral, ponto } from "./estado";
+import { abaDoAviso, abasDoWorkspace, atividade, comNumero, detalhe, estadoDaGeral, ponto } from "./estado";
 import { type Ordem, antesDe, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
 import { VistaDaAba } from "./vista";
@@ -1204,7 +1204,7 @@ function DoComputador({
             d,
             (aba) => {
               const a = w.abas.find((x) => x.id === aba);
-              return !a ? `aba ${aba}` : a.id === geral?.id ? nome : rotulo(a);
+              return !a ? `aba ${aba}` : comNumero(a.id, a.id === geral?.id ? nome : rotulo(a));
             },
             (outro) => {
               const x = mostrados.find((y) => y.nome === outro);
@@ -1257,7 +1257,7 @@ function DoComputador({
                 <h2>
                   <button class="geral-workspace" aria-current={atual ? "true" : undefined} disabled={geral.acabou}
                     onClick={() => abre(w.nome, { ...geral, titulo: nome })}>
-                    <span class="nome">{nome}</span>
+                    <span class="nome">{comNumero(geral.id, nome)}</span>
                     {estado && <span class="estado-geral" data-estado={estado}>{estado}</span>}
                   </button>
                 </h2>
@@ -1290,7 +1290,7 @@ function DoComputador({
                     <button class="linha" aria-current={ativa?.workspace === w.nome && ativa.aba.id === a.id ? "true" : undefined}
                       disabled={a.acabou} onClick={() => abre(w.nome, a)}>
                       <span class={ponto(a)} />
-                      <span class="nome">{rotulo(a)}</span>
+                      <span class="nome">{comNumero(a.id, rotulo(a))}</span>
                       {(a.flutua || detalhe(a)) && (
                         <span class="detalhe">
                           {a.flutua && <span class="flutua">{a.flutua.modo === "mostrado" ? "flutua" : "guardado"}</span>}
@@ -1364,7 +1364,7 @@ function DoComputador({
       drawer={sobreposta || folha !== null || paleta !== null || arquivosDe !== null || folhaDeLa !== null}
       header={
         <Barra volta={compacto && ativa ? volta : undefined}
-          titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : rotulo(viva)) : "Keep"}
+          titulo={ativa && viva ? comNumero(viva.id, viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : rotulo(viva)) : "Keep"}
           sub={ativa ? `${doAtivo ? rotuloDoWorkspace(doAtivo) : ativa.workspace} · ${computador.nome}` : undefined}>
           {ativa && botaoDaPaleta}
           {ativa && (
@@ -1441,7 +1441,7 @@ function DoComputador({
               nomeDaAba={(workspace, aba) => {
                 const w = workspaces?.find((x) => x.nome === workspace);
                 const a = w?.abas.find((x) => x.id === aba);
-                return `${w ? rotuloDoWorkspace(w) : workspace} · ${a ? rotulo(a) : `aba ${aba}`}`;
+                return { onde: w ? rotuloDoWorkspace(w) : workspace, rotulo: a ? rotulo(a) : `aba ${aba}` };
               }}
               escolhe={(e) => void escolheNaPaleta(e)}
               fecha={volta}
@@ -1457,7 +1457,7 @@ function DoComputador({
               aba={arquivosDe.aba}
               nomeDaAba={(() => {
                 const a = workspaces?.find((w) => w.nome === arquivosDe.workspace)?.abas.find((x) => x.id === arquivosDe.aba);
-                return a ? rotulo(a) : `aba ${arquivosDe.aba}`;
+                return a ? comNumero(a.id, rotulo(a)) : `aba ${arquivosDe.aba}`;
               })()}
               poeNaAba={(caminho) =>
                 void fechaSobrepostaAgora().then(() =>
