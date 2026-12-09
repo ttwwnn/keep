@@ -7,7 +7,9 @@
 //!   uma por vez, medindo de novo entre elas;
 //! - segura as abas novas (`keep nova`, `keep geral iniciar`): sem memória, hiberna as paradas e, se ainda faltar, o
 //!   pedido vai para a fila (`fila`), que abre pela ordem quando houver;
-//! - não passa de um teto de conversas vivas, pela RAM: (RAM − 3 GB) / 450 MB (11 num Mac de 8 GB).
+//! - abre uma conversa a mais só se a disponível, menos o peso medido de uma conversa (o RSS médio das vivas e metade
+//!   dele de folga), ficar acima do mínimo (09/12/2026: o teto fixo de (RAM − 3 GB) / 450 MB segurava a fila com
+//!   12 conversas de 180 MB, 2,8 GB disponíveis e a pressão normal).
 //!
 //! A leitura: no macOS, o nível de pressão do kernel (`kern.memorystatus_vm_pressure_level`: 1 normal, 2 alerta,
 //! 4 crítica), a memória disponível (livre, inativa, purgeável e especulativa, de `host_statistics64`, a fonte do medidor
@@ -22,9 +24,7 @@ use serde_json::{Value, json};
 
 use keep_ia::daemon;
 
-/// O que fica para o sistema e os outros programas, fora das conversas.
-const RESERVA: u64 = 3 << 30;
-/// O que pesa uma conversa viva do Claude, para o teto.
+/// O que pesa uma conversa viva do Claude, sem nenhuma medida.
 const POR_CONVERSA: u64 = 450 << 20;
 /// Abaixo disto da RAM disponível, a memória está apertada.
 const DISPONIVEL_MINIMA_PCT: u64 = 15;
@@ -62,7 +62,7 @@ impl Leitura {
         if self.pressao >= 2 {
             return Some("pressão de memória em alerta".into());
         }
-        if self.disponivel_curta() {
+        if self.falta_para(0) {
             let minima = self.minima();
             return Some(format!("só {} disponíveis de {} (o mínimo é {})", gb(self.disponivel), gb(self.total), gb(minima)));
         }
@@ -74,15 +74,37 @@ impl Leitura {
         DISPONIVEL_MINIMA.max(self.total * DISPONIVEL_MINIMA_PCT / 100)
     }
 
-    /// Menos disponível que o mínimo.
-    fn disponivel_curta(&self) -> bool {
-        self.total > 0 && self.disponivel < self.minima()
+    /// Ocupados mais `bytes`, a disponível fica abaixo do mínimo.
+    fn falta_para(&self, bytes: u64) -> bool {
+        self.total > 0 && self.disponivel < self.minima() + bytes
     }
+}
 
-    /// Quantas conversas vivas cabem nesta RAM: (RAM − 3 GB) / 450 MB, no mínimo uma.
-    pub fn teto(&self) -> usize {
-        (self.total.saturating_sub(RESERVA) / POR_CONVERSA).max(1) as usize
+/// O que mais uma conversa deve ocupar: o RSS médio das de `pids` e metade dele de folga, para os filhos dela (os
+/// servidores MCP, os comandos que roda) e para crescer; sem medida, 450 MB.
+pub fn peso(pids: impl IntoIterator<Item = u32>) -> u64 {
+    let medidas: Vec<u64> = pids.into_iter().filter_map(rss).collect();
+    if medidas.is_empty() {
+        return POR_CONVERSA;
     }
+    medidas.iter().sum::<u64>() / medidas.len() as u64 * 3 / 2
+}
+
+/// O RSS de um processo, em bytes; `None` se ele já saiu.
+#[cfg(target_os = "macos")]
+fn rss(pid: u32) -> Option<u64> {
+    let tamanho = std::mem::size_of::<libc::proc_taskinfo>() as i32;
+    // SAFETY: `proc_taskinfo` é uma estrutura C simples; zerada é válida.
+    let mut i: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    // SAFETY: o buffer é a estrutura, com o tamanho dela.
+    let n = unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTASKINFO, 0, (&mut i as *mut libc::proc_taskinfo).cast(), tamanho) };
+    (n == tamanho && i.pti_resident_size > 0).then_some(i.pti_resident_size)
+}
+
+// shortcut: fora do macOS o peso fica nos 450 MB; medir (GetProcessMemoryInfo) quando a fila do Windows segurar à toa.
+#[cfg(not(target_os = "macos"))]
+fn rss(_pid: u32) -> Option<u64> {
+    None
 }
 
 /// A memória de agora: a leitura de teste, a do sistema, ou `None` (sem leitura nada é segurado).
@@ -211,29 +233,39 @@ pub struct Situacao {
     pub leitura: Option<Leitura>,
     /// Abas com o Claude ou o Codex vivo.
     pub vivas: usize,
+    /// O que mais uma conversa deve ocupar (`peso`).
+    pub peso: u64,
 }
 
 impl Situacao {
     pub fn de(lista: &daemon::Retrato) -> Situacao {
-        Situacao { leitura: ler(), vivas: keep_ia::abas::das_abas(lista, &[]).len() }
+        let ias = keep_ia::abas::das_abas(lista, &[]);
+        Situacao { leitura: ler(), vivas: ias.len(), peso: peso(ias.iter().map(|i| i.pid)) }
     }
 
-    /// Por que não cabem mais `mais` conversas vivas: a memória apertada, ou o teto da RAM; `None` se cabem (e
-    /// sem leitura, que não segura nada). Com `mais` 0, se o que já está vivo cabe.
+    /// Por que não cabem mais `mais` conversas vivas: a memória apertada, ou a disponível que ficaria abaixo do mínimo
+    /// com o peso delas; `None` se cabem (e sem leitura, que não segura nada). Com `mais` 0, se o que já está vivo cabe.
     pub fn falta(&self, mais: usize) -> Option<String> {
         let l = self.leitura.as_ref()?;
         if let Some(a) = l.aperto() {
             return Some(a);
         }
-        let teto = l.teto();
-        (self.vivas + mais > teto).then(|| format!("teto de {} para {} de RAM", conversas(teto), gb(l.total)))
+        (mais > 0 && l.falta_para(self.peso * mais as u64)).then(|| {
+            let deixa = if mais == 1 { "deixaria" } else { "deixariam" };
+            format!(
+                "só {} disponíveis, e uma conversa pesa {}: mais {mais} {deixa} menos que o mínimo de {}",
+                gb(l.disponivel),
+                gb(self.peso),
+                gb(l.minima())
+            )
+        })
     }
 
-    /// Se hibernar conversas abre o lugar que falta para mais `mais`: o teto de conversas vivas e a memória disponível
-    /// abaixo do mínimo baixam com elas; a pressão do kernel sozinha, não na hora (27/11/2026: a fila hibernava uma
-    /// conversa por minuto sem abrir nada). Quem abre lugar para uma aba nova só hiberna com isto.
+    /// Se hibernar conversas abre o lugar que falta para mais `mais`: a memória disponível volta com elas; a pressão
+    /// do kernel sozinha, não na hora (27/11/2026: a fila hibernava uma conversa por minuto sem abrir nada). Quem abre
+    /// lugar para uma aba nova só hiberna com isto.
     pub fn hibernar_resolve(&self, mais: usize) -> bool {
-        self.leitura.as_ref().is_some_and(|l| l.disponivel_curta() || self.vivas + mais > l.teto())
+        self.leitura.as_ref().is_some_and(|l| l.falta_para(self.peso * mais as u64))
     }
 
     /// "0,3 GB livres, 9 conversas vivas".
@@ -246,7 +278,7 @@ impl Situacao {
         json!({
             "leitura": self.leitura,
             "vivas": self.vivas,
-            "teto": self.leitura.as_ref().map(Leitura::teto),
+            "peso": self.peso,
             "aperto": self.leitura.as_ref().and_then(Leitura::aperto),
             "cabeMaisUma": self.falta(1).is_none(),
             "resumo": self.resumo(),
@@ -254,7 +286,7 @@ impl Situacao {
     }
 }
 
-/// `keep restauro memoria`: a leitura, as conversas vivas, o teto e se cabe mais uma.
+/// `keep restauro memoria`: a leitura, as conversas vivas, o peso de uma e se cabe mais uma.
 pub fn mostrar() -> Result<Value, String> {
     let lista = daemon::listar()?;
     let mut v = Situacao::de(&lista).json();
@@ -294,38 +326,53 @@ mod testes {
     }
 
     #[test]
-    fn o_teto_de_conversas_vem_da_ram() {
-        assert_eq!(leitura(8192, 0, (0, 0), 1).teto(), 11, "(8 − 3) GB / 450 MB");
-        assert_eq!(leitura(16_384, 0, (0, 0), 1).teto(), 29);
-        assert_eq!(leitura(4096, 0, (0, 0), 1).teto(), 2);
-        assert_eq!(leitura(2048, 0, (0, 0), 1).teto(), 1, "no mínimo uma");
+    fn cabe_mais_uma_pela_disponivel_depois_do_peso_medido_e_nao_por_um_teto() {
+        let s = |vivas: usize, peso_mb: u64, leitura: Option<Leitura>| Situacao { leitura, vivas, peso: peso_mb * MB };
+        // O caso de 09/12/2026: 12 conversas de 180 MB num Mac de 8 GB, 2,8 GB disponíveis e a pressão normal. O teto
+        // fixo, (8 − 3) GB / 450 MB = 11, segurava a fila; com o peso medido (270 MB), a disponível fica em 2,5 GB.
+        let medida = Some(leitura(8192, 2870, (0, 0), 1));
+        assert_eq!(s(12, 270, medida.clone()).falta(1), None);
+        assert_eq!(s(30, 270, medida.clone()).falta(0), None, "o que está vivo, com a memória folgada, cabe");
+        // A disponível que ficaria abaixo do mínimo (1,5 GB) com mais uma, ou com mais duas.
+        assert_eq!(
+            s(12, 270, Some(leitura(8192, 1700, (0, 0), 1))).falta(1).as_deref(),
+            Some("só 1,7 GB disponíveis, e uma conversa pesa 0,3 GB: mais 1 deixaria menos que o mínimo de 1,5 GB")
+        );
+        assert_eq!(s(12, 270, Some(leitura(8192, 2000, (0, 0), 1))).falta(1), None);
+        assert!(s(12, 270, Some(leitura(8192, 2000, (0, 0), 1))).falta(2).unwrap().ends_with("mais 2 deixariam menos que o mínimo de 1,5 GB"));
+        // A proteção de 07/12 continua pela pressão e pela disponível.
+        assert_eq!(s(1, 270, Some(leitura(8192, 4000, (0, 0), 2))).falta(1).as_deref(), Some("pressão de memória em alerta"));
+        assert_eq!(s(1, 270, Some(leitura(8192, 4000, (0, 0), 4))).falta(1).as_deref(), Some("pressão de memória crítica"));
+        assert_eq!(s(1, 270, Some(leitura(8192, 1200, (0, 0), 1))).falta(0).as_deref(), Some("só 1,2 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)"));
+        assert_eq!(s(40, 270, None).falta(1), None, "sem leitura, nada é segurado");
+        assert_eq!(s(9, 270, Some(leitura(8192, 60, (4200, 5120), 2))).resumo(), "0,1 GB livres, 9 conversas vivas");
     }
 
     #[test]
-    fn cabe_mais_uma_pela_memoria_e_pelo_teto() {
-        let folgada = Some(leitura(8192, 4000, (0, 0), 1));
-        let s = |vivas: usize, leitura: Option<Leitura>| Situacao { leitura, vivas };
-        assert_eq!(s(10, folgada.clone()).falta(1), None);
-        assert_eq!(s(11, folgada.clone()).falta(1).as_deref(), Some("teto de 11 conversas vivas para 8,0 GB de RAM"));
-        assert_eq!(s(11, folgada.clone()).falta(0), None, "as 11 cabem; a 12ª, não");
-        assert_eq!(s(12, folgada).falta(0).as_deref(), Some("teto de 11 conversas vivas para 8,0 GB de RAM"));
-        assert_eq!(s(1, Some(leitura(8192, 4000, (0, 0), 2))).falta(1).as_deref(), Some("pressão de memória em alerta"));
-        assert_eq!(s(40, None).falta(1), None, "sem leitura, nada é segurado");
-        assert_eq!(s(1, Some(leitura(2048, 1800, (0, 0), 1))).falta(1).as_deref(), Some("teto de 1 conversa viva para 2,0 GB de RAM"));
-        assert_eq!(s(9, Some(leitura(8192, 60, (4200, 5120), 2))).resumo(), "0,1 GB livres, 9 conversas vivas");
+    fn o_peso_e_o_rss_medio_das_vivas_com_metade_de_folga() {
+        // Este processo, medido: o peso é uma vez e meia o RSS dele (que muda um pouco entre uma leitura e outra).
+        #[cfg(target_os = "macos")]
+        {
+            let meu = rss(std::process::id()).expect("o RSS deste processo");
+            let p = peso([std::process::id()]);
+            assert!(meu > MB && p > meu && p < 450 * MB, "{meu} {p}");
+        }
+        // Sem conversa viva, ou com processos que já saíram: 450 MB.
+        assert_eq!(peso([]), 450 * MB);
+        assert_eq!(peso([u32::MAX - 1]), 450 * MB);
     }
 
     #[test]
-    fn hibernar_abre_lugar_pelo_teto_e_pela_disponivel_mas_nao_pela_pressao() {
-        let s = |vivas: usize, l: Leitura| Situacao { leitura: Some(l), vivas };
+    fn hibernar_abre_lugar_pela_disponivel_mas_nao_pela_pressao() {
+        let s = |vivas: usize, l: Leitura| Situacao { leitura: Some(l), vivas, peso: 270 * MB };
         // só a pressão em alerta (1,4 GB era o caso medido, abaixo do mínimo: esse resolve)
         assert!(!s(9, leitura(8192, 3000, (0, 0), 2)).hibernar_resolve(1));
         assert!(s(9, leitura(8192, 1434, (2000, 3072), 2)).hibernar_resolve(1));
-        // o teto de conversas vivas, com ou sem pressão
-        assert!(s(11, leitura(8192, 4000, (0, 0), 1)).hibernar_resolve(1));
-        assert!(s(11, leitura(8192, 4000, (0, 0), 2)).hibernar_resolve(1));
-        assert!(!s(10, leitura(8192, 4000, (0, 0), 1)).hibernar_resolve(1), "cabe: nada a resolver");
-        assert!(!Situacao { leitura: None, vivas: 40 }.hibernar_resolve(1), "sem leitura, nada");
+        // a disponível que ficaria abaixo do mínimo com a conversa nova, com ou sem pressão
+        assert!(s(12, leitura(8192, 1700, (0, 0), 1)).hibernar_resolve(1));
+        assert!(s(12, leitura(8192, 1700, (0, 0), 2)).hibernar_resolve(1));
+        assert!(!s(12, leitura(8192, 2870, (0, 0), 1)).hibernar_resolve(1), "cabe: nada a resolver");
+        assert!(!Situacao { leitura: None, vivas: 40, peso: 270 * MB }.hibernar_resolve(1), "sem leitura, nada");
     }
 
     #[test]

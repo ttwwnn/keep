@@ -12,13 +12,13 @@
 //!   pelo SIGTERM ao processo dele (`keep_ia::trocar::sai_do_claude`; no
 //!   Windows, pelo `/exit` digitado), sem nada na caixa. A conversa, a conta e
 //!   as opções ficam em `adormecidas.json` (por keepd) antes da saída.
-//! - **Memória** (pedido de 25/11/2026): com a memória apertada, ou mais
-//!   conversas vivas que o teto da RAM (`memoria`), a mesma rodada tira também
+//! - **Memória** (pedido de 25/11/2026): com a memória apertada (`memoria`),
+//!   a mesma rodada tira também
 //!   as paradas há 10 min, a parada há mais tempo primeiro (a aba geral por
 //!   último), uma por vez, medindo de novo entre elas, até aliviar.
 //!   `abrir_vaga` faz só isso, para uma aba nova (`keep nova`, a fila), poupando
 //!   as abas que o app mostrou há pouco (`vistas.json`), e só quando hibernar
-//!   abre o lugar (o teto de conversas, a memória disponível; a pressão sozinha não).
+//!   abre o lugar (a memória disponível, que volta com elas; a pressão sozinha não).
 //! - **De volta pela fila** (pedido de 27/11/2026): a conversa que saiu pela
 //!   memória não tinha terminado, até onde o Keep sabe; ela entra na fila de
 //!   memória (`fila`) e acorda quando chegar a vez dela. Uma volta só: a que a
@@ -267,8 +267,8 @@ pub fn adormecer_agora(ws: &str, aba: Option<u32>, vistas: &HashSet<(String, u32
     rodada(vistas, false, Modo::Agora(ws, aba)).map(|(r, _)| r)
 }
 
-/// Lugar na memória para `n` conversas novas (`keep nova`, a fila): no teto de conversas vivas, ou com a memória
-/// disponível abaixo do mínimo, as paradas há 10 min saem, como na rodada, poupando as abas que o app mostrou há pouco.
+/// Lugar na memória para `n` conversas novas (`keep nova`, a fila): com a disponível que ficaria abaixo do mínimo com
+/// o peso delas, as paradas há 10 min saem, como na rodada, poupando as abas que o app mostrou há pouco.
 /// Com o resto, as abas que saíram, para a fila acordá-las quando chegar a vez delas.
 pub fn abrir_vaga(n: usize) -> Result<(Value, Vec<(String, u32)>), String> {
     rodada(&HashSet::new(), false, Modo::Vaga(n))
@@ -516,15 +516,16 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
             Fim::Falhou(motivo) => relato.diz(&rotulo, motivo),
         }
     }
-    // A memória apertada, ou mais conversas vivas que o teto da RAM: as paradas há pouco saem, uma por vez, medindo de
-    // novo entre elas, até aliviar.
+    // A memória apertada, ou sem disponível para o peso das conversas pedidas: as paradas há pouco saem, uma por vez,
+    // medindo de novo entre elas, até aliviar.
     let mut memoria_json = Value::Null;
     if so_do.is_none() {
         let mais = match modo {
             Modo::Vaga(n) => n,
             _ => 0,
         };
-        let mut s = memoria::Situacao { leitura: memoria::ler(), vivas: ias.len().saturating_sub(feitas) };
+        let peso = memoria::peso(ias.iter().map(|i| i.pid));
+        let mut s = memoria::Situacao { leitura: memoria::ler(), vivas: ias.len().saturating_sub(feitas), peso };
         let antes = s.falta(mais);
         // As abas que a pessoa fechou e o keepd ainda segura para o "reabrir" (60 s) saem primeiro: já foram fechadas,
         // e a memória que ocupam é de quem está à vista.

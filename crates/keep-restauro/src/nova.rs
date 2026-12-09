@@ -15,8 +15,8 @@
 //!       [--nome "rótulo"]  nome da aba no app      [--sem-enter]  digita e não aperta Enter
 //!   keep nova --listar                                       workspaces e abas
 //!
-//! Com a memória apertada ou no teto de conversas vivas (`memoria`), as paradas hibernam antes; se ainda faltar, o
-//! pedido vai para a fila (`fila`) e abre sozinho quando houver memória.
+//! Com a memória apertada ou sem disponível para o peso de mais uma conversa (`memoria`), as paradas hibernam antes; se
+//! ainda faltar, o pedido vai para a fila (`fila`) e abre sozinho quando houver memória.
 //!
 //! Saída 0: aba aberta e comando enviado (imprime o workspace, a aba e o comando), ou o pedido na fila de memória
 //! (imprime "na fila: memória cheia (…)").
