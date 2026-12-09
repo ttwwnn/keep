@@ -210,12 +210,25 @@ async function oAvisoComOAndroidEmRepouso() {
   for (let i = 0; i < 40 && daFrente().includes(PACOTE); i++) await dorme(250);
   // The tab seen as it is before it waits (a line goes once two looks of 3 s agree): what is so then is no news.
   await dorme(9000);
+  // The emulator's image ships with Doze off (config_enableAutoPowerModes), and dumpsys answers 0 even to a refusal:
+  // turned on for the test, as it is on a phone, and back as it was.
+  const dozeAntes = adb("shell", "dumpsys", "deviceidle", "enabled", "deep").trim() === "1";
+  if (!dozeAntes) adb("shell", "dumpsys", "deviceidle", "enable", "deep");
   adb("shell", "dumpsys", "battery", "unplug");
   adb("shell", "input", "keyevent", "KEYCODE_SLEEP");
   try {
-    adb("shell", "dumpsys", "deviceidle", "force-idle");
-    const repouso = adb("shell", "dumpsys", "deviceidle", "get", "deep").trim();
-    if (repouso !== "IDLE") throw new Error(`o Android não entrou em repouso: ${repouso}`);
+    const apagada = () => /mWakefulness=(Asleep|Dozing)/.test(adb("shell", "dumpsys", "power"));
+    for (let i = 0; i < 40 && !apagada(); i++) await dorme(250);
+    if (!apagada()) throw new Error("a tela não apagou");
+    const fundo = () => adb("shell", "dumpsys", "deviceidle", "get", "deep").trim();
+    // Forced, or step by step as the Android documentation tests Doze, while a step still moves it.
+    const passos = [adb("shell", "dumpsys", "deviceidle", "force-idle", "deep").trim()];
+    for (let i = 0; i < 8 && fundo() !== "IDLE"; i++) passos.push(adb("shell", "dumpsys", "deviceidle", "step", "deep").trim());
+    if (fundo() !== "IDLE") {
+      const estado = adb("shell", "dumpsys", "deviceidle").split("\n")
+        .filter((l) => /^\s*m(State|ForceIdle|ScreenOn|Charging|DeepEnabled|LightEnabled)=/.test(l)).map((l) => l.trim()).join(" ");
+      throw new Error(`o Android não entrou em repouso (${fundo()}): ${passos.join(" | ")}; ${estado}`);
+    }
     // What the last line held (5 s) gone: nothing holds the CPU for longer than a round.
     await dorme(8000);
     const presas = travasDoVigia().filter((t) => t.segundos > 35);
@@ -230,6 +243,7 @@ async function oAvisoComOAndroidEmRepouso() {
     if (adb("shell", "dumpsys", "deviceidle", "get", "deep").trim() !== "IDLE") throw new Error("o Android saiu do repouso antes do aviso");
   } finally {
     adb("shell", "dumpsys", "deviceidle", "unforce");
+    if (!dozeAntes) adb("shell", "dumpsys", "deviceidle", "disable", "deep");
     adb("shell", "dumpsys", "battery", "reset");
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
     adb("shell", "wm", "dismiss-keyguard");
