@@ -588,7 +588,9 @@ async fn segue(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>, ouvido: Arc
     let mut retoma = Duration::from_secs(2);
     loop {
         if let Ok(mut seguindo) = c.segue().await {
+            let mut disse = false;
             while let Some(linha) = seguindo.proxima().await {
+                disse = true;
                 acorda(&app, ACORDADO_POR_LINHA).await;
                 *ouvido.lock().unwrap() = SystemTime::now();
                 retoma = Duration::from_secs(2);
@@ -597,8 +599,9 @@ async fn segue(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>, ouvido: Arc
                     avisa_novidades(&app, &c, &id, &vigia, &lista.abas, &gerais).await;
                 }
             }
-            if seguindo.codigo.is_some() {
-                // The command there ended: a `keep` that does not follow, which refuses `--seguir` at once.
+            if seguindo.codigo.is_some() && !disse {
+                // The command there ended saying nothing: a `keep` that does not follow, which refuses `--seguir` at
+                // once. One that followed and then ended (an error there) is followed again, as after a drop.
                 pergunta(&app, &c, &id, &vigia, &ouvido).await;
                 continue;
             }

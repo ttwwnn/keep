@@ -243,9 +243,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   5 s para lê-la e avisar. Um computador que ficou 10 min calado é seguido de novo do começo; a conexão que caiu é
   refeita em 2 a 16 s. Como os relógios do app não andam com o celular dormindo, um alarme do Android (permitido no
   Doze, que o espaça para 9 min ou mais) acorda o celular a cada 10 min por 30 s, para refazer o que caiu com a rede.
-  Um computador com `keep` de antes da 0.3.244 recusa o `--seguir` e é perguntado como antes, a cada 15 s (`keep ls
-  --json` e `keep geral`), com o processador acordado enquanto responde; a cada 40 perguntas o app tenta o `--seguir`
-  de novo. Cada computador no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
+  Um computador com `keep` de antes da 0.3.244 recusa o `--seguir` sem dizer nada e é perguntado como antes, a cada
+  15 s (`keep ls --json` e `keep geral`), com o processador acordado enquanto responde; a cada 40 perguntas o app tenta
+  o `--seguir` de novo. O `--seguir` que acaba com um código depois de dizer algo (um erro lá) é refeito como a conexão
+  que caiu. Cada computador no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
   outros, e o que mudou enquanto ele estava fora é novidade quando volta. Só dois gatilhos enviam avisos de abas:
   - **Espera você.** Pergunta ou autorização do Claude ou do Codex, ou pendência declarada com
     `keep estado --nivel bloqueado`, quando só a pessoa pode dar a resposta, permissão ou ação.
