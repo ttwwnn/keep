@@ -2382,7 +2382,14 @@ async function pelaPagina() {
     console.log("==> os avisos com o Android em repouso");
     await oAvisoComOAndroidEmRepouso();
     console.log("==> a aba fora da tela");
-    await aAbaDescansaForaDaTela(abreAAba, (marca) =>
+    await aAbaDescansaForaDaTela(async () => {
+      // The app comes back on the screen it was left on: the tab a notice opened before is left for the list.
+      if (await avalia(`!!document.querySelector(".xterm-rows")`)) {
+        await voltar();
+        await espera("a lista antes de abrir a aba", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+      }
+      await abreAAba();
+    }, (marca) =>
       espera(`o que a aba escreveu fora da tela (${marca})`, `document.querySelector(".xterm-rows")?.innerText.includes(${JSON.stringify(marca)})`, 30));
     await voltar();
     await espera("a lista depois da aba", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
