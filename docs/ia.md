@@ -1549,6 +1549,9 @@ O que fica diferente, e por quê:
   o `minimumContrastRatio` de 4,5 do Keep Escuro faz o mesmo.
 - No fundo claro (Keep Claro), os fundos da mensagem e da caixa ficam como o Codex os pinta (`ground.rs`, só fundos
   escuros).
+- Num tema em que a cor 8 é cinza (o padrão do Ghostty, fundo `#282c34`, cor 8 `#666666`), a mensagem da pessoa fica
+  cinza nas duas IAs: é a cor 8 do tema, e não a do Codex. A conta dos 16% e 12% vale também para fundo que não é cinza:
+  sobre `#282c34`, o Codex 0.173 pintou a caixa em `48;2;65;69;76`, o valor de `ground::codex` (teste de 09/12/2026).
 - Com o tema trocado enquanto o Codex roda, o fundo do filtro segue o da anexação: o Codex calcula as cores dele do
   fundo que pergunta ao terminal ao abrir, e um Codex aberto antes da troca segue com elas.
 
