@@ -1305,7 +1305,17 @@ async function pelaPagina() {
     await espera("o nome no título", `${semFolha} && document.querySelector(".main .barra h1")?.innerText === "painel-e2e"`);
     passo("Renomear, no painel, deu o nome à aba dele lá, e o título mostra");
 
+    // Put away, the pane that had the keyboard hands it to the split, as on the computer (0.3.238), and "Ações desta
+    // aba" is then the split's: the one put away is taken again from the strip of the tab's panes, drawn over the tab
+    // while it has the keyboard, and its sheet puts it back in the split.
+    const guardadoNaFaixa =
+      `[...document.querySelectorAll(".faixa-de-paineis button")].find((b) => b.querySelector(".flutua")?.textContent.trim() === "guardado")`;
     for (const [acao, modo] of [["Flutuar sobre a aba", "mostrado"], ["Guardar numa cápsula", "guardado"], ["Voltar à divisão", null]]) {
+      if (modo === null) {
+        await espera("o teclado de volta à divisão", `${guardadoNaFaixa}?.getAttribute("aria-selected") === "false"`);
+        await tocaNoElemento(guardadoNaFaixa, "o painel guardado na faixa");
+        await espera("o painel guardado com o teclado", `${guardadoNaFaixa}?.getAttribute("aria-selected") === "true"`);
+      }
       await acoesDaAba();
       await naFolha(acao);
       await esperaNoHost(`o painel ${modo ?? "de volta à divisão"}`, (l) => {
@@ -1314,7 +1324,7 @@ async function pelaPagina() {
       });
       await espera("a folha fechada", semFolha);
     }
-    passo("o painel flutua, se guarda numa cápsula e volta à divisão, pelo keepd de lá");
+    passo("o painel flutua, se guarda numa cápsula (e o teclado volta à divisão) e, tomado na faixa, volta à divisão, pelo keepd de lá");
 
     const naPaleta = (texto) => tocaNoElemento(
       `[...document.querySelectorAll(".paleta .item-da-paleta")].find((b) => b.querySelector(".nome")?.innerText === ${JSON.stringify(texto)})`,
