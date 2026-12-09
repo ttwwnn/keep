@@ -2407,10 +2407,15 @@ async function pelaPagina() {
     await oAvisoComOAndroidEmRepouso();
     console.log("==> a aba fora da tela");
     await aAbaDescansaForaDaTela(async () => {
-      // The app comes back on the screen it was left on: the tab a notice opened before is left for the list.
+      // The app comes back on the screen it was left on: the tab a notice opened before is left for the list. Back
+      // from it returns to the screen the notice opened it over, the start screen here: then the computer's line.
       if (await avalia(`!!document.querySelector(".xterm-rows")`)) {
         await voltar();
-        await espera("a lista antes de abrir a aba", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+        await espera("a lista ou a tela inicial depois da aba", `!document.querySelector(".xterm-rows") && (!!document.querySelector(".workspace") || !!${botao("Avisos das abas")})`);
+        if (!(await avalia(`!!document.querySelector(".workspace")`))) {
+          await tocaNoElemento(`document.querySelector(".lista button.linha")`, "o computador na tela inicial");
+          await espera("a lista antes de abrir a aba", `!document.querySelector(".xterm-rows") && !!document.querySelector(".workspace")`);
+        }
       }
       await abreAAba();
     }, (marca) =>
