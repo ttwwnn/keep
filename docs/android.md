@@ -240,6 +240,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   mutex usado depois de destruído). A abertura seguinte começa do zero. Nenhuma mudança de configuração refaz a
   atividade (o tema, a rotação, o tamanho da fonte ou da tela, as cores do papel de parede): todas estão no
   manifesto, e a página só se ajusta.
+- **Preferências guardadas na hora.** A chave dos avisos, as teclas da barra, a fonte (da pinça ou da Aparência), o
+  tema e, por computador, a ordem da lista e os workspaces recolhidos ficam num arquivo do app que o núcleo grava
+  antes de responder à página (`preferencias.json`, posto no lugar do anterior inteiro); a página os lê no
+  `localStorage` e, ao abrir, põe nele os do arquivo. O Chromium grava o `localStorage` no disco segundos depois de
+  uma mudança, e o processo acaba com a atividade: até a 0.3.218, o que se mudou logo antes de tirar o app dos
+  recentes se perdia. O app que vem de uma versão sem o arquivo passa a ele o que o `localStorage` tinha.
 - **Perguntas da IA.** Com uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta, uma
   escolha: opções numa lista, uma delas sob o ponteiro `❯` ou `›`, e a dica "Esc to cancel" ou "Enter to confirm" na
   última linha da tela, como o `keep` do computador lê), as opções viram botões sobre a barra de teclas; a da vez, em
@@ -450,6 +456,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    abas abertas por último (até quatro, a última primeiro), e cada atalho leva direto à sua aba, pelo mesmo caminho
    da notificação (com o segredo desta instalação, que nenhum outro app tem). Duas vistas do Keep ao mesmo tempo
    ficam de fora: o Android divide a tela entre apps, e o app é uma atividade só, com uma WebView.
+19. **Preferências guardadas na hora** (0.3.236): a chave dos avisos, as teclas da barra, a fonte, o tema e a ordem
+   e os workspaces recolhidos de cada computador vão para um arquivo que o núcleo grava antes de responder (acima,
+   "Preferências guardadas na hora"), e a página os recoloca no `localStorage` ao abrir: tirar o app dos recentes logo
+   depois de mudar algo não perde mais a mudança.
 
 ## Compilar e instalar
 
@@ -499,6 +509,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   a seta que a tela não mostra, a pergunta que muda ou some (também para uma igual, de outro comando), a tela apagada
   no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta).
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
+  - as teclas da barra e o texto maior, mudados logo antes de o processo acabar (morto na hora, como acaba quando o app
+    sai dos recentes, só que antes: assim o `localStorage` sozinho perde a mudança sempre), lidos de novo no app aberto
+    outra vez;
   - o código do `keep host parear` colado, a impressão digital conferida na tela e a lista;
   - a aba com o teclado da página e o do Android (o app aberto em modo de toque: a primeira tecla física tira o
     Android dele, e o foco fica no terminal, não vai para a seta de voltar, que o espaço seguinte apertaria), e o
@@ -571,8 +584,6 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
-- Guardar no disco o que se mudou no último segundo antes de tirar o app dos recentes (a chave dos avisos, as teclas
-  da barra, a fonte da pinça): o processo acaba com a atividade, e o Chromium grava o `localStorage` em lotes.
 - Arrastar o dedo para escolher o trecho no terminal: o modo de cópia põe o cursor onde o dedo toca e escolhe com as
   teclas dele, e Copiar, sem nada escolhido, abre o texto da aba para as alças do Android.
 - Responder a pergunta pela notificação ou pela lista, sem abrir a aba: a notificação abre a aba, onde a pergunta

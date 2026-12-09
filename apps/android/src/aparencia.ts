@@ -4,6 +4,7 @@
 
 import { unpackTheme, xtermColors } from "@keep/ui/themes/ghostty";
 import { FONTE, FONTE_MAX, FONTE_MIN } from "./teclas";
+import { guarda } from "./preferencias";
 
 /** The theme chosen, by its name in the catalogue; none is the phone's light or dark. */
 export const TEMA = "keep.tema";
@@ -39,8 +40,7 @@ export async function coresDoTema(nome: string) {
 export const temaEscolhido = () => localStorage.getItem(TEMA) ?? "";
 
 export function escolheTema(nome: string) {
-  if (nome) localStorage.setItem(TEMA, nome);
-  else localStorage.removeItem(TEMA);
+  guarda(TEMA, nome || null);
   window.dispatchEvent(new Event(MUDOU));
 }
 
@@ -49,7 +49,7 @@ export const fonteAtual = () => Number(localStorage.getItem(FONTE)) || FONTE_PAD
 /** The font one step bigger (`+1`) or smaller, within the pinch's bounds, or back to the default (`0`). */
 export function mudaFonte(passo: -1 | 0 | 1): number {
   const nova = passo === 0 ? FONTE_PADRAO : Math.min(FONTE_MAX, Math.max(FONTE_MIN, fonteAtual() + passo));
-  localStorage.setItem(FONTE, String(nova));
+  guarda(FONTE, String(nova));
   window.dispatchEvent(new Event(MUDOU));
   return nova;
 }

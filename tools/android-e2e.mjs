@@ -234,6 +234,20 @@ async function tiradoDosRecentes() {
   await esperaServico("o app aberto de novo", true, 30);
 }
 
+/** A change (`muda`), and at once the process ended, as the app taken off the recents right after ends it (MainActivity's
+ *  onDestroy), only sooner: nothing runs after the change but what ran with it. Swiped away a second later, the app
+ *  lost the change in 2 of 3 tries on the emulator; killed at once, in 3 of 3: the test that always tells. Then opened
+ *  again from the launcher. */
+async function mataLogoDepois(muda) {
+  const processo = pidDoApp();
+  await muda();
+  adb("shell", "am", "force-stop", PACOTE);
+  for (let i = 0; i < 50 && pidDoApp() === processo; i++) await dorme(200);
+  if (pidDoApp() === processo) throw new Error(`o processo ${processo} sobreviveu ao force-stop`);
+  adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+  await esperaFrente("o app aberto de novo", "MainActivity");
+}
+
 /** Changing Android's font size and restoring it must leave the same screen and process in place. Before 3c the
  *  activity was recreated, dropping the screen and sometimes leaving the WebView disconnected from Rust. */
 async function aFonteMuda(aTelaContinua) {
@@ -462,6 +476,39 @@ async function pelaPagina() {
     true`;
 
   try {
+    console.log("==> o que muda logo antes de o processo acabar");
+    // The bar's keys and the font changed, and at once the process ended, as taking the app off the recents ends it:
+    // opened again, both are there. Chromium writes localStorage to the disk seconds after a change; the core writes
+    // each preference to a file before it answers (preferencias.ts). Until 0.3.218 the change was lost.
+    const teclasSalvas = "Esc Tab salvo-42";
+    await toca("Teclas da barra");
+    await avalia(`(() => {
+      const t = document.querySelector("textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, ${JSON.stringify(teclasSalvas)});
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await toca("Salvar");
+    await toca("Aparência");
+    await espera("a tela Aparência", `!!document.querySelector(".temas .linha")`, 30);
+    await mataLogoDepois(() => toca("A+"));
+    inspecao.fecha();
+    inspecao = await inspetor();
+    await espera("a tela inicial do app aberto de novo", `!!${botao("Aparência")}`, 30);
+    const lidas = await avalia(`JSON.stringify([localStorage.getItem("keep.teclas"), localStorage.getItem("keep.fonte")])`);
+    if (lidas !== JSON.stringify([teclasSalvas, "14"])) {
+      throw new Error(`com o processo acabado logo depois, o app esqueceu o que mudou: ${lidas}`);
+    }
+    // Back to the defaults the rest of the test counts on.
+    await toca("Aparência");
+    await toca("Padrão");
+    await espera("o texto no padrão", `localStorage.getItem("keep.fonte") === "13"`);
+    await voltar();
+    await toca("Teclas da barra");
+    await toca("Voltar ao padrão");
+    await toca("Salvar");
+    await espera("a tela inicial", `!!${botao("Parear um computador")}`);
+    passo(`as teclas da barra e o texto maior, mudados logo antes de o processo acabar, continuam lá: ${lidas}`);
+
     console.log("==> parear");
     await toca("Parear um computador");
     await esperaProtecao("a tela do código", true);

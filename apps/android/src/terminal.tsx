@@ -30,6 +30,7 @@ import { FONTE, FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type
 import { corrigeOTeclado } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
+import { guarda } from "./preferencias";
 
 export const FUNDO = "#282c34";
 
@@ -740,7 +741,7 @@ export function TelaDaAba({
       if (e.touches.length === 0) dedo = null;
       if (!pinca || e.touches.length >= 2) return;
       pinca = null;
-      localStorage.setItem(FONTE, String(term.options.fontSize));
+      guarda(FONTE, String(term.options.fontSize));
     };
     const el = caixa.current!;
     el.addEventListener("touchstart", comeca, { capture: true, passive: true });
