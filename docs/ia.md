@@ -1480,9 +1480,9 @@ lista, tabela, link, código, diff, um erro de comando e uma pergunta de permiss
 paleta do terminal; o Codex, com cores próprias calculadas do fundo do terminal (que ele pergunta por OSC 11) e com o
 tema de sintaxe Catppuccin Mocha. Antes, lado a lado: `docs/capturas/codex-tema-antes-amostra.png` e
 `docs/capturas/codex-tema-antes-permissao.png`.
-Depois (09/12/2026, Keep 0.3.235 instalado, mesmos pedidos): `docs/capturas/codex-tema-depois-amostra-claude.png`
-e `docs/capturas/codex-tema-depois-amostra-codex.png`; na pergunta de permissão do Codex, as linhas saem com a caixa
-(`docs/capturas/codex-tema-depois-permissao-codex.png`).
+Depois (09/12/2026, Keep 0.3.245 instalado, que já traz a mudança; mesmos pedidos):
+`docs/capturas/codex-tema-depois-amostra-claude.png` e `docs/capturas/codex-tema-depois-amostra-codex.png`; na
+pergunta de permissão do Codex, as linhas saem com a caixa (`docs/capturas/codex-tema-depois-permissao-codex.png`).
 
 | Parte | Claude Code (`dark-ansi`) | Codex antes | Codex agora |
 |---|---|---|---|
