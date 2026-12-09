@@ -874,7 +874,9 @@ confiável, e o app só responde numa aba desenhada).
 A aba parada no limite da conta em que está, que a `sincronizar` precisa tirar dela, sai mesmo com trabalho em
 segundo plano (pedido de 09/12/2026): o trabalho para com a saída do Claude, sem Esc nenhum (o Esc numa aba parada
 devolvia à caixa a última mensagem da pessoa), a espera de 5 min por ele não a segura, e a aba geral recebe "bateu
-o limite e retomou a conversa na IA·N; o trabalho em segundo plano dela (…) parou na saída do Claude".
+o limite e retomou a conversa na IA·N; o trabalho em segundo plano dela (…) parou na saída do Claude". A própria
+conversa sabe pelo "continue" do `keep continuar`, que leva o que parou (`<estado>/fundo-parado/<conversa>`, gravado
+pela troca e apagado quando o "continue" entra).
 
 O resumo chega pronto na primeira mensagem: `keep ia iniciar-com-contexto` lê o cartão local e passa
 seu conteúdo diretamente como argumento da IA, sem inserir mensagens no comando do shell. O arquivo

@@ -108,6 +108,28 @@ pub enum Tipo {
     Creditos,
 }
 
+/// A mensagem do "continue" para a conversa `sid`: na parada no limite, com o trabalho em segundo plano que a troca de
+/// conta parou nela há menos de uma hora (`trocar::fundo_parado`), para ela não esperar por ele.
+fn mensagem(tipo: Tipo, sid: &str) -> String {
+    mensagem_com(tipo, &keep_ia::trocar::fundo_parado(sid))
+}
+
+fn mensagem_com(tipo: Tipo, fundo_parado: &Path) -> String {
+    let recente = std::fs::metadata(fundo_parado)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| m.elapsed().ok())
+        .is_some_and(|d| d < Duration::from_millis(RECOMECA_MS));
+    match std::fs::read_to_string(fundo_parado).ok().filter(|f| tipo == Tipo::Limite && recente && !f.trim().is_empty()) {
+        Some(fundo) => format!(
+            "{} Na troca de conta, o trabalho em segundo plano desta conversa ({}) parou com a saída do Claude: refaça o que ainda for preciso dele.",
+            tipo.mensagem(),
+            fundo.trim()
+        ),
+        None => tipo.mensagem().to_string(),
+    }
+}
+
 impl Tipo {
     pub fn mensagem(self) -> &'static str {
         match self {
@@ -372,7 +394,8 @@ pub fn tela_segura(t: &Tela, erro: &Erro) -> (bool, String, bool) {
         return (false, "o erro não aparece na tela".into(), false);
     }
     if !t.digitado.is_empty() {
-        if compacto(&t.digitado) == compacto(erro.tipo.mensagem()) {
+        // Com ou sem o aviso do trabalho em segundo plano parado (`mensagem`).
+        if compacto(&t.digitado).starts_with(&compacto(erro.tipo.mensagem())) {
             return (true, "a mensagem já está na caixa, falta o Enter".into(), true);
         }
         return (false, format!("caixa com texto ({:?})", corta(&t.digitado, 30)), false);
@@ -929,7 +952,7 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
         // o estado vai ao disco ANTES de digitar: sem ele, a espera e o teto não valeriam
         *r = Registro { erro: erro.uuid.clone(), at: agora, seguidas: seguidas + 1, aviso: String::new() };
         crate::gravar(&arquivo_estado(), &estado).map_err(|e| format!("não gravei o estado ({e}): não digito"))?;
-        match digitar(&c.ws, c.tab, erro.tipo.mensagem(), so_enter, 0.0) {
+        match digitar(&c.ws, c.tab, &mensagem(erro.tipo, &c.sid), so_enter, 0.0) {
             Ok(()) => enviadas.push((c.clone(), caminho, erro.tipo, agora, seguidas + 1)),
             Err(e) => {
                 registrar(&format!("{}: parou em {:?}, {} de volta, mas {e}", c.rotulo, corta(&erro.texto, 40), erro.tipo.nome()));
@@ -950,6 +973,9 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
     }
     for (c, _, tipo, _, n) in &enviadas {
         let ok = confirmadas.contains(&c.sid);
+        if ok && *tipo == Tipo::Limite {
+            let _ = std::fs::remove_file(keep_ia::trocar::fundo_parado(&c.sid));
+        }
         registrar(&format!(
             "{}: {} de volta -> mandei continuar ({n}ª) -- {}",
             c.rotulo,
@@ -1059,6 +1085,21 @@ mod testes {
         assert!(avaliar(chave.path(), 0).is_err());
         let seguiu = transcrito_com(&[erro("authentication_failed", "Not logged in", "2026-10-13T01:00:00Z"), json!({ "type": "continued-in" })]);
         assert!(avaliar(seguiu.path(), 0).is_err());
+    }
+
+    #[test]
+    fn o_continue_do_limite_diz_o_trabalho_em_segundo_plano_que_a_troca_parou() {
+        let d = tempfile::tempdir().unwrap();
+        let arq = d.path().join("conversa");
+        assert_eq!(mensagem_com(Tipo::Limite, &arq), MSG_LIMITE, "sem nada parado");
+        std::fs::write(&arq, "1 shell").unwrap();
+        let m = mensagem_com(Tipo::Limite, &arq);
+        assert!(m.starts_with(MSG_LIMITE) && m.contains("(1 shell) parou com a saída do Claude"), "{m}");
+        assert_eq!(mensagem_com(Tipo::Login, &arq), MSG_LOGIN, "só o limite troca de conta");
+        // O de mais de uma hora é de outra troca.
+        let velho = std::time::SystemTime::now() - Duration::from_millis(RECOMECA_MS + 60_000);
+        std::fs::File::options().write(true).open(&arq).unwrap().set_modified(velho).unwrap();
+        assert_eq!(mensagem_com(Tipo::Limite, &arq), MSG_LIMITE);
     }
 
     #[test]
@@ -1175,6 +1216,9 @@ mod testes {
         assert!(!tela_segura(&digitando, &e).0);
         let com_a_nossa = ler_tela(&TELA_PARADA.replace("\x1b[2mTry \"fix lint\"\x1b[22m", MSG_LOGIN));
         assert_eq!(tela_segura(&com_a_nossa, &e), (true, "a mensagem já está na caixa, falta o Enter".into(), true));
+        // Com o aviso do trabalho em segundo plano parado no fim (`mensagem`), também.
+        let com_o_aviso = ler_tela(&TELA_PARADA.replace("\x1b[2mTry \"fix lint\"\x1b[22m", &format!("{MSG_LOGIN} O shell parou.")));
+        assert!(tela_segura(&com_o_aviso, &e).2);
         let sem_erro = ler_tela(&TELA_PARADA.replace("Not logged in · Please run /login", "tudo certo"));
         assert!(!tela_segura(&sem_erro, &e).0);
     }
