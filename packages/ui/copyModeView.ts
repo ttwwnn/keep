@@ -2,8 +2,8 @@
 // and what is drawn over the live terminal — the selection, the mode's cursor, and in the pane's top right corner a
 // small indicator that says the mode (the Mac's CopyModeOverlay). Shared by the Windows app (Ctrl+Shift+Alt+C, the
 // Mac's ⇧⌘C; any click, the keyboard going elsewhere or the terminal changing size leaves it, so the mouse selects
-// as it always did) and the Android one (a finger on the terminal puts the cursor there, and the keys bar's own keys
-// move it). While it is off, nothing here touches a key.
+// as it always did) and the Android one (a finger on the terminal puts the cursor there, a finger held and moved
+// chooses the stretch between, and the keys bar's own keys move it). While it is off, nothing here touches a key.
 
 import type { IBufferCell, Terminal } from "@xterm/xterm";
 import { CopyMode, keyOf, type Key, type Row } from "./copyMode";
@@ -29,6 +29,8 @@ interface Session {
   indicator: HTMLDivElement;
   done: (() => void)[];
   options: CopyOptions;
+  /** Where a finger held on a phone's screen was held (`holdAt`), in the window's pixels. */
+  heldY?: number;
 }
 
 const sessions = new Map<TermView, Session>();
@@ -191,6 +193,65 @@ export function placeCursor(view: TermView, clientX: number, clientY: number): v
   const { mode } = session;
   mode.cursor = cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length);
   draw(view, session);
+}
+
+/** A finger held on the screen (a phone's): a selection by character starts at the cell under it, the cursor there.
+ *  Said back: what puts the cursor and the selection back as they were, for a touch that turns out not to have held. */
+export function holdAt(view: TermView, clientX: number, clientY: number): () => void {
+  const session = sessions.get(view);
+  const screen = session?.layer.parentElement;
+  if (!session || !screen) return () => {};
+  const { mode } = session;
+  const { cursor, anchor, selection } = mode;
+  const { heldY } = session;
+  mode.cursor = cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length);
+  mode.anchor = { ...mode.cursor };
+  mode.selection = "chars";
+  session.heldY = clientY;
+  draw(view, session);
+  return () => {
+    if (sessions.get(view) !== session) return;
+    Object.assign(mode, { cursor, anchor, selection });
+    session.heldY = heldY;
+    draw(view, session);
+  };
+}
+
+/** Which way the screen rolls under a finger held at `heldY` and now at `y`: up (-1) within half a row of the screen's
+ *  top or above it, down (1) likewise at its foot, else none; and only once the finger went half a row that way from
+ *  where it was held, so one held on the first or the last row chooses along it without the screen running off. */
+export function edgeOf(y: number, box: { top: number; height: number }, rows: number, heldY = y): -1 | 0 | 1 {
+  const half = rows > 0 ? box.height / rows / 2 : 0;
+  if (y < box.top + half && y < heldY - half) return -1;
+  if (y > box.top + box.height - half && y > heldY + half) return 1;
+  return 0;
+}
+
+/** The held finger moved to a point: the cursor under it, the selection from where it was held to there. Said back:
+ *  which way the screen should roll to follow it past an edge (`edgeOf`), for the app to call `rollHeld` while it stays. */
+export function dragTo(view: TermView, clientX: number, clientY: number): -1 | 0 | 1 {
+  const session = sessions.get(view);
+  const screen = session?.layer.parentElement;
+  if (!session || !screen) return 0;
+  const { mode } = session;
+  const box = screen.getBoundingClientRect();
+  mode.cursor = cellAt(clientX, clientY, box, mode.columns, view.term.rows, mode.top, mode.rows.length);
+  draw(view, session);
+  return edgeOf(clientY, box, view.term.rows, session.heldY);
+}
+
+/** A row more of the history (`way` -1) or of the screen's foot (1) for the held finger at a point: the screen rolls a
+ *  line, and the cursor goes on following the finger. False at the end, where nothing is left to roll. */
+export function rollHeld(view: TermView, way: -1 | 1, clientX: number, clientY: number): boolean {
+  const session = sessions.get(view);
+  if (!session) return false;
+  const { mode } = session;
+  const top = Math.min(Math.max(0, mode.top + way), Math.max(0, mode.rows.length - mode.height));
+  if (top === mode.top) return false;
+  mode.scrolled(top, view.term.rows);
+  view.term.scrollToLine(top);
+  dragTo(view, clientX, clientY);
+  return true;
 }
 
 /** What the mode says of itself, for a phone's bar: the selection's kind and the count. */

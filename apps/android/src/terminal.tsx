@@ -13,9 +13,12 @@ import { keysOf } from "@keep/ui/copyMode";
 import {
   copyModeKey,
   copyModeStatus,
+  dragTo,
   endCopyMode,
+  holdAt,
   inCopyMode,
   pressCopyKey,
+  rollHeld,
   startCopyMode,
   type TermView,
 } from "@keep/ui/copyModeView";
@@ -104,6 +107,10 @@ export const POR_NA_ABA = "keep-por-na-aba";
 export const ABRIR_CAMINHO = "keep-abrir-caminho";
 /** How long the computer has to say a tapped path is there before the tap is let go. */
 const ESPERA_DO_CAMINHO = 5000;
+/** How long a finger stays still on the terminal before it chooses text (copy mode, from where it is held). */
+const SEGURAR_MS = 450;
+/** How often the screen rolls a line under a finger held past its top or foot, choosing text. */
+const BORDA_MS = 80;
 
 /** The keys of copy mode on a phone, over the keyboard's place: what each shows, the vim keys it presses
  *  (`keysOf`), and what a screen reader says. A finger on the terminal puts the cursor there. */
@@ -586,6 +593,71 @@ export function TelaDaAba({
     let dedo: { x: number; y: number; rolando: boolean; v: number; t: number; naTela: boolean } | null = null;
     /** The touches so far: a path's answer is for the last one. */
     let toques = 0;
+    // A finger held still on the text chooses from there (copy mode), and moved without leaving, to where it is; past
+    // the screen's top or foot, the screen rolls a line at a time while it stays there.
+    let segura = 0;
+    // The hold the timer showed and no event of the touch has borne out yet, with what undoes it (`confereASegura`).
+    let desfazASegura: (() => void) | null = null;
+    let arrasto: { x: number; y: number } | null = null;
+    let borda = 0;
+    let bordaPara: -1 | 0 | 1 = 0;
+    const paraABorda = () => {
+      clearInterval(borda);
+      borda = 0;
+      bordaPara = 0;
+    };
+    const naBorda = (para: -1 | 0 | 1) => {
+      if (para === bordaPara) return;
+      paraABorda();
+      if (para === 0) return;
+      bordaPara = para;
+      borda = window.setInterval(() => {
+        if (!arrasto || !rollHeld(naCopia, para, arrasto.x, arrasto.y)) paraABorda();
+        else setEstadoDaCopia(copyModeStatus(naCopia));
+      }, BORDA_MS);
+    };
+    // The hold's time up with the finger still there: copy mode, choosing from under it. On a busy page (a slow phone,
+    // a software GPU) a touch's events come late, and a move or the release made well before the time may come after
+    // the timer: until an event made after the time comes, the hold can still be undone.
+    const segurou = (x: number, y: number) => {
+      segura = 0;
+      if (!dedo || dedo.rolando || pinca) return;
+      const abriu = !inCopyMode(naCopia);
+      const { viewportY, baseY } = term.buffer.active;
+      if (abriu) abreACopia();
+      if (!inCopyMode(naCopia)) return;
+      const volta = holdAt(naCopia, x, y);
+      arrasto = { x, y };
+      setEstadoDaCopia(copyModeStatus(naCopia));
+      desfazASegura = () => {
+        arrasto = null;
+        paraABorda();
+        if (!abriu) {
+          volta();
+          setEstadoDaCopia(copyModeStatus(naCopia));
+        } else if (inCopyMode(naCopia)) {
+          endCopyMode(naCopia);
+          // Back where it was in the history; at the end, it stays at the end, where the output went on meanwhile.
+          if (viewportY < baseY) term.scrollToLine(viewportY);
+        }
+      };
+    };
+    // The hold the timer showed, against a touch event's own time: made after the hold's time, the event bears it
+    // out; made before, by a finger that did not hold (it went 8 px or more, it left, a second one came), it undoes it.
+    const confereASegura = (e: TouchEvent, naoSegurou: boolean) => {
+      const desfaz = desfazASegura;
+      if (!desfaz || !dedo) return;
+      if (e.timeStamp - dedo.t >= SEGURAR_MS) desfazASegura = null;
+      else if (naoSegurou) {
+        desfazASegura = null;
+        desfaz();
+      }
+    };
+    const largaASegura = () => {
+      clearTimeout(segura);
+      segura = 0;
+      desfazASegura = null;
+    };
     // The line's height, measured once a gesture (a layout read at every move made each one wait for the last frame),
     // and the part of a line the finger went that has not rolled one yet.
     let linha = 16;
@@ -663,6 +735,7 @@ export function TelaDaAba({
     const comeca = (e: TouchEvent) => {
       toques++;
       paraAInercia();
+      confereASegura(e, true);
       dedo = e.touches.length === 1
         ? {
             x: e.touches[0].clientX, y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp,
@@ -676,6 +749,13 @@ export function TelaDaAba({
         resto = 0;
         roda = 0;
       }
+      largaASegura();
+      arrasto = null;
+      paraABorda();
+      if (dedo?.naTela) {
+        const { x, y } = dedo;
+        segura = window.setTimeout(() => segurou(x, y), SEGURAR_MS);
+      }
       // shortcut: no pinch on the computer's size (its font is the one that fits), until a zoom of that view is asked for.
       if (e.touches.length !== 2 || grade) return;
       pinca = { distancia: distancia(e), fonte: term.options.fontSize ?? 13 };
@@ -683,8 +763,34 @@ export function TelaDaAba({
     };
     const move = (e: TouchEvent) => {
       if (dedo && e.touches.length === 1) {
+        confereASegura(e, Math.hypot(dedo.x - e.touches[0].clientX, dedo.y - e.touches[0].clientY) >= 8);
+      }
+      // The mode ended under the held finger (Android's back, a new size): the finger rolls again, from where it is.
+      if (arrasto && !inCopyMode(naCopia)) {
+        arrasto = null;
+        desfazASegura = null;
+        paraABorda();
+        if (dedo && e.touches.length === 1) {
+          dedo = { ...dedo, x: e.touches[0].clientX, y: e.touches[0].clientY, rolando: false, v: 0, t: e.timeStamp };
+        }
+      }
+      if (arrasto && e.touches.length === 1) {
+        // Choosing: the finger takes the cursor along, and the history stays put.
+        e.preventDefault();
+        const { clientX, clientY } = e.touches[0];
+        arrasto = { x: clientX, y: clientY };
+        naBorda(dragTo(naCopia, clientX, clientY));
+        setEstadoDaCopia(copyModeStatus(naCopia));
+        return;
+      }
+      if (dedo && e.touches.length === 1) {
         const { clientX, clientY } = e.touches[0];
         const dy = dedo.y - clientY;
+        // A finger that moved is not held: it rolls, or it was a tap.
+        if (segura && Math.hypot(dedo.x - clientX, dy) >= 8) {
+          clearTimeout(segura);
+          segura = 0;
+        }
         // A touch that hardly moves stays a tap.
         if (!dedo.rolando && Math.abs(dy) < 8) return;
         e.preventDefault();
@@ -728,6 +834,18 @@ export function TelaDaAba({
       );
     };
     const termina = (e: TouchEvent) => {
+      // Let go before the hold's time, by the release's own time, after the timer showed the hold: a tap.
+      confereASegura(e, true);
+      largaASegura();
+      if (arrasto) {
+        // The stretch stays chosen, for Copiar or the mode's keys.
+        if (e.touches.length === 0) {
+          arrasto = null;
+          paraABorda();
+          dedo = null;
+        }
+        return;
+      }
       const solto = e.changedTouches[0];
       if (dedo?.naTela && !dedo.rolando && e.touches.length === 0 && e.changedTouches.length === 1 && e.timeStamp - dedo.t < 500 &&
           Math.hypot(solto.clientX - dedo.x, solto.clientY - dedo.y) < 10) {
@@ -753,6 +871,8 @@ export function TelaDaAba({
     return () => {
       paraAInercia();
       cancelAnimationFrame(rodaQuadro);
+      largaASegura();
+      paraABorda();
       fechada = true;
       terminal.current = null;
       acoes.current = null;

@@ -430,6 +430,14 @@ async function pelaPagina() {
     }
   }
 
+  /** A finger's touch events, each saying when it was made: one every `ms` from now, as a finger makes them. A busy
+   *  emulator's inspector makes the events up to a second apart (09/12, the software GPU, by each event's time on the
+   *  page), and the app goes by when they were made: whether the finger held (terminal.tsx) and how fast it left. */
+  async function dedoComHora(ms) {
+    let quando = (await avalia("Date.now()")) / 1000;
+    return (type, touchPoints) => manda("Input.dispatchTouchEvent", { type, touchPoints, timestamp: (quando += ms / 1000) });
+  }
+
   async function confereGrade(sufixo) {
     const medida = await avalia(`(() => {
       const t = document.querySelector(".xterm-rows");
@@ -833,13 +841,12 @@ async function pelaPagina() {
     const rolaComODedo = async (vezes) => {
       const c = await avalia(meio(`document.querySelector(".terminal")`));
       for (let v = 0; v < vezes; v++) {
-        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y - 150, id: 0 }] });
-        for (let d = 20; d <= 300; d += 20) {
-          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: c.x, y: c.y - 150 + d, id: 0 }] });
-        }
-        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        // The history slides on after the finger (about a second): what is read after, it has stopped at.
-        await dorme(1300);
+        const toque = await dedoComHora(16);
+        await toque("touchStart", [{ x: c.x, y: c.y - 150, id: 0 }]);
+        for (let d = 20; d <= 300; d += 20) await toque("touchMove", [{ x: c.x, y: c.y - 150 + d, id: 0 }]);
+        await toque("touchEnd", []);
+        // The history slides on after the finger (a second and a half at most): what is read after, it has stopped at.
+        await dorme(2000);
       }
     };
     await digita("for i in $(seq 1 300); do echo correndo-$i; sleep 0.04; done; echo fim-da-corrida");
@@ -1662,6 +1669,84 @@ async function pelaPagina() {
     const copiadoNoModo = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
     if (copiadoNoModo.trim() !== "copia-33-e2e") throw new Error(`o modo de cópia copiou ${JSON.stringify(copiadoNoModo)}`);
     passo("o modo de cópia: o dedo põe o cursor, Acima, Linhas e Copiar levam a linha à área de transferência, Sair sai");
+
+    // A finger held on the terminal and moved without leaving it chooses the stretch between (copy mode, started where
+    // it was held), and Copiar takes it. Past the screen's top, the screen rolls into the history while it stays.
+    await digita("echo pega-$((1+1))-este-trecho-fim");
+    await espera("a linha para escolher", `document.querySelector(".xterm-rows").innerText.includes("pega-2-este-trecho-fim")`);
+    // The middle of a character of the line the shell wrote (not the command's), as the page lays it out. The line
+    // whole: "trecho" has "echo" in it.
+    const pontoDe = (texto, desloca) => avalia(`(() => {
+      const linha = [...document.querySelectorAll(".xterm-rows > div")].find((d) => d.textContent.trim() === "pega-2-este-trecho-fim");
+      if (!linha) return null;
+      const alvo = linha.textContent.indexOf(${JSON.stringify(texto)}) + ${desloca};
+      const passos = document.createTreeWalker(linha, NodeFilter.SHOW_TEXT);
+      let antes = 0;
+      for (let n = passos.nextNode(); n; n = passos.nextNode()) {
+        if (alvo < antes + n.length) {
+          const r = document.createRange();
+          r.setStart(n, alvo - antes);
+          r.setEnd(n, alvo - antes + 1);
+          const c = r.getBoundingClientRect();
+          return { x: c.x + c.width / 2, y: c.y + c.height / 2 };
+        }
+        antes += n.length;
+      }
+      return null;
+    })()`);
+    // The keyboard back after copy mode, with Android's clipboard strip over it for the copy just made, lays the page
+    // out again in steps, for seconds: the points are taken once they stayed put for 600 ms.
+    async function pontosParados() {
+      let de = null;
+      let ate = null;
+      for (let fim = Date.now() + 20000, parado = 0; parado < 3; ) {
+        const d = await pontoDe("este-trecho", 0);
+        const a = await pontoDe("este-trecho", "este-trecho".length - 1);
+        const igual = (p, q) => p && q && p.x === q.x && p.y === q.y;
+        parado = igual(d, de) && igual(a, ate) ? parado + 1 : 0;
+        de = d;
+        ate = a;
+        if (parado < 3) {
+          if (Date.now() > fim) throw new Error(`a linha para escolher não parou na tela: ${JSON.stringify({ de, ate })}`);
+          await dorme(200);
+        }
+      }
+      return { de, ate };
+    }
+    let { de, ate } = await pontosParados();
+    const dedo = (x, y) => [{ x, y, id: 0 }];
+    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.x, de.y) });
+    await espera("o modo de cópia pelo dedo segurado", `!!document.querySelector(".teclas-da-copia") && !!document.querySelector(".copy-mode-selection")`, 5);
+    for (const f of [0.25, 0.5, 0.75, 1]) {
+      await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(de.x + (ate.x - de.x) * f, de.y + (ate.y - de.y) * f) });
+      await dorme(50);
+    }
+    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await teclaDaCopia("Copiar a seleção e sair");
+    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
+    const escolhido = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    if (escolhido !== "este-trecho") throw new Error(`o dedo segurado e arrastado escolheu ${JSON.stringify(escolhido)}`);
+    // Again, and up past the screen's top for a second and a half: the screen rolls into the history, and the stretch
+    // goes from there down to where the finger was held.
+    ({ de, ate } = await pontosParados());
+    const topo = await avalia(`document.querySelector(".xterm-screen").getBoundingClientRect().top`);
+    const fileiras = await avalia(`document.querySelectorAll(".xterm-rows > div").length`);
+    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.x, de.y) });
+    await espera("o modo de cópia pelo dedo segurado de novo", `!!document.querySelector(".copy-mode-selection")`, 5);
+    for (const f of [0.25, 0.5, 0.75, 1]) {
+      await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(de.x, de.y + (topo - 30 - de.y) * f) });
+      await dorme(50);
+    }
+    await dorme(1500);
+    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await teclaDaCopia("Copiar a seleção e sair");
+    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
+    const rolado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    const linhasRoladas = rolado.split("\n").length;
+    if (linhasRoladas <= fileiras || !rolado.endsWith("pega-2-e")) {
+      throw new Error(`arrastado além do topo, a tela não rolou com o dedo (${linhasRoladas} linhas, ${fileiras} na tela): …${JSON.stringify(rolado.slice(-80))}`);
+    }
+    passo(`o dedo segurado no terminal e arrastado escolhe o trecho entre os dois pontos, e Copiar o leva (este-trecho); além do topo, a tela rola com ele (${linhasRoladas} linhas)`);
 
     // A Claude in the other tab, as the computer sees one: a program by that name (sleep, renamed), its statusLine
     // naming its transcript, and in the transcript a file it made and handed over.
