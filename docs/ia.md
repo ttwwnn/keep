@@ -1478,7 +1478,8 @@ eu digito não está aparecendo lá também". Comparação feita no Keep Escuro,
 próprios), com um Claude Code 2.1.340 no tema `dark-ansi` e um Codex 0.173 lado a lado, na mesma conversa (texto,
 lista, tabela, link, código, diff, um erro de comando e uma pergunta de permissão). O Claude pinta quase tudo com a
 paleta do terminal; o Codex, com cores próprias calculadas do fundo do terminal (que ele pergunta por OSC 11) e com o
-tema de sintaxe Catppuccin Mocha.
+tema de sintaxe Catppuccin Mocha. Antes, lado a lado: `docs/capturas/codex-tema-antes-amostra.png` e
+`docs/capturas/codex-tema-antes-permissao.png`.
 
 | Parte | Claude Code (`dark-ansi`) | Codex antes | Codex agora |
 |---|---|---|---|
