@@ -277,6 +277,7 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
             Ok(()) => feitas += 1,
             Err(e) if e == keep_ia::uso::AGUARDA_CONTA => {
                 crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone());
+                crate::fila::esperar_conta(&[(c.workspace.clone(), c.aba)]);
             }
             Err(e) => falhas.push(format!("{}#{} ({} {}): {e}", c.workspace, c.aba, ia.agente, ia.conversa)),
         }
@@ -353,34 +354,65 @@ pub(crate) fn subida_na_conta(
     subida(ws, ia, programa.to_string_lossy().into_owned(), conversa, definir, trava)
 }
 
-/// A conversa `ia` volta na aba `ws`#`tab`. `por`: a rotina que a traz, para o registro da escolha da aba.
-pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], geral: bool, por: &str) -> Result<(), String> {
-    let manual = ia.para.as_deref().filter(|p| *p != SEGUIR_ORDEM);
+/// Onde uma conversa volta.
+pub(crate) struct Destino {
+    /// `None`: o Codex, sem conta dele no Keep.
+    conta: Option<Conta>,
+    /// A conta veio da ordem: a aba segue nela.
+    pela_ordem: bool,
+    /// Os parâmetros dela nessa conta.
+    parametros: Vec<String>,
+}
+
+/// Em que conta a conversa `ia` volta agora. A dela (a escolhida à mão enquanto dormia, ou a em que estava) a recebe
+/// ligada e com cota; fora disso a conversa segue a ordem sozinha, e não espera a pessoa (pedido de 10/12/2026).
+pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino, String> {
+    let agora = crate::agora_ms() as f64 / 1000.0;
+    let mede = |c: &Conta, serve: &dyn Fn(&keep_ia::uso::Linha) -> bool| {
+        keep_ia::uso::em_cache_de(std::slice::from_ref(c)).first().is_some_and(serve)
+    };
+    let tem_cota = |c: &Conta, fable: bool| {
+        mede(c, &|l| if geral && c.engine == Motor::Claude { l.claude_com_cota(agora, fable) } else { l.disponivel_para(agora, fable) })
+    };
     let fable = ia.parametros.iter().enumerate().filter_map(|(i, arg)| {
         arg.strip_prefix("--model=").or_else(|| (arg == "--model").then(|| ia.parametros.get(i + 1).map(String::as_str)).flatten())
     }).any(|m| keep_ia::modelos::familia(m) == Some("fable"));
+    let escolhida = ia.para.as_deref().filter(|p| *p != SEGUIR_ORDEM)
+        .and_then(|chave| contas::achar(contas, chave))
+        .filter(|c| c.roda && keep_ia::uso::usavel(c, None));
     // Uma conta já fixada pela pessoa ignora o ritmo, mas não o limite da conta. Pedir a ordem ao dormir desfaz o vínculo.
     let presa = (ia.para.is_none() && ia.agente == "claude" && ia.conta != SEGUIR_ORDEM)
         .then(|| contas::achar(contas, &ia.conta))
         .flatten()
-        .filter(|c| c.engine == Motor::Claude && c.roda)
-        .filter(|c| keep_ia::uso::em_cache_de(std::slice::from_ref(*c)).first()
-            .is_some_and(|l| {
-                let agora = crate::agora_ms() as f64 / 1000.0;
-                if geral { l.claude_com_cota(agora, fable) } else { l.disponivel_para(agora, fable) }
-            }));
-    let conta = if let Some(chave) = manual {
-        keep_ia::trocar::conferir_ligada(contas, chave).map_err(|e| e.detalhe)?;
-        Some(contas::achar(contas, chave).ok_or("a conta escolhida não está no Keep")?.clone())
+        .filter(|c| c.engine == Motor::Claude && c.roda && tem_cota(c, fable));
+    let mut pela_ordem = false;
+    // Na escolhida à mão o modelo acompanha a conta: basta a cota de um deles.
+    let conta = if let Some(c) = escolhida.filter(|c| ia.agente == "codex" || tem_cota(c, false) || tem_cota(c, true)).or(presa) {
+        Some(c.clone())
     } else if ia.agente == "codex" {
         let c = contas::achar(contas, &ia.conta).or_else(|| contas::achar(contas, "gpt:principal"));
         keep_ia::trocar::conferir_ligada(contas, c.map_or("gpt:principal", |c| c.order_key.as_str())).map_err(|e| e.detalhe)?;
         c.cloned()
-    } else if let Some(c) = presa {
-        Some(c.clone())
+    } else if let Some(c) = keep_ia::uso::conta_ao_subir(contas, fable, geral) {
+        pela_ordem = c.engine == Motor::Claude;
+        Some(c)
     } else {
-        Some(keep_ia::uso::conta_ao_subir(contas, fable, geral).ok_or(keep_ia::uso::AGUARDA_CONTA)?)
+        // Sem cota em nenhuma, a escolhida à mão ainda abre a conversa, no limite.
+        Some(escolhida.ok_or(keep_ia::uso::AGUARDA_CONTA)?.clone())
     };
+    let mut parametros = ia.parametros.clone();
+    // A conta sem o Fable não sobe nele: a conversa volta no modelo que o substitui.
+    if fable && conta.as_ref().is_some_and(|c| c.engine == Motor::Claude && !mede(c, &|l| l.claude_com_cota(agora, true))) {
+        let outros = ["opus", "sonnet", "haiku"].map(String::from);
+        parametros.insert(0, ia.agente.clone());
+        parametros = keep_ia::modelos::linha_com_modelo(&parametros, Some(&outros), None, None).split_off(1);
+    }
+    Ok(Destino { conta, pela_ordem, parametros })
+}
+
+/// A conversa `ia` volta na aba `ws`#`tab`. `por`: a rotina que a traz, para o registro da escolha da aba.
+pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], geral: bool, por: &str) -> Result<(), String> {
+    let Destino { conta, pela_ordem, parametros } = destino(ia, contas, geral)?;
     let motor = conta.as_ref().map_or(Motor::Codex, |c| c.engine);
     let mudando_motor = ia.agente == "claude" && motor == Motor::Codex;
     let conversa = if ia.agente == "claude" { keep_ia::sessoes::continuacao(&ia.conversa) } else { ia.conversa.clone() };
@@ -399,10 +431,10 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], geral: bool,
         }
         None
     };
-    let mut destino = ia.clone();
+    let mut destino = Ia { parametros, ..ia.clone() };
     destino.agente = motor.programa().into();
     if let Some(c) = &conta {
-        destino.conta = if motor == Motor::Claude && manual.is_none() && presa.is_none() { SEGUIR_ORDEM.into() } else { c.order_key.clone() };
+        destino.conta = if pela_ordem { SEGUIR_ORDEM.into() } else { c.order_key.clone() };
     }
     if mudando_motor {
         destino.parametros.clear();
@@ -494,8 +526,11 @@ mod testes {
         let contas = [ana, conta(Claude, "bia", "u-2"), gpt];
         let claude = Ia { agente: "claude".into(), conversa: "c-1".into(), conta: "claude:ana".into(), ..Ia::default() };
         assert_eq!(retoma("W", 1, &claude, &[], false, "teste").unwrap_err(), keep_ia::uso::AGUARDA_CONTA);
-        let forçada = Ia { para: Some("claude:ana".into()), ..claude };
-        assert!(retoma("W", 1, &forçada, &contas, false, "teste").unwrap_err().starts_with("A IA·1 está desligada"));
+        // A escolhida à mão e desligada (ou que saiu do Keep) não prende a conversa: ela segue a ordem (10/12/2026).
+        for escolha in ["claude:ana", "claude:que-saiu"] {
+            let presa = Ia { para: Some(escolha.into()), ..claude.clone() };
+            assert_eq!(retoma("W", 1, &presa, &contas[..1], false, "teste").unwrap_err(), keep_ia::uso::AGUARDA_CONTA, "{escolha}");
+        }
         // O Codex na conta dele, desligada (dita, ou a principal: sem conta dita, ou com uma que saiu do Keep): não
         // volta, e nada é digitado na aba (a recusa vem antes do daemon, que este teste não tem).
         let codex = |conta: &str| Ia { agente: "codex".into(), conversa: "t-1".into(), conta: conta.into(), ..Ia::default() };
@@ -503,6 +538,21 @@ mod testes {
             let e = retoma("W", 1, &codex(escolha), &contas, false, "teste").unwrap_err();
             assert!(e.starts_with("A IA·3 está desligada no rodapé"), "{escolha:?}: {e}");
         }
+    }
+
+    #[test]
+    fn a_conversa_no_fable_nao_sobe_nele_numa_conta_sem_o_fable() {
+        use keep_ia::contas::Motor::Claude;
+        let mut ana = conta(Claude, "ana", "u-1");
+        let ia = Ia {
+            agente: "claude".into(),
+            para: Some("claude:ana".into()),
+            parametros: vec!["--model".into(), "fable".into(), "--effort".into(), "max".into()],
+            ..Ia::default()
+        };
+        assert_eq!(destino(&ia, &[ana.clone()], false).unwrap().parametros, ia.parametros);
+        ana.fable_off = true;
+        assert_eq!(destino(&ia, &[ana], false).unwrap().parametros, ["--model", "opus", "--effort", "max"]);
     }
 
     fn aba(ws: &str, n: u32, mae: u32) -> AbaGuardada {

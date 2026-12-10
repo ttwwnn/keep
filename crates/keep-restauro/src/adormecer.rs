@@ -591,17 +591,30 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
     Ok((json!({ "versao": crate::VERSAO, "adormecidas": feitas, "abas": relato.json(), "memoria": memoria_json }), voltam))
 }
 
-/// A conversa da aba `ws`#`tab` (e dos painéis dela) volta, se ela adormeceu.
+/// A conversa da aba `ws`#`tab` (e dos painéis dela) volta, se ela adormeceu. A que não acha conta com cota espera na
+/// fila, e volta quando houver.
 pub fn acordar(ws: &str, tab: u32) -> Result<Value, String> {
-    acordar_de(ws, tab, false)
+    let (r, sem_cota) = acordar_de(ws, tab, false)?;
+    crate::fila::esperar_conta(&sem_cota);
+    Ok(r)
 }
 
 /// O mesmo, pela fila de memória: a aba não conta como mostrada, e fica marcada como acordada pela fila.
 pub(crate) fn acordar_pela_fila(ws: &str, tab: u32) -> Result<Value, String> {
-    acordar_de(ws, tab, true)
+    acordar_de(ws, tab, true).map(|(r, _)| r)
 }
 
-fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
+/// A conversa hibernada da aba não tem agora conta com cota em que voltar.
+pub(crate) fn sem_conta(keepd: &Keepd, ws: &str, aba: u32) -> bool {
+    let contas = keep_ia::contas::listar(false);
+    do_keepd(keepd).iter().filter(|a| a.workspace == ws && a.aba == aba).any(|a| {
+        let geral = crate::geral::e_geral(keepd, ws, aba, &a.ia.conversa);
+        crate::restaurar::destino(&a.ia, &contas, geral).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA)
+    })
+}
+
+/// O que aconteceu, e as abas que seguem hibernadas por falta de conta com cota.
+fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String, u32)>), String> {
     let lista = daemon::listar()?;
     let amb = Ambiente::do_sistema();
     let keepd = crate::retrato::keepd_da_lista(&lista, &amb);
@@ -612,7 +625,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     }
     let e_alvo = |a: &Adormecida| a.workspace == ws && raiz(&lista, ws, a.aba) == alvo;
     if !do_keepd(&keepd).iter().any(|a| e_alvo(a)) {
-        return Ok(json!({ "versao": crate::VERSAO, "acordadas": 0 }));
+        return Ok((json!({ "versao": crate::VERSAO, "acordadas": 0 }), Vec::new()));
     }
     // Uma de cada vez: duas chamadas para a mesma aba não sobem a conversa duas vezes.
     let pasta = crate::pasta();
@@ -626,6 +639,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     let contas = keep_ia::contas::listar(false);
     let mut feitas = 0;
     let mut acordou = Vec::new();
+    let mut sem_cota = Vec::new();
     let mut falhas = Vec::new();
     for a in &alvos {
         let rotulo = format!("{}#{}", a.workspace, a.aba);
@@ -659,6 +673,9 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
             Err(e) => {
                 // Segue adormecida: a próxima vez que a aba for mostrada tenta de novo.
                 registrar(&keepd, &a.workspace, a.aba, a.ia.clone(), a.nome_posto.clone());
+                if e == keep_ia::uso::AGUARDA_CONTA {
+                    sem_cota.push((a.workspace.clone(), a.aba));
+                }
                 falhas.push(format!("{rotulo}: {e}"));
             }
         }
@@ -668,7 +685,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     if pela_fila {
         marcar(DA_FILA, &keepd, &acordou);
     }
-    Ok(json!({ "versao": crate::VERSAO, "acordadas": feitas, "falhas": falhas }))
+    Ok((json!({ "versao": crate::VERSAO, "acordadas": feitas, "falhas": falhas }), sem_cota))
 }
 
 #[cfg(test)]
