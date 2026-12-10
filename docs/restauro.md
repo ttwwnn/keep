@@ -444,7 +444,12 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   vale para o keepd em que foi guardada, e o que o app não guardou segue a ordem do keepd, depois.
 - **A fila anda** a cada 15 s (`keep continuar`, que os dois apps rodam): pela ordem, um pedido por rodada, quando
   couber mais uma, o de cima na barra primeiro (a conversa que acabou de subir ainda não aparece na medição: a seguinte espera a rodada seguinte)
-  (hibernando paradas no máximo uma vez por minuto). A aba geral do workspace fica sabendo, pelas novidades, de cada
+  (hibernando paradas no máximo uma vez por minuto). Enquanto espera memória, a fila mede de novo a cada 3 s, a
+  leitura nova do medidor do rodapé, até perto da rodada seguinte: a memória que uma aba fechada ou uma conversa
+  hibernada liberou abre o pedido em segundos (pedido de 10/12/2026). A leitura é sempre a de agora, nunca a do
+  rodapé; o que segura é a pressão do kernel em alerta ou crítica, ou a disponível abaixo de 1,5 GB mais o peso de uma
+  conversa, e o rodapé mostra a usada: "6,4 GB / 8,0 GB" com a pressão em alerta ainda segura a fila. A aba geral do
+  workspace fica sabendo, pelas novidades, de cada
   pedido que abriu ("abriu da fila de memória o pedido das HH:MM («nome»)") e do que saiu sem abrir (o workspace
   fechou, a pasta sumiu). Sem prazo: o pedido barrado espera a memória o tempo que for e abre na primeira rodada em
   que ela baixa o bastante. Pedir de novo só põe o pedido duas vezes na fila: o papel da aba geral diz que "na fila" é
