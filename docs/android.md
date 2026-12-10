@@ -253,8 +253,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, a mesma da Aparência, guardada para as próximas
   abas: a aba se refaz com mais ou menos colunas, no máximo uma vez a cada 150 ms enquanto os dedos andam, e a página
   nunca é ampliada. O tema segue o
-  do Android, na hora, com a aba aberta: escuro, o de sempre; claro, o Keep Claro dos outros apps (fundo branco e a
-  paleta do GitHub Light). A janela, antes de a página aparecer, já tem o fundo do tema.
+  do Android, na hora, com a aba aberta: escuro, a paleta do Keep Escuro dos outros apps (a do Ghostty, com a letra
+  `#fafafa`, as mensagens da pessoa, cor 8 do Claude Code, em verde-limão `#a3e635`, e a letra escurecida sobre ele);
+  claro, o Keep Claro (fundo branco e a paleta do GitHub Light). Até a 0.3.266, o escuro era a paleta do xterm.js, e
+  as mensagens da pessoa saíam cinza. O cursor é um traço, como no Mac, até um programa pedir outro. A janela, antes de
+  a página aparecer, já tem o fundo do tema.
 - **Lista viva.** A lista de um computador vem do `keep ls --json` de lá, numa execução só pela conexão SSH (o `keep`
   de lá lê a IA de cada aba pela sessão do Claude e, na falta dela, pela tela, como o app do computador), e se pede de
   novo a cada 5 s enquanto está na tela. Os nomes são os dados no app do computador. O ponto de cada aba: laranja
@@ -435,13 +438,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   lugar da barra de teclas, as teclas do modo: as setas, palavra seguinte e anterior, começo e fim da linha, uma tela
   acima e abaixo, Seleção, Linhas e Bloco, Copiar (o trecho vai para a área de transferência do Android, marcado como
   sensível) e Sair. Um teclado ligado ao celular usa as teclas do vim direto. Nenhuma tecla chega ao programa da aba
-  enquanto o modo está ligado, e o voltar do Android sai dele.
+  enquanto o modo está ligado, e o voltar do Android sai dele. O teclado do Android sai enquanto o modo está ligado e
+  volta na saída, se estava na tela (desde a 0.3.267).
   - **Arrastar para escolher** (desde a 0.3.237): o dedo parado no texto do terminal por meio segundo liga o modo de
     cópia, se não estava, e começa ali uma seleção por caractere; movido sem soltar, ele leva o cursor, e o trecho vai
     de onde foi segurado até onde está. Na borda de cima ou de baixo (ou além dela), a tela rola uma linha a cada
     80 ms enquanto ele fica lá, e o trecho cresce junto. Solto, o trecho fica escolhido para Copiar ou para as teclas
     do modo. O dedo que se move antes do meio segundo rola o histórico, como sempre, e o toque rápido num caminho
-    ainda abre a folha dele.
+    ainda abre a folha dele. O toque longo é também o menu de contexto do Android, que o app recusa no terminal: até a
+    0.3.266, o xterm.js respondia a ele pondo o campo dele sob o dedo e selecionando-o, e o teclado abria por cima do
+    modo de cópia, com a seleção do próprio Android.
 - **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code ou
   (desde a 0.3.209) um Codex: o `keep` de lá lê a transcrição da conversa (a do Codex, achada pelo nome que a linha de
   status dele dá à conversa, como os apps a acham: `keep_ia::tela::conversa_do_codex` e `keep_conversa::codex_source`) (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
@@ -490,9 +496,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
    No macOS o cabeçalho usa a fonte do Ghostty e os títulos comuns usam a fonte de interface do sistema.
    O Windows usa Segoe UI nos títulos comuns e Cascadia Mono como primeira opção do cabeçalho e do terminal.
-   No Android, a **Cascadia Mono** do cabeçalho, dos títulos, da lista, das folhas e do xterm é a mesma fonte
-   embarcada, sem consulta à rede. A [distribuição oficial 2407.24](https://github.com/microsoft/cascadia-code/releases/tag/v2407.24)
-   é acompanhada no APK pela [licença SIL OFL 1.1](../apps/android/public/fontes/OFL-Cascadia.txt).
+   No Android, desde a 0.3.267, as fontes são as do próprio celular: a de interface (`system-ui`) no cabeçalho, nos
+   títulos, na lista e nas folhas, e a monoespaçada (`monospace`) no xterm, na prévia da aba e no texto para copiar.
+   Até a 0.3.266, a Cascadia Mono, embarcada no APK, servia a todos.
    O fator de altura das linhas é **1,38** no xterm e **1,45** no restante da interface. O xterm mede a fonte
    carregada antes de abrir a sessão. A pinça altera o tamanho da fonte, e o ajuste da grade envia ao PTY as
    novas linhas e colunas, descontado o espaço da barra de rolagem. O roteiro de depuração no emulador, que confere
@@ -625,6 +631,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 35. **A janela do Mac nunca muda** (0.3.266): no lugar do item 33, a aba que uma janela do Mac mostra fica com o
    tamanho dela, e o celular a desenha inteira na largura dele (acima, "O tamanho da aba"). A mudança é do `keep` do
    Mac: vale com ele atualizado, com o mesmo app.
+36. **O terminal como o do Mac** (0.3.267): o toque longo abre o modo de cópia sem o teclado nem a seleção do
+   Android, e o teclado sai enquanto o modo está ligado (acima, "Modo de cópia por toque"); o cursor é um traço; as
+   fontes são as do celular; e o tema escuro tem a paleta do Keep Escuro, com as mensagens da pessoa em verde-limão
+   (acima, "Pinça e tema" e "Fatias", item 5).
 
 ## Compilar e instalar
 
@@ -718,7 +728,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da
     aba e Copiar tudo o copia, e o voltar fecha esse texto; dois dedos mudam a fonte, com ao menos 120 ms entre um
     tamanho e outro mandados ao computador enquanto andam; o tema troca com o do Android,
-    com a aba aberta; e as teclas escritas em "Teclas da barra" são as da aba;
+    com a aba aberta, e no escuro a cor 8 é verde-limão com a letra escura e o cursor é um traço; a monoespaçada do
+    celular no terminal e a fonte de interface dele nos títulos; e as teclas escritas em "Teclas da barra" são as da
+    aba;
   - o link da web: um link OSC 8 tocado e um `location.href` da página para a web abrem no navegador do Android (o
     `START` com `ACTION_VIEW` no log do sistema), e a página continua em `tauri.localhost`, com o terminal; um
     endereço em texto puro quebrado em mais de uma linha, tocado na segunda, abre inteiro (lido na barra do
@@ -727,7 +739,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     ações; o de um que não existe, tocado, não abre nada;
   - o dedo segurado no terminal e arrastado: o trecho entre os dois pontos de uma linha que o shell escreveu, e Copiar
     o leva à área de transferência; arrastado além do topo, a tela rola com ele, e o trecho vem do histórico até onde
-    foi segurado;
+    foi segurado; e o toque longo do próprio Android (`adb shell input swipe` parado), que abre o modo de cópia sem o
+    teclado nem a seleção do campo do xterm, e o teclado de antes volta na saída;
   - o clipe da barra: com a pasta de anexos ausente no computador, o arquivo escolhido no seletor vai, o `cmp` de lá o
     acha igual ao original e o caminho está na linha; com um arquivo no lugar da pasta, a faixa sobre a barra diz que
     não foi e por quê, até o ×; e uma imagem posta na área de transferência como um app a copia (o endereço dela na

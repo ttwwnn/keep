@@ -643,13 +643,13 @@ async function pelaPagina() {
       const area = document.querySelector(".terminal");
       const h = linha.getBoundingClientRect().height;
       return { fonte: css.fontFamily, titulo: getComputedStyle(document.querySelector(".linha .nome")).fontFamily,
-        carregada: [...document.fonts].some((f) => f.family.includes("Cascadia Mono") && f.status === "loaded"),
         base, h, largura: linha.getBoundingClientRect().width, celula: glifo.width,
         wArea: area.clientWidth - 8, hArea: area.clientHeight, linhas: t.children.length,
         fixa: Math.abs(c.measureText("i").width - glifo.width) < 0.01 };
     })()`);
     const m = medida;
-    if (m.fonte !== m.titulo || !m.carregada || !m.fixa || m.h / m.base < 1.28 || m.h / m.base > 1.48) {
+    // The phone's own fonts (0.3.267): its monospaced one on the terminal, its UI font on the titles.
+    if (m.fonte !== "monospace" || !m.titulo.startsWith("system-ui") || !m.fixa || m.h / m.base < 1.28 || m.h / m.base > 1.48) {
       throw new Error("fonte ou entrelinha do terminal: " + JSON.stringify(m));
     }
     const arquivo = `${MARCA}.grade-${sufixo}`;
@@ -1509,7 +1509,18 @@ async function pelaPagina() {
     try {
       adb("shell", "cmd", "uimode", "night", "yes");
       await espera("o tema escuro", `${cores} === JSON.stringify(["rgb(40, 44, 52)", "rgb(40, 44, 52)"])`);
-      passo("com o Android no escuro, a página e o terminal ficam escuros");
+      // Keep Escuro's palette, as on the computer: the person's messages (Claude Code's colour 8) on lime, with dark
+      // letters, and the cursor a bar until a program asks for another. Until 0.3.266, xterm's grey and a block.
+      await digita("printf '\\033[100m limao-e2e \\033[0m\\n'");
+      const limao = `[...document.querySelectorAll(".xterm-rows span")].find((s) => s.textContent.includes("limao-e2e") &&
+        getComputedStyle(s).backgroundColor === "rgb(163, 230, 53)")`;
+      await espera("o fundo da cor 8 em verde-limão, como no computador", `!!${limao}`);
+      const letra = await avalia(`getComputedStyle(${limao}).color`);
+      const [r, g, b] = letra.match(/\d+/g).map(Number);
+      if (r + g + b > 300) throw new Error(`a letra sobre o verde-limão não escureceu: ${letra}`);
+      await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+      await espera("o cursor em traço, como no computador", `!!document.querySelector(".xterm-cursor-bar")`);
+      passo(`com o Android no escuro, a página e o terminal ficam escuros, a cor 8 em verde-limão com a letra escura (${letra}) e o cursor em traço`);
       adb("shell", "cmd", "uimode", "night", "no");
       await espera("o tema claro", `${cores} === JSON.stringify(["rgb(255, 255, 255)", "rgb(255, 255, 255)"])`);
       passo("e no claro, claros, com a aba aberta o tempo todo");
@@ -2408,6 +2419,33 @@ async function pelaPagina() {
       throw new Error(`arrastado além do topo, a tela não rolou com o dedo (${linhasRoladas} linhas, ${fileiras} na tela): …${JSON.stringify(rolado.slice(-80))}`);
     }
     passo(`o dedo segurado no terminal e arrastado escolhe o trecho entre os dois pontos, e Copiar o leva (este-trecho); além do topo, a tela rola com ele (${linhasRoladas} linhas)`);
+
+    // The same hold made by Android itself (adb's long press, not the inspector's touch events): it is also Android's
+    // context menu, which xterm.js answered by putting its field under the finger and selecting it, and the keyboard
+    // came up over copy mode with Android's own selection (pedido de 10/12/2026, "fica abrindo o teclado, não deixa eu
+    // selecionar"). Copy mode opens and stays without the keyboard; the keyboard up before is back after.
+    const tecladoNaTela = () => adb("shell", "dumpsys", "input_method").includes("mInputShown=true");
+    ({ de } = await pontosParados());
+    const comTecladoAntes = tecladoNaTela();
+    const pagina = await esperaTela("a página do Keep", (ns) => ns.find((n) => n.pacote === PACOTE && n.classe === "android.webkit.WebView"));
+    const [dpr, larguraDaPagina, alturaDaPagina] = await avalia(`[devicePixelRatio, innerWidth, innerHeight]`);
+    const longo = [Math.round(pagina.x + (de.x - larguraDaPagina / 2) * dpr), Math.round(pagina.y + (de.y - alturaDaPagina / 2) * dpr)].map(String);
+    adb("shell", "input", "swipe", ...longo, ...longo, "1000");
+    await espera("o modo de cópia pelo toque longo do Android", `!!document.querySelector(".teclas-da-copia") && !!document.querySelector(".copy-mode-cursor")`, 5);
+    for (let i = 0; i < 20 && tecladoNaTela(); i++) await dorme(250);
+    await dorme(1500);
+    const campo = JSON.parse(await avalia(`(() => { const t = document.querySelector(".xterm-helper-textarea");
+      return JSON.stringify({ copia: !!document.querySelector(".teclas-da-copia"), escolhido: t.selectionEnd - t.selectionStart, modo: t.getAttribute("inputmode") }); })()`));
+    if (tecladoNaTela() || !campo.copia || campo.escolhido > 0 || campo.modo !== "none") {
+      throw new Error(`o toque longo do Android abriu o teclado ou escolheu o campo do xterm: ${JSON.stringify({ teclado: tecladoNaTela(), ...campo })}`);
+    }
+    await teclaDaCopia("Sair do modo de cópia");
+    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
+    if (comTecladoAntes) {
+      for (let i = 0; i < 40 && !tecladoNaTela(); i++) await dorme(250);
+      if (!tecladoNaTela()) throw new Error("o teclado que estava na tela não voltou depois do modo de cópia");
+    }
+    passo(`o toque longo do próprio Android abre o modo de cópia sem o teclado nem a seleção do campo${comTecladoAntes ? ", e o teclado volta na saída" : ""}`);
 
     // A Claude in the other tab, as the computer sees one: a program by that name (sleep, renamed), its statusLine
     // naming its transcript, and in the transcript a file it made and handed over.

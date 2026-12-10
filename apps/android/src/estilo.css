@@ -1,15 +1,10 @@
 /* The phone's theme: dark, the terminal's own ground around everything, ink in three strengths (DESIGN.md); light,
    Keep Claro's white ground with black ink at the strengths the other apps use (apps/windows/src/theme.ts). */
 
-@font-face {
-  font-family: "Cascadia Mono";
-  src: url("/fontes/CascadiaMono.woff2") format("woff2");
-  font-weight: 200 700;
-  font-display: swap;
-}
-
 :root {
-  --fonte-texto: "Cascadia Mono", monospace;
+  /* The phone's own fonts (pedido de 10/12/2026): its UI font, and its monospaced one where the text is a terminal's. */
+  --fonte-texto: system-ui, sans-serif;
+  --fonte-mono: monospace;
   --entrelinha-texto: 1.45;
   --entrelinha-terminal: 1.38;
   --fundo: #282c34;
@@ -513,7 +508,7 @@ p.detalhe {
 }
 
 code {
-  font-family: inherit;
+  font-family: var(--fonte-mono);
   background: var(--vidro);
   padding: 1px 4px;
   border-radius: 4px;
@@ -522,7 +517,7 @@ code {
 .impressao {
   margin: 0;
   padding: 12px;
-  font: 18px/var(--entrelinha-texto) var(--fonte-texto);
+  font: 18px/var(--entrelinha-texto) var(--fonte-mono);
   background: var(--vidro);
   border-radius: 10px;
   white-space: pre-wrap;
@@ -578,6 +573,7 @@ textarea {
   flex: 1;
   min-height: 0;
   padding: 0 4px;
+  font-family: var(--fonte-mono);
 }
 
 /* The computer's size, wider than the phone even at the smallest font: the rest a finger away to the side. */
@@ -715,6 +711,7 @@ textarea {
 .copia textarea {
   flex: 1;
   min-height: 0;
+  font-family: var(--fonte-mono);
   font-size: 13px;
   white-space: pre;
   overflow: auto;
@@ -1234,6 +1231,7 @@ button.perigo-cheio {
    its last written rows; under the field, where the keyboard leaves it in view. Only looked at. */
 .paleta-previa {
   flex: none;
+  font-family: var(--fonte-mono);
   height: min(30vh, 220px);
   overflow: hidden;
   padding: 4px 6px;
