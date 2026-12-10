@@ -2521,7 +2521,10 @@ async function pelaPagina() {
     if (!(Math.abs(naBarra - doNucleo) <= 10)) throw new Error(`a barra de RAM diz ${naBarra}%, e o núcleo de lá, ${doNucleo.toFixed(0)}%`);
     const textoDaRam = await avalia(`document.querySelector(".rodape .memoria .detalhe").innerText`);
     if (!/^\d+,\d GB \/ \d+,\d GB$/.test(textoDaRam)) throw new Error(`a RAM não diz quanto de quanto: ${textoDaRam}`);
-    passo(`o rodapé do computador: a RAM de lá (${textoDaRam}, ${naBarra}% na barra, ${doNucleo.toFixed(0)}% no núcleo)`);
+    // And how old it is (pedido de 10/12/2026): read every 5 s, it says "lida agora", or a late one "lida há 12 s".
+    const idadeDaRam = await avalia(`document.querySelector(".rodape .memoria .idade").innerText`);
+    if (!/^lida (agora|há \d+ s)$/.test(idadeDaRam)) throw new Error(`a RAM não diz há quanto foi lida: ${idadeDaRam}`);
+    passo(`o rodapé do computador: a RAM de lá (${textoDaRam}, ${naBarra}% na barra, ${doNucleo.toFixed(0)}% no núcleo, ${idadeDaRam})`);
     // A config.lua with a mistake there (the test's): the footer says so, in the core's words; fixed, it goes.
     const configLua = join(process.env.XDG_CONFIG_HOME, "keep", "config.lua");
     mkdirSync(dirname(configLua), { recursive: true });
