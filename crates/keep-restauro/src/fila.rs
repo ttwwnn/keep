@@ -17,7 +17,8 @@
 //! A aba que o Keep hibernou pela memória (a rodada ou o lugar para uma aba nova) entra aqui também (pedido de
 //! 27/11/2026): quando chegar a vez dela, com a mesma medida dos pedidos novos, a conversa acorda (`adormecer`). Sai
 //! calada se acordou antes por outro caminho (a pessoa a mostrou) ou se o Keep reiniciou. A que não voltou por falta
-//! de conta com cota (a pessoa a mostrou, ou o Keep a restaurou) entra também (pedido de 10/12/2026).
+//! de conta com cota (a pessoa a mostrou, ou o Keep a restaurou) fica marcada entre as hibernadas, e a fila a recolhe
+//! na rodada seguinte (pedido de 10/12/2026).
 //!
 //! ```text
 //! keep restauro fila    → os pedidos que esperam
@@ -315,27 +316,27 @@ fn com_as_que_voltam(a: &mut Arquivo, abas: &[(String, u32)], conta: bool) {
 
 /// A rodada do adormecer hibernou estas abas pela memória: elas entram na fila para voltar.
 pub(crate) fn voltar(abas: &[(String, u32)]) {
-    entrar(abas, false);
-}
-
-/// Estas abas não voltaram por falta de conta com cota: entram na fila, que as acorda quando houver.
-pub(crate) fn esperar_conta(abas: &[(String, u32)]) {
-    entrar(abas, true);
-}
-
-fn entrar(abas: &[(String, u32)], conta: bool) {
     if abas.is_empty() {
         return;
     }
     let Some(_trava) = crate::Trava::esperar(".fila.lock", Duration::from_secs(60)) else {
-        registrar(&format!("{} aba(s) hibernada(s) ficaram fora da fila: ela estava ocupada", abas.len()));
+        registrar(&format!("{} aba(s) hibernada(s) pela memória ficaram fora da fila: ela estava ocupada", abas.len()));
         return;
     };
     let mut a = ler();
-    // Uma vez só cada aba, por mais que o app a mostre.
-    a.itens.retain(|f| !matches!(&f.item, Item::Acordar { workspace, aba, .. } if abas.iter().any(|(w, n)| w == workspace && n == aba)));
-    com_as_que_voltam(&mut a, abas, conta);
+    com_as_que_voltam(&mut a, abas, false);
     let _ = gravar(&a);
+}
+
+/// As hibernadas marcadas à espera de conta com cota que ainda não estão na fila entram nela.
+fn recolher_as_sem_conta(a: &mut Arquivo) {
+    let Some(k) = keepd_de_agora() else { return };
+    let na_fila = |w: &str, n: u32| a.itens.iter().any(|f| matches!(&f.item, Item::Acordar { workspace, aba, .. } if workspace == w && *aba == n));
+    let novas: Vec<(String, u32)> = adormecer::esperam_conta(&k).into_iter().filter(|(w, n)| !na_fila(w, *n)).collect();
+    if !novas.is_empty() {
+        com_as_que_voltam(a, &novas, true);
+        let _ = gravar(a);
+    }
 }
 
 /// A aba de um `Acordar` ainda dorme da hibernação que a pôs na fila (não acordou por outro caminho, nem dorme de
@@ -470,6 +471,7 @@ pub fn andar() -> Value {
         return json!({ "motivo": "outra rodada da fila em andamento" });
     };
     let mut a = ler();
+    recolher_as_sem_conta(&mut a);
     if a.itens.is_empty() {
         return json!({ "abertas": [], "esperam": 0 });
     }

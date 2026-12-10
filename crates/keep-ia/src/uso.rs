@@ -155,12 +155,6 @@ impl Linha {
         self.account.engine == Motor::Claude && self.account.roda && self.folga_na_janela(agora, fable, 100.0) != Folga::Cheia
     }
 
-    /// Não se sabe que a cota acabou, mesmo no fim de uma janela (`NO_FIM`): o último recurso de uma conversa parada. A
-    /// conta desligada e a acima do teto que a pessoa pôs seguem fora.
-    fn resta_cota(&self, agora: f64, fable: bool) -> bool {
-        !self.acima_do_teto(agora) && self.folga_na_janela(agora, fable, 100.0) != Folga::Cheia
-    }
-
     fn folga_na_janela(&self, agora: f64, fable: bool, fim: f64) -> Folga {
         if self.account.warning.is_some() || !self.usavel(Some(fable)) {
             return Folga::Cheia;
@@ -588,17 +582,19 @@ pub(crate) fn destino_ao_subir(
     let pode = |l: &Linha, f| l.folga_para(agora, f) == Folga::Tem && l.folga_de_ritmo(agora, minutos, tempo) == Folga::Tem;
     // A reserva de ritmo ordena, não barra (pedido de 09/12/2026: a fila, o `keep nova` e o acordar paravam aguardando
     // conta com a IA·2 ligada em 70% e na reserva): sem outra, a ligada disponível na ordem, a com folga medida antes.
-    // E enquanto houver cota numa ligada, nada espera (pedido de 10/12/2026): por fim, a que está no último 1%.
     let no_modelo = |f| {
         claude(&|l| pode(l, f))
             .or_else(|| geral.then(|| claude(&|l| l.claude_com_cota(agora, f))).flatten())
             .or_else(|| gpt(&|l| pode(l, false)))
             .or_else(|| claude(&|l| l.folga_para(agora, f) == Folga::Tem))
             .or_else(|| claude(&|l| l.folga_para(agora, f) == Folga::Desconhecida))
-            .or_else(|| claude(&|l| l.resta_cota(agora, f)))
     };
-    // A conversa no Fable, sem nenhuma conta com ele, vai a uma ligada fora dele.
-    [fable, false].into_iter().find_map(no_modelo).or_else(|| gpt(&|l| l.resta_cota(agora, false))).map(|l| &l.account)
+    // A conversa no Fable, sem nenhuma conta com ele, vai a uma ligada fora dele (pedido de 10/12/2026: nada fica parado
+    // com cota numa ligada); por último, o GPT ligado sem leitura recente, com o benefício da dúvida, como o Claude.
+    no_modelo(fable)
+        .or_else(|| if fable { no_modelo(false) } else { None })
+        .or_else(|| gpt(&|l| l.folga_para(agora, false) == Folga::Desconhecida))
+        .map(|l| &l.account)
 }
 
 /// Conta para um pedido novo ou um Claude retomado. Na aba geral, só esgotar a cota permite recorrer ao Codex.
@@ -1264,14 +1260,12 @@ pub(crate) mod testes {
         assert_eq!(destino(&fila).as_deref(), Some("claude:folgada"));
         fila[4].account.off = true;
         fila[1].account.off = true;
-        assert_eq!(destino(&fila).as_deref(), Some("claude:emilia"), "a única ligada, no último 1%, ainda tem cota");
-        fila[0].account.off = true;
-        assert_eq!(destino(&fila), None, "desligada, nunca");
+        assert_eq!(destino(&fila), None);
     }
 
     #[test]
-    fn enquanto_houver_cota_numa_conta_ligada_nada_fica_parado() {
-        // 10/12/2026: só uma conta ligada, em 99% da semana, e toda conversa parava "aguardando a escolha de uma conta".
+    fn com_cota_numa_ligada_a_conversa_nao_espera() {
+        // 10/12/2026: a conversa no Fable sem conta com ele, e o GPT ligado sem leitura recente, esperavam conta.
         let t = 1_900_000_000.0;
         let linha = |motor: Motor, apelido: &str, pct: f64| {
             let mut l = crate::abas::testes::linha(motor, apelido, &[("7d", t + 36_000.0)]);
@@ -1282,29 +1276,27 @@ pub(crate) mod testes {
             l
         };
         let destino = |fila: &[Linha], fable| destino_ao_subir(fila, t, 120, fable, true, false, |_| true).map(|c| c.order_key.clone());
-        let mut fila = vec![linha(Motor::Claude, "ana", 100.0), linha(Motor::Claude, "bia", 99.0)];
-        assert_eq!(destino(&fila, false).as_deref(), Some("claude:bia"));
-        // O que a pessoa fechou segue fechado: a conta desligada, o teto que ela pôs, e o limite que o serviço diz.
-        fila[1].account.weekly_cap = Some(80.0);
-        assert_eq!(destino(&fila, false), None);
-        fila[1].account.weekly_cap = None;
-        fila[1].reading.as_mut().unwrap().limit_reached = true;
-        assert_eq!(destino(&fila, false), None);
-        // A conversa no Fable, sem nenhuma conta com ele, vai à ligada fora dele.
-        fila[1] = linha(Motor::Claude, "bia", 10.0);
+        // 99% é o limite: o serviço já recusa ali.
+        let mut fila = vec![linha(Motor::Claude, "ana", 99.0), linha(Motor::Claude, "bia", 10.0)];
         fila[1].account.fable_off = true;
-        assert_eq!(destino(&fila, true).as_deref(), Some("claude:bia"));
-        fila[0].reading.as_mut().unwrap().windows[0].percent = 99.0;
-        assert_eq!(destino(&fila, true).as_deref(), Some("claude:ana"), "com o Fable numa, é nela, mesmo com folga na outra");
-        // O GPT ligado sem leitura recente, como o Claude, tem o benefício da dúvida; depois do Claude.
+        assert_eq!(destino(&fila, true).as_deref(), Some("claude:bia"), "no Fable, sem conta com ele: a ligada fora dele");
+        // Com o Fable numa, é nela, mesmo na reserva de ritmo e com a outra fora dela: 600 min ÷ 120 = 5 pontos.
+        fila[0].reading.as_mut().unwrap().windows[0].percent = 95.0;
+        assert_eq!(destino(&fila, false).as_deref(), Some("claude:bia"));
+        assert_eq!(destino(&fila, true).as_deref(), Some("claude:ana"));
+        // O GPT ligado sem leitura recente vem depois de todo Claude ligado, e antes de esperar.
         fila.push(linha(Motor::Codex, "principal", 5.0));
         fila[2].measured_at = None;
         assert_eq!(destino(&fila, false).as_deref(), Some("claude:bia"));
         fila[0].account.off = true;
         fila[1].account.off = true;
         assert_eq!(destino(&fila, false).as_deref(), Some("gpt:principal"));
+        fila[2].reading.as_mut().unwrap().windows[0].percent = 99.0;
+        fila[2].measured_at = Some(t - 60.0);
+        assert_eq!(destino(&fila, false), None, "o GPT no limite também não");
+        fila[2].reading.as_mut().unwrap().windows[0].percent = 5.0;
         fila[2].account.off = true;
-        assert_eq!(destino(&fila, false), None);
+        assert_eq!(destino(&fila, false), None, "desligada, nunca");
     }
 
     #[test]

@@ -82,6 +82,9 @@ pub struct Adormecida {
     /// O nome posto na aba ao adormecer (o título da conversa, numa aba sem nome dado): sai ao acordar.
     #[serde(default)]
     pub nome_posto: Option<String>,
+    /// Não voltou por falta de conta com cota: a fila de memória a acorda quando houver.
+    #[serde(default)]
+    pub espera_conta: bool,
 }
 
 /// As adormecidas de um keepd (os números das abas valem só nele).
@@ -129,11 +132,20 @@ fn mudar<T>(k: &Keepd, f: impl FnOnce(&mut Vec<Adormecida>) -> T) -> T {
 }
 
 /// Põe uma aba entre as adormecidas (a restauração, para a que voltou de um reinício ainda adormecida).
-pub fn registrar(k: &Keepd, ws: &str, aba: u32, ia: Ia, nome_posto: Option<String>) {
+pub fn registrar(k: &Keepd, ws: &str, aba: u32, ia: Ia, nome_posto: Option<String>, espera_conta: bool) {
+    devolver(k, Adormecida { workspace: ws.into(), aba, ia, desde_ms: crate::agora_ms(), nome_posto, espera_conta });
+}
+
+fn devolver(k: &Keepd, a: Adormecida) {
     mudar(k, |abas| {
-        abas.retain(|a| !(a.workspace == ws && a.aba == aba));
-        abas.push(Adormecida { workspace: ws.into(), aba, ia, desde_ms: crate::agora_ms(), nome_posto });
+        abas.retain(|x| !(x.workspace == a.workspace && x.aba == a.aba));
+        abas.push(a);
     });
+}
+
+/// As adormecidas do keepd `k` que esperam conta com cota.
+pub(crate) fn esperam_conta(k: &Keepd) -> Vec<(String, u32)> {
+    do_keepd(k).into_iter().filter(|a| a.espera_conta).map(|a| (a.workspace, a.aba)).collect()
 }
 
 /// Uma aba e a hora de alguma coisa que aconteceu com ela (acordou, foi mostrada).
@@ -327,7 +339,7 @@ fn hibernar(c: &Contexto, i: &IaAba, aba: &daemon::Aba, conversa: &str, seco: bo
     // Sem o Claude o título some da aba: a que não tem nome dado fica com o da conversa.
     let nome = titulo(aba).filter(|_| !c.nomes.contains_key(&(i.workspace.clone(), i.aba)));
     // Guardada antes de sair: o que cair no meio não perde a conversa da aba.
-    registrar(c.keepd, &i.workspace, i.aba, ia.clone(), nome.clone());
+    registrar(c.keepd, &i.workspace, i.aba, ia.clone(), nome.clone(), false);
     let vinculo = keep_ia::vinculo::vincular(c.lista).get(&(i.workspace.clone(), i.aba)).map(|v| v.shell);
     let sintaxe = keep_ia::trocar::sintaxe_da_aba(aba, vinculo);
     match keep_ia::trocar::sai_do_claude(&i.workspace, i.aba, false, sintaxe) {
@@ -337,7 +349,7 @@ fn hibernar(c: &Contexto, i: &IaAba, aba: &daemon::Aba, conversa: &str, seco: bo
             if let Some(w) = keep_ia::tela::worktree_ao_retomar(&tela).filter(|_| !ia.parametros.iter().any(|p| p == "--worktree")) {
                 let mut ia = ia;
                 ia.parametros.extend(["--worktree".to_string(), w]);
-                registrar(c.keepd, &i.workspace, i.aba, ia, nome.clone());
+                registrar(c.keepd, &i.workspace, i.aba, ia, nome.clone(), false);
             }
             if let Some(n) = nome {
                 crate::nomear_no_app(c.amb, c.keepd.socket_nasceu, &[(i.workspace.clone(), i.aba, n)], false);
@@ -591,17 +603,15 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
     Ok((json!({ "versao": crate::VERSAO, "adormecidas": feitas, "abas": relato.json(), "memoria": memoria_json }), voltam))
 }
 
-/// A conversa da aba `ws`#`tab` (e dos painéis dela) volta, se ela adormeceu. A que não acha conta com cota espera na
-/// fila, e volta quando houver.
+/// A conversa da aba `ws`#`tab` (e dos painéis dela) volta, se ela adormeceu. A que não acha conta com cota fica
+/// marcada (`espera_conta`), e a fila de memória a acorda quando houver.
 pub fn acordar(ws: &str, tab: u32) -> Result<Value, String> {
-    let (r, sem_cota) = acordar_de(ws, tab, false)?;
-    crate::fila::esperar_conta(&sem_cota);
-    Ok(r)
+    acordar_de(ws, tab, false)
 }
 
 /// O mesmo, pela fila de memória: a aba não conta como mostrada, e fica marcada como acordada pela fila.
 pub(crate) fn acordar_pela_fila(ws: &str, tab: u32) -> Result<Value, String> {
-    acordar_de(ws, tab, true).map(|(r, _)| r)
+    acordar_de(ws, tab, true)
 }
 
 /// A conversa hibernada da aba não tem agora conta com cota em que voltar.
@@ -613,8 +623,7 @@ pub(crate) fn sem_conta(keepd: &Keepd, ws: &str, aba: u32) -> bool {
     })
 }
 
-/// O que aconteceu, e as abas que seguem hibernadas por falta de conta com cota.
-fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String, u32)>), String> {
+fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     let lista = daemon::listar()?;
     let amb = Ambiente::do_sistema();
     let keepd = crate::retrato::keepd_da_lista(&lista, &amb);
@@ -625,7 +634,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String
     }
     let e_alvo = |a: &Adormecida| a.workspace == ws && raiz(&lista, ws, a.aba) == alvo;
     if !do_keepd(&keepd).iter().any(|a| e_alvo(a)) {
-        return Ok((json!({ "versao": crate::VERSAO, "acordadas": 0 }), Vec::new()));
+        return Ok(json!({ "versao": crate::VERSAO, "acordadas": 0 }));
     }
     // Uma de cada vez: duas chamadas para a mesma aba não sobem a conversa duas vezes.
     let pasta = crate::pasta();
@@ -639,7 +648,6 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String
     let contas = keep_ia::contas::listar(false);
     let mut feitas = 0;
     let mut acordou = Vec::new();
-    let mut sem_cota = Vec::new();
     let mut falhas = Vec::new();
     for a in &alvos {
         let rotulo = format!("{}#{}", a.workspace, a.aba);
@@ -648,7 +656,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String
             if viva.as_ref().is_some_and(|v| v.info.pid == s.pid) {
                 // O Claude ainda está saindo desta mesma aba (o zzz e o mostrar a aba quase juntos): ela segue
                 // adormecida, e a conversa, sem entrada, não ficaria com ninguém.
-                registrar(&keepd, &a.workspace, a.aba, a.ia.clone(), a.nome_posto.clone());
+                devolver(&keepd, a.clone());
                 falhas.push(format!("{rotulo}: a conversa ainda está saindo desta aba"));
             } else {
                 falhas.push(format!("{rotulo}: a conversa já roda em outro lugar"));
@@ -672,10 +680,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String
             }
             Err(e) => {
                 // Segue adormecida: a próxima vez que a aba for mostrada tenta de novo.
-                registrar(&keepd, &a.workspace, a.aba, a.ia.clone(), a.nome_posto.clone());
-                if e == keep_ia::uso::AGUARDA_CONTA {
-                    sem_cota.push((a.workspace.clone(), a.aba));
-                }
+                devolver(&keepd, Adormecida { espera_conta: e == keep_ia::uso::AGUARDA_CONTA, ..a.clone() });
                 falhas.push(format!("{rotulo}: {e}"));
             }
         }
@@ -685,7 +690,7 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<(Value, Vec<(String
     if pela_fila {
         marcar(DA_FILA, &keepd, &acordou);
     }
-    Ok((json!({ "versao": crate::VERSAO, "acordadas": feitas, "falhas": falhas }), sem_cota))
+    Ok(json!({ "versao": crate::VERSAO, "acordadas": feitas, "falhas": falhas }))
 }
 
 #[cfg(test)]

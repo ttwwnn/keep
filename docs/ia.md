@@ -214,18 +214,17 @@ A 88% de uso ainda há folga, a 90% não.
 - `keep nova --pedido` e `--passagem` escolhem a primeira conta do Claude apta da fila. Sem nenhuma, tentam
   `gpt:principal` somente se estiver ligada e com folga medida. Sem ele, a reserva cede (09/12/2026): a primeira
   conta ligada do Claude com folga medida e, sem ela, a primeira ligada sem leitura recente que não esteja no
-  limite. Por fim, enquanto houver cota numa conta ligada nada espera (10/12/2026, com só uma ligada, em 99%): a
-  primeira do Claude no último 1% e, sem ela, o `gpt:principal` sem leitura recente ou no último 1%. A conversa no
-  Fable, sem nenhuma conta com ele, vai do mesmo jeito a uma ligada fora dele. A conversa só espera
-  ("aguardando a escolha de uma conta") sem nenhuma: desligadas, acima do teto que a pessoa pôs, ou sem cota.
+  limite. A conversa no Fable, sem nenhuma conta com ele, vai do mesmo jeito a uma ligada fora dele; e, por último, o
+  `gpt:principal` ligado sem leitura recente (10/12/2026). A conversa só espera ("aguardando a escolha de uma conta")
+  sem nenhuma: desligadas, acima do teto que a pessoa pôs, ou no limite (99% ou mais: o serviço já recusa ali).
   `--argumentos` continua sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
 - Ao voltar da hibernação ou do restauro, o Claude segue a mesma seleção. Se for para o GPT, o Codex recebe o
   contexto local da conversa, sem perder o transcrito do Claude. Sem destino (nenhuma conta ligada com cota), a
   conversa fica guardada e entra na fila de memória, que a acorda quando houver (10/12/2026). A retomada
   de uma conversa do próprio Codex continua na conta dele. Uma conta fixada pela pessoa ignora a reserva, mas
   respeita os limites e chavinhas em vigor: desligada, no limite ou fora do Keep, a conversa segue a ordem sozinha
-  (`restaurar::destino`); sem cota em nenhuma, a escolhida no menu e ligada ainda a abre, no limite. A conversa aberta
-  com `--model fable` que volta numa conta sem o Fable sobe no modelo que o substitui.
+  (`restaurar::destino`). A conversa aberta com `--model fable` que volta numa conta sem o Fable sobe no modelo que o
+  substitui.
 - O ritmo não interrompe nem promove uma aba em curso por ela ter atingido a reserva. Também não há aviso no rodapé
   quando todas estão sem folga. A aba que precisa sair da conta dela (desligada no rodapé, cheia ou acima do teto) e
   não acha conta fora da reserva vai à primeira ligada com folga dentro dela, antes do GPT. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou

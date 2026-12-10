@@ -232,7 +232,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(adormecer::listar().unwrap()["abas"].as_array().unwrap().len(), 1, "a que acordou sai da lista");
     assert!(tela_tem("A", recente, "Pronto.", 15));
     // a corrida: mostrar a aba enquanto o Claude ainda sai dela (a entrada já gravada, o Claude vivo) não perde a conversa
-    adormecer::registrar(&k1, "A", recente, ia_recente, None);
+    adormecer::registrar(&k1, "A", recente, ia_recente, None, false);
     let r = adormecer::acordar("A", recente).unwrap();
     assert_eq!(r["acordadas"], 0, "{r:#}");
     assert!(r["falhas"][0].as_str().unwrap().contains("ainda está saindo"), "{r:#}");
@@ -396,16 +396,11 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     liga("claude:principal", false);
     acorda_na(nova, "claude:vizinha", "a escolhida à mão foi desligada");
     liga("claude:principal", true);
-    contas::claude("principal", 100.0, 24.0);
-    dorme(nova, "claude:principal");
-    acorda_na(nova, "claude:vizinha", "a escolhida à mão está no limite");
-    // Só a principal ligada, no último 1%: ainda há cota, e nada fica parado.
-    dorme(nova, seguir);
-    liga("claude:vizinha", false);
     contas::claude("principal", 99.0, 24.0);
-    acorda_na(nova, "claude:principal", "a única ligada está em 99%");
+    dorme(nova, "claude:principal");
+    acorda_na(nova, "claude:vizinha", "a escolhida à mão está no limite (99%: o serviço já recusa)");
 
-    // ---- sem cota em nenhuma ligada, a conversa espera na fila, e volta sozinha quando houver
+    // ---- sem cota em nenhuma ligada (a única em 99%), a conversa espera na fila, e volta sozinha quando houver
     let na_fila = || keep_restauro::fila::listar().unwrap()["fila"].as_array().unwrap().len();
     let volta_com_cota = |aba: u32, quando: &str| {
         let r = keep_restauro::fila::andar();
@@ -417,11 +412,12 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
         esta_na(aba, "claude:principal", quando);
     };
     dorme(nova, seguir);
-    contas::claude("principal", 100.0, 24.0);
+    liga("claude:vizinha", false);
     for _ in 0..2 {
         let r = adormecer::acordar("A", nova).unwrap();
         assert_eq!(r["acordadas"], 0, "{r:#}");
         assert!(r["falhas"][0].as_str().unwrap().contains(keep_ia::uso::AGUARDA_CONTA), "{r:#}");
+        assert_eq!(keep_restauro::fila::andar()["espera"], keep_ia::uso::AGUARDA_CONTA);
         assert_eq!(na_fila(), 1, "uma vez só, por mais que o app a mostre");
     }
     volta_com_cota(nova, "a que o app mostrou sem cota");
@@ -433,7 +429,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     let sock3 = raiz.join("k3.sock");
     sobe_daemon(&sock3);
     unsafe { std::env::set_var("KEEP_SOCKET", &sock3) };
-    contas::claude("principal", 100.0, 24.0);
+    contas::claude("principal", 99.0, 24.0);
     let f = restaurar::restaurar(false, false).unwrap();
     assert_eq!((f.abas, f.conversas, f.falhas.len()), (1, 0, 0), "{f:?}");
     let nova = f.criadas[0].aba;
@@ -455,8 +451,8 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
         }).unwrap();
         contas::gpt();
         keep_ia::contas::desligar("gpt:principal", true, false).unwrap();
-        // Cheia de vez: na reserva de ritmo (09/12/2026) ou no último 1% (10/12/2026), a conversa voltaria nela.
-        contas::claude("principal", 100.0, 24.0);
+        // Cheia: só na reserva de ritmo, a conversa voltaria nela (09/12/2026).
+        contas::claude("principal", 99.0, 24.0);
         let espera = adormecer::acordar("A", nova).unwrap();
         assert_eq!(espera["acordadas"], 0, "{espera:#}");
         assert!(espera["falhas"][0].as_str().unwrap().contains(keep_ia::uso::AGUARDA_CONTA), "{espera:#}");

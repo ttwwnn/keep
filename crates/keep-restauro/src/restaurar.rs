@@ -269,15 +269,14 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
         grava_registro(reg);
         if a.adormecida {
             // Saiu da memória antes do reinício: segue assim até a aba ser mostrada.
-            crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone());
+            crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone(), false);
             continue;
         }
         let geral = crate::geral::e_geral(&origem.keepd, &c.workspace, c.origem, &ia.conversa);
         match retoma(&c.workspace, c.aba, ia, &contas, geral, "restauração das abas (keep restauro)") {
             Ok(()) => feitas += 1,
             Err(e) if e == keep_ia::uso::AGUARDA_CONTA => {
-                crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone());
-                crate::fila::esperar_conta(&[(c.workspace.clone(), c.aba)]);
+                crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone(), true);
             }
             Err(e) => falhas.push(format!("{}#{} ({} {}): {e}", c.workspace, c.aba, ia.agente, ia.conversa)),
         }
@@ -393,15 +392,14 @@ pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino,
         let c = contas::achar(contas, &ia.conta).or_else(|| contas::achar(contas, "gpt:principal"));
         keep_ia::trocar::conferir_ligada(contas, c.map_or("gpt:principal", |c| c.order_key.as_str())).map_err(|e| e.detalhe)?;
         c.cloned()
-    } else if let Some(c) = keep_ia::uso::conta_ao_subir(contas, fable, geral) {
+    } else {
+        let c = keep_ia::uso::conta_ao_subir(contas, fable, geral).ok_or(keep_ia::uso::AGUARDA_CONTA)?;
         pela_ordem = c.engine == Motor::Claude;
         Some(c)
-    } else {
-        // Sem cota em nenhuma, a escolhida à mão ainda abre a conversa, no limite.
-        Some(escolhida.ok_or(keep_ia::uso::AGUARDA_CONTA)?.clone())
     };
     let mut parametros = ia.parametros.clone();
     // A conta com o Fable desligado, ou só com a cota dele no fim, não sobe nele: a conversa volta no que o substitui.
+    // shortcut: o substituto é o primeiro de Opus, Sonnet e Haiku, sem olhar a lista de modelos do settings.json.
     let sem_o_fable = |c: &Conta| {
         !keep_ia::uso::usavel(c, Some(true)) || mede(c, &|l| !l.claude_com_cota(agora, true) && l.claude_com_cota(agora, false))
     };
