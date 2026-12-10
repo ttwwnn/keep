@@ -103,17 +103,14 @@ final class SeamlessSplitView: NSSplitView {
     override var dividerColor: NSColor { .clear }
 }
 
-/// The split's controller, whose divider is grabbed where it is seen: from the sidebar card's edge, inset
-/// `FloatingPanelBackdrop.inset` from the divider itself, across the gap to the terminal.
+/// The split's controller, whose divider cannot be grabbed: the sidebar is as wide as its rows need
+/// (`SidebarHost.holdWidth`, pedido de 10/12/2026), and is only shown or hidden.
 final class SeamlessSplitViewController: NSSplitViewController {
     override func splitView(
         _ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
         ofDividerAt dividerIndex: Int
     ) -> NSRect {
-        let rect = super.splitView(
-            splitView, effectiveRect: proposedEffectiveRect, forDrawnRect: drawnRect, ofDividerAt: dividerIndex)
-        return NSRect(x: rect.minX - FloatingPanelBackdrop.inset - 2, y: rect.minY,
-                      width: rect.width + FloatingPanelBackdrop.inset + 4, height: rect.height)
+        .zero
     }
 }
 
@@ -134,9 +131,10 @@ final class SidebarRows: ObservableObject {
     let widths = SidebarWidths()
 }
 
-/// The sidebar's width each row that must never be cut needs (pedido de 27/11/2026): a workspace's name and an AI
-/// account's line in the footer, measured as SwiftUI lays them out, in the font and zoom of the moment. The sidebar
-/// never gets narrower than the widest of them (`SidebarHost.holdMinimum`). A tab's name may still be cut.
+/// The sidebar's width each row that must never be cut needs (pedido de 27/11/2026): a workspace's name, a tab's
+/// row (pedido de 10/12/2026) and an AI account's line in the footer, measured as SwiftUI lays them out, in the font
+/// and zoom of the moment. The sidebar is as wide as the widest of them (`SidebarHost.holdWidth`), up to a third of
+/// the screen; past that, the row is cut.
 final class SidebarWidths {
     /// Per row: its whole width, and what lies between it and the sidebar's edges.
     private var rows: [String: (whole: CGFloat, around: CGFloat)] = [:]
@@ -415,32 +413,38 @@ final class SidebarHost: NSViewController {
         if abs(listTop.constant - wanted) > 0.5 {
             listTop.constant = wanted
         }
-        holdMinimum(showsBattery: menuBarHidden && battery.isPresent)
+        holdWidth(showsBattery: menuBarHidden && battery.isPresent)
     }
 
-    /// The sidebar never gets narrower than its top row needs (pedido de 17/11/2026): the traffic lights, the whole
-    /// zoom, the battery and the time where they show, the key, and the toggle, by the room rules of `topRow`. Nor than
-    /// its workspaces' names and the footer's account lines need, whole (pedido de 27/11/2026, `SidebarWidths`), up
-    /// to the widest the sidebar may be.
-    private func holdMinimum(showsBattery: Bool) {
+    /// The sidebar is the least wide that cuts nothing (pedido de 10/12/2026): its top row (pedido de 17/11/2026: the
+    /// traffic lights, the whole zoom, the battery and the time where they show, the key, and the toggle, by the room
+    /// rules of `topRow`), and its workspaces' names, tabs and the footer's account lines, whole (`SidebarWidths`), up
+    /// to a third of the screen. Held as both the least and the most the split may give it: nobody drags it, and the
+    /// terminal beside it gives or takes the difference, never the window.
+    private func holdWidth(showsBattery: Bool) {
         guard let item = (parent as? NSSplitViewController)?.splitViewItem(for: self) else { return }
         let zoomEnd = Self.trafficLightsEnd + ZoomControl.width(compact: false)
         let cluster = (showsBattery ? battery.fittingWidth + Self.keyGap : 0) + PasswordKey.clusterWidth
         let topRow = max(200, ceil(zoomEnd + 10 + cluster + 10 + 26 + 12))
         let rows = model.widths.widest.map { ceil($0) } ?? 0
         let widest = MainWindowController.sidebarMaximum(on: view.window?.screen)
-        let minimum = max(topRow, min(rows, widest))
-        // What the sidebar tests read: the minimum, and how short the shortest row still is (0 or less: all whole).
-        let said = "mínimo \(Int(minimum)) (topo \(Int(topRow)), linhas \(Int(rows))), largura \(Int(view.bounds.width)), "
+        let width = max(topRow, min(rows, widest))
+        // What the sidebar tests read: the width held ("mínimo", the word they have always read), and how short the
+        // shortest row still is (0 or less: all whole).
+        let said = "mínimo \(Int(width)) (topo \(Int(topRow)), linhas \(Int(rows))), largura \(Int(view.bounds.width)), "
             + "falta \(Int(rows - view.bounds.width))"
         if said != lastMinimumSaid {
             lastMinimumSaid = said
             Trace.log("sidebar", said)
         }
-        guard item.minimumThickness != minimum else { return }
-        item.minimumThickness = minimum
-        if item.maximumThickness != NSSplitViewItem.unspecifiedDimension, item.maximumThickness < minimum {
-            item.maximumThickness = minimum
+        guard item.minimumThickness != width || item.maximumThickness != width else { return }
+        // Widening, the most first; narrowing, the least first: the least never above the most.
+        if width > item.maximumThickness || item.maximumThickness == NSSplitViewItem.unspecifiedDimension {
+            item.maximumThickness = width
+            item.minimumThickness = width
+        } else {
+            item.minimumThickness = width
+            item.maximumThickness = width
         }
     }
 }

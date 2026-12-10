@@ -59,20 +59,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let sidebarHost: SidebarHost
     private let picker = PickerView()
     private weak var sidebarItem: NSSplitViewItem?
-    private weak var splitView: NSSplitView?
 
     private var applied: SessionSnapshot?
     /// The tab a carried pane is hovering over, and the wait before it opens.
     private var springTarget: TabID?
     private var spring: Timer?
-    /// True while render is moving geometry, so the split-view delegate does
-    /// not echo model-driven changes back as user intents.
-    private var isApplyingSnapshot = false
-    private var dividerReportScheduled = false
     private var lastExpandedWidth: CGFloat = SidebarState.initial.width
-    /// Whether the remembered width has been put on a split view that had a
-    /// size to put it on.
-    private var hasPlacedDivider = false
 
     /// Which window this is, for the model. Everything below the UI knows a
     /// window only by this — never by an `NSWindow`.
@@ -186,8 +178,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         split.splitView = SeamlessSplitView()
         split.splitView.isVertical = true
         let sidebarSplitItem = NSSplitViewItem(viewController: sidebarHost)
+        // The width is the rows' (SidebarHost.holdWidth), set at its first layout.
         sidebarSplitItem.minimumThickness = 200
-        sidebarSplitItem.maximumThickness = Self.sidebarMaximum(on: NSScreen.main)
         sidebarSplitItem.canCollapse = true
         sidebarSplitItem.canCollapseFromWindowResize = false
         sidebarSplitItem.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
@@ -219,8 +211,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.isRestorable = false
         window.setFrame(NSRect(x: 0, y: 0, width: 1040, height: 660), display: false)
         window.center()
-        // The screen the window is on now, not whichever had focus when the item was made.
-        sidebarSplitItem.maximumThickness = Self.sidebarMaximum(on: window.screen)
 
         window.filesBackdropView = filesBackdrop
         window.installUnifiedToolbar(
@@ -229,7 +219,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         )
 
         self.sidebarItem = sidebarSplitItem
-        self.splitView = split.splitView
 
         super.init(window: window)
         statusBar.onEffort = { [weak self] level in self?.changeEffort(to: level) }
@@ -347,24 +336,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
         }
-        // Divider drags become model facts, debounced; model-driven geometry
-        // is guarded out so it cannot echo back as intent.
-        NotificationCenter.default.addObserver(
-            forName: NSSplitView.didResizeSubviewsNotification,
-            object: split.splitView,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dividerMoved() }
-        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not supported") }
 
-    /// The sidebar widens to a third of the screen it is on (pedido de 12/11/2026), and never less than the 320 it
-    /// always had.
+    /// The sidebar widens to a third of the screen it is on (pedidos de 12/11 e 10/12/2026).
     static func sidebarMaximum(on screen: NSScreen?) -> CGFloat {
-        max(320, ((screen ?? NSScreen.main)?.visibleFrame.width ?? 0) / 3)
+        ((screen ?? NSScreen.main)?.visibleFrame.width ?? 0) / 3
     }
 
     func windowDidBecomeKey(_ notification: Notification) { filesModel.inUse = true }
@@ -376,7 +355,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// A monitor plugged in, taken out or rearranged, or the window on another one.
     private func screensChanged() {
-        sidebarItem?.maximumThickness = Self.sidebarMaximum(on: window?.screen)
+        sidebarItem?.viewController.view.needsLayout = true
         (window as? KeepWindow)?.screensChanged()
     }
 
@@ -1037,11 +1016,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func applySidebar(_ state: SidebarState, animated: Bool) {
-        guard let sidebarItem, let splitView else { return }
-        let current = currentSidebarGeometry()
-        guard current?.hasGeometry(of: state) != true else { return }
-        isApplyingSnapshot = true
-        defer { isApplyingSnapshot = false }
+        // Only shown or hidden: the width is the rows' (SidebarHost.holdWidth).
+        guard let sidebarItem, sidebarItem.isCollapsed != state.isCollapsed else { return }
 
         if animated {
             NSAnimationContext.runAnimationGroup { context in
@@ -1052,19 +1028,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
         } else {
             sidebarItem.isCollapsed = state.isCollapsed
-        }
-        // Coming back from collapsed counts as needing the width placed even
-        // when the remembered one has not changed: the split view reopens at
-        // its own natural size, and without this the sidebar reappears at its
-        // minimum and that minimum is then saved as though it were a choice.
-        let reopening = current?.isCollapsed == true && !state.isCollapsed
-        if !state.isCollapsed, reopening || current?.width != state.width || !hasPlacedDivider {
-            lastExpandedWidth = state.width
-            splitView.setPosition(state.width, ofDividerAt: 0)
-            hasPlacedDivider = splitView.bounds.width > 1
-            Trace.log(
-                "sidebar",
-                "width \(Int(state.width)) → \(Int(sidebarItem.viewController.view.frame.width))")
         }
         // Nothing is said to the strip about the chrome it has to clear. It
         // can see where it starts, and while the sidebar is animating that is
@@ -1175,25 +1138,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         spring?.invalidate()
         spring = nil
         springTarget = nil
-    }
-
-    private func dividerMoved() {
-        // A remembered width has to be put in place before a measured one is
-        // believed. The split view lays out at its own natural size first,
-        // and reporting that as though somebody had dragged there overwrites
-        // the width they actually left it at — which is how a sidebar sized
-        // by hand came back at the minimum, one launch later.
-        guard hasPlacedDivider else { return }
-        guard !isApplyingSnapshot, !dividerReportScheduled else { return }
-        dividerReportScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self else { return }
-            self.dividerReportScheduled = false
-            guard let state = self.currentSidebarGeometry(),
-                  !state.hasGeometry(of: self.applied?.sidebar)
-            else { return }
-            self.send(.setSidebar(state))
-        }
     }
 
     private func updateTitle(_ active: SessionSnapshot.ActiveTab) {
