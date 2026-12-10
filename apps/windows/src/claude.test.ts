@@ -130,10 +130,10 @@ describe("Claude Code's turn", () => {
 
   it("a dialog: waiting for you", () => {
     expect(readActivity("Deseja continuar?\n❯ 1. Sim\n  2. Não\n\nEsc to cancel")).toBe("waitingForYou");
-    // The footer in lower case, as Claude Code draws it since December 2026 (the usage limit menu).
+    // The footer in lower case, as Claude Code draws it since December 2026, on a question without numbers.
     expect(
       readActivity(
-        "What do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Wait here, then continue automatically\n  3. Switch to usage credits\n\nenter to confirm · esc to cancel",
+        "Quick safety check: Is this a project you created or one you trust?\n\n❯ Yes, I trust this folder\n  No, exit\n\nenter to confirm · esc to cancel",
       ),
     ).toBe("waitingForYou");
   });
