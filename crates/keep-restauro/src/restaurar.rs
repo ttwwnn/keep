@@ -401,8 +401,11 @@ pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino,
         Some(escolhida.ok_or(keep_ia::uso::AGUARDA_CONTA)?.clone())
     };
     let mut parametros = ia.parametros.clone();
-    // A conta sem o Fable não sobe nele: a conversa volta no modelo que o substitui.
-    if fable && conta.as_ref().is_some_and(|c| c.engine == Motor::Claude && !mede(c, &|l| l.claude_com_cota(agora, true))) {
+    // A conta com o Fable desligado, ou só com a cota dele no fim, não sobe nele: a conversa volta no que o substitui.
+    let sem_o_fable = |c: &Conta| {
+        !keep_ia::uso::usavel(c, Some(true)) || mede(c, &|l| !l.claude_com_cota(agora, true) && l.claude_com_cota(agora, false))
+    };
+    if fable && conta.as_ref().is_some_and(|c| c.engine == Motor::Claude && sem_o_fable(c)) {
         let outros = ["opus", "sonnet", "haiku"].map(String::from);
         parametros.insert(0, ia.agente.clone());
         parametros = keep_ia::modelos::linha_com_modelo(&parametros, Some(&outros), None, None).split_off(1);
