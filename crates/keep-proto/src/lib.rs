@@ -26,9 +26,9 @@ pub const VERSION: &str = env!("KEEP_VERSAO");
 /// client and by the Android app.
 pub const MARCA_DA_PONTE: &[u8] = b"\0keep-ponte 1\n";
 
-/// Written by `keep ponte --cede=<s>` before its mark when it settles the tab's size itself: the phone's size is always
-/// told, and the phone is told the grid to draw when it is another ([`ServerMsg::Fit`]). The Android app then leaves
-/// that to it. One that does not know the option, or runs on a system other than macOS, does not write it, and the app
+/// Written by `keep ponte --cede=<s>` before its mark when it settles the tab's size itself: the phone's size is told
+/// while no window of the computer shows the tab, and the phone is told the grid to draw when it is another
+/// ([`ServerMsg::Fit`]). The Android app then leaves that to it. One that does not know the option, or runs on a system other than macOS, does not write it, and the app
 /// settles it as before.
 pub const CEDE_DA_PONTE: &[u8] = b"\0keep-ponte cede\n";
 

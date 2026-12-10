@@ -162,25 +162,27 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   um passo da roda por linha que o dedo andou (o Claude Code e o Codex movem uma linha por passo), juntados num envio
   por quadro, e o deslize depois de soltar manda os passos também. Até 0.3.209 o dedo andava três linhas para um
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
-- **O tamanho da aba.** O celular sempre cabe. Enquanto ele olha a aba, ela tem a largura do celular, também com
-  alguém usando o Mac e com a janela do Mac na mesma aba: o keepd ajusta cada aba ao menor cliente que a olha, e o
-  celular sempre diz o tamanho dele. A janela do Mac não encolhe; ela mostra a aba mais estreita nesse período. A aba
-  volta ao tamanho do Mac quando o celular sai dela (a lista, outra aba), quando a tela do celular apaga ou o app vai
-  para trás, e quando o celular desconecta; de volta à aba, o celular a retoma, com a tela inteira de novo (a ponte
-  anexa outra vez, e o que a aba escreveu nesse meio-tempo, na largura do Mac, vem refeito na do celular). Nada muda
-  com o uso do Mac: não há vaivém a cada tecla de lá. As linhas da aba são as do celular; o Mac pode deixá-la com
-  menos linhas que a tela do celular, e a altura que sobra fica vazia embaixo.
-  Quem cuida disso é a ponte da aba do celular (`keep ponte --cede`, do `keep` 0.3.261 ou mais novo, só no macOS): ela
-  passa ao keepd o tamanho do celular e diz ao app a grade da aba (`Fit`) quando ela é outra que a do celular (menos
-  linhas, ou uma janela do Mac mais estreita). Com uma ponte que não cuida disso (um `keep` antes da 0.3.257, outro
-  sistema), vale o de antes: o núcleo pergunta pelos clientes da aba a cada 3 s, e com o computador olhando o celular
-  não diz o tamanho dele; desenha a aba no tamanho do computador, com a fonte menor até as linhas caberem inteiras na
-  largura, e dois dedos aumentam a letra ali (o que deixa de caber fica a um dedo, para o lado também).
-  Na 0.3.257 a 0.3.260, o tamanho ia a quem foi tocado por último: uma tecla ou o mouse no Mac nos últimos 15 s, mesmo
-  em outro app, segurava a aba no tamanho do Mac, e quem usava os dois ao mesmo tempo via as linhas passarem da lateral
-  direita do celular. Até a 0.3.256, a aba ficava no tamanho do Mac mesmo com ele parado, e a fonte não descia de 8 px:
-  as linhas passavam da lateral, a tela andava para o lado e uma faixa preta (o fundo do xterm.js) aparecia ao lado
-  delas. Até 0.3.210, a aba também ia à largura do celular com a mesma aba aberta no Mac.
+- **O tamanho da aba.** A janela do Mac nunca muda. Enquanto ela mostra a aba, o celular que abre a mesma aba desenha
+  a grade do Mac inteira na largura dele, com a fonte menor até as linhas caberem (abaixo de 8 px quando precisa), sem
+  rolagem para o lado e sem faixa preta; dois dedos aumentam a letra ali, e o que deixa de caber fica a um dedo, para
+  o lado também. Com o Mac parado ou em uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
+  Com a aba escondida no Mac (outra aba na frente, a janela fechada) ou sem o Mac nela, a aba tem a largura do
+  celular; mostrada de novo no Mac, volta na hora ao tamanho dele. A janela de outro computador ligado à aba também
+  fica com o tamanho dela.
+  A aba tem um tamanho só (o do PTY), e os programas de tela cheia (o Claude Code, o Codex) desenham para ele: o
+  celular não pode refluir as linhas do Mac sem desmontar a tela deles, e uma segunda grade só do celular pediria um
+  segundo programa. A perda menor é a letra pequena no celular enquanto o Mac mostra a mesma aba.
+  Quem cuida disso é a ponte da aba do celular (`keep ponte --cede`, só no macOS; esta regra é do `keep` 0.3.266 ou
+  mais novo). Os clientes da aba se anotam ao lado do socket do keepd: o do app do Mac, com o arquivo que diz se a aba
+  está na tela; o de outro computador. Um `keep` que não se anotou (num terminal deste Mac) conta como janela na tela.
+  A ponte só passa ao keepd o tamanho do celular quando nenhuma janela daqui mostra a aba, e diz ao app a grade a
+  desenhar (`Fit`). Com uma ponte que não cuida disso (um `keep` antes da 0.3.257, outro sistema), o núcleo pergunta
+  pelos clientes da aba a cada 3 s e, com o computador olhando, não diz o tamanho do celular.
+  Na 0.3.261 a 0.3.265, o celular sempre ficava com a largura dele, e a janela do Mac na mesma aba estreitava junto.
+  Na 0.3.257 a 0.3.260, o tamanho ia a quem foi tocado por último: o Mac parado por 15 s, a aba ia ao celular e a
+  janela estreitava; com uma tecla no Mac, voltava. Até a 0.3.256, a fonte não descia de 8 px: as linhas passavam da
+  lateral, a tela andava para o lado e uma faixa preta (o fundo do xterm.js) aparecia ao lado delas. Até 0.3.210, a
+  aba ia à largura do celular com a mesma aba aberta no Mac.
 - **Links da web.** Um toque num link que o programa desenha atrás do texto (OSC 8, como os do Claude Code) abre o
   endereço no navegador do Android, na tarefa dele, sem pergunta; só http e https. A página do app nunca sai de
   `tauri.localhost`: o `on_navigation` do plugin `aparelho` recusa qualquer outra navegação dela e entrega ao
@@ -620,6 +622,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    vai para trás (acima, "O tamanho da aba"). A mudança é do `keep` do Mac: vale com ele atualizado, com o mesmo app.
 34. **Só `arm64-v8a`** (0.3.262): o APK deixa de levar `armeabi-v7a` (celulares antigos de 32 bits) e `x86_64` (o
    emulador dos PCs com Intel ou AMD); os testes rodam no emulador `arm64-v8a` dos Macs com Apple Silicon.
+35. **A janela do Mac nunca muda** (0.3.266): no lugar do item 33, a aba que uma janela do Mac mostra fica com o
+   tamanho dela, e o celular a desenha inteira na largura dele (acima, "O tamanho da aba"). A mudança é do `keep` do
+   Mac: vale com ele atualizado, com o mesmo app.
 
 ## Compilar e instalar
 
@@ -701,13 +706,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - a rolagem num programa de tela cheia que pega a roda (`tools/android-e2e-tela-cheia.py`, pelo mouse como o Claude
     Code e pelas setas como o Codex): cada arremesso do dedo manda ao programa ao menos um passo por linha que o dedo
     andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
-  - o tamanho da aba no computador, numa tela de 360 dp com a fonte do Android em 1.15: com o cliente `keep` anexado
-    à aba geral num terminal de 120×40 (`tools/android-e2e-cliente.py`, como a janela do app do Mac) e alguém no Mac o
-    tempo todo (a ociosidade vem de um arquivo do teste, `KEEP_CONTINUAR_OCIOSO_S`, em 0 s), o celular abre a mesma aba
-    e ela vai à largura dele; uma linha de 100 colunas quebra nela, inteira, sem rolagem para o lado e sem faixa preta,
-    e o tamanho fica o mesmo por 4 s, sem vaivém. Com o app atrás, os 120×40 voltam; o que a aba escreve nesse
-    meio-tempo aparece inteiro na largura do celular quando o app volta para a frente. O computador que sai e volta não
-    tira a largura do celular, e o celular que sai da aba devolve os 120×40;
+  - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40, como a janela do
+    app do Mac, com o arquivo que diz se a aba está na tela (`tools/android-e2e-cliente.py`), o celular abre a mesma
+    aba e a desenha nos 120×40, que não mudam: uma linha de 100 colunas cabe numa linha só; dois dedos aumentam a letra
+    e a devolvem ao que cabe. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do Mac cabem inteiras, sem
+    rolagem para o lado e sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
+    vai à largura do celular, e uma linha de 60 colunas quebra nela, inteira; mostrada de novo, os 120×40 voltam em até
+    1,5 s. Sozinho, o celular dá o tamanho dele à aba, e o computador que volta a olhar retoma o seu;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo
     que o `cat -v` lá recebe (`^[x^A^[[D`); o Ctrl-D da barra fecha o `cat`; o joystick para a esquerda leva o
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da

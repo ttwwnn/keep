@@ -32,7 +32,7 @@ keep srv:projeto ── par de sockets ── ssh ══ conexão compartilhada 
   de lá, depois de escrever a marca `\0keep-ponte 1\n`. O cliente descarta o que vier antes da marca (o ruído dos
   arquivos de início do shell de lá) e lê o protocolo de sempre depois dela. `--subir` inicia o keepd se ele não
   estiver rodando, como o `keep` faz aqui. `--cede=<s>` (a ponte da aba do app do Android, no macOS) passa
-  ao keepd o tamanho do celular, também com o Mac em uso, e diz ao app a grade da aba quando ela é outra:
+  ao keepd o tamanho do celular só enquanto nenhuma janela do Mac mostra a aba, e diz ao app a grade a desenhar:
   docs/android.md, "O tamanho da aba".
 - Aqui, a ponte é uma ponta de um par de sockets unix cuja outra ponta é a entrada e a saída do `ssh`: o cliente
   conversa com ela como conversa com o socket local, e o anexo, a lista e o seletor não mudam.

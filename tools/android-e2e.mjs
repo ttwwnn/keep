@@ -766,13 +766,12 @@ async function pelaPagina() {
     passo("o título da aba geral é a única linha de cabeçalho, mostra os três estados e abre a sessão certa");
 
     console.log("==> o tamanho da aba no computador");
-    // The phone always fits. While it looks at a tab, the tab has the phone's width, with the computer's window on the
-    // same tab (the keep client in a terminal of 120×40, as the macOS app's surface runs it) and somebody at the
-    // computer (the idleness the bridges read comes from a file of the test, at 0 s throughout), and no back and forth;
-    // the computer's window keeps its size and shows the narrower grid. The phone looking away (another screen, the
-    // app behind) or gone gives the tab back to the computer. With Android's font at 1.15 and the width of a phone of
-    // 360 dp, as on the phone whose lines went past its right side (0.3.257: a key on the Mac in the last 15 s held the
-    // tab at the Mac's size) and where a black band crossed them (0.3.254).
+    // The computer's window never changes. While it shows a tab (the keep client in a terminal of 120×40, as the macOS
+    // app's surface runs it, with the file that says whether the tab is on the screen), the phone that opens the same
+    // tab draws the computer's grid whole on its width, with a smaller font, and the window keeps its size, used or
+    // left alone; with the tab hidden there (another tab in front), the tab has the phone's width. Until 0.3.210 the
+    // daemon fitted the tab to the phone and the Mac drew a narrow column of it; in 0.3.257 to 0.3.260 a Mac left alone
+    // for 15 s gave it to the phone, and in 0.3.261 to 0.3.265 the phone always had it: the window there narrowed.
     const cliente = new URL("./android-e2e-cliente.py", import.meta.url).pathname;
     const tamanhoDaGeral = () => {
       const t = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find(
@@ -797,57 +796,113 @@ async function pelaPagina() {
     const inteira = `(() => { const t = document.querySelector(".terminal"), x = document.querySelector(".xterm-screen");
       return innerWidth < 380 && t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth &&
         getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
-    const abreOMac = () => spawn("python3", [cliente, KEEP, WORKSPACE, idGeral, "120", "40"], { stdio: "ignore" });
+    const pastaDoMac = `${MARCA}.mac`;
+    mkdirSync(pastaDoMac, { recursive: true });
+    const mostra = (sim) => writeFileSync(join(pastaDoMac, "showing"), sim ? "1" : "0");
+    mostra(true);
+    const abreOMac = () => spawn("python3", [cliente, KEEP, WORKSPACE, idGeral, "120", "40", pastaDoMac], { stdio: "ignore" });
     let mac = abreOMac();
-    adb("shell", "settings", "put", "system", "font_scale", "1.15");
-    adb("shell", "wm", "density", "480");
     try {
       await esperaOTamanho("a janela do computador na geral", () => tamanhoDaGeral() === "120x40");
-      await tocaNoElemento(geral, "abrir no celular a aba geral que o computador mostra");
-      await espera("a geral no celular", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`, 30);
-      await esperaOTamanho("a geral na largura do celular, com alguém no computador", naLarguraDoCelular, 5);
-      // A line of 100 columns breaks on the phone's width, whole, with no side to scroll to and no black band.
-      await digita("printf '%0100d\\n' 0");
-      await espera("a linha de 100 colunas quebrada na largura do celular",
-        `!document.querySelector(".xterm-rows").innerText.includes("0".repeat(100)) && ${inteira}`, 10);
-      // Measured with the keyboard up, which takes rows: the same while nobody touches anything.
-      const doCelular = tamanhoDaGeral();
-      const largura = colunas();
-      if (!naLarguraDoCelular()) throw new Error(`a geral saiu da largura do celular ao digitar: ${doCelular}`);
-      await soEste(doCelular, 4000);
-      // The app behind: the computer's size back. What the tab writes meanwhile, on the computer's 120 columns, is
-      // on the phone whole when it is in front again, on its width.
-      adb("shell", "input", "keyevent", "KEYCODE_HOME");
-      await esperaOTamanho("o tamanho de volta ao computador, com o app atrás", () => tamanhoDaGeral() === "120x40", 10);
-      const marca = `atras-${Date.now() % 100000}`;
-      execFileSync(KEEP, ["enviar", WORKSPACE, idGeral, "--texto", `clear; printf '%090d${marca}\\n' 0`, "--tecla", "enter"]);
-      await dorme(1500);
-      adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
-      await esperaOTamanho("a largura do celular de novo, com o app na frente", () => colunas() === largura, 10);
-      await espera("o que a aba escreveu com o app atrás, inteiro na largura do celular",
-        `document.querySelector(".xterm-rows").innerText.replace(/\\n/g, "").includes("0".repeat(90) + "${marca}") && ${inteira}`, 15);
-      // The computer gone and back while the phone looks: the phone's width all along.
-      const soEstaLargura = async (ms, quem) => {
-        for (const fim = Date.now() + ms; Date.now() < fim; await dorme(100)) {
-          if (colunas() !== largura) throw new Error(`${quem} tirou a largura do celular (${largura}): ${tamanhoDaGeral()}`);
-        }
-      };
+      const vistos = new Set();
+      const amostra = setInterval(() => vistos.add(tamanhoDaGeral()), 100);
+      try {
+        await tocaNoElemento(geral, "abrir no celular a aba geral que o computador mostra");
+        await espera("a geral no celular, no tamanho do computador",
+          `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
+        // A line of 100 columns fits in one row of the phone's screen: it draws the computer's 120.
+        await digita("printf '%0100d\\n' 0");
+        await espera("a linha de 100 colunas numa linha só do celular",
+          `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100))`);
+        // Two fingers there make the text bigger, and it fits again when they come back, the computer's size the same
+        // throughout (`vistos`): the font, kept as Aparência's, and never the page, which Android zoomed until 0.3.253.
+        const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte")])`;
+        const antesDaPinca = JSON.parse(await avalia(daPinca));
+        // The fingers twice as far apart: the font twice what fits (fontePincada), within 8 and 32.
+        const pincada = Math.min(32, Math.max(8, Math.round(parseFloat(antesDaPinca[1]) * 2)));
+        await pinca(40, 80);
+        await espera(`${pincada} px na aba do computador (era ${JSON.stringify(antesDaPinca)})`, `${daPinca} === '[1,"${pincada}px","${pincada}"]'`)
+          .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
+        const fundo = `(() => { const t = document.querySelector(".terminal"); return [t.scrollTop, t.scrollHeight - t.clientHeight]; })()`;
+        const [topo, sobra] = await avalia(fundo);
+        if (sobra < 100) throw new Error(`a tela do computador em ${pincada} px só passa ${sobra} px da do celular`);
+        const t = await avalia(meio(`document.querySelector(".terminal")`));
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: t.x, y: t.y + 60 }] });
+        for (let y = 40; y >= -60; y -= 20) await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: t.x, y: t.y + y }] });
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        const [depois] = await avalia(fundo);
+        if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
+        await pinca(80, 30);
+        // What fits, from the font kept: a tenth of a pixel apart at most from what fitted before.
+        await espera("a tela do computador de volta ao que cabe", `(([escala, fonte, guardada]) => escala === 1 &&
+          Math.abs(parseFloat(fonte) - ${parseFloat(antesDaPinca[1])}) <= 0.15 && guardada === "${pincada}")(JSON.parse(${daPinca}))`);
+        await avalia(`(localStorage.removeItem("keep.fonte"), window.__TAURI_INTERNALS__.invoke("prefere", { mudancas: [["keep.fonte", null]] }))`);
+        // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
+        await dorme(4000);
+        await voltar();
+        await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+        await dorme(1000);
+      } finally {
+        clearInterval(amostra);
+      }
+      vistos.delete("");
+      if (vistos.size !== 1 || !vistos.has("120x40")) {
+        throw new Error(`o celular mudou o tamanho da aba que o computador mostra: ${JSON.stringify([...vistos])}`);
+      }
+      // With Android's font at 1.15 and the width of a phone of 360 dp, as on the phone where the lines went past the
+      // side and a black band crossed them (0.3.254): the computer's lines whole on the phone's width, no side to
+      // scroll to and no black band. The tab hidden on the computer: the phone's width, its lines whole too; shown
+      // again: the computer's size at once. The app behind and in front again: the computer's size throughout.
+      adb("shell", "settings", "put", "system", "font_scale", "1.15");
+      adb("shell", "wm", "density", "480");
+      try {
+        await tocaNoElemento(geral, "abrir de novo a geral que o computador mostra");
+        await espera("a geral no tamanho do computador", `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
+        await espera("as linhas do computador inteiras na largura do celular, sem faixa preta", inteira, 15);
+        await soEste("120x40", 3000);
+        mostra(false);
+        await esperaOTamanho("a geral na largura do celular, com a aba escondida no computador", naLarguraDoCelular, 5);
+        await espera("o celular desenhando na largura dele", `!!document.querySelector(".xterm-rows") && !document.querySelector(".terminal.na-grade")`, 10);
+        await digita("printf '%060d\\n' 0");
+        await espera("a linha de 60 colunas quebrada na largura do celular",
+          `!document.querySelector(".xterm-rows").innerText.includes("0".repeat(60)) && ${inteira}`, 10);
+        // Measured with the keyboard up, which takes rows: the same while nobody touches anything.
+        const doCelular = tamanhoDaGeral();
+        await soEste(doCelular, 3000);
+        mostra(true);
+        const mostrou = Date.now();
+        await esperaOTamanho("o tamanho de volta ao computador que mostra a aba", () => tamanhoDaGeral() === "120x40", 5);
+        const levou = Date.now() - mostrou;
+        if (levou > 1500) throw new Error(`a janela do computador levou ${levou} ms para ter o tamanho dela de volta`);
+        await espera("o celular no tamanho do computador de novo, inteiro", `!!document.querySelector(".terminal.na-grade") && ${inteira}`, 10);
+        adb("shell", "input", "keyevent", "KEYCODE_HOME");
+        await dorme(1500);
+        adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+        await espera("de volta à frente, no tamanho do computador, inteiro", `!!document.querySelector(".terminal.na-grade") && ${inteira}`, 15);
+        await soEste("120x40", 3000);
+        await voltar();
+        await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+        passo(`com a aba na janela do computador, o celular desenha os 120x40 dele inteiros em 360 dp com a fonte do Android em 1.15, sem faixa preta e sem mudar a janela, também com o app atrás e de novo na frente; escondida no computador, a aba vai à largura do celular (${doCelular}), e mostrada de novo volta aos 120x40 em ${levou} ms`);
+      } finally {
+        mostra(true);
+        adb("shell", "wm", "density", "reset");
+        adb("shell", "settings", "put", "system", "font_scale", "1.0");
+      }
+      // The computer gone, the phone alone sizes the tab; the computer back, it takes its size back.
       mac.kill();
-      await soEstaLargura(3000, "o computador que saiu");
+      await tocaNoElemento(geral, "abrir a geral sozinho no celular");
+      await espera("a geral no tamanho do celular", `!!document.querySelector(".xterm-rows") && !document.querySelector(".terminal.na-grade")`, 30);
+      await esperaOTamanho("a geral no tamanho do celular", () => !["", "120x40"].includes(tamanhoDaGeral()));
+      const sozinho = tamanhoDaGeral();
       mac = abreOMac();
-      await soEstaLargura(3000, "o computador que voltou a olhar");
-      await espera("as linhas inteiras com o computador de volta", inteira, 10);
-      // Out of the tab, the computer's size back.
+      await esperaOTamanho("o tamanho de volta ao computador que veio olhar", () => tamanhoDaGeral() === "120x40", 15);
+      await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      await esperaOTamanho("o tamanho de volta ao computador, o celular fora da aba", () => tamanhoDaGeral() === "120x40", 10);
-      await soEste("120x40", 3000);
-      passo(`com alguém no computador e a janela dele na mesma aba, a aba fica na largura do celular (${doCelular}), sem vaivém, e as linhas cabem inteiras em 360 dp com a fonte do Android em 1.15, sem faixa preta`);
-      passo("com o app atrás, a aba volta aos 120x40 do computador; na frente de novo, volta à largura do celular com o que ela escreveu nesse meio-tempo inteiro; o computador que sai e volta não a tira do celular, e fora da aba o computador tem os 120x40 de volta");
+      passo("na aba que o computador mostra, dois dedos aumentam a letra e a devolvem ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá");
+      passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();
-      adb("shell", "wm", "density", "reset");
-      adb("shell", "settings", "put", "system", "font_scale", "1.0");
     }
 
     console.log("==> a aba");

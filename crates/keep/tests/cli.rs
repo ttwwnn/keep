@@ -204,13 +204,13 @@ fn the_client_attaches_runs_a_command_and_detaches() {
     std::fs::remove_file(&socket).ok();
 }
 
-/// A phone's tab (`keep ponte --cede`, docs/android.md, "O tamanho da aba"): the phone always fits. While it looks at
-/// the tab, the tab has the phone's width, with somebody at this Mac a moment ago and its window on the same tab, and
-/// no back and forth; looked away from (0×0), the window here has its own size back. Until 0.3.260 a key on the Mac in
-/// the last 15 s, in any app, held the tab at the Mac's size, and the phone's lines went past its right side.
+/// A phone's tab (`keep ponte --cede`, docs/android.md, "O tamanho da aba"): the Mac never changes. While a window here
+/// shows the tab, it keeps its size, used or left alone, and the phone is told the grid to draw (`Fit`); with the tab
+/// hidden here, it has the phone's width. In 0.3.257 to 0.3.260 a Mac left alone for 15 s gave the phone the size, and
+/// in 0.3.261 to 0.3.265 the phone always had it: either way the window here narrowed.
 #[cfg(target_os = "macos")]
 #[test]
-fn a_aba_do_celular_tem_a_largura_dele_com_o_mac_em_uso() {
+fn a_janela_do_mac_nao_muda_com_o_celular_na_aba() {
     use keep_proto::{ClientMsg, ServerMsg, TAB_ANY};
     use std::process::{Command, Stdio};
 
@@ -269,12 +269,18 @@ fn a_aba_do_celular_tem_a_largura_dele_com_o_mac_em_uso() {
         }
     };
     espera((120, 40), "the Mac's window");
+    // Written down as the app's client is (`cede::anota`): the file `mostra` says whether the tab is on the screen.
+    let vistas = std::path::Path::new(&socket).with_extension("vistas");
+    let mostra = vistas.join("mostra");
+    std::fs::create_dir_all(&vistas).unwrap();
+    std::fs::write(&mostra, "1").unwrap();
+    std::fs::write(vistas.join(std::process::id().to_string()), format!("cede\n{tab}\n{}\n", mostra.display())).unwrap();
 
-    // The phone's bridge, with a key on this Mac this instant: it attaches at 40×30.
+    // The phone's bridge, with this Mac left alone for an hour: it attaches at 40×30.
     let mut ponte = Command::new(keep_bin())
         .args(["ponte", "--cede=0"])
         .env("KEEP_SOCKET", &socket)
-        .env("KEEP_CONTINUAR_OCIOSO_S", "0")
+        .env("KEEP_CONTINUAR_OCIOSO_S", "3600")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -283,23 +289,49 @@ fn a_aba_do_celular_tem_a_largura_dele_com_o_mac_em_uso() {
     let mut celular = ponte.stdin.take().unwrap();
     let mut dela = ponte.stdout.take().unwrap();
     let _ponte = Mata(ponte);
-    std::thread::spawn(move || std::io::copy(&mut dela, &mut std::io::sink()));
+    // The grid the phone was last told to draw.
+    let dita = Arc::new(Mutex::new(None));
+    let anota = Arc::clone(&dita);
+    std::thread::spawn(move || {
+        let mut marca = vec![0; keep_proto::CEDE_DA_PONTE.len() + keep_proto::MARCA_DA_PONTE.len()];
+        dela.read_exact(&mut marca).unwrap();
+        while let Ok(Some(msg)) = ServerMsg::read(&mut dela) {
+            if let ServerMsg::Fit { cols, rows } = msg {
+                *anota.lock().unwrap() = Some((cols, rows));
+            }
+        }
+    });
     ClientMsg::Attach { workspace: "cede".into(), tab, cols: 40, rows: 30 }.write(&mut celular).unwrap();
-    espera((40, 30), "the phone looking, the Mac in use");
-    // And it stays: no back and forth while both look.
+    // The window here keeps its size, and the phone draws its grid.
     let fim = Instant::now() + Duration::from_secs(3);
     while Instant::now() < fim {
-        assert_eq!(grade(), Some((40, 30)), "the tab left the phone's size while it looked");
+        assert_eq!(grade(), Some((120, 40)), "the phone looking, the Mac's window on the tab: it narrowed");
         std::thread::sleep(Duration::from_millis(100));
     }
+    assert_eq!(*dita.lock().unwrap(), Some((120, 40)), "the phone was not told the Mac's grid");
 
-    // The tab out of the phone's sight (another screen, the screen off): the Mac's size back.
+    // The tab hidden here (another tab in front), as the app does: the phone's width.
+    std::fs::write(&mostra, "0").unwrap();
+    ClientMsg::Resize { cols: 0, rows: 0 }.write(&mut mac).unwrap();
+    espera((40, 30), "the tab hidden on the Mac");
+    let fim = Instant::now() + Duration::from_secs(5);
+    while *dita.lock().unwrap() != Some((0, 0)) {
+        assert!(Instant::now() < fim, "the phone still draws the Mac's grid: {:?}", dita.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Shown again: the Mac's size back at once, and it stays.
+    std::fs::write(&mostra, "1").unwrap();
+    ClientMsg::Resize { cols: 120, rows: 40 }.write(&mut mac).unwrap();
+    espera((120, 40), "the tab shown on the Mac again");
+    // The phone away (another screen, the screen off) and back: the Mac's still.
     ClientMsg::Resize { cols: 0, rows: 0 }.write(&mut celular).unwrap();
-    espera((120, 40), "the phone looking away");
     ClientMsg::Resize { cols: 40, rows: 30 }.write(&mut celular).unwrap();
-    espera((40, 30), "the phone looking again");
-    // The phone gone: the Mac's.
+    let fim = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < fim {
+        assert_eq!(grade(), Some((120, 40)), "the phone back on the tab narrowed the Mac's window");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     drop(celular);
-    espera((120, 40), "the phone gone");
+    std::fs::remove_dir_all(&vistas).ok();
     std::fs::remove_file(&socket).ok();
 }

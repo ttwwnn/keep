@@ -626,8 +626,8 @@ impl Aba {
 ///
 /// The daemon fits a tab to the smallest viewer looking at it, so a phone that told its size would narrow the
 /// computer's window on the same tab. The bridge of a Mac settles that there (`Ponte::cede`): it is told the phone's
-/// size always and gives the tab the phone's width (since Keep 0.3.261; from 0.3.257, only with nobody at the Mac),
-/// and says the grid to draw (`ServerMsg::Fit`) when it is another than the phone's. With one that does not (a
+/// size always, gives the tab the phone's width only while no window of the Mac shows it (since Keep 0.3.266), and
+/// says the grid to draw (`ServerMsg::Fit`) when it is another than the phone's. With one that does not (a
 /// Keep before 0.3.257, another system), while another viewer looks at the tab the phone tells no size (0×0, which
 /// the daemon does not count) and draws the one that viewer set (`Evento::Grade`); alone on it, it tells its own. The
 /// viewers are asked for every few seconds: a computer that comes to look takes the size back, by an attach made
