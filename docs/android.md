@@ -164,18 +164,18 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
 - **O tamanho da aba.** A janela do Mac nunca muda. Enquanto ela mostra a aba, o celular que abre a mesma aba desenha
   a grade do Mac inteira na largura dele, com a fonte menor até as linhas caberem (abaixo de 8 px quando precisa), sem
-  rolagem para o lado e sem faixa preta; dois dedos aumentam a letra ali, e as linhas do Mac quebram na largura do
-  celular, como nas outras abas, também sem nada para o lado (desde a 0.3.269; até a 0.3.268 passavam da borda
-  direita). Com o Mac parado ou em uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
+  rolagem para o lado e sem faixa preta; dois dedos aumentam a letra ali, com as linhas do Mac inteiras e o resto um
+  dedo para o lado, até voltarem ao que cabe. Cada aba guarda a letra em que os dedos a deixaram, à parte na grade do
+  Mac e na largura do celular, e volta assim ao ser aberta de novo; a pinça numa aba não muda as outras (desde a
+  0.3.270; antes a pinça mudava a letra de todas, e a aba do Mac voltava ampliada; na 0.3.269 a letra ampliada
+  quebrava as linhas do Mac na largura do celular, e as réguas e molduras saíam em pedaços). Com o Mac parado ou em
+  uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
   Com a aba escondida no Mac (outra aba na frente, a janela fechada) ou sem o Mac nela, a aba tem a largura do
   celular; mostrada de novo no Mac, volta na hora ao tamanho dele. A janela de outro computador ligado à aba também
   fica com o tamanho dela.
   A aba tem um tamanho só (o do PTY), e os programas de tela cheia (o Claude Code, o Codex) desenham para ele: o
   celular não pode mudar a grade do PTY sem estreitar o Mac, e uma segunda grade só do celular pediria um segundo
-  programa. A letra ampliada quebra só o desenho do celular: cada linha do Mac continua uma linha, partida na borda
-  dele, e as molduras do Claude Code quebram junto. O modo de cópia e a busca desenham sobre as células da grade do
-  Mac: enquanto estão abertos, a aba volta a ela, com a letra ampliada e o resto para o lado (o dedo segurado escolhe
-  a partir da mesma letra). Um toque num caminho ou num link vai à célula dele na grade do Mac.
+  programa.
   Quem cuida disso é a ponte da aba do celular (`keep ponte --cede`, só no macOS; esta regra é do `keep` 0.3.266 ou
   mais novo). Os clientes da aba se anotam ao lado do socket do keepd: o do app do Mac, com o arquivo que diz se a aba
   está na tela; o de outro computador. Um `keep` que não se anotou (num terminal deste Mac) conta como janela na tela.
@@ -254,9 +254,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   cursor da aba: o Backspace tira dele a última letra, e uma tecla da barra, uma seta, o Enter ou a resposta a uma
   pergunta o esvaziam, para o teclado não trocar o que já não está lá. As teclas de um teclado ligado ao celular, que o
   xterm.js manda ele mesmo, não entram no campo.
-- **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, a mesma da Aparência, guardada para as próximas
-  abas: a aba se refaz com mais ou menos colunas, no máximo uma vez a cada 150 ms enquanto os dedos andam, e a página
-  nunca é ampliada. O tema segue o
+- **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para aquela aba (acima, "O tamanho
+  da aba"): a aba se refaz com mais ou menos colunas, no máximo uma vez a cada 150 ms enquanto os dedos andam, e a
+  página nunca é ampliada. A fonte da Aparência é a das abas sem pinça, e mudá-la (A−, A+, Padrão) vale para todas,
+  também as pinçadas. O tema segue o
   do Android, na hora, com a aba aberta: escuro, a paleta do Keep Escuro dos outros apps (a do Ghostty, com a letra
   `#fafafa`, as mensagens da pessoa, cor 8 do Claude Code, em verde-limão `#a3e635`, e a letra escurecida sobre ele);
   claro, o Keep Claro (fundo branco e a paleta do GitHub Light). Até a 0.3.266, o escuro era a paleta do xterm.js, e
@@ -309,7 +310,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   mutex usado depois de destruído). A abertura seguinte começa do zero. Nenhuma mudança de configuração refaz a
   atividade (o tema, a rotação, o tamanho da fonte ou da tela, as cores do papel de parede): todas estão no
   manifesto, e a página só se ajusta.
-- **Preferências guardadas na hora.** A chave dos avisos, as teclas da barra, a fonte (da pinça ou da Aparência), o
+- **Preferências guardadas na hora.** A chave dos avisos, as teclas da barra, a fonte da Aparência e a de cada aba, o
   tema e, por computador, a ordem da lista e os workspaces recolhidos ficam num arquivo do app que o núcleo grava
   antes de responder à página (`preferencias.json`, posto no lugar do anterior inteiro); a página os lê no
   `localStorage` e, ao abrir, põe nele os do arquivo. O Chromium grava o `localStorage` no disco segundos depois de
@@ -639,9 +640,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Android, e o teclado sai enquanto o modo está ligado (acima, "Modo de cópia por toque"); o cursor é um traço; as
    fontes são as do celular; e o tema escuro tem a paleta do Keep Escuro, com as mensagens da pessoa em verde-limão
    (acima, "Pinça e tema" e "Fatias", item 5).
-37. **A pinça igual em todas as abas** (0.3.269): na aba que uma janela do Mac mostra, a letra ampliada quebra as
-   linhas do Mac na largura do celular em vez de passar da borda direita, sem mudar a janela do Mac (acima, "O tamanho
-   da aba").
+37. **A pinça igual em todas as abas** (0.3.269): na aba que uma janela do Mac mostra, a letra ampliada quebrava as
+   linhas do Mac na largura do celular em vez de passar da borda direita, sem mudar a janela do Mac. Desfeito no
+   item 38.
+38. **A letra de cada aba** (0.3.270): a pinça muda só a aba em que foi feita, e a aba volta com a letra em que ficou
+   (na grade do Mac, a do que cabe até os dedos a aumentarem); ampliada, a aba do Mac mantém as linhas inteiras, com o
+   resto para o lado, no lugar da quebra do item 37, que partia as réguas e molduras (acima, "O tamanho da aba" e
+   "Pinça e tema").
 
 ## Compilar e instalar
 
@@ -726,8 +731,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40, como a janela do
     app do Mac, com o arquivo que diz se a aba está na tela (`tools/android-e2e-cliente.py`), o celular abre a mesma
     aba e a desenha nos 120×40, que não mudam: uma linha de 100 colunas cabe numa linha só; dois dedos aumentam a
-    letra, e ela quebra na largura do celular, sem nada para o lado; o dedo segurado no fim dela abre o modo de cópia
-    na grade do Mac com o cursor nela, e a saída quebra de novo; os dedos devolvem a letra ao que cabe. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do Mac cabem inteiras, sem
+    letra, guardada só para aquela aba, e a linha continua uma, com o resto para o lado; fechada e aberta de novo, a
+    aba volta ampliada; os dedos devolvem a letra ao que cabe, e aberta de novo ela fica no que cabe. Numa tela de
+    360 dp com a fonte do Android em 1.15, as linhas do Mac cabem inteiras, sem
     rolagem para o lado e sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
     vai à largura do celular, e uma linha de 60 colunas quebra nela, inteira; mostrada de novo, os 120×40 voltam em até
     1,5 s. Sozinho, o celular dá o tamanho dele à aba, e o computador que volta a olhar retoma o seu;

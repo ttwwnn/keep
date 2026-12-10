@@ -33,7 +33,7 @@ import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergun
 import { pedeSenha } from "./senha";
 import { FONTE_MIN, comModificadores, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { espelhaOTeclado } from "./teclado";
-import { MUDOU, coresDoTema, fonteAtual, guardaFonte, temaEscolhido } from "./aparencia";
+import { MUDOU, coresDoTema, fonteAtual, fonteDaAba, guardaFonteDaAba, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
 export const FUNDO = "#282c34";
@@ -283,7 +283,7 @@ export function TelaDaAba({
       // The search's marks and the mark of a line gone to are decorations, a proposed part of xterm.js.
       allowProposedApi: true,
       ...tipografia,
-      fontSize: fonteAtual(),
+      fontSize: fonteDaAba(chave, false) ?? fonteAtual(),
       cursorBlink: true,
       // The computer's own (GhosttyApp.swift, `cursor-style = bar`), until a program asks for another.
       cursorStyle: "bar",
@@ -345,10 +345,7 @@ export function TelaDaAba({
     mudouOTema();
     const mudouAAparencia = () => {
       mudouOTema();
-      if (term.options.fontSize !== fonteAtual()) {
-        term.options.fontSize = fonteAtual();
-        reajusta();
-      }
+      reajusta();
     };
     // What this pane opened over itself, forgotten when it goes (and only that: another pane may have one open).
     let sobreposta: (() => void) | null = null;
@@ -358,22 +355,16 @@ export function TelaDaAba({
       return true;
     };
     // "Buscar neste painel", from the palette: the bar opens over the pane with the keyboard.
-    let buscando = false;
     const abreABusca = () => {
       if (!comFoco.current || !mostrando.current) return;
       solta();
       const abriu = sobrepoe(() => {
-        buscando = false;
-        refluxo();
         setBusca(null);
         acoes.current?.largaBusca();
         // The keyboard back here only if this pane still has it (another one may have taken it meanwhile).
         if (comFoco.current) term.focus();
       });
-      if (!abriu) return;
-      buscando = true;
-      refluxo();
-      setBusca({ texto: "", achou: null });
+      if (abriu) setBusca({ texto: "", achou: null });
     };
     window.addEventListener(BUSCAR_NO_PAINEL, abreABusca);
     // Copy mode: back leaves it, as y and Esc do; a key of a keyboard plugged in is the mode's while it is on.
@@ -402,7 +393,6 @@ export function TelaDaAba({
         touch: true,
         ended: () => {
           setEstadoDaCopia(null);
-          refluxo();
           term.textarea?.removeAttribute("inputmode");
           if (comTeclado && comFoco.current && mostrando.current) {
             term.blur();
@@ -412,7 +402,6 @@ export function TelaDaAba({
           if (!saiu) history.back();
         },
       });
-      refluxo();
       setEstadoDaCopia(copyModeStatus(naCopia));
     };
     window.addEventListener(MODO_DE_COPIA, abreACopia);
@@ -483,8 +472,9 @@ export function TelaDaAba({
     // While the computer in use shows the tab too, the size its window set (the core tells it, `grade`): drawn as it
     // is. The font gets as small as the lines need to fit the phone's width, whole, with nothing to the side; not
     // below FONTE_MIN for the rest of a taller screen, which is a finger away below. Two fingers make it bigger than
-    // that (`ampliada`), and its rows break again at the phone's width (`refluxo`), until they bring it back to where
-    // it fits.
+    // that (`ampliada`), and the rest goes a finger away, to the side too, the lines whole, until they bring it back to
+    // where it fits. Each tab keeps its own font on each size (fonteDaAba): until 0.3.269 a pinch changed every tab's,
+    // and a tab of the computer's size came back bigger than it was left; 0.3.269 broke its lines at the phone's width.
     let grade: [number, number] | null = null;
     // The phone's own size of the tab: what it tells, whichever one is drawn. It has it while the computer is not in use.
     let propria: [number, number] = [term.cols, term.rows];
@@ -492,14 +482,16 @@ export function TelaDaAba({
     // Two fingers on the terminal: how far apart they started and the middle between them, the font then, and the
     // one they ask for now.
     let pinca: { distancia: number; x: number; y: number; fonte: number; pede: number } | null = null;
+    /** The tab's font on the phone's own size: as it was pinched to there, else Aparência's. */
+    const fonteNoCelular = () => fonteDaAba(chave, false) ?? fonteAtual();
     const aplicaGrade = ([cols, rows]: [number, number]) => {
-      const fonte = fonteAtual();
+      const fonte = fonteNoCelular();
       if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
       const cabe = ajuste.proposeDimensions();
       if (cabe) propria = [cabe.cols, cabe.rows];
       const menor = cabe ? fonteNaGrade(fonte, [cabe.cols, cabe.rows], [cols, rows]) : fonte;
-      const pedida = pinca?.pede ?? fonte;
-      ampliada &&= pedida > Math.max(menor, FONTE_MIN);
+      const pedida = pinca?.pede ?? fonteDaAba(chave, true) ?? 0;
+      ampliada = pedida > Math.max(menor, FONTE_MIN);
       const mostra = ampliada ? pedida : menor;
       if (mostra !== fonte) term.options.fontSize = mostra;
       if (!ampliada) caixa.current!.scrollLeft = 0;
@@ -507,34 +499,6 @@ export function TelaDaAba({
         guardaOFundo(term, rows);
         term.resize(cols, rows);
       }
-    };
-    /** Bigger than where the computer's size fits: the rows broken again at the phone's width by the page alone
-     *  (estilo.css, `reflui`), as the other tabs' are by their program, the computer's window untouched. Until 0.3.268
-     *  they went past the phone's right edge. Not in copy mode nor with the search open, which draw over the cells
-     *  where they lie on the computer's size. */
-    const refluida = () => !!grade && ampliada && !inCopyMode(naCopia) && !buscando;
-    const refluxo = () => caixa.current?.classList.toggle("reflui", refluida());
-    /** The cell under a point of the rows broken again: its row on the screen, and the characters before the point on
-     *  it. shortcut: a wide character (CJK) counts as one column; enough for a tap on a path or a link, exact would walk
-     *  the row's cells. */
-    const celulaNoRefluxo = (x: number, y: number) => {
-      const em = document.caretRangeFromPoint(x, y);
-      const no = em?.startContainer;
-      const linha = (no instanceof Element ? no : no?.parentElement)?.closest(".xterm-rows > div");
-      if (!em || !linha?.parentElement) return null;
-      const antes = document.createRange();
-      antes.setStart(linha, 0);
-      antes.setEnd(em.startContainer, em.startOffset);
-      return { row: [...linha.parentElement.children].indexOf(linha), col: Math.min(term.cols - 1, antes.toString().length) };
-    };
-    /** Where a cell lies on the computer's size, as xterm.js and copy mode reckon it: the rows keep the width and the
-     *  height xterm.js set them, under the page's. */
-    const pontoNaGrade = ({ row, col }: { row: number; col: number }): [number, number] => {
-      const linha = term.element?.querySelector<HTMLElement>(".xterm-rows > div");
-      const tela = term.element?.querySelector(".xterm-screen")?.getBoundingClientRect();
-      if (!linha || !tela) return [0, 0];
-      const largura = parseFloat(linha.style.width) / term.cols;
-      return [tela.left + (col + 0.5) * largura, tela.top + (row + 0.5) * parseFloat(linha.style.lineHeight)];
     };
     const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? propria : [0, 0]);
     // Told when it changes, and again at a touch while the computer has the size: the size goes to the last one touched.
@@ -716,10 +680,7 @@ export function TelaDaAba({
           pinca = null;
           if (!grade) ampliada = false;
           caixa.current?.classList.toggle("na-grade", grade !== null);
-          if (!grade) {
-            caixa.current!.scrollLeft = 0;
-            term.options.fontSize = fonteAtual();
-          }
+          if (!grade) caixa.current!.scrollLeft = 0;
           reajusta();
           break;
         case "anexada":
@@ -738,6 +699,8 @@ export function TelaDaAba({
       if (mostrando.current) {
         if (grade) aplicaGrade(grade);
         else {
+          const fonte = pinca?.pede ?? fonteNoCelular();
+          if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
           // With the question's buttons up, the grid keeps its rows, and the screen shows its bottom (the options and
           // the hint) over them. Made shorter for them, the Claude Code 2.1.340 laid the question out again with fewer
           // options in view: the question read went, the buttons with it, the screen grew back, and again, and a tap
@@ -755,7 +718,6 @@ export function TelaDaAba({
           propria = [term.cols, term.rows];
         }
       }
-      refluxo();
       dizOTamanho();
     };
     mudouVisibilidade.current = reajusta;
@@ -763,7 +725,7 @@ export function TelaDaAba({
     observador.observe(caixa.current!);
     document.addEventListener("visibilitychange", reajusta);
 
-    // Two fingers: the font follows them, from 8 to 32 px, and is kept for the next tab. Caught before xterm, which
+    // Two fingers: the font follows them, from 8 to 32 px, and is kept for this tab. Caught before xterm, which
     // would scroll with them. The screen gets its new size, here and there, at most once every PINCA_MS while they
     // move, and at the end.
     let passoDaPinca = 0;
@@ -772,8 +734,6 @@ export function TelaDaAba({
       passoDaPinca = 0;
       const antes = term.options.fontSize ?? 13;
       if (!pinca || pinca.pede === antes) return;
-      if (grade) ampliada = true;
-      else term.options.fontSize = pinca.pede;
       reajusta();
       if (!grade) return;
       // What is under the fingers stays there: only on the computer's size is there more of the screen than shown.
@@ -819,16 +779,9 @@ export function TelaDaAba({
       if (!dedo || dedo.rolando || pinca) return;
       const abriu = !inCopyMode(naCopia);
       const { viewportY, baseY } = term.buffer.active;
-      const celula = refluida() ? celulaNoRefluxo(x, y) : null;
       if (abriu) abreACopia();
       if (!inCopyMode(naCopia)) return;
-      // The mode is on the computer's size: the cell held there, put under the finger as near as the screen goes.
-      if (celula) {
-        const [gx, gy] = pontoNaGrade(celula);
-        el.scrollLeft += gx - x;
-        el.scrollTop += gy - y;
-      }
-      const volta = celula ? holdAt(naCopia, ...pontoNaGrade(celula)) : holdAt(naCopia, x, y);
+      const volta = holdAt(naCopia, x, y);
       arrasto = { x, y };
       setEstadoDaCopia(copyModeStatus(naCopia));
       desfazASegura = () => {
@@ -956,9 +909,7 @@ export function TelaDaAba({
           }
         : null;
       if (dedo) {
-        // A row's own height, not its box's: broken again at the phone's width, one row may take several lines.
-        const primeira = term.element?.querySelector<HTMLElement>(".xterm-rows > div");
-        linha = parseFloat(primeira?.style.lineHeight ?? "") || primeira?.getBoundingClientRect().height || 16;
+        linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
         resto = 0;
         roda = 0;
       }
@@ -1032,12 +983,8 @@ export function TelaDaAba({
       const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!tela || term.cols === 0 || term.rows === 0) return;
       const caixaDaTela = tela.getBoundingClientRect();
-      const { col: coluna, row: linhaDaTela } = refluida()
-        ? (celulaNoRefluxo(x, y) ?? { col: -1, row: -1 })
-        : {
-            col: Math.floor(((x - caixaDaTela.left) / caixaDaTela.width) * term.cols),
-            row: Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows),
-          };
+      const coluna = Math.floor(((x - caixaDaTela.left) / caixaDaTela.width) * term.cols);
+      const linhaDaTela = Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows);
       if (coluna < 0 || coluna >= term.cols || linhaDaTela < 0 || linhaDaTela >= term.rows) return;
       const buffer = term.buffer.active;
       void caminhoTocado(computador, buffer, term.cols, buffer.viewportY + linhaDaTela, coluna, pastaDaAba.current).then(
@@ -1076,8 +1023,8 @@ export function TelaDaAba({
       aplicaPinca();
       const { pede, fonte } = pinca;
       pinca = null;
-      // Brought back to where the computer's size fits, the font of the other tabs stays as it was.
-      if (pede !== fonte && (!grade || ampliada)) guardaFonte(pede);
+      // Brought back to where the computer's size fits, the tab has none of its own there.
+      if (pede !== fonte) guardaFonteDaAba(chave, !!grade, !grade || ampliada ? pede : null);
     };
     const el = caixa.current!;
     el.addEventListener("touchstart", comeca, { capture: true, passive: true });
@@ -1091,21 +1038,6 @@ export function TelaDaAba({
       e.stopPropagation();
     };
     el.addEventListener("contextmenu", semMenu, { capture: true });
-    // xterm.js finds a tap's cell (a link, a program's mouse) on the computer's size: with the rows broken again, the
-    // tap goes to it where that cell lies there.
-    const toqueNaGrade = (e: MouseEvent) => {
-      if (!e.isTrusted || !refluida() || !term.element?.contains(e.target as Node)) return;
-      e.stopPropagation();
-      const celula = celulaNoRefluxo(e.clientX, e.clientY);
-      if (!celula) return;
-      const [clientX, clientY] = pontoNaGrade(celula);
-      const { type, detail, button, buttons, ctrlKey, shiftKey, altKey, metaKey } = e;
-      e.target?.dispatchEvent(new MouseEvent(type, {
-        bubbles: true, cancelable: true, view: window, detail, button, buttons, ctrlKey, shiftKey, altKey, metaKey, clientX, clientY,
-      }));
-    };
-    const doMouse = ["mousedown", "mousemove", "mouseup", "click"] as const;
-    for (const tipo of doMouse) el.addEventListener(tipo, toqueNaGrade, { capture: true });
     if (mostrando.current && comFoco.current) term.focus();
 
     return () => {
@@ -1134,7 +1066,6 @@ export function TelaDaAba({
       el.removeEventListener("touchmove", move, { capture: true });
       el.removeEventListener("touchend", termina, { capture: true });
       el.removeEventListener("contextmenu", semMenu, { capture: true });
-      for (const tipo of doMouse) el.removeEventListener(tipo, toqueNaGrade, { capture: true });
       el.removeEventListener("touchcancel", termina, { capture: true });
       aberta?.fecha();
       term.dispose();
