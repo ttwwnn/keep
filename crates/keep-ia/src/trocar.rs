@@ -1434,7 +1434,10 @@ mod ponta_a_ponta {
         // mandou interromper: o Claude sai pelo sinal mesmo com o comando em
         // segundo plano, que para com ele.
         let feito = trocar(&p("gpt:principal", true)).unwrap();
-        assert_eq!(feito, "abriu conversa nova na IA·3 com o contexto da tarefa anterior");
+        assert_eq!(
+            feito,
+            "abriu conversa nova na IA·3 com o contexto da tarefa anterior; o trabalho em segundo plano dela (1 comando rodando) parou na saída do Claude"
+        );
         assert!(!daemon::tela("T", tab).unwrap_or_default().contains("/exit"), "digitou /exit");
         let parou = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || {
             tarefas.iter().all(|&p| !processos::vivo(p)).then_some(())
@@ -1749,7 +1752,7 @@ mod ponta_a_ponta {
         });
         let _ = contas::listar(true); // os donos ficam em cache
         let _ = crate::uso::medir(false, None);
-        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 260, 40).unwrap(); // larga: a IA falsa não quebra a linha da caixa
         assert!(tela_tem("T", tab, "$"), "o prompt do shell");
         Some(Esgotada { c, keep, tab, cheia, _uso, _fixa, shell_antes })
     }
@@ -1864,9 +1867,9 @@ mod ponta_a_ponta {
         assert!(eventos.contains("estava numa conta esgotada e retomou a conversa na IA·2"), "{eventos}");
 
         // A conversa não parou no limite: o "continue" dele não vem, e o `keep continuar` diz o que parou, uma vez.
-        let continuar = || std::process::Command::new(&e.keep).arg("continuar").output().unwrap();
-        continuar();
-        assert!(tela_tem("T", tab, "Feito: Na troca de conta, o trabalho em segundo plano desta conversa (1 shell) parou"), "{}", e.tela());
+        let continuar = || String::from_utf8_lossy(&std::process::Command::new(&e.keep).arg("continuar").output().unwrap().stdout).into_owned();
+        let saida = continuar();
+        assert!(tela_tem("T", tab, "Feito: Na troca de conta, o trabalho em segundo plano desta conversa (1 shell) parou"), "{}\n{saida}", e.tela());
         assert!(!fundo_parado(&id).exists());
         continuar();
         let vezes = e.tela().matches("Feito: Na troca de conta").count();
@@ -1889,8 +1892,8 @@ mod ponta_a_ponta {
         assert_eq!(r["ok"], true, "{r} {}", e.tela());
         assert!(tela_tem("T", tab, &format!("id={id} conta=G")), "{}", e.tela());
         assert_eq!(std::fs::read_to_string(fundo_parado(&id)).ok().as_deref(), Some("1 comando rodando"));
-        continuar();
-        assert!(tela_tem("T", tab, "(1 comando rodando) parou com a saída do Claude"), "{}", e.tela());
+        let saida = continuar();
+        assert!(tela_tem("T", tab, "(1 comando rodando) parou com a saída do Claude"), "{}\n{saida}", e.tela());
         let _ = &e.c;
     }
 
@@ -2688,7 +2691,7 @@ mod ponta_a_ponta {
             return;
         };
         let s = sobe_o_falso(tab, &bin, "FALSA_MENU_ENGOLE=1");
-        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false).unwrap_err();
         assert!(r.detalhe.starts_with("O Claude não saiu"), "{r:?}");
         assert!(processos::vivo(s.pid));
         let caixa_vazia = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || {
@@ -2710,12 +2713,12 @@ mod ponta_a_ponta {
         };
         let s = sobe_o_falso(tab, &bin, "FALSA_EXIT_MUDO=1");
         let exits = || daemon::tela("T", tab).unwrap_or_default().matches("/exit").count();
-        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false).unwrap_err();
         assert!(r.detalhe.starts_with("O Claude não saiu"), "{r:?}");
         assert_eq!(exits(), 1, "um /exit na tentativa");
         // As tentativas seguintes (a rodada de memória volta a cada minuto) não digitam outro.
         for _ in 0..2 {
-            let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+            let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false).unwrap_err();
             assert_eq!(r.motivo, "exit-sem-efeito", "{r:?}");
         }
         assert_eq!(exits(), 1, "nenhum /exit a mais:\n{}", daemon::tela("T", tab).unwrap_or_default());
@@ -2723,7 +2726,7 @@ mod ponta_a_ponta {
         // Um pedido depois dele e o /exit volta a valer, uma vez.
         comando(tab, "oi", false);
         assert!(tela_tem("T", tab, "Feito: oi"));
-        let _ = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix);
+        let _ = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false);
         assert_eq!(exits(), 2);
     }
 }

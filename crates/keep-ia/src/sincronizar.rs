@@ -386,7 +386,7 @@ pub fn rodada() -> Value {
         armazem_proprio: bool,
         /// A conversa está no Fable: vale a chavinha do Fable de cada conta, e não a geral.
         fable: bool,
-        /// Fixada numa conta ligada e abaixo do teto: fica nela enquanto ela serve.
+        /// Fixada numa conta ligada e abaixo do teto: fica nela até a conta parar no limite ou esgotar.
         fixa: bool,
     }
     let mut seguidoras = Vec::new();
@@ -527,8 +527,12 @@ pub fn rodada() -> Value {
         // A conta de agora segura a aba enquanto não se sabe que ela está cheia: a medição ausente ou velha não tira
         // ninguém de onde está.
         let atual_livre = atual.is_some_and(|c| folga(c, s.fable) != uso::Folga::Cheia) && !s.limite_da_atual;
-        // A fixada fica na conta dela enquanto ela serve, e também quando não se sabe em que conta ela roda.
-        if s.fixa && (atual_livre || atual.is_none()) {
+        // Esgotada pela leitura, bloqueada por uma parada recente ou desligada no rodapé: ali a aba não faz mais nada.
+        let esgotada = atual.is_some_and(|c| {
+            !usavel(c) || bloqueios.contains_key(&c.key) || linhas.iter().any(|l| l.account.key == c.key && uso::no_limite(l, t))
+        });
+        // A fixada fica na conta dela até ela parar no limite ou esgotar.
+        if s.fixa && !s.limite && !s.limite_da_atual && !esgotada {
             continue;
         }
         // Ao entrar na reserva, a aba que ainda pode trabalhar termina onde está.
@@ -600,9 +604,6 @@ pub fn rodada() -> Value {
         // mesmo com trabalho em segundo plano (pedidos de 09/12 e 10/12/2026: a aba não faz mais nada naquela conta, e
         // o `keep continuar` diz à conversa o que parou), e a espera por ele não a segura mais. Acima do teto, não: a
         // conta ainda serve, e o trabalho termina nela.
-        let esgotada = atual.is_some_and(|c| {
-            !usavel(c) || bloqueios.contains_key(&c.key) || linhas.iter().any(|l| l.account.key == c.key && uso::no_limite(l, t))
-        });
         let parar_fundo = !atual_livre && (s.limite || esgotada);
         if let Some(e) = anterior.esperas.get(&chave_aba) {
             if e.alvo == alvo.order_key && e.ate > t && !(parar_fundo && e.detalhe.contains("segundo plano")) {
