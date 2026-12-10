@@ -707,7 +707,9 @@ mesmas nos dois sistemas (`crates/keep-ia/src/ajustar_claude.rs` no Mac):
   do Mac pergunta ao núcleo a cada clique (o limite de 15 s é só o do núcleo) e diz "medindo…" até a resposta; se ela
   falha, diz o motivo.
 - Cada leitura diz a idade no rodapé ("medido agora", "medido há 40 s", "medido há 3 min"; a linha dobrada, na dica
-  e para o leitor de tela), e a uma conta sem leitura nova o motivo vem junto (o 429 e até quando). O app do Mac vigia
+  e para o leitor de tela), e a uma conta sem leitura nova o motivo vem junto (o 429 e até quando). Dobrada, a leitura
+  velha (mais de 15 min) ou mantida por uma falha fica esmaecida, como aberta, com a idade ao lado dos números ("há
+  1h") e o motivo na dica: nunca o número velho como se fosse novo. O app do Mac vigia
   o `uso.json`: o que qualquer rodada grava aparece em até 2 s, sem esperar a rodada do app, de minuto em minuto
   (pedido de 10/12/2026: "a atualização do uso da IA está com delay").
 

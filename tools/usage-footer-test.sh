@@ -51,7 +51,8 @@
 #     reason, shows again; the trace says it was put away, never its words;
 #   - each reading says how old it is, the RAM's ("lida agora") and each account's ("medido há 3 min"); a reading
 #     the core wrote, by any round, shows within seconds; every click on "Medir agora" is asked of the core, none
-#     dropped by the app, and while it measures the header says "medindo…" (pedido de 10/12/2026);
+#     dropped by the app, and while it measures the header says "medindo…"; folded, an old reading, or one a
+#     failure kept, says its age beside its figures and its reason to the accessibility tree (pedido de 10/12/2026);
 #   - without a `keep` to ask, there is no footer.
 #
 #   tools/usage-footer-test.sh
@@ -737,6 +738,32 @@ check "folded, no provider row, trash, spending bar, balance or credit button" "
 check "the connected Jev still says off when folded" yes "$(
     case "$("$AXPRESS" "$APP_NAME" value usage-switch-jev 2>/dev/null)" in 0|desligado) echo yes ;; *) echo no ;; esac
 )"
+# Folded, an old reading kept through a failure is not shown as new (pedido de 10/12/2026): the principal's measured
+# an hour ago, the service holding it back past this section; its line says how old, and why, the fresh ones do not.
+cp "$FAKE/.keep-ia-estado/uso.json" "$WORK/uso.antes.json"
+python3 - "$FAKE/.keep-ia-estado/uso.json" <<'PY'
+import json, os, sys, time
+path = sys.argv[1]
+cache = json.load(open(path))
+hits = 0
+for record in cache["contas"].values():
+    if any(w["label"] == "7d" and w["percent"] == 88 for w in (record.get("reading") or {}).get("windows", [])):
+        record.update(measuredAt=time.time() - 3700, problem="consultas demais (HTTP 429); tenta de novo às 23:59",
+                      pausaAte=time.time() + 600, pausaFirme=True)
+        hits += 1
+assert hits == 1, hits
+json.dump(cache, open(path + ".teste", "w"))
+os.replace(path + ".teste", path)
+PY
+check "folded, an old reading says its age beside its figures" yes "$(until_shown usage-age-claude:principal $((SECONDS + 5)))"
+ax
+check "and how old it is" yes "$(grep -qx "há 1h" "$WORK/ax.txt" && echo yes || echo no)"
+check "and why it is old, to the accessibility tree" yes \
+    "$(grep -qE '^Claude um [0-9]+% · [0-9]+%, Medido há 1h, consultas demais \(HTTP 429\)' "$WORK/ax.txt" && echo yes || echo no)"
+check "a fresh reading needs no age beside it" no "$(shown usage-age-gpt:principal)"
+cp "$WORK/uso.antes.json" "$WORK/uso.volta.json"
+mv "$WORK/uso.volta.json" "$FAKE/.keep-ia-estado/uso.json"
+check "and the reading back, the age goes" no "$(sleep 4; shown usage-age-claude:principal)"
 rm -f "$FAKE/.claude/jev/desligado"
 "$AXPRESS" "$APP_NAME" press "Consumo de IA"
 sleep 1
