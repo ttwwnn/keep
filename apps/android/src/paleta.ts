@@ -29,7 +29,7 @@ export type Comando =
 
 export type Item =
   | { tipo: "comando"; comando: Comando; rotulo: string }
-  | { tipo: "aba"; workspace: string; aba: number; rotulo: string; detalhe: string }
+  | { tipo: "aba"; workspace: string; aba: number; rotulo: string; detalhe: string; geral: boolean }
   | { tipo: "pasta"; workspace: string; pasta: string; rotulo: string; detalhe: string };
 
 const ROTULOS: Record<Comando, string> = {
@@ -83,7 +83,7 @@ export function abas(workspaces: Workspace[], recentes: string[]): Item[] {
     for (const a of w.abas) {
       if (a.acabou) continue;
       const nome = a.id === w.geral ? rotuloDoWorkspace(w) : rotuloDaAba(a);
-      todas.push({ tipo: "aba", workspace: w.nome, aba: a.id, rotulo: nome, detalhe: `${rotuloDoWorkspace(w)}${a.pasta ? ` · ${a.pasta}` : ""}` });
+      todas.push({ tipo: "aba", workspace: w.nome, aba: a.id, rotulo: nome, detalhe: `${rotuloDoWorkspace(w)}${a.pasta ? ` · ${a.pasta}` : ""}`, geral: a.id === w.geral });
     }
   }
   const lugar = (i: Item) => (i.tipo === "aba" ? recentes.indexOf(`${i.workspace}\u001f${i.aba}`) : -1);

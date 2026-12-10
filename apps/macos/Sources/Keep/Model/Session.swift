@@ -1120,7 +1120,8 @@ final class Session {
             } else if let tab = shownTab(in: window) {
                 let title = displayTitle(of: tab)
                 label = "\(tab.id.workspace) › "
-                    + Self.numberedTitle(title.isEmpty ? "tab \(tab.id.root)" : title, of: tab.id)
+                    + Self.numberedTitle(
+                        title.isEmpty ? "tab \(tab.id.root)" : title, of: tab.id, general: general.contains(tab.id))
             } else {
                 label = "this pane"
             }
@@ -2169,7 +2170,8 @@ final class Session {
                 command: aiProgram(of: entry.tab),
                 path: entry.tab.cwd,
                 busy: entry.tab.busy,
-                lastActive: entry.tab.lastActive
+                lastActive: entry.tab.lastActive,
+                general: general.contains(entry.tab.id)
             )
         }
         // Two tabs of one workspace in the same directory come out with the
@@ -2202,7 +2204,8 @@ final class Session {
                 command: item.command,
                 path: item.path,
                 busy: item.busy,
-                lastActive: item.lastActive
+                lastActive: item.lastActive,
+                general: item.general
             )
         }
         // The most recent one from another workspace, brought to the front.
@@ -2497,8 +2500,10 @@ final class Session {
     }
 
     /// A title as a row draws it: the tab's number, the one `keep geral abas` and `keep enviar W N` know it by, between
-    /// the AI's mark and the rest. Drawn only: no name, search or title a program set carries it.
-    static func numberedTitle(_ title: String, of tab: TabID) -> String {
+    /// the AI's mark and the rest. Drawn only: no name, search or title a program set carries it. The workspace's
+    /// general tab goes without: it is the workspace, and is called by its name (pedido de 10/12/2026).
+    static func numberedTitle(_ title: String, of tab: TabID, general: Bool) -> String {
+        guard !general else { return title }
         let plain = title.drop { Self.spinnerMarks.contains($0) || $0.isWhitespace }
         // A tab with no title is already called by its number: "Tab 4".
         guard plain.lowercased() != "tab \(tab.root)" else { return title }
@@ -2810,7 +2815,8 @@ final class Session {
                 offersAccounts: aiHelperPresent,
                 runningAccount: aiRunning(of: tab),
                 said: tab.said?.line,
-                asleep: isAsleep(tab)
+                asleep: isAsleep(tab),
+                general: general.contains(tab.id)
             )
         }
         let active = shownTab(in: window).map { tab in

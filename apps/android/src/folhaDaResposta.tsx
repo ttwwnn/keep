@@ -22,12 +22,14 @@ const FONTE = 11;
 const tecla = (t: string) => (t === "\r" ? "enter" : t);
 const seta = (s: "A" | "B") => (s === "B" ? "baixo" : "cima");
 
-export function FolhaDaResposta({ computador, workspace, aba, nome, abre, fecha }: {
+export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre, fecha }: {
   computador: string;
   workspace: string;
   aba: number;
   /** The tab's name, as the list shows it. */
   nome: string;
+  /** The workspace's general tab: its name goes without the number. */
+  geral: boolean;
   /** Opens the tab itself, for what the sheet cannot answer. */
   abre: () => void;
   fecha: () => void;
@@ -111,7 +113,7 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, abre, fecha 
     <>
       <div class="folha-fundo" aria-hidden="true" onClick={respondendo ? undefined : fecha} />
       <section class="folha resposta" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
-        <h2 id="folha-titulo">{comNumero(aba, nome)}</h2>
+        <h2 id="folha-titulo">{comNumero(aba, nome, geral)}</h2>
         <div class="paleta-previa" ref={quadro} role="img" aria-label={texto || "A tela da aba"}>
           <div class="paleta-tela" ref={tela} />
         </div>

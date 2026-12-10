@@ -1824,7 +1824,9 @@ O Claude cita a aba pelo número dela (`keep geral abas`, `keep ver --aba N`, `k
 lugar nenhum (pedido de 09/12/2026). Agora ele vem entre o símbolo da IA e o título, só desenhado: o nome guardado, o
 `keep renomear`, o título do programa e as buscas seguem sem ele. Quando falta espaço, é o título que se corta.
 
-- [x] Mac: `Session.numberedTitle`, na fileira de abas, na barra lateral (também no cabeçalho, que é a aba geral) e no
-  seletor; `tools/tab-number-test.sh`, com sabotagem.
-- [x] Android: `comNumero` (`estado.ts`), na lista, no cabeçalho, no título da tela, na paleta e nas folhas; vitest.
+- [x] Mac: `Session.numberedTitle`, na fileira de abas, na barra lateral e no seletor; `tools/tab-number-test.sh`, com
+  sabotagem.
+- [x] Android: `comNumero` (`estado.ts`), na lista, no título da tela, na paleta e nas folhas; vitest.
+- [x] A aba geral vai sem número (0.3.272, pedido de 10/12/2026): ela é o workspace, e o cabeçalho diz só o nome dele.
+  Mac e Android; o Windows segue sem número em nenhuma.
 - [ ] Windows: não mostra o número. Lacuna sem fatia.

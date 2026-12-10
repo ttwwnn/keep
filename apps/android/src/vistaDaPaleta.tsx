@@ -11,7 +11,7 @@ import { type Item, filtra } from "./paleta";
 import { PreviaDaAba } from "./previaDaAba";
 
 /** What was chosen: an item of the list, or a line found in a tab (`onde`, its workspace). */
-export type Escolha = Item | { tipo: "achado"; achado: Achado; onde: string; rotulo: string };
+export type Escolha = Item | { tipo: "achado"; achado: Achado; onde: string; rotulo: string; geral: boolean };
 
 /** How long the typing rests before the computer is asked. */
 const ESPERA_BUSCA_MS = 300;
@@ -21,8 +21,8 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
   /** The list, or the search in all tabs. */
   modo: "tudo" | "busca";
   itens: Item[];
-  /** How a found line's tab is called, and its workspace. */
-  nomeDaAba: (workspace: string, aba: number) => { onde: string; rotulo: string };
+  /** How a found line's tab is called, its workspace, and whether it is the workspace's general tab. */
+  nomeDaAba: (workspace: string, aba: number) => { onde: string; rotulo: string; geral: boolean };
   escolhe: (e: Escolha) => void;
   fecha: () => void;
 }) {
@@ -106,9 +106,9 @@ export function Paleta({ computador, modo, itens, nomeDaAba, escolhe, fecha }: {
               <button class={n === atual ? "item-da-paleta atual" : "item-da-paleta"} tabIndex={-1} onClick={() => escolhe(item)}>
                 <span class="nome">
                   {item.tipo === "aba"
-                    ? comNumero(item.aba, item.rotulo)
+                    ? comNumero(item.aba, item.rotulo, item.geral)
                     : item.tipo === "achado"
-                      ? `${item.onde} · ${comNumero(item.achado.aba, item.rotulo)}`
+                      ? `${item.onde} · ${comNumero(item.achado.aba, item.rotulo, item.geral)}`
                       : item.rotulo}
                 </span>
                 {item.tipo === "achado" ? (

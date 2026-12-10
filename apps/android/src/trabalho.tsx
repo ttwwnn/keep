@@ -142,7 +142,7 @@ export function FolhaDeTrabalho({
     pedido.tipo === "novo-workspace"
       ? "Novo workspace"
       : aba
-        ? `${aba.painel_de !== null ? "Painel" : "Aba"} “${comNumero(aba.id, rotuloDaAba(aba))}”`
+        ? `${aba.painel_de !== null ? "Painel" : "Aba"} “${comNumero(aba.id, rotuloDaAba(aba), aba.id === workspace?.geral)}”`
         : workspace
           ? `Workspace “${rotuloDoWorkspace(workspace)}”`
           : "Já não está lá";
@@ -190,6 +190,7 @@ export function FolhaDeTrabalho({
     corpo = (
       <Juntar
         alvos={emArvore(alvosParaJuntar(aba, workspace.abas))}
+        geral={workspace.geral}
         fazendo={fazendo}
         confirma={(junto, direcao) =>
           faz(async () => {
@@ -471,8 +472,10 @@ function Mover({ workspaces, fazendo, confirma }: {
 }
 
 /** A pane of the same workspace to go beside, and on which side. */
-function Juntar({ alvos, fazendo, confirma }: {
+function Juntar({ alvos, geral, fazendo, confirma }: {
   alvos: { aba: Aba; nivel: number }[];
+  /** The workspace's general tab, named without its number. */
+  geral: number | null;
   fazendo: boolean;
   confirma: (junto: number, direcao: Direcao) => void;
 }) {
@@ -490,7 +493,7 @@ function Juntar({ alvos, fazendo, confirma }: {
         {alvos.map(({ aba, nivel }) => (
           <li key={aba.id} style={{ paddingInlineStart: `${nivel * 20}px` }}>
             <button disabled={fazendo} onClick={() => confirma(aba.id, direcao)}>
-              {comNumero(aba.id, rotuloDaAba(aba))}
+              {comNumero(aba.id, rotuloDaAba(aba), aba.id === geral)}
             </button>
           </li>
         ))}

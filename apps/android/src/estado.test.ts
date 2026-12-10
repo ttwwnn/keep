@@ -3,10 +3,15 @@ import type { Aba } from "./api";
 import { abaDoAviso, atividade, comNumero, detalhe, ponto, abasDoWorkspace, estadoDaGeral } from "./estado";
 
 it("o número da aba vai entre a marca da IA e o nome", () => {
-  expect(comNumero(15, "APK: pinça muda a fonte")).toBe("15 APK: pinça muda a fonte");
-  expect(comNumero(15, "✳ APK: pinça")).toBe("✳ 15 APK: pinça");
-  expect(comNumero(3, "◐ 2 coisas")).toBe("◐ 3 2 coisas");
-  expect(comNumero(3, "zsh")).toBe("3 zsh");
+  expect(comNumero(15, "APK: pinça muda a fonte", false)).toBe("15 APK: pinça muda a fonte");
+  expect(comNumero(15, "✳ APK: pinça", false)).toBe("✳ 15 APK: pinça");
+  expect(comNumero(3, "◐ 2 coisas", false)).toBe("◐ 3 2 coisas");
+  expect(comNumero(3, "zsh", false)).toBe("3 zsh");
+});
+
+it("a aba geral do workspace vai sem número", () => {
+  expect(comNumero(2, "Keep", true)).toBe("Keep");
+  expect(comNumero(2, "✳ Keep", true)).toBe("✳ Keep");
 });
 
 const aba = (mais: Partial<Aba>): Aba => ({ ...abaDoAviso(1, "aba"), pasta: "/p", ...mais });
