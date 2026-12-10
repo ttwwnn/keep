@@ -1123,8 +1123,13 @@ sendo usada"; as abas do Codex postas no GPT desligado ficaram nele por horas, e
 ela sai assim que houver uma conta ligada com folga e ela puder trocar, e enquanto fica (sem para onde ir, trabalhando
 sem troca a quente, no login global) o rodapé dos dois apps diz no `aviso` "A aba W#N segue na IA·3, desligada no
 rodapé: sai sozinha…" (ou "3 abas seguem…", por conta), antes do aviso das trocas sem pedido, e a aba geral recebe a
-novidade (`conta`) de cada aba quando ela entra no conjunto. O aviso fica enquanto elas estiverem lá; o `aviso_ate`
-dele é o episódio (o conjunto de abas e contas), e o "x" o dispensa até o conjunto mudar.
+novidade (`conta`) de cada aba quando ela entra no conjunto. Havendo conta ligada com folga para onde ir, o aviso só
+diz a verdade (pedido de 10/12/2026): nada de "assim que houver uma" nem "ligue outra conta", e sim o que segura cada
+aba (a recusa da rodada ou a espera de antes, "trabalhando", "com uma pergunta aberta") e para onde o Keep a leva
+("A aba W#N (trabalhando) segue na IA·1, desligada no rodapé: o Keep a leva para a IA·2 assim que ela puder trocar.").
+O aviso fica enquanto elas estiverem lá, com o bloqueio de cada rodada; o `aviso_ate` dele é o episódio (o conjunto
+de abas e contas), e o "x" o dispensa até o conjunto mudar. Cada troca chega à aba geral uma vez: o trabalho em segundo
+plano parado e a troca sem pedido vão no mesmo evento.
 
 Nunca sem consentimento (pedido de 25/11/2026):
 
@@ -1175,7 +1180,11 @@ mais nova):
   troca já saiu dela: fica onde está, e o `keep continuar` a retoma.
 - Uma parada culpa uma vez só (lembrada por 12 h, em `ia-prioridade.json`): a mesma, ainda no fim do transcrito
   ou à vista, não culpa a conta nova depois de uma troca, nem bloqueia de novo a mesma conta quando o bloqueio
-  vence; daí em diante, quem diz é a medição.
+  vence; daí em diante, quem diz é a medição, a não ser que o serviço tenha dito a janela recusada e o recomeço
+  (`quotaLimits`): aí a conta fica esgotada até esse recomeço (pedido de 10/12/2026: leitura e mensagem divergentes,
+  a medição dava folga e as abas voltavam a ela). A recusa fica no `uso.json` da conta (`recusa`: a janela, `5h` ou
+  `7d`, e o recomeço), a medição não a desfaz, e toda leitura dela até lá sai com a janela em 100%, o recomeço dito e
+  `limitReached`: no rodapé ("no limite") e em `keep ia uso`, como na fila. A parada só na tela segue com os 5 min.
 - Sem o transcrito, quem diz é a tela, como antes, com a mesma regra. A tela conta as 12 últimas linhas até o fim
   da conversa: numa conversa curta numa aba alta, o aviso fica no alto, acima de linhas em branco.
 

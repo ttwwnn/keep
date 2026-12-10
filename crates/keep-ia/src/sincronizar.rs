@@ -286,8 +286,36 @@ fn texto_do_aviso(trocas: &[(String, String, String, String)]) -> String {
 /// O aviso das abas que seguem numa conta desligada no rodapé (pedido de 05/12/2026: "mesmo com a IA3 desligada ela
 /// estava sendo usada"): a aba que estava na conta quando ela foi desligada sai pela regra de sempre, e a que não tem
 /// para onde ir, ou ainda não pode trocar, não fica calada. `presas`: a aba (`W#N`) e a conta (`IA·n`), na ordem das
-/// abas.
-fn texto_das_presas(presas: &[(String, String)]) -> String {
+/// abas. `para`: a conta ligada com folga para onde o Keep as leva, se houver; `porques`: o que segura cada uma.
+fn texto_das_presas(presas: &[(String, String)], para: Option<&str>, porques: &[Option<String>]) -> String {
+    if let Some(para) = para {
+        let mut contas: Vec<&str> = Vec::new();
+        for (_, c) in presas {
+            if !contas.contains(&c.as_str()) {
+                contas.push(c);
+            }
+        }
+        return contas
+            .iter()
+            .map(|conta| {
+                let abas: Vec<String> = presas
+                    .iter()
+                    .zip(porques.iter().chain(std::iter::repeat(&None)))
+                    .filter(|((_, c), _)| c == conta)
+                    .map(|((a, _), p)| p.as_ref().map_or(a.clone(), |p| format!("{a} ({p})")))
+                    .collect();
+                match abas.as_slice() {
+                    [uma] => format!("A aba {uma} segue na {conta}, desligada no rodapé: o Keep a leva para a {para} assim que ela puder trocar."),
+                    varias => format!(
+                        "{} abas seguem na {conta}, desligada no rodapé: {}. O Keep leva cada uma para a {para} assim que ela puder trocar.",
+                        varias.len(),
+                        varias.join(", ")
+                    ),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
     let mut contas: Vec<&str> = Vec::new();
     for (_, c) in presas {
         if !contas.contains(&c.as_str()) {
@@ -313,6 +341,15 @@ fn texto_das_presas(presas: &[(String, String)]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// O que segura uma aba, curto, de uma recusa da troca ("A aba está trabalhando." → "trabalhando").
+fn bloqueio_curto(detalhe: &str) -> String {
+    let d = detalhe.trim().trim_end_matches('.');
+    match d.strip_prefix("A aba está ") {
+        Some(resto) => resto.to_string(),
+        None => d.chars().next().map(|c| c.to_lowercase().collect::<String>() + &d[c.len_utf8()..]).unwrap_or_default(),
+    }
 }
 
 /// O aviso do rodapé: o das abas numa conta desligada, enquanto houver, antes do das trocas sem pedido. O episódio é o
@@ -455,30 +492,36 @@ pub fn rodada() -> Value {
             Some(None) if tela::espera_limite(&linhas_tela) => None,
             outra => outra,
         };
-        let (culpada, marca, recomeca) = match leitura {
+        let (culpada, marca, recomeca, janela) = match leitura {
             Some(Some(p)) => {
                 let marca = format!("parada|{}", p.uuid);
                 let culpada = (!culpas.contains_key(&marca))
                     .then(|| conta_que_parou(&p, &linhas, i.atual.as_deref(), vale_em, t))
                     .flatten()
                     .and_then(|k| contas::achar(&contas, &k));
-                (culpada, marca, p.recomeca)
+                (culpada, marca, p.recomeca, p.janela)
             }
             // A conversa andou depois da parada (o "continue", a resposta da conta nova) ou não parou no limite.
-            Some(None) => (None, String::new(), None),
+            Some(None) => (None, String::new(), None, None),
             // Sem o transcrito, a tela.
             None if limite => {
                 let marca = format!("{}|{}|{}", historico::nascimento(&r), i.pid, tela::impressao(&linhas_tela));
                 // A tela que já culpou uma conta é a de antes da troca: não culpa a conta nova, nem depois
                 // que o bloqueio da antiga venceu (a tela segue à vista enquanto ninguém digita).
                 let nova = !culpas.contains_key(&marca) && !bloqueios.values().any(|b| b.marca == marca);
-                (atual.filter(|_| nova), marca, None)
+                (atual.filter(|_| nova), marca, None, None)
             }
-            None => (None, String::new(), None),
+            None => (None, String::new(), None, None),
         };
         if let Some(c) = culpada {
             // Lembrada só quando culpou alguém: a conta da aba ainda não reconhecida culpa depois.
             culpas.insert(marca.clone(), t);
+            // O serviço disse a janela recusada e quando ela recomeça: a conta fica esgotada até lá, mesmo com a medição
+            // dizendo menos. shortcut: a parada só na tela (sem o transcrito) bloqueia 5 min, sem ler o "resets" da
+            // frase; ler a hora dela quando um Claude sem `quotaLimits` voltar a aparecer.
+            if let (Some(janela), Some(fim)) = (janela.as_deref(), recomeca) {
+                uso::marcar_recusa(c, janela, fim);
+            }
             // A mesma parada não prorroga o bloqueio, que acaba no máximo quando a janela recusada recomeça.
             if bloqueios.get(&c.key).is_none_or(|b| b.marca != marca) {
                 let ate = recomeca.map_or(t + 300.0, |fim| fim.min(t + 300.0));
@@ -625,7 +668,9 @@ pub fn rodada() -> Value {
         };
         match trocar::trocar(&p) {
             Ok(feito) => {
-                // O que parou com a saída do Claude é da conversa: a aba geral sabe, para decidir se o refaz.
+                // A aba geral sabe de cada troca uma vez (pedido de 10/12/2026): o que parou com a saída do Claude é da
+                // conversa, para ela decidir se o refaz, e a troca sem pedido diz por quê e como desfazer.
+                let mut evento = None;
                 if parar_fundo && feito.contains("segundo plano") {
                     let por = if s.limite {
                         "bateu o limite"
@@ -634,14 +679,7 @@ pub fn rodada() -> Value {
                     } else {
                         "estava numa conta esgotada"
                     };
-                    novidades.push(crate::geral::Evento {
-                        quando_ms: crate::contas::donos::agora_ms(),
-                        workspace: i.workspace.clone(),
-                        aba: i.aba,
-                        nome: String::new(),
-                        tipo: "conta".into(),
-                        texto: format!("{por} e {feito}."),
-                    });
+                    evento = Some(format!("{por} e {feito}."));
                 }
                 alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));
                 if let Some(de) = atual {
@@ -655,16 +693,20 @@ pub fn rodada() -> Value {
                     let teto = de.weekly_cap.filter(|_| pelo_teto);
                     let (rotulo_de, rotulo_para) = (trocar::rotulo_em(&contas, &de.order_key), trocar::rotulo_em(&contas, &alvo.order_key));
                     if let Some((motivo, desfazer)) = sem_pedido(&rotulo_de, &rotulo_para, teto, atual_livre && abaixo, mudanca.as_ref()) {
-                        novidades.push(crate::geral::Evento {
-                            quando_ms: crate::contas::donos::agora_ms(),
-                            workspace: i.workspace.clone(),
-                            aba: i.aba,
-                            nome: String::new(),
-                            tipo: "conta".into(),
-                            texto: format!("saiu da {rotulo_de} para a {rotulo_para} sem pedido seu: {motivo}. Para desfazer: {desfazer}."),
-                        });
+                        let sem = format!("saiu da {rotulo_de} para a {rotulo_para} sem pedido seu: {motivo}. Para desfazer: {desfazer}.");
+                        evento = Some(evento.map_or(sem.clone(), |e| format!("{e} {}{}", sem[..1].to_uppercase(), &sem[1..])));
                         sem_pedir.push((rotulo_de, rotulo_para, motivo, desfazer));
                     }
+                }
+                if let Some(texto) = evento {
+                    novidades.push(crate::geral::Evento {
+                        quando_ms: crate::contas::donos::agora_ms(),
+                        workspace: i.workspace.clone(),
+                        aba: i.aba,
+                        nome: String::new(),
+                        tipo: "conta".into(),
+                        texto,
+                    });
                 }
             }
             Err(e) => {
@@ -745,19 +787,32 @@ pub fn rodada() -> Value {
         })
         .collect();
     let rotulos: Vec<(String, String)> = presas.iter().map(|(_, r)| r.clone()).collect();
-    let (mut presas_agora, novas) = episodio_das_presas(anterior.presas.as_ref(), &rotulos, t);
+    // Havendo conta ligada com folga, o aviso diz o que segura cada uma (a recusa desta rodada ou a espera de antes) e
+    // para onde o Keep a leva, em vez de "assim que houver uma" (pedido de 10/12/2026: o aviso só diz a verdade).
+    let para = alvo.map(|c| trocar::rotulo_em(&contas, &c.order_key));
+    let bloqueio = |i: &abas::IaAba| {
+        let daqui = pendentes.iter().find(|p| p["ws"] == json!(i.workspace) && p["aba"] == json!(i.aba)).and_then(|p| p["detalhe"].as_str());
+        daqui.or_else(|| esperas.get(&historico::chave(&r, &i.workspace, i.aba)).map(|e| e.detalhe.as_str())).map(bloqueio_curto)
+    };
+    let porques: Vec<Option<String>> = presas.iter().map(|(i, _)| bloqueio(i)).collect();
+    let texto = texto_das_presas(&rotulos, para.as_deref(), &porques);
+    let (mut presas_agora, novas) = episodio_das_presas(anterior.presas.as_ref(), &rotulos, texto, t);
     for n in novas {
         let (i, (_, conta)) = &presas[n];
+        let porque = porques[n].as_ref().map(|p| format!(" ({p})")).unwrap_or_default();
         novidades.push(crate::geral::Evento {
             quando_ms: crate::contas::donos::agora_ms(),
             workspace: i.workspace.clone(),
             aba: i.aba,
             nome: String::new(),
             tipo: "conta".into(),
-            texto: format!(
-                "segue na {conta}, desligada no rodapé: sai sozinha para uma conta ligada com folga assim que houver uma e \
-                 ela puder trocar."
-            ),
+            texto: match &para {
+                Some(p) => format!("segue na {conta}, desligada no rodapé{porque}: o Keep a leva para a {p} assim que ela puder trocar."),
+                None => format!(
+                    "segue na {conta}, desligada no rodapé: sai sozinha para uma conta ligada com folga assim que houver uma e \
+                     ela puder trocar."
+                ),
+            },
         });
     }
     if !novidades.is_empty() {
@@ -799,16 +854,19 @@ pub fn rodada() -> Value {
 /// O episódio das abas numa conta desligada depois de uma rodada (`presas`: a aba e a conta, na ordem das abas): o
 /// mesmo de antes enquanto o conjunto não muda (o "x" do rodapé segue valendo), outro quando muda, nenhum sem elas. Diz
 /// também quais entraram agora (os índices em `presas`), para a aba geral saber delas.
-fn episodio_das_presas(antes: Option<&Presas>, presas: &[(String, String)], t: f64) -> (Option<Presas>, Vec<usize>) {
+fn episodio_das_presas(antes: Option<&Presas>, presas: &[(String, String)], texto: String, t: f64) -> (Option<Presas>, Vec<usize>) {
     let chaves: Vec<String> = presas.iter().map(|(aba, conta)| format!("{aba}@{conta}")).collect();
     if chaves.is_empty() {
         return (None, Vec::new());
     }
+    // O mesmo episódio diz o bloqueio de agora.
     if let Some(p) = antes.filter(|p| p.chaves == chaves) {
-        return (Some(p.clone()), Vec::new());
+        let mut p = p.clone();
+        p.aviso.texto = texto;
+        return (Some(p), Vec::new());
     }
     let novas = (0..chaves.len()).filter(|&n| antes.is_none_or(|p| !p.chaves.contains(&chaves[n]))).collect();
-    (Some(Presas { chaves, aviso: Aviso { texto: texto_das_presas(presas), ate: t + AVISO_POR } }), novas)
+    (Some(Presas { chaves, aviso: Aviso { texto, ate: t + AVISO_POR } }), novas)
 }
 
 /// O aviso na resposta: o texto e `aviso_ate`, quando ele deixa de valer. Cada troca sem pedido faz um aviso com outro
@@ -876,6 +934,9 @@ mod testes {
         let presas = |abas: &[(&str, &str)]| abas.iter().map(|(a, c)| (a.to_string(), c.to_string())).collect::<Vec<_>>();
         // 05/12/2026: três abas do Codex na IA·3 desligada, sem conta ligada com folga para onde ir.
         let tres = presas(&[("Clinica#30", "IA·3"), ("Clinica#31", "IA·3"), ("Clinica#32", "IA·3")]);
+        let episodio_das_presas = |antes: Option<&Presas>, p: &[(String, String)], t: f64| {
+            super::episodio_das_presas(antes, p, texto_das_presas(p, None, &[]), t)
+        };
         let (p, novas) = episodio_das_presas(None, &tres, t);
         let p = p.expect("o aviso");
         assert_eq!(novas, [0, 1, 2], "a aba geral sabe de cada uma");
@@ -898,10 +959,28 @@ mod testes {
         // Nenhuma: o aviso sai.
         assert!(episodio_das_presas(Some(&p), &[], t).0.is_none());
         assert_eq!(
-            texto_das_presas(&presas(&[("W#1", "IA·1")])),
+            texto_das_presas(&presas(&[("W#1", "IA·1")]), None, &[]),
             "A aba W#1 segue na IA·1, desligada no rodapé: sai sozinha para uma conta ligada com folga assim que houver uma \
              e ela puder trocar. Para tirá-la antes, ligue outra conta ou feche a aba."
         );
+        // Com uma conta ligada com folga para onde ir (pedido de 10/12/2026: o aviso só diz a verdade): o que segura
+        // cada uma e para onde o Keep a leva, sem "assim que houver uma" nem "ligue outra conta".
+        assert_eq!(
+            texto_das_presas(&presas(&[("W#1", "IA·1")]), Some("IA·2"), &[Some("trabalhando".into())]),
+            "A aba W#1 (trabalhando) segue na IA·1, desligada no rodapé: o Keep a leva para a IA·2 assim que ela puder trocar."
+        );
+        assert_eq!(
+            texto_das_presas(&presas(&[("W#1", "IA·3"), ("W#2", "IA·3")]), Some("IA·2"), &[None, Some(bloqueio_curto("A aba está com uma pergunta aberta."))]),
+            "2 abas seguem na IA·3, desligada no rodapé: W#1, W#2 (com uma pergunta aberta). O Keep leva cada uma para a IA·2 \
+             assim que ela puder trocar."
+        );
+        assert_eq!(
+            bloqueio_curto("Há texto digitado na caixa da aba; apague-o antes de trocar."),
+            "há texto digitado na caixa da aba; apague-o antes de trocar"
+        );
+        // O mesmo episódio diz o bloqueio de agora, sem mudar o episódio (o "x" segue valendo).
+        let (agora, _) = super::episodio_das_presas(Some(&p), &tres, "outro".into(), t + 60.0);
+        assert_eq!(agora.map(|a| (a.aviso.texto, a.aviso.ate)), Some(("outro".to_string(), p.aviso.ate)));
         // Junto do aviso das trocas sem pedido: o das presas primeiro, e o episódio é o mais novo.
         let troca = Aviso { texto: "1 aba saiu.".into(), ate: t + AVISO_POR + 10.0 };
         let mut das_presas = p.aviso.clone();

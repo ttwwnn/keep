@@ -61,6 +61,10 @@ struct Registro {
     pausa_ate: Option<f64>,
     #[serde(default)]
     pausa_firme: bool,
+    /// A recusa do serviço que uma conversa da conta gravou (`marcar_recusa`): a janela ("5h", "7d") e quando ela
+    /// recomeça. Vale sobre a leitura até lá, e a medição não a desfaz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recusa: Option<(String, f64)>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -521,9 +525,40 @@ fn linhas(contas: Vec<Conta>, cache: &Cache) -> Vec<Linha> {
         .into_iter()
         .map(|c| {
             let r = cache.contas.get(&id(&c)).cloned().unwrap_or_default();
-            Linha { account: c, reading: r.reading, measured_at: r.measured_at, problem: r.problem }
+            let mut reading = r.reading;
+            if let Some((janela, ate)) = r.recusa.filter(|(_, ate)| *ate > agora()) {
+                let l = reading.get_or_insert_with(|| Leitura { windows: Vec::new(), limit_reached: false });
+                l.limit_reached = true;
+                match l.windows.iter_mut().find(|j| j.label == janela) {
+                    Some(j) => {
+                        j.percent = j.percent.max(100.0);
+                        j.resets_at = Some(ate);
+                    }
+                    None => {
+                        let segundos = if janela == "5h" { 5.0 * 3600.0 } else { 7.0 * 86400.0 };
+                        let title = nome_da_janela(Some(segundos)).1;
+                        l.windows.push(Janela { label: janela, title, percent: 100.0, resets_at: Some(ate) });
+                    }
+                }
+            }
+            Linha { account: c, reading, measured_at: r.measured_at, problem: r.problem }
         })
         .collect()
+}
+
+/// A conversa da conta `c` parou porque o serviço recusou a janela `janela` dela (`five_hour`, `seven_day`), que
+/// recomeça em `ate` (segundos unix): a conta fica esgotada até lá, também no rodapé e em `keep ia uso`, mesmo com a
+/// leitura dizendo menos (pedido de 10/12/2026: leitura e mensagem divergentes, e as abas voltavam a ela).
+pub(crate) fn marcar_recusa(c: &Conta, janela: &str, ate: f64) {
+    let rotulo = match janela {
+        "five_hour" => "5h",
+        "seven_day" => "7d",
+        _ => return,
+    };
+    let Some(_trava) = Trava::espera(Duration::from_secs(20)) else { return };
+    let mut cache = le_cache();
+    cache.contas.entry(id(c)).or_default().recusa = Some((rotulo.to_string(), ate));
+    grava_cache(&cache);
 }
 
 /// As linhas como estão, sem ir à rede.
