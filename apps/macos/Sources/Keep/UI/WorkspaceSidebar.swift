@@ -769,6 +769,7 @@ struct WorkspaceSidebar: View {
                 unseen: tab.claudeActivity == .doneUnseen))
         }
         .buttonStyle(.plain)
+        .keptWhole("tab \(tab.id)")
         .help(tab.said ?? "")
         // The chevron that opens the menu of the tab's AI and account, where
         // its place in the label is, and over the row rather than in it for

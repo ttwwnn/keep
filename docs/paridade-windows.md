@@ -689,11 +689,17 @@ máquina não tem). Nada disto foi visto na WebView2 nem com um Claude Code de v
 - [~] Barras arredondadas como as do Finder (`FloatingPanelBackdrop`): a barra lateral e o painel de Arquivos são
   cartões de cantos de 18 px, a 8 px das bordas da janela, aro de 1 px (branco 8% no escuro, preto 7% no claro,
   `--panel-rim` em `theme.ts`), a margem na cor da janela, o conteúdo cortado pelos cantos. A margem é a sombra do
-  cartão cortada pela barra, para o fundo translúcido (fatia `glass`) não pintar duas vezes. A borda de arrastar da
-  barra lateral é a margem entre o cartão e o terminal; a margem da barra arrasta a janela.
-- [~] A barra lateral nunca esconde os ícones da fileira do topo (`SidebarHost.holdMinimum`): a largura mínima é a da
+  cartão cortada pela barra, para o fundo translúcido (fatia `glass`) não pintar duas vezes. A margem da barra arrasta
+  a janela.
+- [~] A barra lateral nunca esconde os ícones da fileira do topo (`SidebarHost.holdWidth`): a largura mínima é a da
   fileira medida (zoom, bateria quando aparece, botão de recolher) mais o recuo e o cartão, refeita quando o zoom ou a
   bateria a mudam (`sidebarFloor` em `state.ts`, testado). O Windows não tem a hora na fileira.
+- [ ] A barra lateral tem a menor largura que não corta nada (0.3.273, pedido de 10/12/2026): a da maior linha à vista
+  (nome do workspace, linha da aba com número e marcas, linhas do rodapé), até 1/3 da tela, e só passando disso a
+  linha se corta com reticências. Refeita quando uma aba abre, fecha ou muda de nome; a janela não muda de tamanho.
+  Sem arrastar e sem largura lembrada: só se mostra ou se esconde. Mac: `SidebarHost.holdWidth` fixa o mínimo e o
+  máximo do item no valor medido, `keptWhole` em cada linha de aba, o divisor sem área de arrasto;
+  `tools/sidebar-width-test.sh`. Windows: ainda arrasta e lembra a largura.
 - [x] Rodapé do Jev: o bloco aberto traz **Jev** e, na linha seguinte, **OpenRouter** com a lixeira.
   O gasto de 30 dias por extenso aparece com barra, valor e chavinha. **Saldo** vem antes do valor, alinhado à direita
   com o gasto, e **Pôr Crédito** fica na coluna da chavinha. Dobrado, fica só uma linha com **Jev · OpenRouter**, a figura de 30 dias e a chavinha.
