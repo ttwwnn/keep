@@ -1171,6 +1171,10 @@ struct UsageFooter: View {
         // service, are in the tooltip.
         let name = line.account.email.map { String($0.split(separator: "@").first ?? Substring($0)) }
             ?? title(line)
+        // An old reading, or one a failure kept, is not shown as new: faded, as unfolded, with its age beside it
+        // (pedido de 10/12/2026).
+        let now = Date()
+        let stale = line.problem != nil || line.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
         return HStack(spacing: 5) {
             HStack(spacing: 5) {
                 engineMark(line)
@@ -1183,15 +1187,26 @@ struct UsageFooter: View {
                     .font(numbers)
                     .monospacedDigit()
                     .lineLimit(1)
+                    .opacity(stale ? 0.55 : 1)
                     .layoutPriority(1)
             }
             .frame(height: 16 * scale)
             .help(([numbered(line)] + [line.account.email].compactMap { $0 }
                 + windows.map { "\($0.title): \(UsageText.percent($0.percent))" }
-                + [age(line)].compactMap { $0 })
+                + [age(line), line.problem].compactMap { $0 })
                 .joined(separator: "\n"))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(["\(line.account.engine.title) \(name) \(figures)", age(line)].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel(["\(line.account.engine.title) \(name) \(figures)", age(line), line.problem]
+                .compactMap { $0 }.joined(separator: ", "))
+            if stale, let at = line.measuredAt {
+                Text(UsageText.ago(at, now: now))
+                    .font(numbers)
+                    .monospacedDigit()
+                    .foregroundStyle(UsageInk.inkFaint)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier("usage-age-\(line.account.order)")
+            }
             arrows(line, at: index)
         }
         // The account's line is never cut: name, figures, switch and arrows, whole.
