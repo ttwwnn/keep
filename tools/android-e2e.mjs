@@ -832,6 +832,29 @@ async function pelaPagina() {
         await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         const [depois] = await avalia(fundo);
         if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
+        // Bigger than where it fits, the computer's rows break again at the phone's width (0.3.269): nothing goes to
+        // the side, and the line of 100 columns takes more than one of the phone's lines. Until 0.3.268 it went past the
+        // right edge.
+        const zeros = `[...document.querySelectorAll(".xterm-rows > div")].find((l) => l.textContent.trim() === "0".repeat(100))`;
+        const quebra = JSON.parse(await avalia(`(() => { const t = document.querySelector(".terminal"); const z = ${zeros};
+          return JSON.stringify({ reflui: t.classList.contains("reflui"), lado: t.scrollWidth - t.clientWidth,
+            linhas: z && z.getBoundingClientRect().height / parseFloat(z.style.lineHeight) }); })()`));
+        if (!quebra.reflui || quebra.lado > 1 || !(quebra.linhas > 1.5)) {
+          throw new Error(`ampliada, a tela do computador não quebrou na largura do celular: ${JSON.stringify(quebra)}`);
+        }
+        // A finger held on the line's last piece: copy mode, on the computer's size, from that same line.
+        const ponto = JSON.parse(await avalia(`(() => { const z = ${zeros}; z.scrollIntoView({ block: "center" });
+          const r = z.getBoundingClientRect(); return JSON.stringify({ x: r.left + 30, y: r.bottom - parseFloat(z.style.lineHeight) / 2 }); })()`));
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: ponto.x, y: ponto.y }] });
+        await espera("o modo de cópia pelo dedo segurado na tela quebrada", `!!document.querySelector(".copy-mode-cursor")`, 5);
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        const naCopia = JSON.parse(await avalia(`(() => { const z = ${zeros}.getBoundingClientRect();
+          const c = document.querySelector(".copy-mode-cursor").getBoundingClientRect(); const meio = c.top + c.height / 2;
+          return JSON.stringify({ reflui: document.querySelector(".terminal").classList.contains("reflui"), naLinha: meio >= z.top && meio <= z.bottom }); })()`));
+        if (naCopia.reflui || !naCopia.naLinha) throw new Error(`o dedo segurado na tela quebrada: ${JSON.stringify(naCopia)}`);
+        await voltar();
+        await espera("a tela quebrada de novo depois do modo de cópia",
+          `!document.querySelector(".copy-mode-cursor") && document.querySelector(".terminal").classList.contains("reflui")`);
         await pinca(80, 30);
         // What fits, from the font kept: a tenth of a pixel apart at most from what fitted before.
         await espera("a tela do computador de volta ao que cabe", `(([escala, fonte, guardada]) => escala === 1 &&
@@ -899,7 +922,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      passo("na aba que o computador mostra, dois dedos aumentam a letra e a devolvem ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá");
+      passo("na aba que o computador mostra, dois dedos aumentam a letra, as linhas de lá quebram na largura do celular sem nada para o lado (o dedo segurado escolhe na mesma linha), e a letra volta ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();
