@@ -43,9 +43,39 @@ const ATRITO = 0.997;
 /** The fastest it slides on, in px/ms: a flick as fast as a phone's list goes. */
 const VELOCIDADE_MAX = 8;
 
-/** The terminal's colours: the dark one is xterm's own on the app's ground; the light one, Keep Claro's (GitHub
- *  Light's palette on white, its "yellow" a dark brown to read there), as in apps/windows/src/theme.ts. */
-const ESCURO: ITheme = { background: FUNDO };
+/** The person's messages in Keep Escuro (Claude Code's dark-ansi brightBlack), as on the computer. */
+const VERDE_LIMAO = "#a3e635";
+
+/** The terminal's colours, as in apps/windows/src/theme.ts: the dark one, Keep Escuro's palette (Ghostty's, with the
+ *  person's messages lime and the secondary text #fafafa) on the app's ground; the light one, Keep Claro's (GitHub
+ *  Light's palette on white, its "yellow" a dark brown to read there). Until 0.3.266 the dark one was xterm's own,
+ *  and the person's messages came out grey. */
+const ESCURO: ITheme = {
+  background: FUNDO,
+  foreground: "#fafafa",
+  cursor: "#ffffff",
+  cursorAccent: FUNDO,
+  selectionBackground: "rgba(255, 255, 255, 0.26)",
+  black: "#1d1f21",
+  red: "#cc6666",
+  green: "#b5bd68",
+  yellow: "#f0c674",
+  blue: "#81a2be",
+  magenta: "#b294bb",
+  cyan: "#8abeb7",
+  white: "#fafafa",
+  brightBlack: VERDE_LIMAO,
+  brightRed: "#d54e53",
+  brightGreen: "#b9ca4a",
+  brightYellow: "#e7c547",
+  brightBlue: "#7aa6da",
+  brightMagenta: "#c397d8",
+  brightCyan: "#70c0b1",
+  brightWhite: "#fafafa",
+};
+
+/** The letter on the lime turns dark where white does not read on it (apps/windows/src/terminals.ts, `contrastFor`). */
+export const contraste = (tema: ITheme) => (tema.brightBlack === VERDE_LIMAO ? 4.5 : 1);
 const CLARO: ITheme = {
   background: "#ffffff",
   foreground: "#1f2328",
@@ -255,8 +285,11 @@ export function TelaDaAba({
       ...tipografia,
       fontSize: fonteAtual(),
       cursorBlink: true,
+      // The computer's own (GhosttyApp.swift, `cursor-style = bar`), until a program asks for another.
+      cursorStyle: "bar",
       scrollback: 10000,
       theme: claro.matches ? CLARO : ESCURO,
+      minimumContrastRatio: contraste(claro.matches ? CLARO : ESCURO),
       // A link a program draws behind its text (OSC 8; Claude Code's are), tapped: in the phone's browser. Without
       // this, xterm.js asks with a dialog and opens it in the app's own page, which it takes the place of. Only http
       // and https reach here (xterm.js's own rule without allowNonHttpProtocols).
@@ -305,7 +338,10 @@ export function TelaDaAba({
     const esqueceOTeclado = espelhaOTeclado(term);
     ajuste.fit();
     // The theme chosen in Aparência, else the phone's light or dark; the font, as Aparência or a pinch left it.
-    const mudouOTema = () => void temaAtual().then((tema) => (term.options.theme = tema));
+    const mudouOTema = () => void temaAtual().then((tema) => {
+      term.options.theme = tema;
+      term.options.minimumContrastRatio = contraste(tema);
+    });
     mudouOTema();
     const mudouAAparencia = () => {
       mudouOTema();
@@ -347,11 +383,24 @@ export function TelaDaAba({
         endCopyMode(naCopia);
       });
       if (!abriu) return;
+      // The phone's keyboard goes while choosing, and comes back after if it was up: the screen is the text's. The
+      // field keeps the focus, for a keyboard plugged in, which types the mode's keys; Android reads the change on focus.
+      const comTeclado = document.activeElement === term.textarea;
+      term.textarea?.setAttribute("inputmode", "none");
+      if (comTeclado) {
+        term.blur();
+        term.focus();
+      }
       startCopyMode(naCopia, {
         copy: (texto) => copia(texto).catch(avisaPorUmTempo),
         touch: true,
         ended: () => {
           setEstadoDaCopia(null);
+          term.textarea?.removeAttribute("inputmode");
+          if (comTeclado && comFoco.current && mostrando.current) {
+            term.blur();
+            term.focus();
+          }
           // Left by its own keys (y, Esc): the back it put in the history goes too.
           if (!saiu) history.back();
         },
@@ -984,6 +1033,13 @@ export function TelaDaAba({
     el.addEventListener("touchmove", move, { capture: true, passive: false });
     el.addEventListener("touchend", termina, { capture: true });
     el.addEventListener("touchcancel", termina, { capture: true });
+    // A long press is also Android's context menu, which xterm.js answers by putting its field under the finger and
+    // selecting it: the keyboard came up, and Android's own selection of the field over copy mode's (segurou).
+    const semMenu = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    el.addEventListener("contextmenu", semMenu, { capture: true });
     if (mostrando.current && comFoco.current) term.focus();
 
     return () => {
@@ -1011,6 +1067,7 @@ export function TelaDaAba({
       el.removeEventListener("touchstart", comeca, { capture: true });
       el.removeEventListener("touchmove", move, { capture: true });
       el.removeEventListener("touchend", termina, { capture: true });
+      el.removeEventListener("contextmenu", semMenu, { capture: true });
       el.removeEventListener("touchcancel", termina, { capture: true });
       aberta?.fecha();
       term.dispose();

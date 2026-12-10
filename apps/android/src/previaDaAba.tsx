@@ -8,7 +8,7 @@ import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef } from "preact/hooks";
 import { rowsToSkip } from "@keep/ui/preview";
 import * as api from "./api";
-import { temaAtual } from "./terminal";
+import { contraste, temaAtual } from "./terminal";
 
 /** Smaller than the terminal's own text: a picture of one. */
 const FONTE = 9;
@@ -63,6 +63,7 @@ export function useRetrato(fonte = FONTE) {
     // The tab's look, on the frame too: the picture is narrower or shorter than the frame at times.
     void temaAtual().then((tema) => {
       t.options.theme = tema;
+      t.options.minimumContrastRatio = contraste(tema);
       if (quadro.current) quadro.current.style.background = tema.background ?? "";
     });
     return () => {
