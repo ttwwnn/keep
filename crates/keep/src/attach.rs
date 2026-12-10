@@ -69,7 +69,7 @@ impl Drop for RawGuard {
 /// Whether the embedder says its surface is on screen. Anything unreadable
 /// counts as showing: a viewer that cannot be asked should be given room,
 /// not silently dropped from the reckoning.
-pub(crate) fn is_showing(path: &std::path::Path) -> bool {
+fn is_showing(path: &std::path::Path) -> bool {
     match std::fs::read_to_string(path) {
         Ok(body) => body.trim() != "0",
         Err(_) => true,
@@ -528,8 +528,6 @@ pub fn attach(
             if flagged {
                 resize_stop.store(true, Ordering::Release);
                 let _ = resizer.join();
-                #[cfg(target_os = "macos")]
-                crate::cede::guardada();
                 crate::keeper::keep(crate::keeper::Kept {
                     daemon: sock,
                     mirror,

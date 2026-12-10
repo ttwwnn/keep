@@ -203,3 +203,103 @@ fn the_client_attaches_runs_a_command_and_detaches() {
     #[cfg(unix)]
     std::fs::remove_file(&socket).ok();
 }
+
+/// A phone's tab (`keep ponte --cede`, docs/android.md, "O tamanho da aba"): the phone always fits. While it looks at
+/// the tab, the tab has the phone's width, with somebody at this Mac a moment ago and its window on the same tab, and
+/// no back and forth; looked away from (0×0), the window here has its own size back. Until 0.3.260 a key on the Mac in
+/// the last 15 s, in any app, held the tab at the Mac's size, and the phone's lines went past its right side.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_aba_do_celular_tem_a_largura_dele_com_o_mac_em_uso() {
+    use keep_proto::{ClientMsg, ServerMsg, TAB_ANY};
+    use std::process::{Command, Stdio};
+
+    // Ended however the test ends: one left running holds what it inherited, the build lock among it.
+    struct Mata(std::process::Child);
+    impl Drop for Mata {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let socket = format!("/tmp/keep-cede-test-{}.sock", std::process::id());
+    let _daemon = Mata(
+        Command::new(keepd_bin())
+            .env("KEEP_SOCKET", &socket)
+            .env("SHELL", "/bin/sh")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start keepd"),
+    );
+    let conecta = || keep_proto::net::connect(std::path::Path::new(&socket));
+    let fim = Instant::now() + Duration::from_secs(10);
+    let mut mac = loop {
+        match conecta() {
+            Ok(s) => break s,
+            Err(e) if Instant::now() > fim => panic!("keepd did not listen: {e}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+
+    // The Mac's window on the tab, at 120×40.
+    ClientMsg::Attach { workspace: "cede".into(), tab: TAB_ANY, cols: 120, rows: 40 }.write(&mut mac).unwrap();
+    let tab = loop {
+        match ServerMsg::read(&mut mac) {
+            Ok(Some(ServerMsg::Attached { tab })) => break tab,
+            Ok(Some(_)) => {}
+            outro => panic!("no attach: {outro:?}"),
+        }
+    };
+    let mut lido = mac.try_clone().unwrap();
+    std::thread::spawn(move || std::io::copy(&mut lido, &mut std::io::sink()));
+    let grade = || -> Option<(u16, u16)> {
+        let mut s = conecta().ok()?;
+        ClientMsg::List5.write(&mut s).ok()?;
+        let Ok(Some(ServerMsg::Workspaces5(_, lista))) = ServerMsg::read(&mut s) else { return None };
+        let aba = lista.iter().find(|w| w.name == "cede")?.tabs.iter().find(|t| t.id == tab)?;
+        Some((aba.cols, aba.rows))
+    };
+    let espera = |quer: (u16, u16), o_que: &str| {
+        let fim = Instant::now() + Duration::from_secs(5);
+        while grade() != Some(quer) {
+            assert!(Instant::now() < fim, "{o_que}: the tab is at {:?}, not {quer:?}", grade());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    espera((120, 40), "the Mac's window");
+
+    // The phone's bridge, with a key on this Mac this instant: it attaches at 40×30.
+    let mut ponte = Command::new(keep_bin())
+        .args(["ponte", "--cede=0"])
+        .env("KEEP_SOCKET", &socket)
+        .env("KEEP_CONTINUAR_OCIOSO_S", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("keep ponte");
+    let mut celular = ponte.stdin.take().unwrap();
+    let mut dela = ponte.stdout.take().unwrap();
+    let _ponte = Mata(ponte);
+    std::thread::spawn(move || std::io::copy(&mut dela, &mut std::io::sink()));
+    ClientMsg::Attach { workspace: "cede".into(), tab, cols: 40, rows: 30 }.write(&mut celular).unwrap();
+    espera((40, 30), "the phone looking, the Mac in use");
+    // And it stays: no back and forth while both look.
+    let fim = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < fim {
+        assert_eq!(grade(), Some((40, 30)), "the tab left the phone's size while it looked");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // The tab out of the phone's sight (another screen, the screen off): the Mac's size back.
+    ClientMsg::Resize { cols: 0, rows: 0 }.write(&mut celular).unwrap();
+    espera((120, 40), "the phone looking away");
+    ClientMsg::Resize { cols: 40, rows: 30 }.write(&mut celular).unwrap();
+    espera((40, 30), "the phone looking again");
+    // The phone gone: the Mac's.
+    drop(celular);
+    espera((120, 40), "the phone gone");
+    std::fs::remove_file(&socket).ok();
+}
