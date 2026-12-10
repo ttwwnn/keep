@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { CopyMode } from "@keep/ui/copyMode";
 import { cellAt, edgeOf } from "@keep/ui/copyModeView";
 
 // A screen 400 × 200 px from (10, 20), showing 80 × 20 cells from row 100 of 150: each cell 5 × 10 px.
@@ -39,4 +40,53 @@ test("o dedo segurado na primeira ou na última linha escolhe ao longo dela sem 
   expect(edgeOf(218, caixa, 20, 218)).toBe(0);
   expect(edgeOf(223, caixa, 20, 218)).toBe(0);
   expect(edgeOf(224, caixa, 20, 218)).toBe(1);
+});
+
+// Rows as the terminal has them: a character per cell, `wrapped` when the row runs on into the next.
+const linhas = (...rs: (string | [string, true])[]) =>
+  rs.map((r) => (typeof r === "string" ? { cells: [...r] } : { cells: [...r[0]], wrapped: true }));
+const modo = (...rs: (string | [string, true])[]) => new CopyMode(linhas(...rs), 20, 5, { row: 0, col: 0 }, 0);
+const palavra = (m: CopyMode, row: number, col: number) => {
+  const { start, end } = m.wordAt({ row, col });
+  return `${start.row}:${start.col}-${end.row}:${end.col}`;
+};
+
+test("o dedo segurado escolhe a palavra sob ele, um caminho ou um endereço inteiros", () => {
+  const m = modo("ls src/a.ts -la", "veja https://x.io/a");
+  expect(palavra(m, 0, 5)).toBe("0:3-0:10");
+  expect(palavra(m, 0, 0)).toBe("0:0-0:1");
+  expect(palavra(m, 1, 12)).toBe("1:5-1:18");
+});
+
+test("a palavra para nos espaços, parênteses, aspas e vírgulas, e deixa o ponto que fecha a frase", () => {
+  const m = modo('f("um", (dois)) fim.', "isso: sim!");
+  expect(palavra(m, 0, 4)).toBe("0:3-0:4");
+  expect(palavra(m, 0, 10)).toBe("0:9-0:12");
+  expect(palavra(m, 0, 17)).toBe("0:16-0:18");
+  expect(palavra(m, 1, 2)).toBe("1:0-1:3");
+  expect(palavra(m, 1, 7)).toBe("1:6-1:8");
+});
+
+test("a palavra segue na linha que o terminal quebrou, não na linha seguinte de verdade", () => {
+  const m = modo(["abc de", true], "fgh ij", "kl");
+  expect(palavra(m, 0, 4)).toBe("0:4-1:2");
+  expect(palavra(m, 1, 0)).toBe("0:4-1:2");
+  expect(palavra(m, 1, 5)).toBe("1:4-1:5");
+});
+
+test("num espaço, só ele; além do fim da linha, a última palavra dela; numa linha vazia, a primeira célula", () => {
+  const m = modo("um  dois", "", "três");
+  expect(palavra(m, 0, 2)).toBe("0:2-0:2");
+  expect(palavra(m, 0, 15)).toBe("0:4-0:7");
+  expect(palavra(m, 1, 9)).toBe("1:0-1:0");
+});
+
+test("Selecionar tudo escolhe do começo do histórico ao último texto, sem mudar a tela", () => {
+  const m = modo("primeira", "", "última linha", "", "");
+  m.selectAll();
+  expect(m.selection).toBe("chars");
+  expect(m.anchor).toEqual({ row: 0, col: 0 });
+  expect(m.cursor).toEqual({ row: 2, col: 11 });
+  expect(m.top).toBe(0);
+  expect(m.selectedText()).toBe("primeira\n\núltima linha");
 });

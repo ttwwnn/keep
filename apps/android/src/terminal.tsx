@@ -15,8 +15,11 @@ import {
   copyModeStatus,
   dragTo,
   endCopyMode,
+  grabHandle,
   holdAt,
   inCopyMode,
+  letGo,
+  placeCursor,
   pressCopyKey,
   rollHeld,
   startCopyMode,
@@ -233,8 +236,10 @@ export function TelaDaAba({
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
   const [compondo, setCompondo] = useState(false);
-  // Copy mode (packages/ui/copyModeView.ts): what it says of itself while on; its keys in the bar's place.
+  // Copy mode (packages/ui/copyModeView.ts): what it says of itself while on; its keys in the bar's place, unless a
+  // held finger opened it (`peloToque`): then the keys bar stays, as the keyboard does.
   const [estadoDaCopia, setEstadoDaCopia] = useState<string | null>(null);
+  const [copiaPeloToque, setCopiaPeloToque] = useState(false);
   const vistaDaCopia = useRef<TermView | null>(null);
   // The search bar over the terminal: what is looked for, and whether it was found.
   const [busca, setBusca] = useState<{ texto: string; achou: boolean | null } | null>(null);
@@ -371,7 +376,14 @@ export function TelaDaAba({
     const naCopia: TermView = { term, element: caixa.current! };
     vistaDaCopia.current = naCopia;
     term.attachCustomKeyEventHandler((ev) => !(inCopyMode(naCopia) && copyModeKey(naCopia, ev)));
-    const abreACopia = () => {
+    // Opened by a held finger (segurou), as a phone chooses its own text, rather than by the palette or the bar.
+    let peloToque = false;
+    // What the tab wrote while text was chosen, written once it is left: the text stays where it was chosen.
+    let retida: Uint8Array[] = [];
+    // Whether the keyboard was up as the last finger came down: Chromium's own long press takes the focus from the
+    // field (its mouse focus, on what lies under the finger) before or after the hold's time.
+    let tecladoNoToque = false;
+    const abreACopia = (toque = false) => {
       if (!comFoco.current || !mostrando.current || inCopyMode(naCopia)) return;
       solta();
       let saiu = false;
@@ -382,12 +394,13 @@ export function TelaDaAba({
       if (!abriu) return;
       // The phone's keyboard goes while choosing, and comes back after if it was up: the screen is the text's. The
       // field keeps the focus, for a keyboard plugged in, which types the mode's keys; Android reads the change on focus.
-      const comTeclado = document.activeElement === term.textarea;
+      const comTeclado = toque ? tecladoNoToque : document.activeElement === term.textarea;
       term.textarea?.setAttribute("inputmode", "none");
       if (comTeclado) {
         term.blur();
         term.focus();
       }
+      peloToque = toque;
       startCopyMode(naCopia, {
         copy: (texto) => copia(texto).catch(avisaPorUmTempo),
         touch: true,
@@ -398,13 +411,20 @@ export function TelaDaAba({
             term.blur();
             term.focus();
           }
+          for (const dados of retida.splice(0)) term.write(dados);
           // Left by its own keys (y, Esc): the back it put in the history goes too.
           if (!saiu) history.back();
         },
       });
+      setCopiaPeloToque(toque);
       setEstadoDaCopia(copyModeStatus(naCopia));
     };
-    window.addEventListener(MODO_DE_COPIA, abreACopia);
+    /** Text chosen by a held finger goes with a touch elsewhere, a key or what is pasted, as a phone's own text does. */
+    const largaOToque = () => {
+      if (peloToque && inCopyMode(naCopia)) endCopyMode(naCopia);
+    };
+    const abreACopiaPelaPaleta = () => abreACopia();
+    window.addEventListener(MODO_DE_COPIA, abreACopiaPelaPaleta);
     const poe = (e: Event) => {
       const texto = (e as CustomEvent<string>).detail;
       if (!comFoco.current || !mostrando.current || typeof texto !== "string") return;
@@ -537,8 +557,10 @@ export function TelaDaAba({
       if (presas.ctrl || presas.alt) prende({ ctrl: false, alt: false });
     };
     term.onData((d) => {
-      // In copy mode nothing typed reaches the program (the phone's keyboard hands text, not keys).
-      if (vistaDaCopia.current && inCopyMode(vistaDaCopia.current)) return esqueceOTeclado();
+      // In copy mode nothing typed reaches the program (the phone's keyboard hands text, not keys); over text a finger
+      // chose, a paste (Compor, a path) leaves the text and goes on.
+      largaOToque();
+      if (inCopyMode(naCopia)) return esqueceOTeclado();
       if ((presas.ctrl || presas.alt) && [...d].length === 1) {
         d = comModificadores(d, presas.ctrl, presas.alt);
         solta();
@@ -576,7 +598,10 @@ export function TelaDaAba({
         term.clearSelection();
       },
       escolhe: (n) => void escolheOpcao(n),
-      seta: umaSeta,
+      seta: (s) => {
+        largaOToque();
+        umaSeta(s);
+      },
       // The box's text as a paste, then the Enter. A program in bracketed paste takes it whole; without that mode
       // each line goes as an Enter of its own, which the box says before it sends (`colagem`).
       colagem: () => term.modes.bracketedPasteMode,
@@ -586,6 +611,16 @@ export function TelaDaAba({
         manda("\r");
       },
       aperta: (t) => {
+        // Over text a finger chose, the bar's Copiar copies it and Seleção brings the mode's keys; any other key leaves it.
+        if (peloToque && inCopyMode(naCopia) && t.tipo === "acao" && (t.acao === "copiar" || t.acao === "selecao")) {
+          if (t.acao === "copiar") pressCopyKey(naCopia, { text: "y" });
+          else {
+            peloToque = false;
+            setCopiaPeloToque(false);
+          }
+          return;
+        }
+        largaOToque();
         switch (t.tipo) {
           case "mod":
             prende({ ...presas, [t.mod]: !presas[t.mod] });
@@ -637,6 +672,9 @@ export function TelaDaAba({
       switch (e.tipo) {
         case "tela": {
           viva = true;
+          // The whole screen again: text chosen on the old one goes with it.
+          retida = [];
+          if (inCopyMode(naCopia)) endCopyMode(naCopia);
           // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
           // one: an Enter sent before the drop may not have got there.
           // Rolled up by the person: the same line once the screen is written again. The whole screen comes again
@@ -661,7 +699,8 @@ export function TelaDaAba({
           break;
         }
         case "saida":
-          term.write(e.dados);
+          if (inCopyMode(naCopia)) retida.push(e.dados);
+          else term.write(e.dados);
           break;
         case "caiu":
           viva = false;
@@ -753,7 +792,8 @@ export function TelaDaAba({
     let segura = 0;
     // The hold the timer showed and no event of the touch has borne out yet, with what undoes it (`confereASegura`).
     let desfazASegura: (() => void) | null = null;
-    let arrasto: { x: number; y: number } | null = null;
+    // The finger that takes an end of the stretch along, and how far it is from the end's cell (a handle hangs under it).
+    let arrasto: { x: number; y: number; dx: number; dy: number } | null = null;
     let borda = 0;
     let bordaPara: -1 | 0 | 1 = 0;
     const paraABorda = () => {
@@ -767,7 +807,7 @@ export function TelaDaAba({
       if (para === 0) return;
       bordaPara = para;
       borda = window.setInterval(() => {
-        if (!arrasto || !rollHeld(naCopia, para, arrasto.x, arrasto.y)) paraABorda();
+        if (!arrasto || !rollHeld(naCopia, para, arrasto.x - arrasto.dx, arrasto.y - arrasto.dy)) paraABorda();
         else setEstadoDaCopia(copyModeStatus(naCopia));
       }, BORDA_MS);
     };
@@ -779,10 +819,10 @@ export function TelaDaAba({
       if (!dedo || dedo.rolando || pinca) return;
       const abriu = !inCopyMode(naCopia);
       const { viewportY, baseY } = term.buffer.active;
-      if (abriu) abreACopia();
+      if (abriu) abreACopia(true);
       if (!inCopyMode(naCopia)) return;
       const volta = holdAt(naCopia, x, y);
-      arrasto = { x, y };
+      arrasto = { x, y, dx: 0, dy: 0 };
       setEstadoDaCopia(copyModeStatus(naCopia));
       desfazASegura = () => {
         arrasto = null;
@@ -897,6 +937,11 @@ export function TelaDaAba({
     const distancia = (e: TouchEvent) =>
       Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     const comeca = (e: TouchEvent) => {
+      // The bar over the chosen text is its buttons' alone.
+      if ((e.target as Element).closest?.(".copy-mode-toolbar")) {
+        dedo = null;
+        return;
+      }
       toques++;
       paraAInercia();
       confereASegura(e, true);
@@ -909,6 +954,7 @@ export function TelaDaAba({
           }
         : null;
       if (dedo) {
+        tecladoNoToque = document.activeElement === term.textarea;
         linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
         resto = 0;
         roda = 0;
@@ -916,6 +962,14 @@ export function TelaDaAba({
       largaASegura();
       arrasto = null;
       paraABorda();
+      // A finger on a handle of the chosen text takes that end along.
+      const alca = dedo && inCopyMode(naCopia) ? (e.target as Element).closest?.<HTMLElement>(".copy-mode-handle") : null;
+      const longe = alca && dedo ? grabHandle(naCopia, alca.dataset.end === "start" ? "start" : "end", dedo.x, dedo.y) : null;
+      if (dedo && longe) {
+        arrasto = { x: dedo.x, y: dedo.y, ...longe };
+        setEstadoDaCopia(copyModeStatus(naCopia));
+        return;
+      }
       if (dedo?.naTela) {
         const { x, y } = dedo;
         segura = window.setTimeout(() => segurou(x, y), SEGURAR_MS);
@@ -943,8 +997,8 @@ export function TelaDaAba({
         // Choosing: the finger takes the cursor along, and the history stays put.
         e.preventDefault();
         const { clientX, clientY } = e.touches[0];
-        arrasto = { x: clientX, y: clientY };
-        naBorda(dragTo(naCopia, clientX, clientY));
+        arrasto = { ...arrasto, x: clientX, y: clientY };
+        naBorda(dragTo(naCopia, clientX - arrasto.dx, clientY - arrasto.dy));
         setEstadoDaCopia(copyModeStatus(naCopia));
         return;
       }
@@ -1005,13 +1059,23 @@ export function TelaDaAba({
           arrasto = null;
           paraABorda();
           dedo = null;
+          letGo(naCopia);
         }
         return;
       }
       const solto = e.changedTouches[0];
       if (dedo?.naTela && !dedo.rolando && e.touches.length === 0 && e.changedTouches.length === 1 && e.timeStamp - dedo.t < 500 &&
           Math.hypot(solto.clientX - dedo.x, solto.clientY - dedo.y) < 10) {
-        tocouNoCaminho(dedo.x, dedo.y);
+        if (inCopyMode(naCopia)) {
+          // A tap leaves text a finger chose; with the mode's keys, it puts their cursor there. Not xterm.js's: its
+          // mouse would bring the keyboard.
+          e.preventDefault();
+          if (peloToque) largaOToque();
+          else {
+            placeCursor(naCopia, dedo.x, dedo.y);
+            setEstadoDaCopia(copyModeStatus(naCopia));
+          }
+        } else tocouNoCaminho(dedo.x, dedo.y);
       }
       if (dedo?.rolando && e.touches.length === 0) {
         const naRoda = term.buffer.active.type !== "normal";
@@ -1055,7 +1119,7 @@ export function TelaDaAba({
       claro.removeEventListener("change", mudouOTema);
       window.removeEventListener(MUDOU, mudouAAparencia);
       window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);
-      window.removeEventListener(MODO_DE_COPIA, abreACopia);
+      window.removeEventListener(MODO_DE_COPIA, abreACopiaPelaPaleta);
       window.removeEventListener(POR_NA_ABA, poe);
       naoRecebeCaminhos();
       if (inCopyMode(naCopia)) endCopyMode(naCopia);
@@ -1170,7 +1234,7 @@ export function TelaDaAba({
           ))}
         </div>
       )}
-      {focado && estadoDaCopia !== null && (
+      {focado && estadoDaCopia !== null && !copiaPeloToque && (
         // Copy mode's keys, where the keys bar is: the vim keys the mode reads, as buttons.
         <div class="teclas teclas-da-copia" role="toolbar" aria-label={`Modo de cópia: ${estadoDaCopia}`}
           onMouseDown={(e) => e.preventDefault()}>
@@ -1189,7 +1253,7 @@ export function TelaDaAba({
         </div>
       )}
       {focado && !compondo && <Envios chave={chave} computador={computador} />}
-      {focado && estadoDaCopia === null && (
+      {focado && (estadoDaCopia === null || copiaPeloToque) && (
         <BarraDeTeclas
           anexa={() => void anexaArquivos(chave, computador, doSeletor, true)}
           teclas={teclas}

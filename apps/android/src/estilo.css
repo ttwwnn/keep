@@ -1312,8 +1312,9 @@ button.perigo-cheio {
   border-radius: 3px;
 }
 
-/* Copy mode (packages/ui/copyModeView.ts): over the grid and never in the finger's way, the selection and the
-   mode's cursor in the ink of the ground; what the mode says in the pane's top right corner. */
+/* Copy mode (packages/ui/copyModeView.ts): over the grid and never in the finger's way, the selection in the blue
+   of a phone's chosen text and the mode's cursor in the ink of the ground; what the mode says in the pane's top
+   right corner. */
 .copy-mode-layer {
   position: absolute;
   inset: 0;
@@ -1323,7 +1324,73 @@ button.perigo-cheio {
 
 .copy-mode-selection {
   position: absolute;
-  background: color-mix(in srgb, var(--tinta) 26%, transparent);
+  background: color-mix(in srgb, var(--segundo-plano) 42%, transparent);
+}
+
+/* The chosen text's ends, as a phone's own: a drop hanging from the foot of the first cell and of the last, its
+   point on the text, and a finger's worth around it to take it by. */
+.copy-mode-handle {
+  position: absolute;
+  z-index: 10;
+  width: 22px;
+  height: 22px;
+  background: var(--segundo-plano);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.copy-mode-handle::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+}
+
+/* The start's hangs to the left of its point and the end's to the right, unless that is past the screen's side. */
+.copy-mode-handle.start,
+.copy-mode-handle.end.flipped {
+  margin-left: -22px;
+  border-radius: 50% 0 50% 50%;
+}
+
+.copy-mode-handle.end,
+.copy-mode-handle.start.flipped {
+  margin-left: 0;
+  border-radius: 0 50% 50% 50%;
+}
+
+/* Over the chosen text, what to do with it. */
+.copy-mode-toolbar {
+  position: absolute;
+  z-index: 11;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--tinta-fraca);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tinta) 10%, var(--fundo));
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  pointer-events: auto;
+  white-space: nowrap;
+  font: 15px/1.2 var(--fonte-texto);
+}
+
+.copy-mode-toolbar button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+}
+
+.copy-mode-toolbar button:active {
+  background: var(--vidro);
+}
+
+.copy-mode-toolbar[hidden],
+.copy-mode-handle[hidden] {
+  display: none;
 }
 
 .copy-mode-cursor {

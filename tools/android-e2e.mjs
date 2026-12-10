@@ -2360,8 +2360,10 @@ async function pelaPagina() {
     if (copiadoNoModo.trim() !== "copia-33-e2e") throw new Error(`o modo de cópia copiou ${JSON.stringify(copiadoNoModo)}`);
     passo("o modo de cópia: o dedo põe o cursor, Acima, Linhas e Copiar levam a linha à área de transferência, Sair sai");
 
-    // A finger held on the terminal and moved without leaving it chooses the stretch between (copy mode, started where
-    // it was held), and Copiar takes it. Past the screen's top, the screen rolls into the history while it stays.
+    // A finger held on the terminal chooses the word under it, as a phone's own text (pedido de 10/12/2026, "veja como
+    // é feito no WhatsApp"): a handle at each end, over it a bar with Copiar and Selecionar tudo, the keys bar as it
+    // was. A handle dragged takes its end along; held and moved past the screen's top, the screen rolls into the
+    // history; a tap elsewhere leaves the text.
     await digita("echo pega-$((1+1))-este-trecho-fim");
     await espera("a linha para escolher", `document.querySelector(".xterm-rows").innerText.includes("pega-2-este-trecho-fim")`);
     // The middle of a character of the line the shell wrote (not the command's), as the page lays it out. The line
@@ -2405,38 +2407,82 @@ async function pelaPagina() {
     }
     let { de, ate } = await pontosParados();
     const dedo = (x, y) => [{ x, y, id: 0 }];
-    await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.x, de.y) });
-    await espera("o modo de cópia pelo dedo segurado", `!!document.querySelector(".teclas-da-copia") && !!document.querySelector(".copy-mode-selection")`, 5);
-    for (const f of [0.25, 0.5, 0.75, 1]) {
-      await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(de.x + (ate.x - de.x) * f, de.y + (ate.y - de.y) * f) });
-      await dorme(50);
+    const alca = (lado) => `document.querySelector(".copy-mode-handle.${lado}:not([hidden])")`;
+    const naBarraDoTexto = (texto) =>
+      `[...document.querySelectorAll(".copy-mode-toolbar:not([hidden]) button")].find((b) => b.textContent === ${JSON.stringify(texto)})`;
+    const colado = () => avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
+    const semTexto = `!document.querySelector(".copy-mode-selection") && !document.querySelector(".copy-mode-toolbar") && !!document.querySelector(".teclas")`;
+    const segura = async (p, descricao) => {
+      await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(p.x, p.y) });
+      await espera(descricao, `!!${alca("start")} && !!${alca("end")} && !!document.querySelector(".copy-mode-selection")`, 5);
+      await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await espera("a barra sobre o texto escolhido", `!!${naBarraDoTexto("Copiar")} && !!${naBarraDoTexto("Selecionar tudo")}`, 5);
+    };
+    await segura(de, "a palavra escolhida pelo dedo segurado");
+    const barras = JSON.parse(await avalia(`JSON.stringify({ daCopia: !!document.querySelector(".teclas-da-copia"),
+      teclas: !!document.querySelector(".teclas"), indicador: !!document.querySelector(".copy-mode-indicator:not([hidden])") })`));
+    if (barras.daCopia || !barras.teclas || barras.indicador) {
+      throw new Error(`o dedo segurado trocou a barra de teclas ou mostrou o modo de cópia: ${JSON.stringify(barras)}`);
     }
-    await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await teclaDaCopia("Copiar a seleção e sair");
-    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
-    const escolhido = await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
-    if (escolhido !== "este-trecho") throw new Error(`o dedo segurado e arrastado escolheu ${JSON.stringify(escolhido)}`);
-    // Again, and up past the screen's top for a second and a half: the screen rolls into the history, and the stretch
-    // goes from there down to where the finger was held.
+    await tocaNoElemento(naBarraDoTexto("Copiar"), "Copiar, na barra sobre o texto");
+    await espera("o texto largado depois de Copiar", semTexto);
+    const escolhida = await colado();
+    if (escolhida !== "pega-2-este-trecho-fim") throw new Error(`o dedo segurado escolheu ${JSON.stringify(escolhida)}, não a palavra inteira`);
+    // Each handle taken to a letter: the start to "este", the end to the last of "trecho". The finger on the handle's
+    // middle goes as far from where the end goes as it was from the end's cell.
+    ({ de, ate } = await pontosParados());
+    await segura(de, "a palavra escolhida de novo");
+    const arrastaAlca = async (lado, celula, para) => {
+      const p = await espera(`a alça ${lado}`, `(() => { const r = ${alca(lado)}?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const alvo = { x: para.x + p.x - celula.x, y: para.y + p.y - celula.y };
+      await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(p.x, p.y) });
+      for (const f of [0.25, 0.5, 0.75, 1]) {
+        await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(p.x + (alvo.x - p.x) * f, p.y + (alvo.y - p.y) * f) });
+        await dorme(50);
+      }
+      await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await arrastaAlca("start", await pontoDe("pega", 0), de);
+    await arrastaAlca("end", await pontoDe("fim", 2), ate);
+    await tocaNoElemento(naBarraDoTexto("Copiar"), "Copiar, depois das alças");
+    await espera("o texto largado depois de Copiar", semTexto);
+    const pelasAlcas = await colado();
+    if (pelasAlcas !== "este-trecho") throw new Error(`as alças arrastadas escolheram ${JSON.stringify(pelasAlcas)}`);
+    // Held and moved up past the screen's top for a second and a half: the screen rolls into the history, and the
+    // stretch goes from there to the end of the word held.
     ({ de, ate } = await pontosParados());
     const topo = await avalia(`document.querySelector(".xterm-screen").getBoundingClientRect().top`);
     const fileiras = await avalia(`document.querySelectorAll(".xterm-rows > div").length`);
+    const primeiraFileira = `document.querySelector(".xterm-rows").firstElementChild.textContent`;
+    const antesDeRolar = await avalia(primeiraFileira);
     await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.x, de.y) });
-    await espera("o modo de cópia pelo dedo segurado de novo", `!!document.querySelector(".copy-mode-selection")`, 5);
+    await espera("a palavra escolhida pelo dedo segurado de novo", `!!document.querySelector(".copy-mode-selection")`, 5);
     for (const f of [0.25, 0.5, 0.75, 1]) {
       await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(de.x, de.y + (topo - 30 - de.y) * f) });
       await dorme(50);
     }
     await dorme(1500);
     await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await teclaDaCopia("Copiar a seleção e sair");
-    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
-    const rolado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
+    await tocaNoElemento(naBarraDoTexto("Copiar"), "Copiar, depois de rolar");
+    await espera("o texto largado depois de Copiar", semTexto);
+    const rolado = await colado();
     const linhasRoladas = rolado.split("\n").length;
-    if (linhasRoladas <= fileiras || !rolado.endsWith("pega-2-e")) {
+    if (linhasRoladas <= fileiras || !rolado.endsWith("pega-2-este-trecho-fim")) {
       throw new Error(`arrastado além do topo, a tela não rolou com o dedo (${linhasRoladas} linhas, ${fileiras} na tela): …${JSON.stringify(rolado.slice(-80))}`);
     }
-    passo(`o dedo segurado no terminal e arrastado escolhe o trecho entre os dois pontos, e Copiar o leva (este-trecho); além do topo, a tela rola com ele (${linhasRoladas} linhas)`);
+    // Copied, the screen stays in the history where the finger took it, as a phone's own text does; what is typed
+    // brings it back to the end.
+    if ((await avalia(primeiraFileira)) === antesDeRolar) {
+      throw new Error("depois de Copiar, a tela voltou ao fim em vez de ficar no histórico onde o dedo a levou");
+    }
+    await digita("true");
+    // A tap elsewhere on the terminal leaves the text, and the keyboard as it was.
+    ({ de } = await pontosParados());
+    await segura(de, "a palavra escolhida para largar");
+    const linhaDeCima = await avalia(meio(`document.querySelector(".xterm-rows").firstElementChild`));
+    await manda("Input.synthesizeTapGesture", { x: linhaDeCima.x, y: linhaDeCima.y, gestureSourceType: "touch" });
+    await espera("o texto largado pelo toque fora dele", semTexto, 5);
+    passo(`o dedo segurado escolhe a palavra, com uma alça em cada ponta e Copiar e Selecionar tudo sobre ela; as alças arrastadas escolhem "este-trecho"; além do topo a tela rola com o dedo (${linhasRoladas} linhas); um toque fora larga`);
 
     // The same hold made by Android itself (adb's long press, not the inspector's touch events): it is also Android's
     // context menu, which xterm.js answered by putting its field under the finger and selecting it, and the keyboard
@@ -2448,22 +2494,26 @@ async function pelaPagina() {
     const pagina = await esperaTela("a página do Keep", (ns) => ns.find((n) => n.pacote === PACOTE && n.classe === "android.webkit.WebView"));
     const [dpr, larguraDaPagina, alturaDaPagina] = await avalia(`[devicePixelRatio, innerWidth, innerHeight]`);
     const longo = [Math.round(pagina.x + (de.x - larguraDaPagina / 2) * dpr), Math.round(pagina.y + (de.y - alturaDaPagina / 2) * dpr)].map(String);
+    // Who lost the focus during the hold, said if the keyboard moved.
+    await avalia(`window.__foco = [], document.addEventListener("focusout", (e) => window.__foco.push(String(e.target?.className)), true), true`);
     adb("shell", "input", "swipe", ...longo, ...longo, "1000");
-    await espera("o modo de cópia pelo toque longo do Android", `!!document.querySelector(".teclas-da-copia") && !!document.querySelector(".copy-mode-cursor")`, 5);
+    await espera("o texto escolhido pelo toque longo do Android", `!!document.querySelector(".copy-mode-selection") && !!${alca("start")}`, 5);
     for (let i = 0; i < 20 && tecladoNaTela(); i++) await dorme(250);
     await dorme(1500);
+    // The keyboard goes while text is chosen (Chromium's long press takes the focus from the field anyway).
     const campo = JSON.parse(await avalia(`(() => { const t = document.querySelector(".xterm-helper-textarea");
-      return JSON.stringify({ copia: !!document.querySelector(".teclas-da-copia"), escolhido: t.selectionEnd - t.selectionStart, modo: t.getAttribute("inputmode") }); })()`));
-    if (tecladoNaTela() || !campo.copia || campo.escolhido > 0 || campo.modo !== "none") {
-      throw new Error(`o toque longo do Android abriu o teclado ou escolheu o campo do xterm: ${JSON.stringify({ teclado: tecladoNaTela(), ...campo })}`);
+      return JSON.stringify({ escolhido: t.selectionEnd - t.selectionStart, modo: t.getAttribute("inputmode"), barra: !!${naBarraDoTexto("Copiar")} }); })()`));
+    if (tecladoNaTela() || !campo.barra || campo.escolhido > 0 || campo.modo !== "none") {
+      const foco = await avalia(`JSON.stringify({ perderam: window.__foco, ativo: document.activeElement?.className })`);
+      throw new Error(`o toque longo do Android mexeu no teclado ou escolheu o campo do xterm: ${JSON.stringify({ antes: comTecladoAntes, teclado: tecladoNaTela(), ...campo })}; o foco: ${foco}`);
     }
-    await teclaDaCopia("Sair do modo de cópia");
-    await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
-    if (comTecladoAntes) {
-      for (let i = 0; i < 40 && !tecladoNaTela(); i++) await dorme(250);
-      if (!tecladoNaTela()) throw new Error("o teclado que estava na tela não voltou depois do modo de cópia");
-    }
-    passo(`o toque longo do próprio Android abre o modo de cópia sem o teclado nem a seleção do campo${comTecladoAntes ? ", e o teclado volta na saída" : ""}`);
+    // Android's own tap on the terminal's first row leaves it.
+    const cima = await avalia(meio(`document.querySelector(".xterm-rows").firstElementChild`));
+    adb("shell", "input", "tap", ...[pagina.x + (cima.x - larguraDaPagina / 2) * dpr, pagina.y + (cima.y - alturaDaPagina / 2) * dpr].map((n) => String(Math.round(n))));
+    await espera("o texto largado pelo toque do Android", semTexto, 5);
+    for (let i = 0; i < 40 && tecladoNaTela() !== comTecladoAntes; i++) await dorme(250);
+    if (tecladoNaTela() !== comTecladoAntes) throw new Error(`largado o texto, o teclado não ficou como estava antes (${comTecladoAntes ? "aberto" : "fechado"})`);
+    passo(`o toque longo do próprio Android escolhe a palavra sem o teclado nem a seleção do campo; o toque dele fora a larga${comTecladoAntes ? ", e o teclado volta" : ""}`);
 
     // A Claude in the other tab, as the computer sees one: a program by that name (sleep, renamed), its statusLine
     // naming its transcript, and in the transcript a file it made and handed over.
