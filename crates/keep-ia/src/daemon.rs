@@ -190,6 +190,16 @@ pub fn fecha_aba(ws: &str, tab: u32) -> Result<(), String> {
     }
 }
 
+/// Fecha as abas `tabs` de `ws` como o app (⌘W) e o `keep aba fechar`: fora de todas as listas na hora, o shell
+/// segurado pelo keepd por um minuto, em que o ⇧⌘T (`Reopen`) as traz de volta; as worktrees vão à Lixeira pela
+/// varredura das órfãs. Um keepd de antes do "reabrir" larga a conexão: erro, e nada fecha.
+pub fn fecha_depois(ws: &str, tabs: &[u32]) -> Result<(), String> {
+    match pergunta(ClientMsg::CloseLater { workspace: ws.into(), tabs: tabs.to_vec() })? {
+        ServerMsg::Ok => Ok(()),
+        _ => Err("resposta inesperada do Keep".into()),
+    }
+}
+
 /// Encerra já as abas fechadas que o keepd ainda segura para o "reabrir" (todas): ocupam memória e já foram
 /// fechadas pela pessoa. Quantos fechamentos encerrou; 0 num keepd de antes do "reabrir", que não as segura.
 pub fn encerra_fechadas() -> Result<u32, String> {

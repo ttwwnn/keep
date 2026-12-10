@@ -327,7 +327,8 @@ export function readJev(value: unknown): JevLine | null {
  * decides each message's model, effort and whether it takes the Ponytail's
  * rules; the plugins in Claude and Codex (the Ponytail and the Impeccable);
  * and the skills the core writes into both (the PR-Agent, which reviews a PR
- * through `claude -p`; the Segurança and the Engenharia). Null is not
+ * through `claude -p`; the Segurança and the Engenharia); and the core's own
+ * closing of the tabs that finished with nothing pending. Null is not
  * installed on this machine, and the footer shows no switch for it. The macOS
  * app's `Automation`; each key is the core's name for it.
  */
@@ -338,6 +339,7 @@ export interface Automation {
   impeccable: boolean | null;
   seguranca: boolean | null;
   engenharia: boolean | null;
+  "fechar-abas": boolean | null;
 }
 export type AutomationSwitch = keyof Automation;
 
@@ -349,12 +351,14 @@ export const AUTOMATION_TITLES: Record<AutomationSwitch, string> = {
   impeccable: "Impeccable",
   seguranca: "Segurança",
   engenharia: "Engenharia",
+  "fechar-abas": "Fechar abas",
 };
 
 export const SKILL_SWITCHES = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter((key) => key !== "jev");
 
 /** How a sentence names each switch: "o Jev", "a Segurança". */
 export function automationNamed(which: AutomationSwitch): string {
+  if (which === "fechar-abas") return "o fechamento das abas terminadas";
   return (which === "seguranca" || which === "engenharia" ? "a " : "o ") + AUTOMATION_TITLES[which];
 }
 

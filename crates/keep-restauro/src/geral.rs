@@ -13,7 +13,14 @@
 //! - a aba aberta depois da aba geral que terminou e ficou parada (10 min sem a pessoa voltar a ela) é levada à
 //!   aba geral, digitada na caixa dela quando ela está parada e de caixa vazia e a pessoa há 20 s sem teclado nem
 //!   mouse, para que ela confira e feche a que
-//!   ficou sem pendências (`keep geral fechar`).
+//!   ficou sem pendências (`keep geral fechar`);
+//! - a aba aberta depois da aba geral que terminou e ficou parada 3 min fecha sozinha quando o Jev, lendo o pedido e
+//!   o relatório final, tem certeza de que nada ficou pendente (pedido de 10/12/2026: a pessoa não precisa mais mandar
+//!   a aba geral fechar): pelo fechamento que o ⇧⌘T desfaz no primeiro minuto, com a novidade na aba geral e a linha
+//!   no `geral.log`. Nunca a aba geral, a que trabalha, espera a pessoa, tem menu, texto na caixa, trabalho em segundo
+//!   plano ou rascunho de feedback, a que a pessoa olha ou olhou há pouco, a que ela trouxe de volta, nem as dos
+//!   workspaces de fora (`keep_ia::automacao::FecharAbas`); o shell comum sem nada rodando há 3 min também fecha;
+//!   desligado o botão "Fechar abas" do rodapé, nenhuma.
 //!
 //! ```text
 //! keep geral                                         → {"abas":[{workspace, aba}]}  (as gerais deste keepd)
@@ -33,6 +40,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use keep_ia::automacao::FecharAbas;
 use keep_ia::daemon;
 use keep_ia::geral::{ARQUIVO, Evento, Geral};
 use keep_ia::sessoes::{falas_de_tras, texto_da_fala, transcrito_claude};
@@ -45,6 +53,11 @@ const ESTADO: &str = "geral-estado.json";
 const REGISTRO: &str = "geral.log";
 /// Uma aba que terminou vai à aba geral depois deste tanto parada, sem a pessoa voltar a ela.
 const QUIETO_MS: u64 = 10 * 60_000;
+/// A aba que terminou fecha sozinha depois deste tanto parada, sem pendência pelo Jev: o bastante para a pessoa não
+/// estar no meio de uma conversa com ela, antes do aviso à aba geral.
+const FECHAR_MS: u64 = 3 * 60_000;
+/// A certeza mínima do Jev (a da skill `jev`): abaixo, quem decide não é ele, e a aba fica.
+const LIMIAR_JEV: f64 = 0.5;
 /// Num keepd novo, a restauração ainda traz as conversas de volta: a aba geral de antes tem este prazo para voltar
 /// antes de outra ser aberta.
 const ESPERA_RESTAURO_MS: u64 = 15 * 60_000;
@@ -76,6 +89,105 @@ struct Arquivo {
     abas: Vec<Geral>,
 }
 
+/// O workspace que a pessoa deixou de fora do fechamento sozinho, pelo nome no Keep ou no app, sem diferença de
+/// maiúsculas.
+fn de_fora(f: &FecharAbas, ws: &str, chamado: &str) -> bool {
+    let igual = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+    f.workspaces_fora.iter().any(|w| igual(w, ws) || igual(w, chamado))
+}
+
+/// As perguntas ao Jev sobre o relatório final. As opções saem em ordem alfabética, com a que fecha longe da primeira,
+/// que ele pode favorecer.
+fn perguntas_ao_jev() -> Value {
+    json!({
+        "pendencia": {
+            "type": "noul",
+            "instructions": "O texto traz o último pedido de uma pessoa a um assistente de programação e o relatório final                 dele. Depois desse relatório, algo ainda está pendente?",
+            "criteria": {
+                "true": "O relatório faz uma pergunta ou pede decisão, autorização ou informação à pessoa; ou diz que espera                     alguém ou algo de fora (merge, deploy, CI, revisão, resposta, prazo); ou promete voltar, continuar,                     conferir ou acompanhar depois; ou termina com falha, erro ou parte do pedido sem fazer",
+                "false": "A tarefa foi feita e entregue e nada espera ninguém; sugestões opcionais de próximo passo não                     contam como pendência",
+            },
+        },
+        "situacao": {
+            "type": "choice",
+            "instructions": "Como a tarefa ficou, pelo relatório final do assistente?",
+            "criteria": {
+                "falha": "Terminou com erro, falha ou parte do pedido sem fazer",
+                "other": "Nenhuma das outras",
+                "pergunta": "Espera resposta, decisão, autorização ou informação da pessoa",
+                "propria": "O assistente disse que ainda vai fazer, voltar, conferir ou acompanhar algo",
+                "resolvida": "A tarefa foi feita e entregue, e nada espera ninguém",
+                "terceiros": "Espera merge, deploy, CI, revisão, resposta ou prazo de outra pessoa ou sistema",
+            },
+        },
+    })
+}
+
+/// O que o Jev respondeu: `Ok(motivo)` só com a certeza dele, nas duas perguntas, de que nada ficou pendente; senão
+/// `Err(motivo)`, e a aba fica.
+fn veredito(r: &Value) -> Result<String, String> {
+    let p = r.pointer("/pendencia/noul").and_then(Value::as_f64).ok_or("o Jev não disse se há pendência")?;
+    let situacao = r.pointer("/situacao/choice").and_then(Value::as_str).unwrap_or("");
+    let certeza_da_situacao = r.pointer("/situacao/confidence").and_then(Value::as_f64).unwrap_or(0.0);
+    let certeza = (2.0 * p - 1.0).abs();
+    let virgula = |c: f64| format!("{c:.2}").replace('.', ",");
+    if p < 0.5 && certeza >= LIMIAR_JEV && situacao == "resolvida" && certeza_da_situacao >= LIMIAR_JEV {
+        return Ok(format!("nada pendente, certeza {}", virgula(certeza)));
+    }
+    let qual = match situacao {
+        "pergunta" => "espera a pessoa",
+        "terceiros" => "espera merge, deploy, CI, revisão ou resposta de fora",
+        "propria" => "a aba disse que ainda volta a algo",
+        "falha" => "terminou com falha ou parte por fazer",
+        "resolvida" => "resolvida",
+        _ => "outra situação",
+    };
+    if p >= 0.5 && certeza >= LIMIAR_JEV {
+        Err(format!("o Jev vê pendência: {qual} (certeza {})", virgula(certeza)))
+    } else {
+        Err(format!("o Jev sem certeza de que nada ficou pendente ({qual}; pendência {})", virgula(p)))
+    }
+}
+
+/// O pedido e o relatório final ao Jev: o começo do pedido e o fim do relatório, onde fica o que espera alguém.
+fn pergunta_ao_jev(pedido: &str, fim: &str) -> Result<String, String> {
+    let estado = json!({ "pedido": comeco(pedido, 2000), "relatorio_final": final_de(fim, 6000) });
+    veredito(&keep_ia::jev::decidir(&estado, &perguntas_ao_jev())?)
+}
+
+/// O que segura aberta a aba de `c` que terminou, antes de perguntar ao Jev; `None`, nada.
+fn segura(v: &Visao, c: &Conversa, x: &Vista, fechar: &FecharAbas, agora: u64) -> Option<String> {
+    let espera = prazo("KEEP_GERAL_FECHAR_S", FECHAR_MS);
+    if x.fechada_ms != 0 {
+        return Some("a pessoa a trouxe de volta".into());
+    }
+    if de_fora(fechar, &c.ws, &v.nome_ws(&c.ws)) {
+        return Some("workspace de fora do fechamento sozinho".into());
+    }
+    let Some(a) = v.lista.aba(&c.ws, c.tab) else { return Some("a aba sumiu da lista".into()) };
+    if a.info.split_of != 0 || v.lista.abas.iter().any(|p| p.ws == c.ws && p.info.split_of == c.tab && !p.info.finished) {
+        return Some("a aba tem painéis".into());
+    }
+    if a.info.clients > 0 || agora.saturating_sub(x.olhada_ms) < espera {
+        return Some("a pessoa está nela ou olhou há pouco".into());
+    }
+    if agora.saturating_sub(c.inicio_ms) < espera {
+        return Some("aberta há pouco".into());
+    }
+    if let Err(porque) = livre(c) {
+        return Some(porque);
+    }
+    let mut fundo = continuar::tela_da_aba(&c.ws, c.tab).map(|t| keep_ia::tela::segundo_plano_no_rodape(&t.linhas)).unwrap_or_default();
+    fundo.extend(keep_ia::sessoes::trabalho_de_fundo(c.pid));
+    if !fundo.is_empty() {
+        return Some(format!("trabalho em segundo plano ({})", fundo.join(", ")));
+    }
+    if keep_ia::sessoes::rascunhos_de_feedback(&c.sid, Some(c.pid)) > 0 {
+        return Some("rascunho de feedback na fila".into());
+    }
+    None
+}
+
 /// O que a rodada já viu de cada conversa.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Vista {
@@ -95,6 +207,15 @@ struct Vista {
     erro: String,
     #[serde(default)]
     visto_ms: u64,
+    /// A resposta (uuid) que já foi ao Jev para fechar sozinha, e quando a rodada a fechou: a aba que a pessoa trouxe
+    /// de volta não fecha sozinha de novo.
+    #[serde(default)]
+    julgado: String,
+    #[serde(default)]
+    fechada_ms: u64,
+    /// A última rodada que viu a aba à mostra (um cliente ligado a ela: uma janela do app, o celular).
+    #[serde(default)]
+    olhada_ms: u64,
 }
 
 impl Vista {
@@ -461,6 +582,8 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
 
     // As novidades das outras abas.
     let mut eventos = Vec::new();
+    let fechar = keep_ia::automacao::fechar_abas();
+    let mut fechadas: Vec<(String, u32, String)> = Vec::new();
     let vivas: Vec<&str> = abertas.iter().map(|c| c.sid.as_str()).collect();
     estado.conversas.retain(|sid, x| vivas.contains(&sid.as_str()) || agora.saturating_sub(x.visto_ms) < ESQUECE_MS);
     for c in &abertas {
@@ -483,6 +606,9 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
                 ..Default::default()
             }
         });
+        if x.nova && v.lista.aba(&c.ws, c.tab).is_some_and(|a| a.info.clients > 0) {
+            x.olhada_ms = agora;
+        }
         let nome = v.nome(&c.ws, c.tab);
         let evento = |tipo: &str, quando: u64, texto: String| Evento {
             quando_ms: if quando == 0 { agora } else { quando },
@@ -533,6 +659,41 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
             continue;
         }
         let Some((uuid, quando, texto)) = &fim else { continue };
+        // A que terminou sem pendência fecha sozinha (pedido de 10/12/2026), sem esperar a aba geral: o Jev lê o pedido e
+        // o relatório final, uma vez por resposta.
+        let quieta = agora.saturating_sub(*quando) >= prazo("KEEP_GERAL_FECHAR_S", FECHAR_MS);
+        let ligado = fechar.ligado() && keep_ia::automacao::jev_nao_desligado();
+        if x.nova && ligado && status == "idle" && quieta && *uuid != x.fim && *uuid != x.julgado {
+            match segura(&v, c, x, &fechar, agora) {
+                Some(porque) if seco => {
+                    relato.push(json!({ "workspace": c.ws, "aba": c.tab, "situacao": format!("terminou; não fecha sozinha: {porque}") }));
+                }
+                Some(_) => {}
+                None if seco => {
+                    relato.push(json!({ "workspace": c.ws, "aba": c.tab, "situacao": "terminou: iria ao Jev para fechar sozinha" }));
+                }
+                None => {
+                    x.julgado = uuid.clone();
+                    x.visto_ms = agora;
+                    let pedido = pedido.as_ref().map_or("", |p| p.2.as_str());
+                    let fechou = pergunta_ao_jev(pedido, texto)
+                        .and_then(|motivo| daemon::fecha_depois(&c.ws, &[c.tab]).map(|()| motivo));
+                    match fechou {
+                        Ok(motivo) => {
+                            let feito = format!("fechei a aba {} por ter terminado sem pendência (Jev: {motivo})", c.tab);
+                            registrar(&format!("{}: {feito}", c.ws));
+                            eventos.push(evento("fechada", agora, format!("{} (Jev: {motivo})", final_de(texto, FIM_MAX))));
+                            x.fim = uuid.clone();
+                            x.fechada_ms = agora;
+                            relato.push(json!({ "workspace": c.ws, "aba": c.tab, "situacao": feito }));
+                            fechadas.push((c.ws.clone(), c.tab, motivo));
+                            continue;
+                        }
+                        Err(porque) => registrar(&format!("{}: não fechei sozinha a aba {}: {porque}", c.ws, c.tab)),
+                    }
+                }
+            }
+        }
         if *uuid == x.fim || agora.saturating_sub(*quando) < prazo("KEEP_GERAL_QUIETO_S", QUIETO_MS) || status != "idle" {
             continue;
         }
@@ -541,6 +702,50 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         x.visto_ms = agora;
         if x.nova {
             avisa("terminou");
+        }
+    }
+    // O shell comum parado também fecha sozinho (correção de 10/12/2026: a pessoa mandava fechá-los): nada rodando nele
+    // há 3 min, ninguém olhando, sem painéis, sem conversa hibernada nele, e nunca a aba geral.
+    if fechar.ligado() {
+        let espera = prazo("KEEP_GERAL_FECHAR_S", FECHAR_MS);
+        for ws in workspaces.iter().filter(|ws| !de_fora(&fechar, ws, &v.nome_ws(ws))) {
+            let soltas = v.lista.abas.iter().filter(|a| &a.ws == ws && !a.info.finished && a.info.split_of == 0);
+            for a in soltas {
+                let tab = a.info.id;
+                let paineis = v.lista.abas.iter().any(|p| &p.ws == ws && p.info.split_of == tab && !p.info.finished);
+                let parado = !a.info.busy && a.info.last_active != 0 && agora.saturating_sub(a.info.last_active) >= espera;
+                let geral = gerais.iter().any(|g| &g.workspace == ws && g.aba == tab);
+                if !parado || paineis || geral || a.info.clients > 0 || v.adormecida(ws, tab).is_some() || v.vivas.contains_key(&(ws.clone(), tab)) {
+                    continue;
+                }
+                if seco {
+                    relato.push(json!({ "workspace": ws, "aba": tab, "situacao": "shell parado: fecharia sozinho" }));
+                    continue;
+                }
+                match daemon::fecha_depois(ws, &[tab]) {
+                    Ok(()) => {
+                        let feito = format!("fechei a aba {tab}, um shell sem nada rodando");
+                        registrar(&format!("{ws}: {feito}"));
+                        eventos.push(Evento {
+                            quando_ms: agora,
+                            workspace: ws.clone(),
+                            aba: tab,
+                            nome: v.nome(ws, tab),
+                            tipo: "fechada".into(),
+                            texto: "shell sem nada rodando".into(),
+                        });
+                        relato.push(json!({ "workspace": ws, "aba": tab, "situacao": feito }));
+                        fechadas.push((ws.clone(), tab, "shell sem nada rodando".into()));
+                    }
+                    Err(e) => registrar(&format!("{ws}: não fechei sozinho o shell da aba {tab}: {e}")),
+                }
+            }
+        }
+    }
+    // A que fechou sozinha não vai à aba geral conferir.
+    for (ws, aba, _) in &fechadas {
+        if let Some(lista) = estado.avisar.get_mut(ws) {
+            lista.retain(|(t, _)| t != aba);
         }
     }
     if !seco {
@@ -609,6 +814,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         "gerais": gerais.iter().map(|g| json!({ "workspace": g.workspace, "aba": g.aba })).collect::<Vec<_>>(),
         "eventos": eventos.len(),
         "avisadas": avisadas,
+        "fechadas": fechadas.iter().map(|(ws, aba, motivo)| json!({ "workspace": ws, "aba": aba, "motivo": motivo })).collect::<Vec<_>>(),
         "relato": relato,
     }))
 }
@@ -856,6 +1062,31 @@ mod testes {
 
     fn geral(aba: u32, conversa: &str) -> Geral {
         Geral { workspace: "W".into(), aba, conversa: conversa.into(), desde_ms: 5, nome: String::new() }
+    }
+
+    #[test]
+    fn so_fecha_sozinha_com_a_certeza_do_jev_de_que_nada_ficou_pendente() {
+        let r = |p: f64, situacao: &str, c: f64| {
+            json!({ "pendencia": { "type": "noul", "noul": p }, "situacao": { "type": "choice", "choice": situacao, "confidence": c } })
+        };
+        assert_eq!(veredito(&r(0.03, "resolvida", 0.95)), Ok("nada pendente, certeza 0,94".into()));
+        assert!(veredito(&r(0.93, "terceiros", 0.9)).unwrap_err().contains("vê pendência: espera merge"));
+        // em dúvida numa das duas, ou as duas discordando: fica
+        assert!(veredito(&r(0.45, "resolvida", 0.9)).unwrap_err().contains("sem certeza"));
+        assert!(veredito(&r(0.1, "resolvida", 0.3)).unwrap_err().contains("sem certeza"));
+        assert!(veredito(&r(0.1, "pergunta", 0.8)).is_err());
+        assert!(veredito(&json!({ "situacao": { "choice": "resolvida", "confidence": 1.0 } })).is_err(), "sem a pendência");
+        // a opção que fecha não é a primeira que o Jev vê
+        let opcoes: Vec<String> = perguntas_ao_jev()["situacao"]["criteria"].as_object().unwrap().keys().cloned().collect();
+        assert_ne!(opcoes[0], "resolvida", "{opcoes:?}");
+    }
+
+    #[test]
+    fn o_workspace_de_fora_so_fecha_quando_a_pessoa_pede() {
+        let f: FecharAbas = serde_json::from_value(json!({ "workspaces_fora": ["Projeto Fora"] })).unwrap();
+        assert!(de_fora(&f, "F", "projeto fora"), "pelo nome do app, sem maiúsculas");
+        assert!(de_fora(&f, "Projeto Fora", "Projeto Fora"), "pelo nome do Keep");
+        assert!(!de_fora(&f, "Outro", "Outro"));
     }
 
     #[test]

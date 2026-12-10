@@ -37,6 +37,12 @@
 //!   onde falta, mesmo com a marca antiga `skill-keep-desligada`. Não tem botão;
 //!   os comandos antigos só devolvem o estado, por compatibilidade.
 //!
+//! - Fechar abas (`fechar-abas`): o Keep fecha sozinho a aba que terminou sem
+//!   pendência (`keep geral rodada`, que pergunta ao Jev pelo relatório final;
+//!   pedido de 10/12/2026). Vem ligado, e o botão grava `ligado` em
+//!   `fechar-abas.json`, na pasta de estado do Keep, onde a pessoa deixa também
+//!   os workspaces que só fecham quando ela pede (`FecharAbas`).
+//!
 //! `keep ia automacao` responde o estado de todos; `keep ia automacao <botão>
 //! ligar|desligar` muda um e responde o estado novo. O que não está instalado
 //! vem como `instalado: false`, e o app não mostra o botão dele. O estado leva
@@ -57,6 +63,7 @@ pub const PR_AGENT: &str = "pr-agent";
 pub const SEGURANCA: &str = "seguranca";
 pub const ENGENHARIA: &str = "engenharia";
 pub const KEEP: &str = "keep";
+pub const FECHAR_ABAS: &str = "fechar-abas";
 
 const INSTALAR: &str = "uv tool install --python 3.12 'pr-agent @ git+https://github.com/ttwwnn/pr-agent-claude@main'";
 
@@ -129,6 +136,11 @@ fn pasta_do_jev() -> PathBuf {
 
 fn jev_desligado() -> PathBuf {
     pasta_do_jev().join("desligado")
+}
+
+/// O Jev não foi desligado pela pessoa (o botão dele, ou `jev auto desligar`): o Keep também não o chama.
+pub fn jev_nao_desligado() -> bool {
+    !jev_desligado().exists()
 }
 
 fn jev_instalado() -> bool {
@@ -431,8 +443,54 @@ fn keep_estado() -> Value {
     pacote_estado(&PACOTE_KEEP, alguma_ia())
 }
 
+/// O fechamento sozinho das abas que terminaram sem pendência, como `fechar-abas.json` o guarda: ligado sem o
+/// arquivo; as abas dos `workspaces_fora`, pelo nome no Keep ou no app, só fecham quando a pessoa pede.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct FecharAbas {
+    #[serde(default)]
+    ligado: Option<bool>,
+    #[serde(default)]
+    pub workspaces_fora: Vec<String>,
+}
+
+impl FecharAbas {
+    pub fn ligado(&self) -> bool {
+        self.ligado != Some(false)
+    }
+}
+
+fn arquivo_fechar_abas() -> PathBuf {
+    caminhos::estado().join("fechar-abas.json")
+}
+
+/// O arquivo como está; sem ele, ou ilegível, o padrão (ligado, nada de fora).
+pub fn fechar_abas() -> FecharAbas {
+    std::fs::read(arquivo_fechar_abas()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Grava `ligado` no `fechar-abas.json`, sem tocar no que a pessoa deixou de fora. Um arquivo que não se lê não é
+/// regravado: as exceções dele se perderiam.
+pub fn ligar_fechar_abas(ligar: bool) -> Result<(), String> {
+    let caminho = arquivo_fechar_abas();
+    let mut v = match std::fs::read(&caminho) {
+        Ok(b) => serde_json::from_slice::<Value>(&b)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| format!("{} não se lê: conserte-o ou apague-o", caminho.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(format!("não li {}: {e}", caminho.display())),
+    };
+    v["ligado"] = json!(ligar);
+    let pasta = caminho.parent().ok_or("sem a pasta de estado")?;
+    std::fs::create_dir_all(pasta).map_err(|e| format!("não gravei o fechar-abas.json: {e}"))?;
+    let tmp = caminho.with_extension(format!("json.{}.tmp", std::process::id()));
+    let texto = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, texto).and_then(|_| std::fs::rename(&tmp, &caminho)).map_err(|e| format!("não gravei o fechar-abas.json: {e}"))
+}
+
 pub fn estado() -> Value {
     json!({
+        "fechar-abas": { "instalado": true, "ligado": fechar_abas().ligado() },
         "jev": { "instalado": jev_instalado(), "ligado": jev_instalado() && !jev_desligado().exists() },
         "ponytail": plugin_estado(PONYTAIL),
         "pr-agent": pacote_estado(&PACOTE_PR_AGENT, crate::programas::pr_agent().is_some()),
@@ -476,9 +534,9 @@ pub fn ligar_pr_agent(ligar: bool) -> Result<(), String> {
     ligar_pacote(&PACOTE_PR_AGENT, ligar)
 }
 
-const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]";
+const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|fechar-abas ligar|desligar]";
 
-/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia ligar|desligar]`.
+/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|fechar-abas ligar|desligar]`.
 pub fn cli(a: &Args) -> i32 {
     let alvo = a.posicoes.get(1).map(String::as_str);
     let acao = a.posicoes.get(2).map(String::as_str);
@@ -496,6 +554,7 @@ pub fn cli(a: &Args) -> i32 {
         (Some("impeccable"), Some(l)) => ligar_impeccable(l),
         (Some(SEGURANCA), Some(l)) => ligar_pacote(&PACOTE_SEGURANCA, l),
         (Some(ENGENHARIA), Some(l)) => ligar_pacote(&PACOTE_ENGENHARIA, l),
+        (Some(FECHAR_ABAS), Some(l)) => ligar_fechar_abas(l),
         (Some(KEEP), Some(_)) => Ok(()), // Scripts antigos recebem o estado, sem alternar a skill nativa.
         _ => return uso_errado(USO),
     };
@@ -721,6 +780,26 @@ mod testes {
         ligar_jev(true).unwrap();
         assert!(!c.raiz.join(".claude/jev/desligado").exists());
         assert_eq!(estado()["jev"]["ligado"], true);
+    }
+
+    #[test]
+    fn fechar_abas_vem_ligado_e_o_botao_guarda_as_excecoes_da_pessoa() {
+        let c = casa("automacao-fechar-abas");
+        let arquivo = c.raiz.join("estado/fechar-abas.json");
+        assert_eq!(estado()["fechar-abas"], json!({ "instalado": true, "ligado": true }), "sem o arquivo, ligado");
+        ligar_fechar_abas(false).unwrap();
+        assert_eq!(estado()["fechar-abas"]["ligado"], false);
+        // As exceções que a pessoa escreveu ficam quando o botão muda.
+        std::fs::write(&arquivo, r#"{"ligado":false,"workspaces_fora":["W"]}"#).unwrap();
+        ligar_fechar_abas(true).unwrap();
+        let f = fechar_abas();
+        assert!(f.ligado());
+        assert_eq!(f.workspaces_fora, ["W"]);
+        // Ilegível: o botão não o regrava (as exceções se perderiam); a rodada o lê como o padrão.
+        std::fs::write(&arquivo, "{ quebrado").unwrap();
+        assert!(ligar_fechar_abas(false).unwrap_err().contains("não se lê"));
+        assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), "{ quebrado");
+        assert!(fechar_abas().ligado());
     }
 
     #[test]

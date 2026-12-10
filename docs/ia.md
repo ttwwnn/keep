@@ -1242,12 +1242,17 @@ num turno que seguiu depois do `/quit`) conta como viva na varredura, e o subage
 
 No Mac e no Windows, **Skills** começa recolhida abaixo do **Consumo de IA**. Ao expandir, aparece uma
 grade com duas colunas iguais alinhadas à esquerda, na ordem Ponytail, PR Agent, Impeccable,
-Segurança e Engenharia. Só aparecem as instaladas, da esquerda para a direita, sem truncar os nomes.
+Segurança, Engenharia e Fechar abas. Só aparecem as instaladas, da esquerda para a direita, sem truncar os nomes.
 O cabeçalho funciona pelo teclado, anuncia se a seção está expandida ou recolhida e o app lembra a escolha
 ao reabrir. O Jev fica em **Consumo de IA**, fora de **Skills**.
 
-Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia
+Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|fechar-abas
 ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
+
+- Fechar abas (`fechar-abas`, desde 10/12/2026): o Keep fecha sozinho a aba que terminou sem pendência, quando o Jev
+  confirma pelo relatório final (`docs/restauro.md`, "A aba geral de cada workspace"). Vem ligado e sempre aparece;
+  o botão grava `ligado` em `<estado>/fechar-abas.json` sem tocar nas exceções da pessoa (`workspaces_fora`), e um
+  arquivo que não se lê não é regravado. O celular liga e desliga pelo mesmo comando.
 
 - Jev: os ganchos da skill `jev` nada fazem enquanto existir `~/.claude/jev/desligado` (o mesmo arquivo de
   `jev auto desligar`). Desligar grava o arquivo; ligar o apaga. Instalado = existe `~/.claude/jev` ou

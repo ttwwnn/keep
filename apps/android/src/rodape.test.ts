@@ -55,6 +55,7 @@ test("os interruptores pedem a forma única que o núcleo do app deixa passar (n
   expect(pedeMover("gpt:principal", -1)).toEqual(["ia", "ordem", "mover", "gpt:principal", "cima", "--por=setas", "--json"]);
   expect(pedeMover("gpt:principal", 1)[4]).toBe("baixo");
   expect(pedeAutomacao("pr-agent", false)).toEqual(["ia", "automacao", "pr-agent", "desligar", "--json"]);
+  expect(pedeAutomacao("fechar-abas", true)).toEqual(["ia", "automacao", "fechar-abas", "ligar", "--json"]);
 });
 
 test("a conta ligada: o juízo do núcleo vale antes da chavinha", () => {

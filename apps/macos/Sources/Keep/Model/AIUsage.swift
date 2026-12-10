@@ -394,8 +394,9 @@ struct JevAnswer: Decodable {
 /// decides each message's model, effort and whether it takes the Ponytail's
 /// rules; the plugins in Claude and Codex (the Ponytail and the Impeccable);
 /// and the skills the core writes into both (the PR-Agent, which reviews a PR
-/// through `claude -p`; the Segurança and the Engenharia). Nil is not
-/// installed on this Mac, and the footer shows no switch for it.
+/// through `claude -p`; the Segurança and the Engenharia); and the core's own
+/// closing of the tabs that finished with nothing pending (`fechar-abas`).
+/// Nil is not installed on this Mac, and the footer shows no switch for it.
 struct Automation: Equatable {
     private var states: [Switch: Bool] = [:]
     /// The Claude models' switches (`keep ia modelos`), in the footer's order; nil when Claude Code never ran here.
@@ -408,6 +409,7 @@ struct Automation: Equatable {
         case impeccable
         case seguranca
         case engenharia
+        case fecharAbas = "fechar-abas"
 
         /// How the footer names it.
         var title: String {
@@ -418,6 +420,7 @@ struct Automation: Equatable {
             case .impeccable: return "Impeccable"
             case .seguranca: return "Segurança"
             case .engenharia: return "Engenharia"
+            case .fecharAbas: return "Fechar abas"
             }
         }
 
@@ -425,6 +428,7 @@ struct Automation: Equatable {
         var named: String {
             switch self {
             case .seguranca, .engenharia: return "a " + title
+            case .fecharAbas: return "o fechamento das abas terminadas"
             default: return "o " + title
             }
         }

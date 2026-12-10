@@ -585,6 +585,7 @@ describe("the footer's switches", () => {
       impeccable: { instalado: true, ligado: false, claude: false, codex: null },
       seguranca: { instalado: true, ligado: true, claude: true, codex: false },
       engenharia: { instalado: true, ligado: false, claude: false, codex: false },
+      "fechar-abas": { instalado: true, ligado: true },
     };
     expect(readAutomation(all)).toEqual({
       jev: false,
@@ -593,6 +594,7 @@ describe("the footer's switches", () => {
       impeccable: false,
       seguranca: true,
       engenharia: false,
+      "fechar-abas": true,
     });
     expect(
       readAutomation({
@@ -601,7 +603,7 @@ describe("the footer's switches", () => {
         ponytail: { instalado: false },
         "pr-agent": { instalado: false, ligado: false, claude: false, codex: null },
       }),
-    ).toEqual({ jev: null, ponytail: null, "pr-agent": null, impeccable: null, seguranca: null, engenharia: null });
+    ).toEqual({ jev: null, ponytail: null, "pr-agent": null, impeccable: null, seguranca: null, engenharia: null, "fechar-abas": null });
     // A core from before the PR-Agent and the skills: no switch for them.
     expect(readAutomation({ ok: true, jev: { instalado: true } })).toEqual({
       jev: false,
@@ -610,11 +612,13 @@ describe("the footer's switches", () => {
       impeccable: null,
       seguranca: null,
       engenharia: null,
+      "fechar-abas": null,
     });
     expect(AUTOMATION_TITLES["pr-agent"]).toBe("PR Agent");
     expect(SKILL_SWITCHES.map((key) => AUTOMATION_TITLES[key])).toEqual([
-      "Ponytail", "PR Agent", "Impeccable", "Segurança", "Engenharia",
+      "Ponytail", "PR Agent", "Impeccable", "Segurança", "Engenharia", "Fechar abas",
     ]);
+    expect(automationNamed("fechar-abas")).toBe("o fechamento das abas terminadas");
     expect(automationNamed("seguranca")).toBe("a Segurança");
     expect(automationNamed("impeccable")).toBe("o Impeccable");
     expect(readAutomation({ ok: false, motivo: "automacao", detalhe: "x" })).toBeNull();
