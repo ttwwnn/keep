@@ -137,7 +137,8 @@ aviso; app aberto sobre um keepd morto: o mesmo).
 Terminal do macOS só a pessoa abre. A aba nasce do keepd, com o ambiente limpo
 dele, na pasta pedida. Pedidos e passagens seguem a [reserva de ritmo](ia.md#reserva-de-ritmo-do-claude).
 Se nenhuma conta estiver apta, não abre uma aba. Os argumentos específicos e os links continuam na função
-`claude` do shell.
+`claude` do shell. Na pasta dada, a pergunta de confiança do Claude é respondida sim já na abertura (decisão
+de 10/12/2026), salvo numa pasta baixada ou temporária (docs/ia.md, `pode-confiar`).
 
     keep nova --workspace W --pasta P --passagem ARQUIVO     lê o arquivo inteiro e segue
     keep nova --workspace W --pasta P --pedido "texto"       o texto vai para ~/.claude/handoffs/abas/
@@ -243,7 +244,9 @@ depois de a causa passar. O app roda `keep continuar` a cada 15 s: a conversa
 cuja última fala é esse erro recebe "continue: …; siga exatamente de onde
 parou." quando a causa volta. No limite, se a troca de conta parou o trabalho
 em segundo plano da conversa na última hora (`trocar::fundo_parado`), o
-"continue" diz o que parou, para ela não esperar por ele.
+"continue" diz o que parou, para ela não esperar por ele. A mesma rodada
+responde sim à pergunta de confiança na pasta da aba que ficou nela sem
+ninguém para responder, onde o núcleo abona a pasta (docs/ia.md, `pode-confiar`).
 
 - Quem diz que parou é o transcrito (última fala da conversa principal, depois
   da abertura do processo); a sessão estacionada em segundo plano conta pela

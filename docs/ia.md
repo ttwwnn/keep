@@ -462,13 +462,17 @@ e o Claude fica de fora da renovação do armazém.
     `--escolha=<KEEP_IA_ESCOLHA>`), salvo com `CLAUDE_SECURESTORAGE_CONFIG_DIR` já posto; recusa ou
     falha: uma linha ("Keep: não deu para preparar o login desta aba (<motivo>); o Claude sobe como
     antes.") e o Claude sobe no login global;
-  - "confiar nesta pasta?" é respondido sim (`keep ia confiar <shell>`, solto em segundo plano), só onde a
-    pasta não traz o que o Claude Code executa ao abrir (`keep ia pode-confiar`, abaixo); ali a pergunta fica
-    para a pessoa. A pergunta é o bloco no pé da tela, depois da última régua: termina no rodapé dela ("Enter
-    to confirm"), tem o cabeçalho e no máximo 16 linhas. O que o shell mostrava antes (um `/exit` na mesma aba,
+  - "confiar nesta pasta?" é respondido sim (`keep ia confiar <shell>`, solto em segundo plano) onde o núcleo
+    abona a pasta (`keep ia pode-confiar`, abaixo); fora dela a pergunta fica para a pessoa. A pergunta é o
+    bloco no pé da tela, depois da última régua: termina no rodapé dela ("enter to confirm", com ou sem
+    maiúscula: o Claude Code de dezembro de 2026 o escreve em minúsculas), tem o cabeçalho e no máximo 16
+    linhas. O que o shell mostrava antes (um `/exit` na mesma aba,
     o comando que subiu o Claude) fica acima da régua e não conta. A pergunta impressa numa conversa fica acima
     da caixa de entrada e também não conta. A mesma regra vale no app do Mac (`ClaudeTrustDialog`) e no do
-    Windows (`trust.ts`);
+    Windows (`trust.ts`). A aba que ficou na pergunta sem ninguém para responder (a do `keep nova`, que só
+    digita a linha; a de um `keep ia confiar` que desistiu em 40 s) a rodada do `keep continuar` responde
+    (`confiar::responder_paradas`), com a mesma regra; o `keep nova` solta o `keep ia confiar` com
+    `--pasta-dada=<pasta>`, onde o sim vale;
   - o programa sobe pelo `confinar` (preso à pasta do workspace quando há uma; ver "O que a IA presa
     alcança", abaixo);
   - o que não abre conversa (`claude mcp|update|auth|doctor|plugin…`, `--version`, `--help`) roda
@@ -1435,15 +1439,19 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
 - `renovar` → `{"estado": "feito"|"em-andamento", "renovados": [{"conta", "armazem"}], "falhas":
   [{"conta", "armazem", "motivo"}], "abas": {…}}` (ver "Renovação").
 - `pode-confiar` → `{}` quando o Keep pode responder sozinho "sim" à pergunta de confiança do Claude Code
-  nessa pasta; recusa `config-executavel`, com o arquivo e a chave no `detalhe`, quando ela, ou uma acima dela
+  nessa pasta. Decisão da pessoa (10/12/2026): nas pastas dela (a casa, o que está em `~/Projetos` e
+  `~/Documents`, com as worktrees que nascem dentro do projeto, e a pasta dada ao `keep nova --pasta`), sempre;
+  numa baixada ou temporária (`~/Downloads`, `/tmp`, `/var/tmp`, `/var/folders`, a temporária do processo; no
+  Windows, `%TEMP%`), onde fica o clone de terceiros, nunca: recusa `baixada-ou-temporaria`. Noutra, recusa
+  `config-executavel`, com o arquivo e a chave no `detalhe`, quando ela, ou uma acima dela
   (até a casa, que fica de fora; fora da casa, até a raiz), traz o que o Claude Code executa ao abrir: um
   `.mcp.json`, ou um `.claude/settings.json`/`settings.local.json` com chave fora das inertes (`$schema`, `model`,
   `outputStyle`, `language`, `includeCoAuthoredBy`, `cleanupPeriodDays`, `alwaysThinkingEnabled`, `effortLevel`,
   `spinnerTipsEnabled`, `respectGitignore`, `disableAllHooks`; `permissions` só quando restringe: `deny`, `ask`,
   `allow` vazio, `defaultMode` `default` ou `plan`) ou que não dá para ler. A casa é reconhecida também pelo
   destino real. É a pergunta do `keep ia confiar` e dos apps, com a pasta do Claude que pergunta (o `cwd` da aba,
-  lido do keepd quando a pergunta aparece). Uma pasta assim pede a resposta da pessoa uma vez, como no Terminal:
-  as worktrees novas de um repositório com ganchos versionados também.
+  lido do keepd quando a pergunta aparece). Uma pasta assim, fora das da pessoa, pede a resposta dela uma vez,
+  como no Terminal.
 - `worktrees orfas` → `{"lixeira": [item do listar], "registros": [item: a pasta já sumiu], "aguardando":
   [{"caminho", "motivo"}], "mantidas": [{"caminho", "motivo"}], "avisos": [texto], "ocupado"?}`. Grava
   desde quando cada uma é órfã (`--so-ler`: não grava nada). `ocupado`: outra rodada em curso.

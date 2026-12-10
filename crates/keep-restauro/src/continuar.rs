@@ -1011,6 +1011,10 @@ pub fn cli(args: &[String]) -> i32 {
         let _ = crate::geral::rodada(false);
         // E a fila das abas novas que a memória segurou anda (`fila`), na mesma batida.
         let _ = crate::fila::andar();
+        // E a aba parada na pergunta de confiança na pasta, sem ninguém para responder, é respondida.
+        for (ws, aba) in keep_ia::confiar::responder_paradas() {
+            registrar(&format!("{ws}:{aba}: respondi sim à pergunta de confiança na pasta"));
+        }
     }
     match resposta {
         Ok(v) => {
