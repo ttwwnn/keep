@@ -5,7 +5,7 @@
 # (phones with 16 KB pages map it from the APK as it is), and nothing needed but the NDK's own libraries.
 # tools/android-build.sh runs it on every APK it makes.
 #
-#   tools/android-abis.sh <apk> <abi>...    # e.g. dist/Keep-0.3.241.apk arm64-v8a armeabi-v7a x86_64
+#   tools/android-abis.sh <apk> <abi>...    # e.g. dist/Keep-0.3.262.apk arm64-v8a
 set -euo pipefail
 
 APK=$1
@@ -32,8 +32,6 @@ done
 for abi in "$@"; do
     case $abi in
         arm64-v8a) classe=ELF64 maquina=AArch64 ;;
-        armeabi-v7a) classe=ELF32 maquina=ARM ;;
-        x86_64) classe=ELF64 maquina="Advanced Micro Devices X86-64" ;;
         *) falha "ABI desconhecida: $abi"; continue ;;
     esac
     antes=$falhas

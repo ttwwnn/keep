@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# The Android app's APK (docs/android.md), one for every phone: arm64-v8a (every recent one), armeabi-v7a (the 32-bit
-# ones) and x86_64 (the emulator of a PC with Intel or AMD). The debug one only for arm64-v8a: the emulator of an Apple
-# Silicon Mac, where the tests run, runs nothing else.
+# The Android app's APK (docs/android.md), for arm64-v8a only: every recent phone, and the emulator of an Apple Silicon
+# Mac, where the tests run. Until 0.3.261 it carried armeabi-v7a (old 32-bit phones) and x86_64 (the emulator of a PC
+# with Intel or AMD) too.
 #
 #   tools/android-build.sh            # dist/Keep-<versão>.apk, signed for release, and its .sha256
 #   tools/android-build.sh --debug    # dist/Keep-<versão>-debug.apk: the debug key, the WebView open to the
@@ -18,12 +18,8 @@ cd "$(dirname "$0")/.."
 
 DEBUG=""
 [ "${1:-}" = "--debug" ] && DEBUG=1
-ALVOS=(aarch64 armv7 x86_64)
-ABIS=(arm64-v8a armeabi-v7a x86_64)
-if [ -n "$DEBUG" ]; then
-    ALVOS=(aarch64)
-    ABIS=(arm64-v8a)
-fi
+ALVOS=(aarch64)
+ABIS=(arm64-v8a)
 
 export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}
 export ANDROID_HOME=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
