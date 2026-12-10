@@ -962,7 +962,8 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 let s = if prog == Programa::Claude { frente.and_then(sessoes::sessao_claude) } else { None };
                 (situacao(&a, &prog, s.as_ref()).0 == Estado::Livre).then_some(())
             });
-            if livre.is_none() {
+            // O Claude sai pelo sinal mesmo sem parar no Esc.
+            if livre.is_none() && !(cfg!(unix) && prog == Programa::Claude) {
                 return Err(Recusa::nova("ocupada", "A aba não parou depois do Esc; tente de novo."));
             }
         }
@@ -1091,7 +1092,7 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 })?;
                 remote_control::anotar_reabertura(id, frente.and_then(processos::inicio_ms).unwrap_or(u64::MAX));
             }
-            if p.parar_fundo && !p.interromper {
+            if p.parar_fundo || p.interromper {
                 parado = if trabalho.is_empty() { frente.map(sessoes::trabalho_de_fundo).unwrap_or_default() } else { trabalho.clone() };
             }
             sai(&p.ws, p.aba, p.interromper || p.parar_fundo, sintaxe, true)?;
@@ -1290,7 +1291,10 @@ fn origem_do_comando(por: Option<&str>) -> String {
     }
 }
 
-/// `keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho]`.
+/// `keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho]`. A troca pedida (o
+/// rodapé, o menu, a linha de comando) interrompe sempre, com ou sem `--interromper` (pedido de 10/12/2026: «se eu
+/// quiser trocar, tem que trocar e ponto final»): o turno, a pergunta aberta e o trabalho em segundo plano param, e o
+/// `keep continuar` diz à conversa o que parou. Só a sincronização espera a aba ficar livre.
 pub fn cli(a: &crate::cli::Args) -> i32 {
     let (Some(ws), Some(aba), Some(para)) = (a.opcao("ws"), a.opcao("aba").and_then(|n| n.parse().ok()), a.opcao("para")) else {
         return crate::cli::uso_errado("keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho]");
@@ -1299,7 +1303,7 @@ pub fn cli(a: &crate::cli::Args) -> i32 {
         ws: ws.into(),
         aba,
         para: para.into(),
-        interromper: a.tem("interromper"),
+        interromper: true,
         por: origem_do_comando(a.opcao("por")),
         ..Default::default()
     };
@@ -1867,6 +1871,26 @@ mod ponta_a_ponta {
         continuar();
         let vezes = e.tela().matches("Feito: Na troca de conta").count();
         assert_eq!(vezes, 1, "{}", e.tela());
+
+        // A troca pedida pela pessoa (o rodapé, o menu, `keep ia trocar`) nunca recusa (pedido de 10/12/2026): com o
+        // turno em curso e um comando em segundo plano, sem `--interromper`, ela interrompe, troca, e o `keep continuar`
+        // diz o que parou.
+        e.cheia.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = crate::uso::medir(false, Some("claude:ana"));
+        assert!(digita("T", tab, "/tarefa", true).unwrap());
+        assert!(digita("T", tab, "/trabalhar", true).unwrap());
+        assert!(tela_tem("T", tab, "esc to interrupt"), "{}", e.tela());
+        let aba = format!("--aba={tab}");
+        let saida = std::process::Command::new(&e.keep)
+            .args(["ia", "trocar", "--ws=T", aba.as_str(), "--para=claude:ana", "--por=menu"])
+            .output()
+            .unwrap();
+        let r: serde_json::Value = serde_json::from_slice(&saida.stdout).unwrap_or_default();
+        assert_eq!(r["ok"], true, "{r} {}", e.tela());
+        assert!(tela_tem("T", tab, &format!("id={id} conta=G")), "{}", e.tela());
+        assert_eq!(std::fs::read_to_string(fundo_parado(&id)).ok().as_deref(), Some("1 comando rodando"));
+        continuar();
+        assert!(tela_tem("T", tab, "(1 comando rodando) parou com a saída do Claude"), "{}", e.tela());
         let _ = &e.c;
     }
 

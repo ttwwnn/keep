@@ -872,7 +872,11 @@ estavam em branco, e a conversa da worktree acordava fora dela.
 
 `trocar` (aba, para): de uma conta do Claude para outra com o Claude aberto, a troca a quente (acima):
 nada sai, nada é digitado, vale com a aba trabalhando — salvo com a conversa gravada noutra conta, que sai e volta
-nela (o dono da conversa, acima). Nos outros casos, confere a tela (trabalhando,
+nela (o dono da conversa, acima). A troca pedida (o rodapé, o menu, `keep ia trocar`) vale sempre como
+`--interromper` (pedido de 10/12/2026: «se eu quiser trocar, tem que trocar e ponto final»): o turno, a pergunta
+aberta e o trabalho em segundo plano param (no Unix o Claude sai pelo sinal mesmo sem parar no Esc), e o
+`keep continuar` diz à conversa o que parou; só o texto digitado na caixa, que se perderia, a segura. Na
+sincronização, confere a tela (trabalhando,
 diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; a sessão `status: "shell"` é o turno
 encerrado com um shell em segundo plano, que o rodapé conta, e não turno em curso; o rascunho de feedback na fila
 não segura a troca, e nunca é enviado: Sair do Claude, abaixo), sai do programa
