@@ -641,7 +641,26 @@ textarea {
   background: color-mix(in srgb, var(--esperando) 14%, var(--fundo));
 }
 
-/* The keys bar: one row over the keyboard, scrolled sideways when it does not fit. */
+/* The keys bar: the clip, which stays, and one row over the keyboard, scrolled sideways when it does not fit. */
+.barra-de-teclas {
+  flex: none;
+  display: flex;
+  border-top: 1px solid var(--vidro);
+}
+
+.barra-de-teclas .teclas {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+}
+
+.tecla.anexar {
+  display: grid;
+  place-items: center;
+  margin: 4px 0 4px 4px;
+  padding: 0;
+}
+
 .teclas {
   flex: none;
   display: flex;
@@ -738,7 +757,7 @@ textarea {
   color: var(--tinta);
 }
 
-.compor .arquivos {
+.envios {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -749,37 +768,57 @@ textarea {
   overflow: auto;
 }
 
-.compor .arquivos li {
-  display: flex;
+/* The name over why, both the width of the band; the buttons at the end. */
+.envios li {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
   min-height: 44px;
   padding: 4px 4px 4px 12px;
   border-radius: 10px;
   background: var(--vidro);
 }
 
-.compor .arquivos .nome {
-  flex: none;
-  max-width: 45%;
+.envios .nome {
+  grid-column: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.compor .arquivos .detalhe {
-  flex: 1;
-  min-width: 0;
+/* Why a file did not go, whole, however long. */
+.envios .detalhe {
+  grid-column: 1;
   font-size: 13px;
   color: var(--tinta-calma);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.compor .arquivos .falhou .detalhe {
+.envios .falhou .detalhe {
   color: var(--erro);
 }
 
-.compor .arquivos .tira {
+/* Over the keys bar of a tab, and on the lists. */
+.envios.sobre-as-teclas {
   flex: none;
+  padding: 4px 4px 0;
+}
+
+.envios.na-lista {
+  margin: 0 0 12px;
+}
+
+.envios .anexa {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.envios .tira {
+  grid-column: 3;
+  grid-row: 1 / span 2;
   min-width: 44px;
   min-height: 44px;
   padding: 0;
@@ -1448,15 +1487,6 @@ button.perigo-cheio {
   overflow-wrap: anywhere;
 }
 
-/* Files another app shared, waiting for a tab's compose box (main.tsx, Recebidos). */
-.aviso-recebidos {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--aviso-fim);
-  font-size: 14px;
-}
-
 /* The one-use code for another device (parearOutro.tsx): the QR on white whatever the theme, as a camera reads it
    best, and the code's text to copy. */
 .parear-outro {
@@ -1629,5 +1659,11 @@ button.parear-outro {
    not a repaint. */
 .terminal .xterm-screen {
   will-change: transform;
+}
+
+/* xterm.js paints the viewport black (its CSS, for macOS's scroll bar): on the computer's size it showed as a black
+   band beside the screen. The ground around the screen is the page's. */
+.terminal .xterm-viewport {
+  background-color: transparent;
 }
 

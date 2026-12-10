@@ -142,8 +142,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   faz com o `ControlMaster`. Cada canal roda a linha de sempre (`sh -c 'PATH=…' keep ponte --subir`, com o caminho
   do `keep` que o código trouxe) e lê o protocolo depois da marca da ponte.
 - **Tamanho.** A aba se ajusta ao menor espectador que olha, como sempre. Enquanto a aba está na tela do celular, ele
-  vota com o tamanho dele; com o app em segundo plano ou em outra tela, manda 0×0 e não vota, e a aba volta ao
-  tamanho do computador.
+  vota com o tamanho dele quando a ponte deixa (abaixo, "O tamanho da aba"); com o app em segundo plano ou em outra
+  tela, manda 0×0 e não vota, e a aba volta ao tamanho do computador.
 - **Reconexão.** Conexão morta é notada em uns 15 s (keepalive a cada 5 s, 3 tentativas), ou na hora em que a rede do
   aparelho muda (Wi-Fi para dados móveis: a página ouve o `change` de `navigator.connection` e o `online`, e o núcleo
   larga as conexões velhas em vez de esperar o keepalive delas). O app tenta os endereços do computador na ordem, de
@@ -162,15 +162,27 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   um passo da roda por linha que o dedo andou (o Claude Code e o Codex movem uma linha por passo), juntados num envio
   por quadro, e o deslize depois de soltar manda os passos também. Até 0.3.209 o dedo andava três linhas para um
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
-- **O tamanho da aba.** O keepd ajusta cada aba ao menor cliente que a olha. Enquanto o computador olha a aba (a
-  janela do app ou outro cliente), o celular não diz o tamanho dele (anexa com 0×0, que o keepd não conta) e desenha a
-  aba no tamanho do computador, com a fonte menor até caber (até 8 px; além disso, o resto fica a um dedo para o
-  lado ou para baixo). Abrir dois dedos aumenta a letra ali também, sem mudar nada no computador: as colunas seguem as
-  de lá, e o que deixa de caber fica a um dedo; fechá-los a devolve ao tamanho em que cabe. Até a 0.3.253, a pinça ali
-  ampliava a página inteira. Sozinho na aba, o celular dá o tamanho dele, como antes. O núcleo
-  pergunta pelos clientes da aba a cada 3 s: o computador que vem olhar retoma o tamanho dele (o celular anexa de
-  novo, sem tamanho), e o que sai devolve a aba ao celular. Até 0.3.210, a janela do Mac encolhia para a largura do
-  celular enquanto a mesma aba estava aberta nele.
+- **O tamanho da aba.** O keepd ajusta cada aba ao menor cliente que a olha, e o celular que dissesse o tamanho dele
+  estreitaria a janela de quem usa o Mac. O tamanho vai a quem foi tocado por último:
+  - Com alguém no Mac (uma tecla ou o mouse nos últimos 15 s, ou depois do último toque no celular) e a janela do app
+    de lá mostrando a aba, ela fica no tamanho do Mac. O celular a desenha nele, com a fonte menor até as linhas
+    caberem inteiras na largura, sem nada para o lado; a altura que sobra fica a um dedo para baixo. Abrir dois dedos
+    aumenta a letra ali também, sem mudar nada no Mac (o que deixa de caber fica a um dedo, para o lado também), e
+    fechá-los a devolve ao tamanho em que cabe.
+  - Com o Mac parado, o celular tocado (a aba aberta, um toque no terminal, uma tecla) dá o tamanho dele, e a aba se
+    refaz para o celular, legível. O primeiro movimento no Mac devolve o tamanho dele, em até meio segundo.
+  - Sem toque em nenhum dos dois, o tamanho fica onde está: não vai e volta.
+  Quem decide é a ponte da aba do celular (`keep ponte --cede`, do `keep` 0.3.257 ou mais novo): ela lê a ociosidade
+  do Mac (a da retomada das abas, `continuar::ocioso_ha`) a cada 250 ms, passa ao keepd o tamanho do celular só
+  quando cabe a ele e diz ao app o tamanho da aba (`Fit`) quando muda. O keepd conta como clientes também as abas que o
+  app do Mac esconde, então quem olha a aba se anota ao lado do socket dele (`<socket>.vistas/<pid>`): a janela do app
+  do Mac com o arquivo que diz se a aba está na tela, e o cliente de outro computador, cujo tamanho o celular nunca
+  toma. Um cliente que não se anotou (um `keep` num terminal do Mac, ou o app aberto antes da atualização) conta como
+  uma janela do Mac. Com um `keep` mais velho lá, vale o de antes: o núcleo pergunta pelos clientes da aba a cada 3 s,
+  e com o computador olhando o celular não diz o tamanho dele. Até a 0.3.256, a aba ficava no tamanho do Mac mesmo com
+  ele parado, e a fonte não descia de 8 px: as linhas passavam da lateral, a tela andava para o lado e uma faixa
+  preta (o fundo do xterm.js) aparecia ao lado delas. Até 0.3.210, a janela do Mac encolhia para a largura do celular
+  enquanto a mesma aba estava aberta nele.
 - **Links da web.** Um toque num link que o programa desenha atrás do texto (OSC 8, como os do Claude Code) abre o
   endereço no navegador do Android, na tarefa dele, sem pergunta; só http e https. A página do app nunca sai de
   `tauri.localhost`: o `on_navigation` do plugin `aparelho` recusa qualquer outra navegação dela e entrega ao
@@ -188,17 +200,24 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   `caminhos` da API, no `keep` 0.3.214 ou mais novo, com a casa de lá para o `~`). Um caminho que não existe é só
   texto, e um endereço da web segue para o navegador. Só conta o toque no texto do terminal: o que fica por cima
   dele no painel (a caixa de composição, os botões da pergunta, a busca) não toca o caminho que está atrás.
-- **Barra de teclas.** Sobre o teclado, numa aba, uma linha de teclas que rola para o lado: de começo `Compor Esc Tab
-  Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial (nomes: Compor, Esc, Tab,
-  Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai como está escrito). Uma
+- **Barra de teclas.** Sobre o teclado, numa aba, o clipe (Anexar arquivo) e uma linha de teclas que rola para o lado:
+  de começo `Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial
+  (nomes: Compor, Esc, Tab, Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai
+  como está escrito). O clipe fica fora da rolagem, sempre à vista: abre o seletor do Android, manda o arquivo como o
+  Anexar da caixa de composição (abaixo) e escreve o caminho de lá na linha, onde está o cursor, entre aspas do shell
+  quando precisa. Numa pergunta, num pedido de senha, no modo de cópia ou com a conexão caída, o caminho vai para o
+  texto do Compor. Até a 0.3.256, só o Compor anexava, e com a fonte do Android em 1.15 a barra cortava as teclas
+  depois de Alt. Uma
   tecla da barra não tira o foco do terminal, e o teclado do Android fica aberto. Ctrl e Alt ficam acesos até a tecla
   seguinte, da barra ou do teclado: Ctrl faz da letra o caractere de controle, Alt põe um ESC antes. As setas vão como o
   terminal pede (`ESC [` ou, no modo de aplicação, `ESC O`; com Ctrl ou Alt, `ESC [1;m`). O joystick manda setas
   enquanto o dedo fica longe do meio dele, mais rápido quanto mais longe.
 - **Copiar e colar.** Colar põe na aba o que está na área de transferência do Android (como uma colagem, que o shell
-  não roda antes do Enter). Copiar, com algo escolhido no terminal, copia isso; sem nada, mostra o texto da aba (o
-  histórico inteiro) para escolher com as alças do Android, ou copiar tudo; o voltar fecha esse texto e fica na aba. O
-  que o app copia vai marcado como sensível, e a prévia do Android não o mostra.
+  não roda antes do Enter). Uma imagem copiada (um print, uma foto copiada da galeria) vai como arquivo, como o clipe a
+  manda, e o caminho dela entra na linha; até a 0.3.256, Colar punha o endereço `content://` dela como texto. Copiar,
+  com algo escolhido no terminal, copia isso; sem nada, mostra o texto da aba (o histórico inteiro) para escolher com as
+  alças do Android, ou copiar tudo; o voltar fecha esse texto e fica na aba. O que o app copia vai marcado como
+  sensível, e a prévia do Android não o mostra.
 - **Caixa de composição.** Compor abre sobre a aba uma caixa de texto com o teclado do Android inteiro (sugestões,
   ditado e emoji, que o campo do terminal desliga), para prompts longos. Enviar cola o texto na aba, como uma colagem, e
   aperta Enter; o branco do fim não vai. Um programa que não recebe colagem (o `sh`, o `dash`: não ligam o bracketed
@@ -214,6 +233,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   computador voltam por uma nova. A cópia que o app faz do arquivo escolhido (o seletor só empresta o documento) é
   apagada depois do envio, dê certo ou não (também com o computador esquecido no meio, ou com a cópia que falhou), e a
   que sobrar de um app fechado no meio de um envio, quando ele abre de novo.
+- **O que foi e o que não foi.** Sobre a barra de teclas, uma faixa diz o arquivo a caminho, o que não foi e por quê
+  (a mensagem do computador ou do Android, inteira), e o que outro app compartilhou com o Keep, com Anexar, que o manda
+  à aba aberta. Uma falha fica até o × e aparece também na lista do computador e na tela inicial, aonde quer que a
+  pessoa tenha ido; o compartilhado espera ali que se abra uma aba. A pasta de anexos é criada pelo próprio envio
+  quando não existe.
 - **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
   `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
   entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
@@ -587,6 +611,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 31. **Pinça e nome do computador** (0.3.254): a pinça muda a fonte também na aba que o computador mostra, sem ampliar
    a página nem redimensionar a aba a cada quadro (acima, "Pinça e tema" e "O tamanho da aba"); e cada computador pode
    ter outro nome neste celular (acima, "Renomear um computador").
+32. **Anexo pela barra e a aba na largura do celular** (0.3.257): o clipe na barra de teclas, a imagem colada como
+   arquivo, a faixa com o motivo de cada envio que falha (acima, "Barra de teclas", "Copiar e colar" e "O que foi e o
+   que não foi"); a aba no tamanho do celular com o Mac parado, e a do Mac, quando ele está em uso, desenhada inteira
+   na largura do celular, sem faixa preta (acima, "O tamanho da aba"); com a fonte do Android maior que 1, o
+   terminal mede a letra no tamanho que a página a desenha, e as letras não se sobrepõem.
 
 ## Compilar e instalar
 
@@ -669,10 +698,15 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     Code e pelas setas como o Codex): cada arremesso do dedo manda ao programa ao menos um passo por linha que o dedo
     andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
   - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40
-    (`tools/android-e2e-cliente.py`, como a janela do app do Mac), o celular abre a mesma aba, mostra uma linha de 100
-    colunas numa linha só e sai dela sem que o `keep ls` veja outro tamanho; sozinho, o celular a deixa no dele, e o
-    computador que volta a olhar retoma os 120×40. Nela, dois dedos levam a letra de 8 a 16 px sem ampliar a página, um
-    dedo mostra o que deixou de caber, e os dois dedos de volta a devolvem a 8 px, com os 120×40 o tempo todo;
+    (`tools/android-e2e-cliente.py`, como a janela do app do Mac, anotada com o arquivo que diz se a aba está na tela)
+    e alguém no Mac (a ociosidade que as pontes leem vem de um arquivo do teste, `KEEP_CONTINUAR_OCIOSO_S`), o celular
+    abre a mesma aba, mostra uma linha de 100 colunas numa linha só e sai dela sem que o `keep ls` veja outro tamanho;
+    sozinho, o celular a deixa no dele, e o computador que volta a olhar retoma os 120×40. Nela, dois dedos dobram a
+    letra sem ampliar a página, um dedo mostra o que deixou de caber, e os dois dedos de volta a devolvem ao tamanho em
+    que cabe, com os 120×40 o tempo todo. Depois, numa tela de 360 dp com a fonte do Android em 1.15: as linhas do
+    Mac inteiras na largura, sem rolagem para o lado e sem faixa preta; com o Mac parado, a aba no tamanho do celular e
+    uma linha de 60 colunas quebrada na largura dele; o Mac tocado, os 120×40 de volta em menos de 1,5 s; e, sem toque,
+    o mesmo tamanho por 4 s, sem vaivém;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo
     que o `cat -v` lá recebe (`^[x^A^[[D`); o Ctrl-D da barra fecha o `cat`; o joystick para a esquerda leva o
     cursor para trás na linha; Colar põe na linha o que estava na área de transferência, Copiar mostra o texto da
@@ -688,6 +722,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - o dedo segurado no terminal e arrastado: o trecho entre os dois pontos de uma linha que o shell escreveu, e Copiar
     o leva à área de transferência; arrastado além do topo, a tela rola com ele, e o trecho vem do histórico até onde
     foi segurado;
+  - o clipe da barra: com a pasta de anexos ausente no computador, o arquivo escolhido no seletor vai, o `cmp` de lá o
+    acha igual ao original e o caminho está na linha; com um arquivo no lugar da pasta, a faixa sobre a barra diz que
+    não foi e por quê, até o ×; e uma imagem posta na área de transferência como um app a copia (o endereço dela na
+    galeria, emprestado; `tools/CopiaImagem.java`, pelo `app_process` do shell do emulador), colada com Colar, vai como
+    arquivo, igual ao original;
   - a caixa de composição: o teclado do Android escreve nela, o voltar a fecha e devolve o terminal, e o rascunho volta
     quando ela abre de novo; Anexar arquivo escolhe no seletor do Android um arquivo do Downloads do emulador, e o `cp`
     que a caixa manda à aba o copia inteiro no computador (comparado byte a byte); no `sh` do Mac, que não recebe

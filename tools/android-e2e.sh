@@ -151,7 +151,9 @@ chmod 600 "$T/authorized_keys"
 AMBIENTE="KEEP_SOCKET=$T/k.sock KEEPD_BIN=$BIN/keepd SHELL=/bin/sh HISTFILE=$T/historico KEEP_ANEXOS=$T/anexos \
 KEEP_RESTAURO_ESTADO=$T/restauro KEEP_STATE_DIR=$T/estado KEEP_STATUS_DIR=$T/status XDG_CACHE_HOME=$T/cache \
 KEEP_IA_HOME=$T/ia KEEP_IA_SECURITY=$T/security KEEP_AUTHORIZED_KEYS=$T/authorized_keys KEEP_CHAVE_DO_HOST=$T/host.pub \
-XDG_CONFIG_HOME=$T/config CODEX_HOME=$T/codex _ZO_DATA_DIR=$T/zoxide"
+XDG_CONFIG_HOME=$T/config CODEX_HOME=$T/codex _ZO_DATA_DIR=$T/zoxide KEEP_CONTINUAR_OCIOSO_S=$T/ocioso"
+# How long the computer has been idle, for the bridges there, in place of yours: somebody at it.
+echo 0 >"$T/ocioso"
 cat >"$T/sshd_config" <<EOF
 Port $PORT
 ListenAddress 127.0.0.1
@@ -299,11 +301,24 @@ echo "==> o app: $APK"
 sleep 1
 "$ADB" -s "$SERIAL" shell am start -W -n br.ttwwnn.keep/.MainActivity >/dev/null
 
+# An image put in Android's clipboard as an app that copies one puts it there (tools/CopiaImagem.java), for Colar.
+COPIA_IMAGEM=""
+if [ "$MODO" = debug ]; then
+    JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}
+    FERRAMENTAS=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+    mkdir -p "$T/imagem"
+    "$JAVA_HOME/bin/javac" -nowarn --release 11 -cp "$ANDROID_HOME/platforms/android-35/android.jar" -d "$T/imagem" \
+        tools/CopiaImagem.java
+    PATH="$JAVA_HOME/bin:$PATH" "$FERRAMENTAS/d8" --min-api 28 --output "$T/imagem" "$T/imagem/CopiaImagem.class"
+    COPIA_IMAGEM=/data/local/tmp/keep-copia-imagem.dex
+    "$ADB" -s "$SERIAL" push "$T/imagem/classes.dex" "$COPIA_IMAGEM" >/dev/null
+fi
+
 # The QR the app draws for another device, read as a camera reads it.
 xcrun swiftc -O -o "$T/le-qr" tools/le-qr.swift
 ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" WORKSPACE="$WORKSPACE" MODO="$MODO" \
     MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" \
-    PASTA_ZOXIDE="$PASTA_ZOXIDE" CLAUDE_DE_VERDADE="$CLAUDE_DE_VERDADE" CODEX_DE_VERDADE="$CODEX_DE_VERDADE" \
+    COPIA_IMAGEM="$COPIA_IMAGEM" PASTA_ZOXIDE="$PASTA_ZOXIDE" CLAUDE_DE_VERDADE="$CLAUDE_DE_VERDADE" CODEX_DE_VERDADE="$CODEX_DE_VERDADE" \
     PORTA_SENHA="$PORTA_SENHA" CHAVE_SENHA="$T/host-senha" CHAVES_SENHA="$T/authorized_keys-senha" SENHA_TESTE="$SENHA_TESTE" \
     node tools/android-e2e.mjs
 

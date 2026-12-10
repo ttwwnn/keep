@@ -15,7 +15,7 @@ import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
 import { ABRIR_CAMINHO, BUSCAR_NO_PAINEL, MODO_DE_COPIA, POR_NA_ABA, type Revelar } from "./terminal";
-import { ouveRecebidos, quantosRecebidos, recebe, recebidoNaoLido } from "./compor";
+import { Envios, recebe } from "./compor";
 import { FolhaDeAparelhos } from "./folhaDeAparelhos";
 import { FolhaDeArquivos } from "./folhaDeArquivos";
 import { FolhaDaResposta } from "./folhaDaResposta";
@@ -287,21 +287,6 @@ function Barra({ volta, titulo, sub, children }: {
   );
 }
 
-/** The files another app shared, while they wait: where they go from. */
-function Recebidos() {
-  const [, redesenha] = useState(0);
-  useEffect(() => ouveRecebidos(() => redesenha((n) => n + 1)), []);
-  const n = quantosRecebidos();
-  const erro = recebidoNaoLido();
-  if (n === 0 && !erro) return null;
-  return (
-    <p class="aviso-recebidos" role="status">
-      {n > 0 && `${n === 1 ? "Um arquivo recebido" : `${n} arquivos recebidos`}: abra a aba aonde ele vai, toque em Compor e em Anexar. `}
-      {erro && `Do que foi compartilhado, ${erro}.`}
-    </p>
-  );
-}
-
 function Inicio({ abre, parear, teclas, aparencia }: {
   abre: (c: Computador) => void;
   parear: () => void;
@@ -316,7 +301,7 @@ function Inicio({ abre, parear, teclas, aparencia }: {
     <div class="tela">
       <Barra titulo="Keep" />
       <main>
-        <Recebidos />
+        <Envios />
         {lista?.length === 0 && (
           <p class="vazio">
             Nenhum computador pareado. No computador, rode <code>keep host parear</code> e escaneie o QR.
@@ -1232,6 +1217,7 @@ function DoComputador({
         </Barra>
       }
     >
+      {!ativa && <Envios />}
       {erro && <p class="erro" role="status">{erro}</p>}
       {erro && computador.senha && (api.senhaRecusada(erro) || api.senhaPerdida(erro)) && (
         <NovaSenha

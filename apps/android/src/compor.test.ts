@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./api", () => ({ escolheArquivos: vi.fn(), tiraFoto: vi.fn(), enviaArquivo: vi.fn() }));
 
 import { enviaArquivo, escolheArquivos } from "./api";
-import { anexa, quantosRecebidos, recebe } from "./compor";
-import { muda, ouve, rascunho } from "./composicao";
+import { anexa, doSeletor, quantosRecebidos, recebe, recebeCaminhos } from "./compor";
+import { muda, ouve, rascunho, todosOsArquivos } from "./composicao";
 
 const vez = () => new Promise((ok) => setTimeout(ok, 0));
 
@@ -59,6 +59,40 @@ describe("anexo da caixa de composição", () => {
     await anexa("pc\nw\n7", "pc", recebidosParaAnexar);
     expect(rascunho("pc\nw\n7").texto).toBe("/la/r ");
     expect(quantosRecebidos()).toBe(0);
+  });
+
+  it("do clipe da barra, o caminho vai para a aba que o recebe, e nada fica em Compor", async () => {
+    vi.mocked(enviaArquivo).mockResolvedValue("/la/foto.jpg");
+    const digitado: string[] = [];
+    const solta = recebeCaminhos("pc\nw\n8", (caminho) => (digitado.push(caminho), true));
+    await anexa("pc\nw\n8", "pc", doSeletor, true);
+    expect(digitado).toEqual(["/la/foto.jpg"]);
+    expect(rascunho("pc\nw\n8")).toEqual({ texto: "", arquivos: [] });
+    // Asked for in the box, it goes to the box, the tab on the screen or not.
+    await anexa("pc\nw\n8", "pc");
+    expect(digitado).toHaveLength(1);
+    expect(rascunho("pc\nw\n8").texto).toBe("/la/foto.jpg ");
+    solta();
+  });
+
+  it("a aba que não o recebe agora (uma pergunta na tela) o deixa em Compor, e diz", async () => {
+    vi.mocked(enviaArquivo).mockResolvedValue("/la/foto.jpg");
+    const solta = recebeCaminhos("pc\nw\n9", () => false);
+    await anexa("pc\nw\n9", "pc", doSeletor, true);
+    solta();
+    expect(rascunho("pc\nw\n9").texto).toBe("/la/foto.jpg ");
+    expect(todosOsArquivos().filter((x) => x.chave === "pc\nw\n9").map((x) => x.arquivo.estado)).toEqual(["enviado"]);
+    // And with the tab gone from the screen meanwhile.
+    await anexa("pc\nw\n10", "pc", doSeletor, true);
+    expect(rascunho("pc\nw\n10").texto).toBe("/la/foto.jpg ");
+  });
+
+  it("o que não foi do clipe é dito, com o motivo", async () => {
+    vi.mocked(enviaArquivo).mockRejectedValue("sem rede");
+    await anexa("pc\nw\n11", "pc", doSeletor, true);
+    await anexa("pc\nw\n11", "pc", () => Promise.reject("o arquivo não abriu"), true);
+    expect(todosOsArquivos().filter((x) => x.chave === "pc\nw\n11").map((x) => [x.arquivo.estado, x.arquivo.motivo]))
+      .toEqual([["falhou", "sem rede"], ["falhou", "o arquivo não abriu"]]);
   });
 
   it("guarda por aba e avisa quem a ouve", () => {

@@ -12,6 +12,10 @@ import { loadavg } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const { ADB, SERIAL, APK, CODIGO, IMPRESSAO, WORKSPACE, MARCA, ANEXO_NOME, ANEXO_LOCAL, KEEP, MODO = "debug" } = process.env;
+/** The dex that puts an image in Android's clipboard (tools/CopiaImagem.java), on the emulator. */
+const { COPIA_IMAGEM } = process.env;
+/** How long the computer has been idle, as the bridges there read it (tools/android-e2e.sh): somebody at it. */
+const OCIOSO = join(dirname(MARCA), "ocioso");
 /** The computer whose sshd takes only a password (tools/android-e2e.sh): its port, host key, authorized_keys and
  *  password, the test's own. */
 const { PORTA_SENHA, CHAVE_SENHA, CHAVES_SENHA, SENHA_TESTE } = process.env;
@@ -496,11 +500,12 @@ async function inspetor() {
     if (!pid) await dorme(500);
   }
   if (!pid) throw new Error("o app não está rodando");
-  adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
+  // A port adb picks: on a fixed one (9333 until 0.3.256), a Chrome another tool debugs there drove this WebView.
+  const porta = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim();
   let pagina;
   for (let i = 0; i < 60 && !pagina; i++) {
     try {
-      const paginas = (await (await fetch("http://127.0.0.1:9333/json")).json()).filter((p) => p.type === "page" && p.webSocketDebuggerUrl);
+      const paginas = (await (await fetch(`http://127.0.0.1:${porta}/json`)).json()).filter((p) => p.type === "page" && p.webSocketDebuggerUrl);
       // Opened again in the same process, the old WebView may linger a while: the one on the screen.
       pagina = paginas.length === 1 ? paginas[0] : paginas.find((p) => /"visible":\s*true/.test(p.description ?? ""));
     } catch {}
@@ -798,12 +803,14 @@ async function pelaPagina() {
         // throughout (`vistos`): the font, kept as Aparência's, and never the page, which Android zoomed until 0.3.253.
         const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte")])`;
         const antesDaPinca = JSON.parse(await avalia(daPinca));
+        // The fingers twice as far apart: the font twice what fits (fontePincada), within 8 and 32.
+        const pincada = Math.min(32, Math.max(8, Math.round(parseFloat(antesDaPinca[1]) * 2)));
         await pinca(40, 80);
-        await espera(`16 px na aba do computador (era ${JSON.stringify(antesDaPinca)})`, `${daPinca} === '[1,"16px","16"]'`)
+        await espera(`${pincada} px na aba do computador (era ${JSON.stringify(antesDaPinca)})`, `${daPinca} === '[1,"${pincada}px","${pincada}"]'`)
           .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
         const fundo = `(() => { const t = document.querySelector(".terminal"); return [t.scrollTop, t.scrollHeight - t.clientHeight]; })()`;
         const [topo, sobra] = await avalia(fundo);
-        if (sobra < 100) throw new Error(`a tela do computador em 16 px só passa ${sobra} px da do celular`);
+        if (sobra < 100) throw new Error(`a tela do computador em ${pincada} px só passa ${sobra} px da do celular`);
         const t = await avalia(meio(`document.querySelector(".terminal")`));
         await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: t.x, y: t.y + 60 }] });
         for (let y = 40; y >= -60; y -= 20) await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: t.x, y: t.y + y }] });
@@ -811,7 +818,9 @@ async function pelaPagina() {
         const [depois] = await avalia(fundo);
         if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
         await pinca(80, 30);
-        await espera("a tela do computador de volta ao que cabe", `${daPinca} === ${JSON.stringify(JSON.stringify([1, antesDaPinca[1], "16"]))}`);
+        // What fits, from the font kept: a tenth of a pixel apart at most from what fitted before.
+        await espera("a tela do computador de volta ao que cabe", `(([escala, fonte, guardada]) => escala === 1 &&
+          Math.abs(parseFloat(fonte) - ${parseFloat(antesDaPinca[1])}) <= 0.15 && guardada === "${pincada}")(JSON.parse(${daPinca}))`);
         await avalia(`(localStorage.removeItem("keep.fonte"), window.__TAURI_INTERNALS__.invoke("prefere", { mudancas: [["keep.fonte", null]] }))`);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
@@ -824,6 +833,48 @@ async function pelaPagina() {
       vistos.delete("");
       if (vistos.size !== 1 || !vistos.has("120x40")) {
         throw new Error(`o celular mudou o tamanho da aba que o computador mostra: ${JSON.stringify([...vistos])}`);
+      }
+      // Nobody at the computer, and the phone touched since: the tab at the phone's size, its lines whole on its screen.
+      // The computer touched, its size back at once, and its lines whole on the phone's width too (the font below 8
+      // when it takes that), with no side to scroll to and no black band beside them. While neither is touched, the
+      // size stays: it goes to the last one touched, never back and forth. With Android's font at 1.15 and the width
+      // of a phone of 360 dp, as on the phone where the lines went past the side and a black band crossed them (0.3.254).
+      adb("shell", "settings", "put", "system", "font_scale", "1.15");
+      adb("shell", "wm", "density", "480");
+      try {
+        await tocaNoElemento(geral, "abrir de novo a geral que o computador mostra");
+        await espera("a geral no tamanho do computador em uso", `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
+        const inteira = `(() => { const t = document.querySelector(".terminal"), x = document.querySelector(".xterm-screen");
+          return innerWidth < 380 && t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth &&
+            getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
+        await espera("as linhas do computador inteiras na largura do celular, sem faixa preta", inteira, 15);
+        const soEste = async (tamanho, ms) => {
+          const vistosAgora = new Set();
+          for (const fim = Date.now() + ms; Date.now() < fim; await dorme(100)) vistosAgora.add(tamanhoDaGeral());
+          if (vistosAgora.size !== 1 || !vistosAgora.has(tamanho)) throw new Error(`a aba mudou de tamanho sem ninguém tocar: ${JSON.stringify([...vistosAgora])}`);
+        };
+        writeFileSync(OCIOSO, "60");
+        await esperaOTamanho("a geral no tamanho do celular, com o computador parado", () => !["", "120x40"].includes(tamanhoDaGeral()), 5);
+        await espera("o celular desenhando no tamanho dele", `!!document.querySelector(".xterm-rows") && !document.querySelector(".terminal.na-grade")`, 10);
+        const parado = tamanhoDaGeral();
+        await digita("printf '%060d\\n' 0");
+        await espera("a linha de 60 colunas quebrada na largura do celular",
+          `!document.querySelector(".xterm-rows").innerText.includes("0".repeat(60)) && ${inteira}`, 10);
+        await soEste(parado, 4000);
+        writeFileSync(OCIOSO, "0");
+        const tocado = Date.now();
+        await esperaOTamanho("o tamanho de volta ao computador tocado", () => tamanhoDaGeral() === "120x40", 5);
+        const levou = Date.now() - tocado;
+        if (levou > 1500) throw new Error(`a janela do computador tocado levou ${levou} ms para ter o tamanho dela de volta`);
+        await espera("o celular no tamanho do computador de novo, inteiro", `!!document.querySelector(".terminal.na-grade") && ${inteira}`, 10);
+        await soEste("120x40", 4000);
+        await voltar();
+        await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+        passo(`com o computador parado, a aba fica no tamanho do celular (${parado}); tocado, ele a retoma em ${levou} ms, e as linhas dele cabem inteiras na largura de 360 dp com a fonte do Android em 1.15, sem faixa preta e sem vaivém`);
+      } finally {
+        writeFileSync(OCIOSO, "0");
+        adb("shell", "wm", "density", "reset");
+        adb("shell", "settings", "put", "system", "font_scale", "1.0");
       }
       // The computer gone, the phone alone sizes the tab; the computer back, it takes its size back.
       mac.kill();
@@ -1062,7 +1113,7 @@ async function pelaPagina() {
     await espera("o texto da aba para copiar", `document.querySelector(".copia textarea")?.value.includes("cola-42")`);
     await toca("Copiar tudo");
     await espera("a aba de novo", `!document.querySelector(".copia") && !!document.querySelector(".xterm-rows")`);
-    const copiado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    const copiado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
     if (!copiado.includes("fim-2") || !copiado.includes("cola-42")) throw new Error(`Copiar tudo não pôs a aba na área de transferência: ${copiado.slice(-300)}`);
     passo("Copiar, sem nada escolhido, mostra o texto da aba, e Copiar tudo o pôs na área de transferência");
     await tocaNaTecla("Copiar");
@@ -1070,6 +1121,65 @@ async function pelaPagina() {
     await voltar();
     await espera("a aba de novo", `!document.querySelector(".copia") && !!document.querySelector(".xterm-rows")`);
     passo("o voltar do Android fecha o texto e fica na aba");
+
+    console.log("==> anexar pela barra");
+    // The clip at the start of the bar, whatever its keys: the file chosen goes to the computer, and its path into the
+    // line, where the cursor is. The folder there is made by the send, when there is none. Until 0.3.256 a file went
+    // only from Compor, and nothing on the bar's first screen led there.
+    const daqui = dirname(MARCA);
+    const naLinha = (texto) => `document.querySelector(".xterm-rows").innerText.replace(/\\n/g, "").includes(${JSON.stringify(texto)})`;
+    const clipe = `document.querySelector('.barra-de-teclas button[aria-label="Anexar arquivo"]')`;
+    rmSync(`${daqui}/anexos`, { recursive: true, force: true });
+    await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+    await manda("Input.insertText", { text: "cmp " });
+    await tocaNoElemento(clipe, "o clipe da barra");
+    await escolheNoSeletor(ANEXO_NOME);
+    await espera("o caminho do arquivo na linha", naLinha(`cmp ${daqui}/anexos/`), 60);
+    await digita(`${ANEXO_LOCAL} && touch ${MARCA}.clipe`);
+    await esperaArquivo("o cmp do arquivo enviado pelo clipe", `${MARCA}.clipe`, "");
+    if (await avalia(`!!document.querySelector(".envios")`)) throw new Error("o arquivo que foi ficou dito sobre a barra");
+    passo("o clipe da barra manda o arquivo do seletor ao computador, sem a pasta de anexos lá, e põe o caminho na linha: o cmp o achou igual");
+    // A send that fails says why, over the bar, until the × takes it away: here the folder there cannot be made.
+    rmSync(`${daqui}/anexos`, { recursive: true });
+    writeFileSync(`${daqui}/anexos`, "não é uma pasta");
+    try {
+      await tocaNoElemento(clipe, "o clipe da barra, sem como guardar lá");
+      await escolheNoSeletor(ANEXO_NOME);
+      const falha = await espera("o envio que falhou, com o motivo", `document.querySelector(".envios .falhou")?.innerText`, 60);
+      if (!falha.includes("não foi") || !falha.includes(`${daqui}/anexos`)) throw new Error(`a falha não diz o motivo: ${falha}`);
+      await tocaNoElemento(`document.querySelector(".envios .falhou .tira")`, "o × da falha");
+      await espera("a falha tirada", `!document.querySelector(".envios")`);
+      passo(`o envio que falha diz por quê sobre a barra, até o ×: ${falha.replace(/\s+/g, " ").trim()}`);
+    } finally {
+      rmSync(`${daqui}/anexos`, { force: true });
+    }
+    // An image copied in another app (put in the clipboard as the system lends one: its address in the media store),
+    // pasted with Colar: it goes as a file, and its path into the line. Until 0.3.256 Colar pasted its address as text.
+    const imagem = `keep-e2e-${Date.now()}.png`;
+    adb("shell", "screencap", "-p", `/sdcard/Pictures/${imagem}`);
+    try {
+      adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file:///sdcard/Pictures/${imagem}`);
+      let id = "";
+      for (let i = 0; i < 40 && !id; i++) {
+        id = adb("shell", `content query --uri content://media/external/images/media --projection _id --where "_display_name='${imagem}'"`)
+          .match(/_id=(\d+)/)?.[1] ?? "";
+        if (!id) await dorme(250);
+      }
+      if (!id) throw new Error(`a imagem ${imagem} não entrou na galeria do emulador`);
+      const copiada = adb("shell", `CLASSPATH=${COPIA_IMAGEM} app_process / CopiaImagem content://media/external/images/media/${id}`);
+      if (!copiada.includes("copiada")) throw new Error(`a imagem não foi para a área de transferência: ${copiada}`);
+      writeFileSync(`${daqui}/imagem.png`, execFileSync(ADB, ["-s", SERIAL, "exec-out", "cat", `/sdcard/Pictures/${imagem}`], { maxBuffer: 1 << 26 }));
+      await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+      // A command of its own: the first send's line is still on the screen.
+      await manda("Input.insertText", { text: "cmp -s " });
+      await tocaNaTecla("Colar");
+      await espera("o caminho da imagem colada na linha", naLinha(`cmp -s ${daqui}/anexos/`), 60);
+      await digita(`${daqui}/imagem.png && touch ${MARCA}.colada`);
+      await esperaArquivo("o cmp da imagem colada", `${MARCA}.colada`, "");
+      passo("Colar, com uma imagem copiada, a manda ao computador e põe o caminho dela na linha: o cmp a achou igual");
+    } finally {
+      adb("shell", "rm", "-f", `/sdcard/Pictures/${imagem}`);
+    }
 
     console.log("==> rolar o histórico");
     // One finger down the terminal brings back what went past the top of the screen: during a long output and after.
@@ -2205,7 +2315,7 @@ async function pelaPagina() {
     await espera("a seleção desenhada", `!!document.querySelector(".copy-mode-selection")`);
     await teclaDaCopia("Copiar a seleção e sair");
     await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
-    const copiadoNoModo = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    const copiadoNoModo = await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
     if (copiadoNoModo.trim() !== "copia-33-e2e") throw new Error(`o modo de cópia copiou ${JSON.stringify(copiadoNoModo)}`);
     passo("o modo de cópia: o dedo põe o cursor, Acima, Linhas e Copiar levam a linha à área de transferência, Sair sai");
 
@@ -2263,7 +2373,7 @@ async function pelaPagina() {
     await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await teclaDaCopia("Copiar a seleção e sair");
     await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
-    const escolhido = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    const escolhido = await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
     if (escolhido !== "este-trecho") throw new Error(`o dedo segurado e arrastado escolheu ${JSON.stringify(escolhido)}`);
     // Again, and up past the screen's top for a second and a half: the screen rolls into the history, and the stretch
     // goes from there down to where the finger was held.
@@ -2280,7 +2390,7 @@ async function pelaPagina() {
     await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await teclaDaCopia("Copiar a seleção e sair");
     await espera("a barra de volta", `!document.querySelector(".teclas-da-copia") && !!document.querySelector(".teclas")`);
-    const rolado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola")`);
+    const rolado = await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`);
     const linhasRoladas = rolado.split("\n").length;
     if (linhasRoladas <= fileiras || !rolado.endsWith("pega-2-e")) {
       throw new Error(`arrastado além do topo, a tela não rolou com o dedo (${linhasRoladas} linhas, ${fileiras} na tela): …${JSON.stringify(rolado.slice(-80))}`);
@@ -2980,6 +3090,9 @@ async function pelaAcessibilidade() {
   await esperaArquivo("o arquivo da barra", MARCA, "barra-x1", 15);
   passo("Ctrl e c pararam o sleep, e a seta da barra editou a linha: a aba escreveu barra-x1");
   passo(`o teclado entrega cada tecla, sem sugestões nem palavras compostas (inputType 0x${semSugestoes()})`);
+
+  await esperaTela("o clipe no começo da barra", (ns) => ns.some((n) => n.texto === "Anexar arquivo" && n.ativo));
+  passo("o clipe está no começo da barra, sem abrir o Compor");
 
   console.log("==> a caixa de composição");
   await tocaNo("Compor");

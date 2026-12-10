@@ -26,11 +26,12 @@ import "@xterm/xterm/css/xterm.css";
 import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
 import { caminhoTocado } from "./caminhos";
 import { BarraDeTeclas, type Mods } from "./barra";
-import { CaixaDeComposicao } from "./compor";
+import { CaixaDeComposicao, Envios, anexa as anexaArquivos, doSeletor, recebeCaminhos } from "./compor";
+import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
-import { FONTE_MIN, comModificadores, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { FONTE_MIN, comModificadores, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { espelhaOTeclado } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, guardaFonte, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
@@ -221,6 +222,7 @@ export function TelaDaAba({
   const comBotoes = useRef(false);
   comBotoes.current = focado && pergunta !== null;
   const areaDeCopia = useRef<HTMLTextAreaElement>(null);
+  const chave = `${computador}\n${workspace}\n${aba}`;
   // What the bar and the compose box do, given by the terminal once it is up.
   const acoes = useRef<{
     aperta: (t: Tecla) => void;
@@ -283,7 +285,17 @@ export function TelaDaAba({
         callback(links.length > 0 ? links : undefined);
       },
     });
-    term.open(caixa.current!);
+    // The cell measured in the DOM, where the rows are drawn: the WebView scales the page's text by Android's font size
+    // (1.15 on a Galaxy S25), and an OffscreenCanvas, which xterm.js measures in when there is one, does not, so the
+    // letters came out wider than their cells, over one another.
+    const comCanvas = globalThis as { OffscreenCanvas?: unknown };
+    const offscreen = comCanvas.OffscreenCanvas;
+    comCanvas.OffscreenCanvas = undefined;
+    try {
+      term.open(caixa.current!);
+    } finally {
+      comCanvas.OffscreenCanvas = offscreen;
+    }
     terminal.current = term;
     // The keyboard hands each key as typed: no suggestions over the terminal and no word composed before it reaches
     // the shell (Chromium tells Android TYPE_TEXT_FLAG_NO_SUGGESTIONS for autocomplete="off", which xterm.js does not
@@ -354,11 +366,23 @@ export function TelaDaAba({
       term.focus();
     };
     window.addEventListener(POR_NA_ABA, poe);
+    // The path of a file sent from the keys bar, typed where the cursor is, apart from the word before it. Not over a
+    // question or a prompt for a secret, nor in copy mode, nor with the connection down: there it waits in Compor.
+    const naoRecebeCaminhos = recebeCaminhos(chave, (caminho) => {
+      if (!viva || protegida || inCopyMode(naCopia) || lePergunta()) return false;
+      const b = term.buffer.active;
+      const antes = b.getLine(b.baseY + b.cursorY)?.translateToString(false, 0, b.cursorX) ?? "";
+      solta();
+      term.paste(`${/[\p{L}\p{N}]$/u.test(antes) ? " " : ""}${aspasDoShell(caminho)} `);
+      return true;
+    });
     claro.addEventListener("change", mudouOTema);
     window.addEventListener(MUDOU, mudouAAparencia);
 
     let aberta: Anexada | null = null;
     let fechada = false;
+    // Whether what is typed gets to the tab: not while its connection is made again.
+    let viva = false;
     let protegida = false;
     const codificador = new TextEncoder();
 
@@ -399,11 +423,13 @@ export function TelaDaAba({
     // A screen of another width wraps the lines again, and nothing is written to it: read again.
     term.onResize(conferePergunta);
 
-    // While the computer looks at the tab too, the size its window set (the core tells it, `grade`): drawn as it is,
-    // never told the phone's, so the computer's window is never narrowed to the phone's. The font gets smaller until
-    // the screen fits, down to FONTE_MIN; past it, the rest is a finger away to the side or below. Two fingers make it
-    // bigger than that (`ampliada`), and the rest goes a finger away too, until they bring it back to where it fits.
+    // While the computer in use shows the tab too, the size its window set (the core tells it, `grade`): drawn as it
+    // is. The font gets as small as the lines need to fit the phone's width, whole, with nothing to the side; not
+    // below FONTE_MIN for the rest of a taller screen, which is a finger away below. Two fingers make it bigger than
+    // that (`ampliada`), and the rest goes a finger away, to the side too, until they bring it back to where it fits.
     let grade: [number, number] | null = null;
+    // The phone's own size of the tab: what it tells, whichever one is drawn. It has it while the computer is not in use.
+    let propria: [number, number] = [term.cols, term.rows];
     let ampliada = false;
     // Two fingers on the terminal: how far apart they started and the middle between them, the font then, and the
     // one they ask for now.
@@ -412,18 +438,32 @@ export function TelaDaAba({
       const fonte = fonteAtual();
       if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
       const cabe = ajuste.proposeDimensions();
-      const escala = cabe ? Math.min(cabe.cols / cols, cabe.rows / rows, 1) : 1;
-      const menor = Math.max(FONTE_MIN, Math.floor(fonte * escala));
+      if (cabe) propria = [cabe.cols, cabe.rows];
+      const menor = cabe ? fonteNaGrade(fonte, [cabe.cols, cabe.rows], [cols, rows]) : fonte;
       const pedida = pinca?.pede ?? fonte;
-      ampliada &&= pedida > menor;
+      ampliada &&= pedida > Math.max(menor, FONTE_MIN);
       const mostra = ampliada ? pedida : menor;
       if (mostra !== fonte) term.options.fontSize = mostra;
+      if (!ampliada) caixa.current!.scrollLeft = 0;
       if (term.cols !== cols || term.rows !== rows) {
         guardaOFundo(term, rows);
         term.resize(cols, rows);
       }
     };
-    const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? [term.cols, term.rows] : [0, 0]);
+    const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? propria : [0, 0]);
+    // Told when it changes, and again at a touch while the computer has the size: the size goes to the last one touched.
+    let dito = "";
+    const dizOTamanho = (tocado = false) => {
+      const [c, r] = tamanho();
+      if (!aberta || (!tocado && dito === `${c}x${r}`)) return;
+      dito = `${c}x${r}`;
+      aberta.tamanho(c, r);
+    };
+    const tocado = () => {
+      if (grade) dizOTamanho(true);
+    };
+    const pane = caixa.current!.parentElement!;
+    pane.addEventListener("touchstart", tocado, { passive: true });
     // False with no tab to write to yet.
     const manda = (dados: string) => {
       if (!aberta) return false;
@@ -520,9 +560,12 @@ export function TelaDaAba({
               });
               if (abriu) setCompondo(true);
             } else if (t.acao === "colar") {
-              // What is pasted goes as it is: a Ctrl or Alt lit before it is let go.
+              // What is pasted goes as it is: a Ctrl or Alt lit before it is let go. An image goes as a file.
               solta();
-              void cola().then((texto) => texto && term.paste(texto), avisaPorUmTempo);
+              void anexaArquivos(chave, computador, () => cola().then(({ texto, arquivos }) => {
+                if (arquivos.length === 0 && texto) term.paste(texto);
+                return arquivos;
+              }), true);
             } else if (term.hasSelection()) {
               void copia(term.getSelection()).then(() => term.clearSelection(), avisaPorUmTempo);
             } else {
@@ -543,6 +586,7 @@ export function TelaDaAba({
     void anexa(computador, workspace, aba, cols, rows, (e) => {
       switch (e.tipo) {
         case "tela": {
+          viva = true;
           // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
           // one: an Enter sent before the drop may not have got there.
           // Rolled up by the person: the same line once the screen is written again. The whole screen comes again
@@ -570,12 +614,15 @@ export function TelaDaAba({
           term.write(e.dados);
           break;
         case "caiu":
+          viva = false;
           setAviso({ texto: `Sem conexão com ${nomeDoComputador}: refazendo… (${e.motivo})`, fim: false });
           break;
         case "acabou":
+          viva = false;
           setAviso({ texto: "Esta aba terminou.", fim: true });
           break;
         case "erro":
+          viva = false;
           setAviso({ texto: e.motivo, fim: true });
           break;
         case "grade":
@@ -583,7 +630,10 @@ export function TelaDaAba({
           pinca = null;
           if (!grade) ampliada = false;
           caixa.current?.classList.toggle("na-grade", grade !== null);
-          if (!grade) term.options.fontSize = fonteAtual();
+          if (!grade) {
+            caixa.current!.scrollLeft = 0;
+            term.options.fontSize = fonteAtual();
+          }
           reajusta();
           break;
         case "anexada":
@@ -616,10 +666,10 @@ export function TelaDaAba({
             if (cabe) guardaOFundo(term, cabe.rows);
             ajuste.fit();
           }
+          propria = [term.cols, term.rows];
         }
       }
-      const [c, r] = tamanho();
-      aberta?.tamanho(c, r);
+      dizOTamanho();
     };
     mudouVisibilidade.current = reajusta;
     const observador = new ResizeObserver(reajusta);
@@ -953,9 +1003,11 @@ export function TelaDaAba({
       window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);
       window.removeEventListener(MODO_DE_COPIA, abreACopia);
       window.removeEventListener(POR_NA_ABA, poe);
+      naoRecebeCaminhos();
       if (inCopyMode(naCopia)) endCopyMode(naCopia);
       vistaDaCopia.current = null;
       document.removeEventListener("visibilitychange", reajusta);
+      pane.removeEventListener("touchstart", tocado);
       el.removeEventListener("touchstart", comeca, { capture: true });
       el.removeEventListener("touchmove", move, { capture: true });
       el.removeEventListener("touchend", termina, { capture: true });
@@ -1081,8 +1133,10 @@ export function TelaDaAba({
           ))}
         </div>
       )}
+      {focado && !compondo && <Envios chave={chave} computador={computador} />}
       {focado && estadoDaCopia === null && (
         <BarraDeTeclas
+          anexa={() => void anexaArquivos(chave, computador, doSeletor, true)}
           teclas={teclas}
           mods={mods}
           aperta={(t) => acoes.current?.aperta(t)}
@@ -1091,7 +1145,7 @@ export function TelaDaAba({
       )}
       {focado && compondo && (
         <CaixaDeComposicao
-          chave={`${computador}\n${workspace}\n${aba}`}
+          chave={chave}
           computador={computador}
           nomeDoComputador={nomeDoComputador}
           colagem={() => acoes.current?.colagem() ?? false}

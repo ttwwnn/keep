@@ -205,6 +205,47 @@ impl Servidor {
             .and_then(|a| a["estado"].as_str().map(str::to_string))
     }
 
+    /// The grid of the tab `aba` of `workspace`, as this computer has it: columns by lines.
+    fn tamanho_da(&self, workspace: &str, aba: u32) -> (u64, u64) {
+        let saida = self.keep(&["ls", "--json"]).output().unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&saida.stdout).unwrap();
+        let t = v["abas"].as_array().unwrap().iter()
+            .find(|a| a["workspace"] == workspace && a["aba"] == aba)
+            .map(|a| a["tamanho"].clone())
+            .unwrap_or_default();
+        (t["colunas"].as_u64().unwrap_or(0), t["linhas"].as_u64().unwrap_or(0))
+    }
+
+    /// Until the tab is on that grid, and how long it took.
+    async fn ate_o_tamanho(&self, workspace: &str, aba: u32, grade: (u64, u64)) -> Duration {
+        let antes = Instant::now();
+        while self.tamanho_da(workspace, aba) != grade {
+            assert!(antes.elapsed() < Duration::from_secs(10), "{:?} e não {grade:?}", self.tamanho_da(workspace, aba));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        antes.elapsed()
+    }
+
+    /// This computer's window on a tab, of 120×40: an app's, on the screen while the file `showing` of the folder says
+    /// so, or (none) a `keep` in a terminal.
+    fn janela(&self, workspace: &str, aba: u32, pasta: Option<&Path>) -> Janela {
+        let cliente = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tools/android-e2e-cliente.py");
+        let mut cmd = Command::new("python3");
+        cmd.arg(cliente).arg(binario("keep")).args([workspace, &aba.to_string(), "120", "40"]);
+        if let Some(pasta) = pasta {
+            std::fs::create_dir_all(pasta).unwrap();
+            std::fs::write(pasta.join("showing"), "1").unwrap();
+            cmd.arg(pasta);
+        }
+        cmd.env("KEEP_SOCKET", self.dir.join("k.sock")).env("KEEPD_BIN", binario("keepd"));
+        Janela(cmd.env_remove("SSH_CONNECTION").stdin(Stdio::null()).spawn().unwrap())
+    }
+
+    /// This computer idle for so many seconds.
+    fn ocioso(&self, segundos: u32) {
+        std::fs::write(self.dir.join("ocioso"), segundos.to_string()).unwrap();
+    }
+
     fn pid_do_daemon(&self) -> Option<u32> {
         let saida = self.keep(&["ls", "--json"]).output().ok()?;
         let v: serde_json::Value = serde_json::from_slice(&saida.stdout).ok()?;
@@ -232,6 +273,16 @@ impl Servidor {
             keep: Some(binario("keep").to_string_lossy().into_owned()),
             senha: None,
         }
+    }
+}
+
+/// A window of the computer's (`Servidor::janela`), gone when dropped.
+struct Janela(Child);
+
+impl Drop for Janela {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -272,6 +323,8 @@ fn ambiente_de(dir: &Path) -> Vec<(String, String)> {
         ("KEEP_CHAVE_DO_HOST", format!("{d}/host.pub")),
         ("XDG_CONFIG_HOME", format!("{d}/config")),
         ("KEEP_MEMORIA_TESTE", format!("{d}/memoria.json")),
+        // How long this computer has been idle, in place of yours.
+        ("KEEP_CONTINUAR_OCIOSO_S", format!("{d}/ocioso")),
         ("_ZO_DATA_DIR", format!("{d}/zoxide")),
     ]
     .into_iter()
@@ -501,6 +554,109 @@ async fn a_aba_volta_quando_a_rede_cai() {
     assert!(antes.elapsed() < Duration::from_secs(10), "took {:?}", antes.elapsed());
     aberta.escreve(b"echo tres-$((3+3))\r".to_vec());
     eventos.ate(15, |_, t| t.contains("tres-6")).await;
+    aberta.fecha();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_tamanho_da_aba_e_do_computador_so_enquanto_ele_esta_em_uso() {
+    let servidor = Servidor::novo("tam");
+    let workspace = format!("tam-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+
+    // The tab on the computer's screen, somebody at it: the phone draws the computer's grid, which stays.
+    servidor.ocioso(0);
+    let pasta = servidor.dir.join("janela");
+    let janela = servidor.janela(&workspace, aba, Some(&pasta));
+    servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
+    let (aberta, mut eventos) = anexa(&conexao, &workspace, aba);
+    eventos.ate(15, |e, _| *e == Evento::Grade(120, 40)).await;
+    eventos.ate(5, |e, _| matches!(e, Evento::Tela(_))).await;
+    for _ in 0..15 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(servidor.tamanho_da(&workspace, aba), (120, 40), "o celular estreitou a janela do computador em uso");
+    }
+
+    // Nobody at the computer, the phone touched since: the phone's size, and the screen drawn at it.
+    servidor.ocioso(60);
+    servidor.ate_o_tamanho(&workspace, aba, (80, 24)).await;
+    eventos.ate(5, |e, _| *e == Evento::Grade(0, 0)).await;
+    eventos.ate(5, |e, _| matches!(e, Evento::Tela(_))).await;
+
+    // The computer touched: its size back at once.
+    servidor.ocioso(0);
+    let levou = servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
+    assert!(levou < Duration::from_secs(2), "a janela do computador levou {levou:?} para ter o tamanho de volta");
+    eventos.ate(5, |e, _| *e == Evento::Grade(120, 40)).await;
+    eventos.ate(5, |e, _| matches!(e, Evento::Tela(_))).await;
+    aberta.escreve(b"echo quatro-$((2+2))\r".to_vec());
+    eventos.ate(15, |_, t| t.contains("quatro-4")).await;
+
+    // The computer in use, on another of its tabs: nobody looks at this one there.
+    std::fs::write(pasta.join("showing"), "0").unwrap();
+    servidor.ate_o_tamanho(&workspace, aba, (80, 24)).await;
+    eventos.ate(5, |e, _| *e == Evento::Grade(0, 0)).await;
+    // And back on it, the phone's app out of sight meanwhile.
+    aberta.tamanho(0, 0);
+    std::fs::write(pasta.join("showing"), "1").unwrap();
+    servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
+    aberta.tamanho(70, 30);
+    eventos.ate(5, |e, _| *e == Evento::Grade(120, 40)).await;
+    eventos.ate(5, |e, _| matches!(e, Evento::Tela(_))).await;
+
+    // The computer's window closed: the phone alone.
+    drop(janela);
+    servidor.ate_o_tamanho(&workspace, aba, (70, 30)).await;
+    eventos.ate(5, |e, _| *e == Evento::Grade(0, 0)).await;
+
+    // A `keep` in a terminal of this computer, which says nothing of itself: as a window on its screen.
+    let terminal = servidor.janela(&workspace, aba, None);
+    servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
+    servidor.ocioso(60);
+    servidor.ate_o_tamanho(&workspace, aba, (70, 30)).await;
+    drop(terminal);
+
+    // Another computer's, whose use is not known here: its size, always.
+    let mut ponte = servidor.keep(&["ponte", "--subir"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+    let pedido = keep_proto::ClientMsg::Attach { workspace: workspace.clone(), tab: aba, cols: 100, rows: 50 };
+    pedido.write(ponte.stdin.as_mut().unwrap()).unwrap();
+    servidor.ate_o_tamanho(&workspace, aba, (100, 50)).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(servidor.tamanho_da(&workspace, aba), (100, 50), "o celular estreitou a janela de outro computador");
+    drop(ponte.stdin.take());
+    let _ = ponte.wait();
+    servidor.ate_o_tamanho(&workspace, aba, (70, 30)).await;
+    aberta.fecha();
+}
+
+/// The bridge of a Keep from before `--cede`: the phone leaves the size to whoever else looks at the tab, as it did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn com_o_keep_antigo_la_o_tamanho_e_de_quem_mais_olha() {
+    let servidor = Servidor::novo("tamv");
+    let workspace = format!("tamv-{}", std::process::id());
+    let pid = servidor.workspace(&workspace);
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let antigo = servidor.dir.join("keep-antigo");
+    let script = "#!/bin/sh\nfor a; do shift; case $a in --cede=*) ;; *) set -- \"$@\" \"$a\";; esac; done\n";
+    std::fs::write(&antigo, format!("{script}exec '{}' \"$@\"\n", binario("keep").display())).unwrap();
+    std::fs::set_permissions(&antigo, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let computador = Computador { keep: Some(antigo.to_string_lossy().into_owned()), ..servidor.computador(servidor.porta) };
+    let conexao = Conexao::nova(computador, chave);
+    let aba = aba_de(&confere_o_daemon(&conexao, &servidor, pid).await, &workspace);
+    servidor.ocioso(60);
+    let janela = servidor.janela(&workspace, aba, None);
+    servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
+    let (aberta, mut eventos) = anexa(&conexao, &workspace, aba);
+    eventos.ate(15, |e, _| *e == Evento::Grade(120, 40)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(servidor.tamanho_da(&workspace, aba), (120, 40));
+    drop(janela);
+    servidor.ate_o_tamanho(&workspace, aba, (80, 24)).await;
+    eventos.ate(5, |e, _| *e == Evento::Grade(0, 0)).await;
     aberta.fecha();
 }
 
