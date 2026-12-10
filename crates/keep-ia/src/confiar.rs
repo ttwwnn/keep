@@ -352,9 +352,67 @@ pub fn responder_paradas() -> Vec<(String, u32)> {
     antes.into_iter().filter(|a| depois.contains(a) && responder_uma(a.2, None)).map(|(ws, aba, ..)| (ws, aba)).collect()
 }
 
+/// A pergunta do Claude Code de dezembro de 2026 ao retomar uma conversa grande ("This session is 2h 19m old and
+/// 360.2k tokens. Resuming the full session uses a lot of your usage limits…": "1. Resume from summary (instant,
+/// recommended)", "2. Resume full session as-is", "3. Don't ask again"), no pé da tela, com o ponteiro na recomendada.
+pub fn na_retomada_pelo_resumo(tela: &str) -> bool {
+    let linhas: Vec<&str> = tela.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let regua = "─".repeat(12);
+    let inicio = linhas.iter().rposition(|l| l.starts_with(&regua)).map_or(0, |i| i + 1);
+    let bloco = &linhas[inicio..];
+    let ponteiros: Vec<&&str> = bloco.iter().filter(|l| l.starts_with('❯')).collect();
+    bloco.len() <= 12
+        && bloco.last().is_some_and(|l| l.to_lowercase().contains("enter to confirm"))
+        && bloco.iter().any(|l| l.contains("Resuming the full session"))
+        && bloco.iter().any(|l| l.contains("Resume full session as-is"))
+        && matches!(ponteiros.as_slice(), [p] if p.contains("Resume from summary"))
+}
+
+/// As abas do Claude paradas na pergunta de como retomar a conversa grande, que nenhuma troca nem reabertura do Keep
+/// responde (uma aba ficou nela em 10/12/2026, depois de mudar de conta): o Enter confirma a que o Claude
+/// recomenda e onde o ponteiro já está, o resumo, que gasta menos da cota (pedido de 10/12/2026: nada fica parado).
+/// Só as que seguem iguais depois de uma olhada: quem está na aba e mexe no ponteiro decide. Devolve as respondidas.
+pub fn responder_retomadas() -> Vec<(String, u32)> {
+    let paradas = || -> Vec<(String, u32)> {
+        let Ok(r) = daemon::listar() else { return Vec::new() };
+        let contas = crate::contas::listar(false);
+        crate::abas::das_abas(&r, &contas)
+            .into_iter()
+            .filter(|i| i.agente == "claude")
+            .filter(|i| daemon::tela(&i.workspace, i.aba).is_ok_and(|t| na_retomada_pelo_resumo(&t)))
+            .map(|i| (i.workspace, i.aba))
+            .collect()
+    };
+    let antes = paradas();
+    if antes.is_empty() {
+        return Vec::new();
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let depois = paradas();
+    antes.into_iter().filter(|a| depois.contains(a) && trocar::tecla(&a.0, a.1, b"\r").is_ok()).collect()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn a_pergunta_da_retomada_pelo_resumo() {
+        let regua = "─".repeat(40);
+        // A de uma aba, em 10/12/2026.
+        let pergunta = format!(
+            "  ⎿  Feedback cancelled\n{regua}\n  This session is 2h 19m old and 360.2k tokens.\n  Resuming the full session uses a \
+             lot of your usage limits. Resuming from a summary uses\n  less.\n  ❯ 1. Resume from summary (instant, \
+             recommended)\n    2. Resume full session as-is\n    3. Don't ask again\n  enter to confirm · esc to cancel\n"
+        );
+        assert!(na_retomada_pelo_resumo(&pergunta));
+        // O ponteiro em outra opção: quem o moveu decide.
+        let outra = pergunta.replace("  ❯ 1. Resume from summary", "    1. Resume from summary").replace("    2. Resume full", "  ❯ 2. Resume full");
+        assert!(!na_retomada_pelo_resumo(&outra));
+        // A mesma pergunta mostrada dentro de uma conversa, com a caixa embaixo.
+        let na_conversa = format!("{pergunta}{regua}\n❯ \n{regua}\n  ⏵⏵ bypass permissions on\n");
+        assert!(!na_retomada_pelo_resumo(&na_conversa));
+    }
 
     const PERGUNTA: &str = " Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n";
 

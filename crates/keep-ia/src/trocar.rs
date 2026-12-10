@@ -1704,6 +1704,56 @@ mod ponta_a_ponta {
         }
     }
 
+    /// A aba parada na pergunta de como retomar a conversa grande (uma aba ficou nela em 10/12/2026, depois de
+    /// mudar de conta): a rodada do `keep continuar` confirma o resumo, que o Claude recomenda; a aba em que alguém
+    /// moveu o ponteiro fica com quem o moveu.
+    #[test]
+    fn a_aba_parada_na_pergunta_da_retomada_segue_pelo_resumo() {
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let c = casa("retomada");
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            std::env::set_var("FALSA_RETOMADA", "1");
+        }
+        let abre = || {
+            let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+            assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+            let linha = format!("{} --resume 00000000-0000-4000-8000-00000000000{tab}", bin.join("claude").display());
+            assert!(digita("T", tab, &linha, true).unwrap());
+            assert!(tela_tem("T", tab, "Resume from summary"), "{}", daemon::tela("T", tab).unwrap_or_default());
+            tab
+        };
+        let parada = abre();
+        let mexida = abre();
+        tecla("T", mexida, b"\x1b[B").unwrap();
+        assert!(tela_tem("T", mexida, "❯ 2. Resume full session"), "{}", daemon::tela("T", mexida).unwrap_or_default());
+        assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), parada)]);
+        assert!(tela_tem("T", parada, "Retomada pelo resumo"), "{}", daemon::tela("T", parada).unwrap_or_default());
+        let fica = daemon::tela("T", mexida).unwrap_or_default();
+        assert!(fica.contains("❯ 2. Resume full session"), "a mexida fica com quem mexeu: {fica}");
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+            std::env::remove_var("FALSA_RETOMADA");
+        }
+    }
+
     /// A casa dos testes da conta esgotada: a Ana (o login global) e a Bia, nessa ordem, a semanal da Ana em 100%
     /// quando `cheia`, o Claude falso com dono da conversa e sem a pergunta de confiança, e uma aba no shell.
     struct Esgotada {

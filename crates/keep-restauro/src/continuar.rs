@@ -1061,6 +1061,10 @@ pub fn cli(args: &[String]) -> i32 {
         for (ws, aba) in keep_ia::confiar::responder_paradas() {
             registrar(&format!("{ws}:{aba}: respondi sim à pergunta de confiança na pasta"));
         }
+        // E a parada na pergunta de como retomar a conversa grande, pelo resumo que o Claude recomenda.
+        for (ws, aba) in keep_ia::confiar::responder_retomadas() {
+            registrar(&format!("{ws}:{aba}: retomei a conversa pelo resumo, como o Claude recomenda"));
+        }
     }
     match resposta {
         Ok(v) => {

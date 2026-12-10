@@ -249,7 +249,13 @@ parou no limite (a troca a tirou de uma conta esgotada ou desligada) recebe
 só esse aviso, uma vez, parada e com a caixa vazia (pedido de 10/12/2026: o
 shell e as tarefas agendadas só da sessão pararam, para ela refazer). A mesma rodada
 responde sim à pergunta de confiança na pasta da aba que ficou nela sem
-ninguém para responder, onde o núcleo abona a pasta (docs/ia.md, `pode-confiar`).
+ninguém para responder, onde o núcleo abona a pasta (docs/ia.md, `pode-confiar`),
+e confirma o resumo na pergunta de como retomar uma conversa grande, que o
+Claude Code de dezembro de 2026 faz ao retomar ("Resume from summary (instant,
+recommended)" / "Resume full session as-is" / "Don't ask again"; uma aba ficou
+nela depois de mudar de conta em 10/12/2026): só com o ponteiro na recomendada e
+a tela igual depois de uma olhada (`confiar::responder_retomadas`); quem mexeu
+no ponteiro decide.
 
 - Quem diz que parou é o transcrito (última fala da conversa principal, depois
   da abertura do processo); a sessão estacionada em segundo plano conta pela
