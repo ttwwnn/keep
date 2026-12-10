@@ -214,7 +214,10 @@ pub fn cli(_args: &[String]) -> i32 {
 /// `dada`: a pasta que o `keep nova --pasta` deu à aba.
 #[cfg(unix)]
 pub fn confiar_em_segundo_plano(shell: u32, dada: Option<&Path>) {
-    let Ok(keep) = std::env::current_exe() else { return };
+    // O `keep` que roda isto (um teste aponta outro por `KEEP_IA_KEEP_BIN`). A cópia chamada Ghostty (o desvio dos
+    // links) abriria um link, e um binário de teste leria filtros: sem o `keep`, a rodada do `keep continuar` responde.
+    let keep = std::env::var_os("KEEP_IA_KEEP_BIN").map(std::path::PathBuf::from).or_else(|| std::env::current_exe().ok());
+    let Some(keep) = keep.filter(|k| k.file_stem().is_some_and(|n| n == "keep")) else { return };
     let _ = std::process::Command::new("/bin/sh")
         .args(["-c", "\"$0\" ia confiar \"$@\" </dev/null >/dev/null 2>&1 &"])
         .arg(keep)
