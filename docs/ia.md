@@ -216,7 +216,7 @@ A 88% de uso ainda há folga, a 90% não.
   conta ligada do Claude com folga medida e, sem ela, a primeira ligada sem leitura recente que não esteja no
   limite. Por fim, enquanto houver cota numa conta ligada nada espera (10/12/2026, com só uma ligada, em 99%): a
   primeira do Claude no último 1% e, sem ela, o `gpt:principal` sem leitura recente ou no último 1%. A conversa no
-  Fable, sem conta com ele, vai do mesmo jeito a uma ligada fora dele, antes do GPT. A conversa só espera
+  Fable, sem nenhuma conta com ele, vai do mesmo jeito a uma ligada fora dele. A conversa só espera
   ("aguardando a escolha de uma conta") sem nenhuma: desligadas, acima do teto que a pessoa pôs, ou sem cota.
   `--argumentos` continua sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
 - Ao voltar da hibernação ou do restauro, o Claude segue a mesma seleção. Se for para o GPT, o Codex recebe o

@@ -583,26 +583,22 @@ pub(crate) fn destino_ao_subir(
 ) -> Option<&Conta> {
     let minutos = minutos_ate_reset(linhas, agora);
     let apta = |l: &Linha| l.account.roda && login(&l.account);
-    // A conversa no Fable, sem nenhuma conta com ele, vai a uma ligada fora dele, como na sincronização.
-    let modelos: &[bool] = if fable { &[true, false] } else { &[false] };
-    let claude = |serve: &dyn Fn(&Linha, bool) -> bool| {
-        modelos.iter().find_map(|&f| linhas.iter().find(|l| l.account.engine == Motor::Claude && serve(l, f) && apta(l)))
-    };
-    let gpt = |serve: &dyn Fn(&Linha, bool) -> bool| {
-        linhas.iter().find(|l| pode_gpt && l.account.e("gpt:principal") && serve(l, false) && apta(l))
-    };
+    let claude = |serve: &dyn Fn(&Linha) -> bool| linhas.iter().find(|l| l.account.engine == Motor::Claude && serve(l) && apta(l));
+    let gpt = |serve: &dyn Fn(&Linha) -> bool| linhas.iter().find(|l| pode_gpt && l.account.e("gpt:principal") && serve(l) && apta(l));
     let pode = |l: &Linha, f| l.folga_para(agora, f) == Folga::Tem && l.folga_de_ritmo(agora, minutos, tempo) == Folga::Tem;
     // A reserva de ritmo ordena, não barra (pedido de 09/12/2026: a fila, o `keep nova` e o acordar paravam aguardando
     // conta com a IA·2 ligada em 70% e na reserva): sem outra, a ligada disponível na ordem, a com folga medida antes.
     // E enquanto houver cota numa ligada, nada espera (pedido de 10/12/2026): por fim, a que está no último 1%.
-    claude(&pode)
-        .or_else(|| geral.then(|| claude(&|l, f| l.claude_com_cota(agora, f))).flatten())
-        .or_else(|| gpt(&pode))
-        .or_else(|| claude(&|l, f| l.folga_para(agora, f) == Folga::Tem))
-        .or_else(|| claude(&|l, f| l.folga_para(agora, f) == Folga::Desconhecida))
-        .or_else(|| claude(&|l, f| l.resta_cota(agora, f)))
-        .or_else(|| gpt(&|l, f| l.resta_cota(agora, f)))
-        .map(|l| &l.account)
+    let no_modelo = |f| {
+        claude(&|l| pode(l, f))
+            .or_else(|| geral.then(|| claude(&|l| l.claude_com_cota(agora, f))).flatten())
+            .or_else(|| gpt(&|l| pode(l, false)))
+            .or_else(|| claude(&|l| l.folga_para(agora, f) == Folga::Tem))
+            .or_else(|| claude(&|l| l.folga_para(agora, f) == Folga::Desconhecida))
+            .or_else(|| claude(&|l| l.resta_cota(agora, f)))
+    };
+    // A conversa no Fable, sem nenhuma conta com ele, vai a uma ligada fora dele.
+    [fable, false].into_iter().find_map(no_modelo).or_else(|| gpt(&|l| l.resta_cota(agora, false))).map(|l| &l.account)
 }
 
 /// Conta para um pedido novo ou um Claude retomado. Na aba geral, só esgotar a cota permite recorrer ao Codex.
@@ -1294,17 +1290,18 @@ pub(crate) mod testes {
         fila[1].account.weekly_cap = None;
         fila[1].reading.as_mut().unwrap().limit_reached = true;
         assert_eq!(destino(&fila, false), None);
-        // A conversa no Fable, sem nenhuma conta com ele, vai à ligada fora dele antes de trocar de motor.
+        // A conversa no Fable, sem nenhuma conta com ele, vai à ligada fora dele.
         fila[1] = linha(Motor::Claude, "bia", 10.0);
         fila[1].account.fable_off = true;
-        fila.push(linha(Motor::Codex, "principal", 5.0));
         assert_eq!(destino(&fila, true).as_deref(), Some("claude:bia"));
-        fila[0].reading.as_mut().unwrap().windows[0].percent = 10.0;
-        assert_eq!(destino(&fila, true).as_deref(), Some("claude:ana"), "com o Fable numa, é nela");
-        // O GPT ligado sem leitura recente, como o Claude, tem o benefício da dúvida.
+        fila[0].reading.as_mut().unwrap().windows[0].percent = 99.0;
+        assert_eq!(destino(&fila, true).as_deref(), Some("claude:ana"), "com o Fable numa, é nela, mesmo com folga na outra");
+        // O GPT ligado sem leitura recente, como o Claude, tem o benefício da dúvida; depois do Claude.
+        fila.push(linha(Motor::Codex, "principal", 5.0));
+        fila[2].measured_at = None;
+        assert_eq!(destino(&fila, false).as_deref(), Some("claude:bia"));
         fila[0].account.off = true;
         fila[1].account.off = true;
-        fila[2].measured_at = None;
         assert_eq!(destino(&fila, false).as_deref(), Some("gpt:principal"));
         fila[2].account.off = true;
         assert_eq!(destino(&fila, false), None);
