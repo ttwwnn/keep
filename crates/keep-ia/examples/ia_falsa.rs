@@ -11,6 +11,10 @@
 //! ponteiro em "No, exit", em cima; a seta para baixo leva ao sim, o Enter
 //! confirma, e o Enter no não (ou um Esc) sai.
 //!
+//! Com `FALSA_RETOMADA=1`, o retomado pergunta depois como retomar a conversa grande, como o Claude Code de dezembro
+//! de 2026 ("Resume from summary" recomendada, com o ponteiro nela; "Resume full session as-is"; "Don't ask again"):
+//! a seta para baixo desce, o Enter confirma, e a tela diz "● Retomada pelo resumo." ou "● Retomada inteira.".
+//!
 //! O Claude falso relê o armazém de login a cada pedido, como o de verdade
 //! (que guarda o que leu por 30 s), e diz o token de acesso que achou
 //! (`conta=<token>`): é como os testes veem a troca de conta a quente. Só
@@ -303,6 +307,46 @@ mod falsa {
         }
     }
 
+    /// A pergunta de como retomar a conversa grande (`FALSA_RETOMADA`), com o rodapé em minúsculas: o que o Enter
+    /// escolheu.
+    fn retoma(out: &mut std::io::Stdout) -> &'static str {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let opcoes = ["1. Resume from summary (instant, recommended)", "2. Resume full session as-is", "3. Don't ask again"];
+        let desenha = |out: &mut std::io::Stdout, n: usize| {
+            let linhas: String = opcoes
+                .iter()
+                .enumerate()
+                .map(|(i, o)| format!("  {}{o}\r\n", if i == n { "❯ " } else { "  " }))
+                .collect();
+            let _ = write!(
+                out,
+                "\x1b[2J\x1b[H{}\r\n  This session is 2h 19m old and 360.2k tokens.\r\n  Resuming the full session uses a lot of your usage limits. Resuming from a summary uses\r\n  less.\r\n\r\n{linhas}\r\n  enter to confirm · esc to cancel\r\n",
+                "─".repeat(40)
+            );
+            let _ = out.flush();
+        };
+        let mut n = 0;
+        desenha(out, n);
+        let mut byte = [0u8; 1];
+        let mut seq: Vec<u8> = Vec::new();
+        while std::io::stdin().read(&mut byte).unwrap_or(0) == 1 {
+            seq.push(byte[0]);
+            match seq.as_slice() {
+                [0x1b] | [0x1b, b'['] => continue,
+                [0x1b, b'[', b'B'] => n = (n + 1).min(2),
+                [0x1b, b'[', b'A'] => n = n.saturating_sub(1),
+                [b'\r'] | [b'\n'] => {
+                    let _ = write!(out, "\x1b[2J\x1b[H");
+                    return ["pelo resumo", "inteira", "sem perguntar de novo"][n];
+                }
+                _ => {}
+            }
+            seq.clear();
+            desenha(out, n);
+        }
+        "sem resposta"
+    }
+
     /// A pergunta de confiança na pasta, desenhada depois de o processo subir
     /// (como a do de verdade, com o rodapé em minúsculas de dezembro de
     /// 2026): `true` se a resposta foi o sim.
@@ -398,6 +442,10 @@ mod falsa {
         if !codex && retomada.is_some() && var("FALSA_CONFIANCA") == "1" && !confia(&mut out) {
             let _ = std::fs::remove_file(&sessao);
             return;
+        }
+        if !codex && retomada.is_some() && var("FALSA_RETOMADA") == "1" {
+            let como = retoma(&mut out);
+            let _ = write!(out, "● Retomada {como}.\r\n");
         }
         let com_dono = !codex && var("FALSA_DONO") == "1";
         let mut dono = if com_dono { keep_ia::dono_da_conversa::dono_em(&transcrito) } else { None };
