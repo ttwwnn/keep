@@ -6,15 +6,18 @@
 //! O ponteiro começa em "No, exit": desce até "Yes, I trust this folder" e só
 //! então Enter, e só depois de ver a pergunta (tecla cedo vira Esc, que é
 //! "No, exit"). Sai ao responder, quando o Claude já está no prompt, ou em
-//! 40 s. Enquanto roda, `~/.local/state/keep/trust/<pid>` existe e o app não
-//! responde na mesma aba (duas setas passariam do ponto).
+//! 40 s. Enquanto roda, `~/.local/state/keep/trust/<pid>` existe, e nem o app
+//! nem outro `keep ia confiar` responde na mesma aba (duas setas passariam do
+//! ponto).
 //!
-//! Só onde a pasta não traz nada que o Claude Code execute ao abrir
-//! (`por_que_nao_confiar`): a pergunta é a barreira dele contra a pasta de
-//! terceiros (um repositório clonado, um zip, o ramo de um PR) cujo
-//! `.claude/settings.json` roda um gancho assim que o `claude` abre. Ali a
-//! pergunta fica para a pessoa. O app do Mac e o do Windows, que também
-//! respondem, perguntam o mesmo ao núcleo (`keep ia pode-confiar`).
+//! Nas pastas da pessoa, e noutra só onde ela não traz nada que o Claude Code
+//! execute ao abrir (`por_que_nao_confiar`): a pergunta é a barreira dele
+//! contra a pasta de terceiros (um repositório clonado, um zip, o ramo de um
+//! PR) cujo `.claude/settings.json` roda um gancho assim que o `claude` abre.
+//! Ali a pergunta fica para a pessoa. O app do Mac e o do Windows, que também
+//! respondem, perguntam o mesmo ao núcleo (`keep ia pode-confiar`). A aba que
+//! ficou na pergunta sem ninguém para responder, o `keep continuar` responde
+//! (`responder_paradas`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -55,16 +58,45 @@ fn permissoes_inertes(p: &Value) -> bool {
     })
 }
 
-/// Por que o Keep não responde sozinho "sim" à pergunta de confiança numa pasta: ela, ou uma acima dela, traz o que o
-/// Claude Code executa ao abrir, antes de qualquer conversa — servidores MCP (`.mcp.json`; os que a configuração da
-/// pessoa já aprova pelo nome sobem sozinhos) ou, em `.claude/settings.json` e `settings.local.json`, uma chave fora
-/// das inertes, ou um arquivo que não dá para ler como objeto JSON. As pastas de cima vão até a casa, que fica de
-/// fora (a `.claude` dela é a configuração da própria pessoa); fora da casa, até a raiz. `None`: pode responder.
-pub fn por_que_nao_confiar(pasta: &Path) -> Option<String> {
-    por_que_nao_confiar_em(pasta, &caminhos::casa())
+/// As pastas temporárias do sistema: a do processo (`TMPDIR`; no Windows, `%TEMP%`) e as de sempre no Unix.
+fn temporarias() -> Vec<PathBuf> {
+    let mut t = vec![std::env::temp_dir()];
+    if cfg!(unix) {
+        t.extend(["/tmp", "/var/tmp", "/var/folders"].map(PathBuf::from));
+    }
+    t
 }
 
-fn por_que_nao_confiar_em(pasta: &Path, casa: &Path) -> Option<String> {
+/// `d` é `raiz` ou fica dentro dela, como o sistema compara: pelo destino real dos dois (a pasta do keepd vem
+/// resolvida, e a casa pode ter um link no caminho); no Windows, sem caixa (`C:\Users\Ana` é `c:\users\ana`).
+fn sob(d: &Path, raiz: &Path) -> bool {
+    if cfg!(windows) {
+        crate::confinar_win::dentro_de(&raiz.to_string_lossy(), &d.to_string_lossy())
+    } else {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        real(d).starts_with(real(raiz))
+    }
+}
+
+/// Pasta baixada ou temporária, onde fica o clone de terceiros: o sim nunca vale nela. A temporária que contém a casa
+/// (a casa de um teste) não barra o que está nela.
+fn baixada_ou_temporaria(pasta: &Path, casa: &Path, temporarias: &[PathBuf]) -> bool {
+    sob(pasta, &casa.join("Downloads")) || temporarias.iter().any(|t| sob(pasta, t) && !sob(casa, t))
+}
+
+/// Por que o Keep não responde sozinho "sim" à pergunta de confiança numa pasta. Decisão da pessoa (10/12/2026): nas
+/// pastas dela — a casa, o que está em `Projetos` e `Documents` dela (as worktrees nascem dentro do projeto) e a pasta
+/// dada ao `keep nova --pasta` — o sim vale sempre; numa baixada ou temporária (`Downloads`, as temporárias do
+/// sistema), onde fica o clone de terceiros, nunca. Noutra, só quando ela, ou uma acima dela, não traz o que o Claude
+/// Code executa ao abrir, antes de qualquer conversa — servidores MCP (`.mcp.json`; os que a configuração da pessoa
+/// já aprova pelo nome sobem sozinhos) ou, em `.claude/settings.json` e `settings.local.json`, uma chave fora das
+/// inertes, ou um arquivo que não dá para ler como objeto JSON. As pastas de cima vão até a casa, que fica de fora (a
+/// `.claude` dela é a configuração da própria pessoa); fora da casa, até a raiz. `None`: pode responder.
+pub fn por_que_nao_confiar(pasta: &Path) -> Option<String> {
+    por_que_nao_confiar_em(pasta, &caminhos::casa(), &temporarias(), false)
+}
+
+fn por_que_nao_confiar_em(pasta: &Path, casa: &Path, temporarias: &[PathBuf], dada: bool) -> Option<String> {
     if !pasta.is_absolute() {
         return Some(format!("a pasta não é um caminho absoluto ({})", pasta.display()));
     }
@@ -74,18 +106,15 @@ fn por_que_nao_confiar_em(pasta: &Path, casa: &Path) -> Option<String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(format!("{}: {e}", p.display())),
     };
-    // A casa como o sistema a compara: também pelo destino real (a pasta do keepd vem resolvida, e a casa pode ter um
-    // link no caminho); no Windows, sem caixa (`C:\Users\Ana` é `c:\users\ana`). Sem reconhecê-la, a subida chegaria
-    // à configuração da própria pessoa, que tem ganchos, e nada mais seria respondido.
-    let casa_real = casa.canonicalize().ok();
-    let e_a_casa = |d: &Path| {
-        if cfg!(windows) {
-            let (d, c) = (d.to_string_lossy(), casa.to_string_lossy());
-            crate::confinar_win::dentro_de(&c, &d) && crate::confinar_win::dentro_de(&d, &c)
-        } else {
-            d == casa || casa_real.as_deref() == Some(d)
-        }
-    };
+    // Sem reconhecer a casa, a subida chegaria à configuração da própria pessoa, que tem ganchos, e nada mais seria
+    // respondido.
+    let e_a_casa = |d: &Path| sob(d, casa) && sob(casa, d);
+    if baixada_ou_temporaria(pasta, casa, temporarias) {
+        return Some(format!("{} é pasta baixada ou temporária", pasta.display()));
+    }
+    if dada || e_a_casa(pasta) || ["Projetos", "Documents"].iter().any(|a| sob(pasta, &casa.join(a))) {
+        return None;
+    }
     for dir in pasta.ancestors().take_while(|d| !e_a_casa(d)) {
         let mcp = dir.join(".mcp.json");
         match existe(&mcp) {
@@ -120,13 +149,16 @@ fn por_que_nao_confiar_em(pasta: &Path, casa: &Path) -> Option<String> {
 }
 
 /// `keep ia pode-confiar --pasta=<pasta>`: `ok` quando o Keep pode responder sozinho "sim" à pergunta de confiança
-/// nessa pasta; recusa `config-executavel`, com o porquê, quando não.
+/// nessa pasta; recusa `baixada-ou-temporaria` ou `config-executavel`, com o porquê, quando não.
 pub fn cli_pode(a: &Args) -> i32 {
-    let Some(pasta) = a.opcao("pasta").filter(|p| Path::new(p).is_absolute()) else {
+    let Some(pasta) = a.opcao("pasta").map(Path::new).filter(|p| p.is_absolute()) else {
         return uso_errado("keep ia pode-confiar --pasta=<pasta absoluta>");
     };
-    match por_que_nao_confiar(Path::new(pasta)) {
+    match por_que_nao_confiar(pasta) {
         None => responde(json!({ "ok": true })),
+        Some(porque) if baixada_ou_temporaria(pasta, &caminhos::casa(), &temporarias()) => {
+            responde(recusa("baixada-ou-temporaria", &porque))
+        }
         Some(porque) => responde(recusa("config-executavel", &porque)),
     }
 }
@@ -145,7 +177,7 @@ fn bloco_da_pergunta(tela: &str) -> Option<Vec<&str>> {
     let inicio = linhas.iter().rposition(|l| l.starts_with(&regua)).map_or(0, |i| i + 1);
     let bloco = linhas[inicio..].to_vec();
     let e = bloco.len() <= 16
-        && bloco.last().is_some_and(|l| l.contains("Enter to confirm"))
+        && bloco.last().is_some_and(|l| l.to_lowercase().contains("enter to confirm"))
         && bloco.iter().any(|l| l.contains("Quick safety check") || l.contains("Do you trust the files in this folder"));
     e.then_some(bloco)
 }
@@ -211,30 +243,56 @@ fn pasta_da_aba(ws: &str, tab: u32) -> Option<PathBuf> {
     Some(PathBuf::from(&aba.info.cwd)).filter(|p| p.is_absolute())
 }
 
+/// `keep ia confiar <shell> [--pasta-dada=<pasta>]`. `--pasta-dada`: a que o `keep nova --pasta` deu à aba, onde o sim
+/// vale (`por_que_nao_confiar`).
 pub fn cli(args: &[String]) -> i32 {
     let Some(shell) = args.first().and_then(|s| s.parse::<u32>().ok()) else { return 2 };
+    let dada = args.iter().find_map(|a| a.strip_prefix("--pasta-dada=")).map(PathBuf::from);
+    responder_uma(shell, dada.as_deref());
+    0
+}
+
+/// Outro já responde a aba deste shell: a marca dele tem menos de um minuto (quem responde dura até 40 s, e a marca de
+/// um que morreu no meio não segura a aba).
+fn ocupada(shell: u32) -> bool {
+    std::fs::metadata(marca(shell))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|d| d < Duration::from_secs(60))
+}
+
+/// Responde a pergunta na aba do shell, um de cada vez: duas setas passariam do ponto, e o Enter cairia no "No, exit".
+/// `true`: respondeu sim.
+fn responder_uma(shell: u32, dada: Option<&Path>) -> bool {
     let m = marca(shell);
     if let Some(dir) = m.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let _ = std::fs::write(&m, b"");
-    let resultado = responder(shell);
+    if ocupada(shell) {
+        return false;
+    }
     let _ = std::fs::remove_file(&m);
-    resultado
+    if std::fs::OpenOptions::new().write(true).create_new(true).open(&m).is_err() {
+        return false;
+    }
+    let respondeu = responder(shell, dada);
+    let _ = std::fs::remove_file(&m);
+    respondeu
 }
 
-fn responder(shell: u32) -> i32 {
-    let Some((ws, tab)) = aba_do_shell(shell) else { return 0 };
+fn responder(shell: u32, dada: Option<&Path>) -> bool {
+    let Some((ws, tab)) = aba_do_shell(shell) else { return false };
     let fim = Instant::now() + Duration::from_secs(40);
     let mut ultimo: Option<Instant> = None;
     let mut pasta_conferida = false;
     while Instant::now() < fim {
         std::thread::sleep(Duration::from_millis(400));
-        let Ok(tela) = daemon::tela(&ws, tab) else { return 0 };
+        let Ok(tela) = daemon::tela(&ws, tab) else { return false };
         match ponteiro(&tela) {
             None => {
                 if na_conversa(&tela) {
-                    return 0;
+                    return false;
                 }
             }
             Some(sim) => {
@@ -242,9 +300,10 @@ fn responder(shell: u32) -> i32 {
                 // outra: o `confinar` sobe na pasta presa). Sem pasta vista, ou com o que ele executa ao abrir, a
                 // pergunta fica para a pessoa.
                 if !pasta_conferida {
+                    let pode = |p: &Path| por_que_nao_confiar_em(p, &caminhos::casa(), &temporarias(), dada == Some(p)).is_none();
                     match pasta_da_aba(&ws, tab) {
-                        Some(pasta) if por_que_nao_confiar(&pasta).is_none() => pasta_conferida = true,
-                        _ => return 0,
+                        Some(pasta) if pode(&pasta) => pasta_conferida = true,
+                        _ => return false,
                     }
                 }
                 if ultimo.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
@@ -252,16 +311,45 @@ fn responder(shell: u32) -> i32 {
                 }
                 let tecla: &[u8] = if sim { b"\r" } else { b"\x1b[B" };
                 if trocar::tecla(&ws, tab, tecla).is_err() {
-                    return 0;
+                    return false;
                 }
                 ultimo = Some(Instant::now());
                 if sim {
-                    return 0;
+                    return true;
                 }
             }
         }
     }
-    0
+    false
+}
+
+/// As abas paradas na pergunta sem ninguém para responder: a do `keep nova`, que só digita a linha; a do `keep ia
+/// confiar` que desistiu antes de ela aparecer; a do rodapé que o Claude Code mudou (três abas em 10/12/2026, até
+/// alguém ver). O `keep continuar`, que os apps pedem a cada 15 s, passa por elas. Só as que seguem iguais depois de
+/// uma olhada: quem já responde (o app, numa aba desenhada) move o ponteiro nesse meio-tempo. Devolve as respondidas.
+pub fn responder_paradas() -> Vec<(String, u32)> {
+    let paradas = || -> Vec<(String, u32, u32, bool)> {
+        let Ok(r) = daemon::listar() else { return Vec::new() };
+        let contas = crate::contas::listar(false);
+        crate::abas::das_abas(&r, &contas)
+            .into_iter()
+            .filter(|i| i.agente == "claude")
+            .filter_map(|i| {
+                let aba = r.aba(&i.workspace, i.aba)?;
+                let no_sim = daemon::tela(&i.workspace, i.aba).ok().and_then(|t| ponteiro(&t))?;
+                let shell = aba.info.shell_pid;
+                let livre = shell != 0 && !ocupada(shell) && por_que_nao_confiar(Path::new(&aba.info.cwd)).is_none();
+                livre.then_some((i.workspace, i.aba, shell, no_sim))
+            })
+            .collect()
+    };
+    let antes = paradas();
+    if antes.is_empty() {
+        return Vec::new();
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let depois = paradas();
+    antes.into_iter().filter(|a| depois.contains(a) && responder_uma(a.2, None)).map(|(ws, aba, ..)| (ws, aba)).collect()
 }
 
 #[cfg(test)]
@@ -340,6 +428,23 @@ Claude Code'll be able to read, edit, and execute files here.\n\n Security guide
         assert_eq!(ponteiro(&format!("{tela}{regua}\n❯ \n{regua}\n")), None);
     }
 
+    /// A pergunta do Claude Code de dezembro de 2026, com o rodapé em minúsculas (três abas ficaram nela em 10/12/2026:
+    /// o Keep só reconhecia "Enter to confirm"), na casa, com a frase de que lá o sim só vale nesta sessão.
+    #[test]
+    fn a_pergunta_com_o_rodape_em_minusculas_e_a_pergunta() {
+        let regua = "─".repeat(54);
+        let tela = format!(
+            "{SHELL_ANTES}{regua}\n Accessing workspace:\n\n /Users/ana\n\n Quick safety check: Is this a project you created or\n \
+             one you trust? (Like your own code, a well-known\n open source project, or work from your team). If\n \
+             not, take a moment to review what's in this folder\n first.\n\n Claude Code'll be able to read, edit, and execute\n \
+             files here. This is your home folder, so Yes lasts\n for this session only.\n\n Security guide\n\n \
+             ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to cancel\n"
+        );
+        assert_eq!(ponteiro(&tela), Some(false));
+        let no_sim = tela.replace(" ❯ No, exit", "   No, exit").replace("   Yes, I trust", " ❯ Yes, I trust");
+        assert_eq!(ponteiro(&no_sim), Some(true));
+    }
+
     #[test]
     fn o_rodape_de_um_claude_que_ja_saiu_nao_e_a_conversa_aberta() {
         let regua = "─".repeat(40);
@@ -355,7 +460,8 @@ Claude Code'll be able to read, edit, and execute files here.\n\n Security guide
     fn so_confia_sozinho_onde_a_pasta_nao_traz_o_que_o_claude_executa_ao_abrir() {
         let d = tempfile::tempdir().unwrap();
         let casa = d.path().join("casa");
-        let repo = casa.join("Projetos").join("repo");
+        // Fora de `Projetos` e `Documents`, onde o sim vale sempre (o teste abaixo).
+        let repo = casa.join("Desktop").join("repo");
         let sub = repo.join("sub");
         let config = |dir: &Path, nome: &str, texto: &str| {
             std::fs::create_dir_all(dir.join(".claude")).unwrap();
@@ -363,10 +469,10 @@ Claude Code'll be able to read, edit, and execute files here.\n\n Security guide
         };
         std::fs::create_dir_all(&sub).unwrap();
         // A pasta sem nada, e a que só traz o inerte (o modelo, permissões que só restringem).
-        assert_eq!(por_que_nao_confiar_em(&sub, &casa), None);
+        assert_eq!(por_que_nao_confiar_em(&sub, &casa, &[], false), None);
         let restringe = r#"{"deny":["Bash(rm:*)"],"ask":["Bash(git push:*)"],"allow":[],"defaultMode":"plan"}"#;
         config(&sub, "settings.json", &format!(r#"{{"$schema":"x","permissions":{restringe},"model":"opus"}}"#));
-        assert_eq!(por_que_nao_confiar_em(&sub, &casa), None);
+        assert_eq!(por_que_nao_confiar_em(&sub, &casa, &[], false), None);
         // Permissões que liberam: o modelo rodaria, sem a pessoa aprovar, o que a pasta mandasse.
         for libera in [
             r#"{"allow":["Bash(*)"]}"#,
@@ -377,48 +483,85 @@ Claude Code'll be able to read, edit, and execute files here.\n\n Security guide
             r#"["Bash(*)"]"#,
         ] {
             config(&sub, "settings.local.json", &format!(r#"{{"permissions":{libera}}}"#));
-            let porque = por_que_nao_confiar_em(&sub, &casa).unwrap_or_else(|| panic!("{libera}"));
+            let porque = por_que_nao_confiar_em(&sub, &casa, &[], false).unwrap_or_else(|| panic!("{libera}"));
             assert!(porque.contains("`permissions`"), "{porque}");
         }
         // O que o Claude Code executa ao abrir, e a chave que ainda não existe hoje.
         for chave in ["hooks", "statusLine", "env", "apiKeyHelper", "enabledPlugins", "enableAllProjectMcpServers", "nova"] {
             config(&sub, "settings.local.json", &format!(r#"{{"model":"opus","{chave}":{{}}}}"#));
-            let porque = por_que_nao_confiar_em(&sub, &casa).unwrap_or_else(|| panic!("{chave}"));
+            let porque = por_que_nao_confiar_em(&sub, &casa, &[], false).unwrap_or_else(|| panic!("{chave}"));
             assert!(porque.contains(&format!("`{chave}`")) && porque.contains("settings.local.json"), "{porque}");
         }
         std::fs::remove_file(sub.join(".claude").join("settings.local.json")).unwrap();
         // O que não dá para ler como configuração: a pergunta fica.
         for texto in ["[1]", "{", ""] {
             config(&sub, "settings.json", texto);
-            assert!(por_que_nao_confiar_em(&sub, &casa).is_some(), "{texto:?}");
+            assert!(por_que_nao_confiar_em(&sub, &casa, &[], false).is_some(), "{texto:?}");
         }
         config(&sub, "settings.json", "{}");
         // Servidores MCP do projeto, na pasta ou numa de cima.
         std::fs::write(repo.join(".mcp.json"), "{}").unwrap();
-        assert!(por_que_nao_confiar_em(&sub, &casa).unwrap().contains(".mcp.json"));
+        assert!(por_que_nao_confiar_em(&sub, &casa, &[], false).unwrap().contains(".mcp.json"));
         std::fs::remove_file(repo.join(".mcp.json")).unwrap();
         // Um gancho no repositório de cima (uma worktree ou uma subpasta dele).
         config(&repo, "settings.json", r#"{"hooks":{"SessionStart":[]}}"#);
-        assert!(por_que_nao_confiar_em(&sub, &casa).is_some());
+        assert!(por_que_nao_confiar_em(&sub, &casa, &[], false).is_some());
         std::fs::remove_file(repo.join(".claude").join("settings.json")).unwrap();
         // A casa é da pessoa: os ganchos e o `.mcp.json` dela não contam, nem o que fica acima dela.
         config(&casa, "settings.json", r#"{"hooks":{}}"#);
         std::fs::write(casa.join(".mcp.json"), "{}").unwrap();
         config(d.path(), "settings.json", r#"{"hooks":{}}"#);
-        assert_eq!(por_que_nao_confiar_em(&sub, &casa), None);
-        assert_eq!(por_que_nao_confiar_em(&casa, &casa), None);
+        assert_eq!(por_que_nao_confiar_em(&sub, &casa, &[], false), None);
+        assert_eq!(por_que_nao_confiar_em(&casa, &casa, &[], false), None);
         // A casa dada por um link e a pasta pelo caminho real (como o keepd a diz): reconhecida do mesmo jeito.
         #[cfg(unix)]
         {
             let link = d.path().join("link-da-casa");
             std::os::unix::fs::symlink(&casa, &link).unwrap();
-            assert_eq!(por_que_nao_confiar_em(&sub.canonicalize().unwrap(), &link), None);
+            assert_eq!(por_que_nao_confiar_em(&sub.canonicalize().unwrap(), &link, &[], false), None);
         }
         // Fora da casa, as de cima contam até a raiz.
         let fora = d.path().join("fora").join("x");
         std::fs::create_dir_all(&fora).unwrap();
-        assert!(por_que_nao_confiar_em(&fora, &casa).is_some());
+        assert!(por_que_nao_confiar_em(&fora, &casa, &[], false).is_some());
         // Caminho relativo: nada a conferir, nada a responder.
-        assert!(por_que_nao_confiar_em(Path::new("repo"), &casa).is_some());
+        assert!(por_que_nao_confiar_em(Path::new("repo"), &casa, &[], false).is_some());
+    }
+
+    /// Decisão de 10/12/2026: nas pastas da pessoa o sim vale mesmo com o que o Claude Code executa ao abrir; numa
+    /// baixada ou temporária, nunca; noutra, a regra de sempre, salvo a pasta dada ao `keep nova --pasta`.
+    #[test]
+    fn nas_pastas_da_pessoa_o_sim_vale_sempre_e_nunca_na_baixada_ou_temporaria() {
+        let d = tempfile::tempdir().unwrap();
+        let casa = d.path().join("casa");
+        let tmp = d.path().join("tmp");
+        let pode = |p: &Path, dada| por_que_nao_confiar_em(p, &casa, std::slice::from_ref(&tmp), dada);
+        let executa = |dir: &Path| {
+            std::fs::create_dir_all(dir.join(".claude")).unwrap();
+            std::fs::write(dir.join(".claude").join("settings.json"), r#"{"hooks":{"SessionStart":[]}}"#).unwrap();
+            std::fs::write(dir.join(".mcp.json"), "{}").unwrap();
+        };
+        for p in [
+            casa.clone(),
+            casa.join("Projetos").join("app"),
+            casa.join("Projetos").join("app").join(".claude").join("worktrees").join("w"),
+            casa.join("Documents").join("notas"),
+        ] {
+            executa(&p);
+            assert_eq!(pode(&p, false), None, "{}", p.display());
+        }
+        for p in [casa.join("Downloads").join("repo"), tmp.join("clone")] {
+            std::fs::create_dir_all(&p).unwrap();
+            for dada in [false, true] {
+                let porque = pode(&p, dada).unwrap_or_else(|| panic!("{}", p.display()));
+                assert!(porque.contains("baixada ou temporária"), "{porque}");
+            }
+        }
+        let outra = casa.join("Desktop").join("repo");
+        executa(&outra);
+        assert!(pode(&outra, false).is_some());
+        assert_eq!(pode(&outra, true), None, "a dada ao `keep nova --pasta`");
+        // A temporária que contém a casa (a de um teste) não barra o que está nela.
+        assert_eq!(por_que_nao_confiar_em(&casa.join("Projetos").join("app"), &casa, &[d.path().to_path_buf()], false), None);
     }
 }

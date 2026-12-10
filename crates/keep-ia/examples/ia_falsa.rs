@@ -301,14 +301,15 @@ mod falsa {
     }
 
     /// A pergunta de confiança na pasta, desenhada depois de o processo subir
-    /// (como a do de verdade): `true` se a resposta foi o sim.
+    /// (como a do de verdade, com o rodapé em minúsculas de dezembro de
+    /// 2026): `true` se a resposta foi o sim.
     fn confia(out: &mut std::io::Stdout) -> bool {
         std::thread::sleep(std::time::Duration::from_millis(400));
         let desenha = |out: &mut std::io::Stdout, no_sim: bool| {
             let (nao, sim) = if no_sim { ("  ", "❯ ") } else { ("❯ ", "  ") };
             let _ = write!(
                 out,
-                "\x1b[2J\x1b[H Quick safety check: Is this a project you created or one you trust?\r\n\r\n {nao}No, exit\r\n {sim}Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\r\n"
+                "\x1b[2J\x1b[H Quick safety check: Is this a project you created or one you trust?\r\n\r\n {nao}No, exit\r\n {sim}Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel\r\n"
             );
             let _ = out.flush();
         };

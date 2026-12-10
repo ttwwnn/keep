@@ -223,6 +223,14 @@ pub fn abrir(p: &Pedido) -> Result<(String, u32, String), String> {
         Ok(false) => return Err(format!("o comando não apareceu inteiro na aba {tab} de {ws}; nada foi executado")),
         Err(r) => return Err(r.json().to_string()),
     }
+    // A pergunta de confiança na pasta dada, onde o sim vale (decisão de 10/12/2026), respondida já, sem esperar a
+    // rodada do `keep continuar`.
+    #[cfg(unix)]
+    if !p.sem_enter && !matches!(&conta, Some(c) if c.engine != Motor::Claude) {
+        if let Some(shell) = daemon::listar().ok().and_then(|l| l.aba(&ws, tab).map(|a| a.info.shell_pid)).filter(|s| *s != 0) {
+            keep_ia::rodar::confiar_em_segundo_plano(shell, Some(&pasta));
+        }
+    }
     if let Some(nome) = &p.nome {
         let amb = keep_ia::worktrees::ambiente::Ambiente::do_sistema();
         let nasceu = keep_ia::worktrees::abas::nascimento_do_socket(&amb);

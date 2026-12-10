@@ -123,7 +123,7 @@ pub fn cli(args: &[String]) -> i32 {
         let mut trava = None;
         if !ws.is_empty() {
             let shell = std::os::unix::process::parent_id();
-            confiar_em_segundo_plano(shell);
+            confiar_em_segundo_plano(shell, None);
             if armazem.is_none() {
                 let escolha = std::env::var("KEEP_IA_ESCOLHA").ok().filter(|e| !e.is_empty());
                 match crate::quente::preparar(&ws, shell, escolha.as_deref(), None, "subida do Claude na aba (keep ia rodar)") {
@@ -211,13 +211,15 @@ pub fn cli(_args: &[String]) -> i32 {
 
 /// `keep ia confiar <shell>` solto: o `sh` sai na hora e o ajudante fica
 /// com o launchd, não como filho do programa que este processo vai virar.
+/// `dada`: a pasta que o `keep nova --pasta` deu à aba.
 #[cfg(unix)]
-fn confiar_em_segundo_plano(shell: u32) {
+pub fn confiar_em_segundo_plano(shell: u32, dada: Option<&Path>) {
     let Ok(keep) = std::env::current_exe() else { return };
     let _ = std::process::Command::new("/bin/sh")
-        .args(["-c", "\"$0\" ia confiar \"$1\" </dev/null >/dev/null 2>&1 &"])
+        .args(["-c", "\"$0\" ia confiar \"$@\" </dev/null >/dev/null 2>&1 &"])
         .arg(keep)
         .arg(shell.to_string())
+        .args(dada.map(|p| format!("--pasta-dada={}", p.display())))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

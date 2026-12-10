@@ -42,7 +42,7 @@ function questionLines(screen: string): string[] | undefined {
   const block = lines.slice(start);
   const isIt =
     block.length <= 16 &&
-    (block[block.length - 1] ?? "").includes("Enter to confirm") &&
+    (block[block.length - 1] ?? "").toLowerCase().includes("enter to confirm") &&
     block.some((line) => line.includes("Quick safety check") || line.includes("Do you trust the files in this folder"));
   return isIt ? block : undefined;
 }

@@ -29,6 +29,12 @@ describe("the question on the screen", () => {
     expect(trustPointer(NUMBERED_ON_NO)).toEqual({ on: "no", yes: "above" });
   });
 
+  it("is read with the footer in lower case, as Claude Code draws it since December 2026", () => {
+    const lower = OLD.replace("Enter to confirm · Esc to cancel", "enter to confirm · esc to cancel");
+    expect(trustPointer(lower)).toEqual({ on: "no", yes: "below" });
+    expect(trustPointer(lower.replace("❯ No, exit", "  No, exit").replace("  Yes, I trust", "❯ Yes, I trust"))).toEqual({ on: "yes" });
+  });
+
   it("is not there when the words are only quoted, or there is no pointer", () => {
     const screen = "─".repeat(20) + "\n❯ \n" + "─".repeat(20);
     expect(trustPointer("ele disse: Yes, I trust this folder e No, exit\n" + screen)).toBeUndefined();

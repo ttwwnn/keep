@@ -94,6 +94,9 @@ check("the trust question, the pointer on the yes",
 check("the words quoted in a conversation",
       ClaudeTrustDialog.pointer(onScreen: "ele disse: Yes, I trust this folder e No, exit\n" + screen()) == nil, true)
 check("an ordinary screen", ClaudeTrustDialog.pointer(onScreen: screen()) == nil, true)
+// Claude Code writes the footer in lower case since December 2026 (three tabs sat on the question on 10/12/2026).
+let trustLower = trust.replacingOccurrences(of: "Enter to confirm · Esc to cancel", with: "enter to confirm · esc to cancel")
+check("the trust question, the footer in lower case", ClaudeTrustDialog.pointer(onScreen: trustLower) == .onNo, true)
 
 // The question under what the shell already showed: a tab that left another Claude (`/exit`) and resumed the
 // conversation. Claude Code 2.1.3xx draws it under a rule (the screen of 10/11/2026, with other names).

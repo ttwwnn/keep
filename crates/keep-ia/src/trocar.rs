@@ -1638,6 +1638,56 @@ mod ponta_a_ponta {
         }
     }
 
+    /// A aba parada na pergunta de confiança sem ninguém para responder (o `keep nova` só digita a linha; três abas
+    /// ficaram assim em 10/12/2026): a rodada do `keep continuar` responde nas pastas da pessoa, mesmo com o que o
+    /// Claude Code executa ao abrir, e nunca na baixada.
+    #[test]
+    fn a_aba_parada_na_pergunta_de_confianca_e_respondida_na_rodada() {
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let c = casa("confia");
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            std::env::set_var("FALSA_CONFIANCA", "1");
+        }
+        let abre = |pasta: &Path| {
+            std::fs::create_dir_all(pasta).unwrap();
+            std::fs::write(pasta.join(".mcp.json"), "{}").unwrap();
+            let tab = daemon::nova_aba("T", Some(&pasta.to_string_lossy()), 160, 40).unwrap();
+            assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+            let linha = format!("{} --resume 00000000-0000-4000-8000-00000000000{tab}", bin.join("claude").display());
+            assert!(digita("T", tab, &linha, true).unwrap());
+            assert!(tela_tem("T", tab, "Yes, I trust this folder"), "{}", daemon::tela("T", tab).unwrap_or_default());
+            tab
+        };
+        let projeto = abre(&c.raiz.join("Projetos").join("app"));
+        let baixada = abre(&c.raiz.join("Downloads").join("app"));
+        assert_eq!(crate::confiar::responder_paradas(), vec![("T".to_string(), projeto)]);
+        assert!(tela_tem("T", projeto, "FALSO"), "{}", daemon::tela("T", projeto).unwrap_or_default());
+        let fica = daemon::tela("T", baixada).unwrap_or_default();
+        assert!(fica.contains("Yes, I trust this folder"), "a baixada fica para a pessoa: {fica}");
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+            std::env::remove_var("FALSA_CONFIANCA");
+        }
+    }
+
     /// Excluir a conta de uma aba aberta (pedido de 04/12/2026): a pergunta diz a aba e para onde ela vai; a aba presa
     /// na conta passa a seguir a ordem e vai a quente para a primeira que roda, e o mesmo Claude segue a conversa pela
     /// conta nova, sem nada digitado na aba. O login da excluída sai, e o da outra fica.

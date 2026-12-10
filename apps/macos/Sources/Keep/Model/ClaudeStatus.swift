@@ -557,7 +557,7 @@ enum ClaudeTrustDialog {
         let start = lines.lastIndex { $0.hasPrefix(rule) }.map { $0 + 1 } ?? 0
         let block = Array(lines[start...])
         guard block.count <= 16,
-            block.last?.contains("Enter to confirm") == true,
+            block.last?.lowercased().contains("enter to confirm") == true,
             block.contains(where: { $0.contains("Quick safety check") || $0.contains("Do you trust the files in this folder") })
         else { return nil }
         return block
