@@ -5,7 +5,8 @@
 //! entra aqui, e `keep nova` responde "na fila: memória cheia (U / T em uso, X livres, N conversas vivas)". O workspace que a pessoa
 //! acaba de criar (`keep geral iniciar`) não espera (pedido de 04/12/2026): hiberna as paradas do mesmo jeito e o
 //! Claude sobe já. A fila anda a cada 15 s (`keep continuar`, que os dois apps rodam), um pedido por rodada, quando
-//! couber mais uma (a seguinte é medida já com a que abriu); a aba geral do workspace fica sabendo de cada pedido que
+//! couber mais uma (a seguinte é medida já com a que abriu), e, enquanto espera memória, mede de novo a cada 3 s até
+//! perto da rodada seguinte (pedido de 10/12/2026); a aba geral do workspace fica sabendo de cada pedido que
 //! abriu, ou que saiu sem abrir, pelas novidades. O pedido espera a memória o tempo que for (pedido de 25/11/2026: o
 //! que o Keep barrou abre assim que ela baixar); só sai sem abrir se não der para abrir (o workspace fechou, a pasta
 //! sumiu), com aviso.
@@ -476,6 +477,26 @@ pub fn andar() -> Value {
         return json!({ "abertas": [], "esperam": 0 });
     }
     andar_com(&mut a, &Barra::agora())
+}
+
+/// Entre duas medidas da fila que espera memória: a leitura nova do medidor do rodapé.
+const ENTRE_LEITURAS: Duration = Duration::from_secs(3);
+
+/// A fila anda e, enquanto o que espera é a memória, mede de novo a cada leitura nova até `prazo`: a memória que uma
+/// aba fechada ou uma conversa hibernada liberou abre o pedido em segundos, não na rodada seguinte (pedido de
+/// 10/12/2026). Para no que abrir: a conversa que acabou de subir só pesa na medição da próxima rodada.
+pub fn andar_ate(prazo: Duration) -> Value {
+    let fim = std::time::Instant::now() + prazo;
+    loop {
+        let r = andar();
+        let espera_memoria = r["esperam"].as_u64().is_some_and(|n| n > 0)
+            && r["abertas"].as_array().is_some_and(Vec::is_empty)
+            && r["espera"].as_str().is_some_and(|e| e != keep_ia::uso::AGUARDA_CONTA);
+        if !espera_memoria || std::time::Instant::now() + ENTRE_LEITURAS > fim {
+            return r;
+        }
+        std::thread::sleep(ENTRE_LEITURAS);
+    }
 }
 
 /// Por que o pedido novo espera, quando a fila acabou de abrir outro nesta mesma chamada.

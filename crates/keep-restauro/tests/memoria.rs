@@ -5,7 +5,8 @@
 //!   aliviar;
 //! - a aba acordada não volta a dormir antes da mensagem que a acordou; depois dela, sim;
 //! - `keep nova` sem memória, e sem parada a hibernar, põe o pedido na fila e diz por quê; a fila abre a aba quando
-//!   houver memória, e a aba geral fica sabendo; sem disponível para o peso medido de mais uma conversa, o mesmo.
+//!   houver memória, e a aba geral fica sabendo; sem disponível para o peso medido de mais uma conversa, o mesmo;
+//! - a fila que espera memória mede de novo a cada leitura e abre o pedido na leitura em que ela sobra.
 #![cfg(unix)]
 
 mod contas;
@@ -244,4 +245,19 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
         ),
         fila::Desfecho::Aberta(..) => panic!("abriu sem lugar para o peso de mais uma"),
     }
+
+    // ---- a fila que espera memória mede de novo a cada leitura nova: a que sobra 4 s depois abre o pedido na mesma
+    // rodada, não na seguinte (pedido de 10/12/2026: "sobra de memória e não está rodando novas abas da fila")
+    let sobra = leituras.clone();
+    let solta = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        memoria(&sobra, &[FOLGADA]);
+    });
+    let inicio = std::time::Instant::now();
+    let r = fila::andar_ate(Duration::from_secs(10));
+    let levou = inicio.elapsed();
+    solta.join().unwrap();
+    assert_eq!(r["abertas"][0]["nome"], "Tarefa Z", "abriu na leitura em que a memória sobrou: {r:#}");
+    assert!(levou >= Duration::from_secs(4) && levou < Duration::from_secs(10), "{levou:?}");
+    assert_eq!(fila::listar().unwrap()["fila"].as_array().map(Vec::len), Some(0));
 }

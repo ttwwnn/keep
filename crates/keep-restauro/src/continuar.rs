@@ -1055,8 +1055,9 @@ pub fn cli(args: &[String]) -> i32 {
     // faz vai ao `geral.log`; um erro dela não muda a resposta desta.
     if !tem("--seco") && !tem("--status") {
         let _ = crate::geral::rodada(false);
-        // E a fila das abas novas que a memória segurou anda (`fila`), na mesma batida.
-        let _ = crate::fila::andar();
+        // E a fila das abas novas que a memória segurou anda (`fila`), na mesma batida, e mede de novo a cada leitura
+        // até perto da batida seguinte, se ainda esperar memória.
+        let _ = crate::fila::andar_ate(std::time::Duration::from_secs(10));
         // E a aba parada na pergunta de confiança na pasta, sem ninguém para responder, é respondida.
         for (ws, aba) in keep_ia::confiar::responder_paradas() {
             registrar(&format!("{ws}:{aba}: respondi sim à pergunta de confiança na pasta"));
