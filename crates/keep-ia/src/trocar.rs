@@ -2029,8 +2029,16 @@ mod ponta_a_ponta {
             (r["alvo"].as_str().map(str::to_string), alteradas, pendentes)
         };
 
+        // Os bloqueios da rodada e as recusas que o serviço disse (no uso.json).
         let sem_bloqueios = || {
             let _ = std::fs::remove_file(caminhos::estado().join("ia-prioridade.json"));
+            let uso = caminhos::estado().join("uso.json");
+            if let Some(mut v) = std::fs::read_to_string(&uso).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+                for r in v["contas"].as_object_mut().into_iter().flat_map(|m| m.values_mut()) {
+                    r.as_object_mut().map(|o| o.remove("recusa"));
+                }
+                std::fs::write(&uso, v.to_string()).unwrap();
+            }
         };
         let limpa_a_tela = || {
             assert!(digita("T", tab, "/limpar", true).unwrap());
@@ -2076,13 +2084,21 @@ mod ponta_a_ponta {
         limite(&RECOMECO_ANA.to_string(), "Session allowance used up");
         assert_eq!(rodada("serviço, as duas"), (None, 0, vec!["todas-no-limite".to_string()]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"));
-        // Os bloqueios venceram, e a parada da Ana segue no fim do transcrito: ela já culpou, e não bloqueia de
-        // novo (quem diz agora é a medição, que dá folga à Ana); a aba fica.
+        // Os bloqueios de 5 min venceram, e a medição segue dando folga às duas, mas o serviço disse que cada uma
+        // recomeça só às 17h46 e às 18h46 de 17/03/2030: as duas seguem esgotadas até lá, também no rodapé e em
+        // `keep ia uso` (pedido de 10/12/2026: leitura e mensagem divergentes), e a aba espera.
         let mut registro: Value = serde_json::from_str(&std::fs::read_to_string(&arquivo).unwrap()).unwrap();
         registro["limites"] = json!({});
         std::fs::write(&arquivo, registro.to_string()).unwrap();
-        assert_eq!(rodada("serviço, depois dos bloqueios"), (Some("claude:ana".into()), 0, vec![]));
+        assert_eq!(rodada("serviço, depois dos bloqueios"), (None, 0, vec!["todas-no-limite".to_string()]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"));
+        let medidas = crate::uso::medir(true, None);
+        for (conta, recomeco) in [("claude:ana", RECOMECO_ANA), ("claude:bia", RECOMECO_BIA)] {
+            let l = medidas.iter().find(|l| l.account.e(conta)).expect("a linha da conta");
+            assert!(crate::uso::no_limite(l, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()), "{conta}: {:?}", l.reading);
+            let cinco = l.reading.as_ref().and_then(|r| r.windows.iter().find(|j| j.label == "5h")).expect("a janela de 5 h");
+            assert_eq!((cinco.percent, cinco.resets_at), (100.0, Some(recomeco as f64)), "{conta}");
+        }
 
         // 4. Sem o transcrito, quem diz é a tela: a Ana parou e a aba passa à Bia; a mesma tela não culpa a Bia.
         sem_bloqueios();
