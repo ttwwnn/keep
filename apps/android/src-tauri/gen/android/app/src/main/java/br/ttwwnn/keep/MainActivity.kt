@@ -73,5 +73,9 @@ class MainActivity : TauriActivity() {
   // stays where the page put it (the terminal).
   override fun onWebViewCreate(webView: WebView) {
     webView.settings.setNeedInitialFocus(false)
+    // The computer's screen, wider than the phone, is drawn whole in letters as small as that takes (terminal.tsx):
+    // the WebView would draw none under 8, over the next ones.
+    webView.settings.minimumFontSize = 1
+    webView.settings.minimumLogicalFontSize = 1
   }
 }

@@ -404,9 +404,10 @@ pub fn tela_segura(t: &Tela, erro: &Erro) -> (bool, String, bool) {
 }
 
 /// Segundos sem teclado nem mouse (no Mac, o HIDIdleTime; no Windows, o `GetLastInputInfo`). Sem leitura, 0: na
-/// dúvida, a pessoa está por perto.
+/// dúvida, a pessoa está por perto. O `KEEP_CONTINUAR_OCIOSO_S` dos testes diz os segundos, ou o arquivo que os diz.
 pub fn ocioso_ha() -> f64 {
-    if let Some(v) = std::env::var("KEEP_CONTINUAR_OCIOSO_S").ok().and_then(|v| v.parse().ok()) {
+    let dito = std::env::var("KEEP_CONTINUAR_OCIOSO_S").ok();
+    if let Some(v) = dito.and_then(|v| v.parse().ok().or_else(|| std::fs::read_to_string(&v).ok()?.trim().parse().ok())) {
         return v;
     }
     ocioso_do_sistema()

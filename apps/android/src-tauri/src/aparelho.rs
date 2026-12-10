@@ -137,9 +137,15 @@ pub fn copia(app: &AppHandle, texto: String) -> Result<(), String> {
     chama::<serde_json::Value>(app, "copia", Texto { texto }).map(|_| ())
 }
 
-/// What the clipboard holds, as text.
-pub fn cola(app: &AppHandle) -> Result<String, String> {
-    chama::<Texto>(app, "cola", ()).map(|t| t.texto)
+/// What the clipboard holds: text, or the images copied, in the app's cache as the picker's files.
+#[derive(Deserialize, Serialize)]
+pub struct Colado {
+    pub texto: String,
+    pub arquivos: Vec<Escolhido>,
+}
+
+pub fn cola(app: &AppHandle) -> Result<Colado, String> {
+    chama::<Colado>(app, "cola", ())
 }
 
 /// A file the person chose with Android's picker, copied into the app's cache (`cache/anexos`): the picker's grant

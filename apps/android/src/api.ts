@@ -216,7 +216,8 @@ export const ia = (id: string, args: string[], entrada?: string) => invoke<CoreA
 export const impressaoDoAparelho = () => invoke<string>("impressao_do_aparelho");
 /** Android's clipboard: what is copied is marked sensitive, so the system's preview does not show it. */
 export const copia = (texto: string) => invoke<void>("copia", { texto });
-export const cola = () => invoke<string>("cola");
+/** What it holds: text, or the images copied, as files to send. */
+export const cola = () => invoke<{ texto: string; arquivos: Escolhido[] }>("cola");
 
 /** Android's permission to notify, asked where Android asks it (13 and later): whether it is given. */
 export const pedeAvisos = () => invoke<boolean>("pede_avisos");

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use keep_proto::pareamento::{Codigo, impressao_digital, limpa_comentario, linha_de_chave, tipo_da_chave};
-use keep_proto::{ClientMsg, DaemonInfo, MARCA_DA_PONTE, MAX_FRAME, ServerMsg, WorkspaceInfo, comando_remoto};
+use keep_proto::{CEDE_DA_PONTE, ClientMsg, DaemonInfo, MARCA_DA_PONTE, MAX_FRAME, ServerMsg, WorkspaceInfo, comando_remoto};
 use russh::{MethodKind, MethodSet};
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::ssh_key::private::Ed25519Keypair;
@@ -281,6 +281,16 @@ struct Ponte {
     leitor: Leitor,
     escrita: ChannelWriteHalf<client::Msg>,
     sessao: Arc<Handle<Cliente>>,
+    /// The bridge settles the tab's size between the phone and the computer (`keep_proto::CEDE_DA_PONTE`).
+    cede: bool,
+}
+
+/// What a bridge is for.
+enum Para {
+    /// One question to the daemon there, which is not started for it.
+    Pergunta,
+    /// A tab, the phone last touched this many seconds ago.
+    Aba(u64),
 }
 
 /// What a bridge writes, read a frame at a time.
@@ -319,12 +329,14 @@ impl Leitor {
         }
     }
 
-    /// Up to the bridge's mark: what came before it was the remote shell's, what follows is the daemon's.
-    async fn marca(&mut self, nome: &str) -> Result<(), Erro> {
+    /// Up to the bridge's mark: what came before it was the remote shell's, what follows is the daemon's. Whether the
+    /// bridge settles the tab's size, which it says right before.
+    async fn marca(&mut self, nome: &str) -> Result<bool, Erro> {
         loop {
             if let Some(i) = self.buf.windows(MARCA_DA_PONTE.len()).position(|w| w == MARCA_DA_PONTE) {
+                let cede = self.buf[..i].ends_with(CEDE_DA_PONTE);
                 self.buf.drain(..i + MARCA_DA_PONTE.len());
-                return Ok(());
+                return Ok(cede);
             }
             if self.buf.len() >= RUIDO_MAX + MARCA_DA_PONTE.len() {
                 return Err(Erro::Ponte(format!(
@@ -439,7 +451,7 @@ impl Conexao {
     /// its answer; an error it gave is an `Erro::Keepd`. Never starts the daemon there.
     pub async fn pede(&self, msg: &ClientMsg) -> Result<ServerMsg, Erro> {
         let nome = &self.0.computador.nome;
-        let Ponte { mut leitor, escrita, sessao } = self.ponte(false).await?;
+        let Ponte { mut leitor, escrita, sessao, .. } = self.ponte(Para::Pergunta).await?;
         envia(&escrita, msg).await?;
         let resposta = tokio::time::timeout(ESPERA_PONTE, leitor.quadro()).await;
         let _ = escrita.close().await;
@@ -522,24 +534,27 @@ impl Conexao {
         });
     }
 
-    /// A new channel running `keep ponte` there, past its mark. `subir` starts the daemon there when it is not
+    /// A new channel running `keep ponte` there, past its mark. For a tab, the daemon there is started when it is not
     /// running, as opening a tab in `keep` does.
-    async fn ponte(&self, subir: bool) -> Result<Ponte, Erro> {
+    async fn ponte(&self, para: Para) -> Result<Ponte, Erro> {
         let sessao = self.sessao().await?;
         let c = &self.0.computador;
-        let args: &[&str] = if subir { &["ponte", "--subir"] } else { &["ponte"] };
-        let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), args);
+        let keep = c.keep.as_deref().unwrap_or("keep");
+        let linha = match para {
+            Para::Pergunta => comando_remoto(keep, &["ponte"]),
+            Para::Aba(tocado) => comando_remoto(keep, &["ponte", "--subir", &format!("--cede={tocado}")]),
+        };
         let aberta = tokio::time::timeout(ESPERA_PONTE, async {
             let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
             canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
             let (leitura, escrita) = canal.split();
             let mut leitor = Leitor::novo(leitura);
-            leitor.marca(&c.nome).await?;
-            Ok((leitor, escrita))
+            let cede = leitor.marca(&c.nome).await?;
+            Ok((leitor, escrita, cede))
         })
         .await;
         match aberta {
-            Ok(Ok((leitor, escrita))) => Ok(Ponte { leitor, escrita, sessao }),
+            Ok(Ok((leitor, escrita, cede))) => Ok(Ponte { leitor, escrita, sessao, cede }),
             Ok(Err(e)) => {
                 if sessao.is_closed() {
                     self.esquece(&sessao).await;
@@ -610,8 +625,10 @@ impl Aba {
 /// sight for `DESCANSO`, it lets the channel go, and attaches again once the tab is on the screen.
 ///
 /// The daemon fits a tab to the smallest viewer looking at it, so a phone that told its size would narrow the
-/// computer's window on the same tab. While another viewer looks at the tab, the phone tells none (0×0, which the
-/// daemon does not count) and draws the size that one set (`Evento::Grade`); alone on it, it tells its own. The
+/// computer's window on the same tab. The bridge of a Mac settles that there (`Ponte::cede`): it is told the phone's
+/// size always, and says the one to draw (`ServerMsg::Fit`) when the Mac in use has its own. With one that does not (a
+/// Keep before 0.3.257, another system), while another viewer looks at the tab the phone tells no size (0×0, which
+/// the daemon does not count) and draws the one that viewer set (`Evento::Grade`); alone on it, it tells its own. The
 /// viewers are asked for every few seconds: a computer that comes to look takes the size back, by an attach made
 /// again; one that leaves gives it to the phone.
 async fn segura(
@@ -624,22 +641,26 @@ async fn segura(
 ) {
     let mut rede = c.0.rede.subscribe();
     let mut espera = ESPERA_MIN;
+    let mut tocado = tokio::time::Instant::now();
     let escondida = |t: (u16, u16)| t.0 == 0 || t.1 == 0;
     loop {
         rede.mark_unchanged();
         let mut descansa = false;
-        // Another viewer's size, when one looks: what this attach draws at.
-        let mut segue = match tamanho {
-            (0, _) | (_, 0) => None,
-            _ => c.grade(&workspace, aba).await.filter(|g| g.2 > 0).map(|g| (g.0, g.1)),
-        };
-        let motivo = match c.ponte(true).await {
+        let motivo = match c.ponte(Para::Aba(tocado.elapsed().as_secs())).await {
             Err(e @ (Erro::Recusado | Erro::SenhaRecusada | Erro::SenhaPerdida)) => return aviso(Evento::Erro(e)),
             Err(e) => Some(e.to_string()),
-            Ok(Ponte { mut leitor, escrita, sessao: _sessao }) => {
+            Ok(Ponte { mut leitor, escrita, sessao: _sessao, cede }) => {
+                // Another viewer's size, when one looks: what this attach draws at.
+                let mut segue = match tamanho {
+                    _ if cede => None,
+                    (0, _) | (_, 0) => None,
+                    _ => c.grade(&workspace, aba).await.filter(|g| g.2 > 0).map(|g| (g.0, g.1)),
+                };
                 let (cols, rows) = if segue.is_some() { (0, 0) } else { tamanho };
                 let pedido = ClientMsg::Attach { workspace: workspace.clone(), tab: aba, cols, rows };
-                aviso(Evento::Grade(segue.map_or(0, |g| g.0), segue.map_or(0, |g| g.1)));
+                if !cede {
+                    aviso(Evento::Grade(segue.map_or(0, |g| g.0), segue.map_or(0, |g| g.1)));
+                }
                 let mut olha = tokio::time::interval(OLHA_OS_OUTROS);
                 olha.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 olha.tick().await;
@@ -665,6 +686,7 @@ async fn segura(
                                     }
                                     aviso(Evento::Tela(tela));
                                 }
+                                Ok(Some(ServerMsg::Fit { cols, rows })) => aviso(Evento::Grade(cols, rows)),
                                 Ok(Some(ServerMsg::Output(bytes))) => aviso(Evento::Saida(bytes)),
                                 Ok(Some(ServerMsg::Ended)) => return aviso(Evento::Acabou),
                                 Ok(Some(ServerMsg::Error(e))) => return aviso(Evento::Erro(Erro::Keepd(e))),
@@ -674,6 +696,10 @@ async fn segura(
                             },
                             pedido = pedidos.recv() => match pedido {
                                 Some(Pedido::Entrada(bytes)) => {
+                                    // What the terminal answers a program by itself (ESC first) is no touch.
+                                    if bytes.first() != Some(&0x1b) {
+                                        tocado = tokio::time::Instant::now();
+                                    }
                                     if let Err(e) = envia(&escrita, &ClientMsg::Input(bytes)).await {
                                         break Some(e.to_string());
                                     }
@@ -683,6 +709,9 @@ async fn segura(
                                         descanso.as_mut().reset(tokio::time::Instant::now() + DESCANSO);
                                     }
                                     tamanho = (cols, rows);
+                                    if !escondida(tamanho) {
+                                        tocado = tokio::time::Instant::now();
+                                    }
                                     if segue.is_none() {
                                         if let Err(e) = envia(&escrita, &ClientMsg::Resize { cols, rows }).await {
                                             break Some(e.to_string());
@@ -694,7 +723,7 @@ async fn segura(
                                     return;
                                 }
                             },
-                            _ = olha.tick(), if tamanho.0 > 0 && tamanho.1 > 0 => {
+                            _ = olha.tick(), if !cede && !escondida(tamanho) => {
                                 let Some((_, _, vendo)) = c.grade(&workspace, aba).await else { continue };
                                 if segue.is_some() && vendo <= 1 {
                                     // Alone on it now: the phone's own size.
@@ -726,6 +755,7 @@ async fn segura(
                 match pedidos.recv().await {
                     Some(Pedido::Tamanho(cols, rows)) if !escondida((cols, rows)) => {
                         tamanho = (cols, rows);
+                        tocado = tokio::time::Instant::now();
                         break;
                     }
                     Some(Pedido::Tamanho(..) | Pedido::Entrada(_)) => {}

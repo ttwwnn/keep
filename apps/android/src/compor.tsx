@@ -1,13 +1,25 @@
 // The compose box over a tab (docs/android.md, "Caixa de composição"): a prompt written with all of Android's keyboard
 // (suggestions, voice, emoji, which the terminal turns off), and files of the phone sent to the computer as `keep cp`
-// sends them, each one's path put in the text. Enviar pastes the text into the tab and presses Enter.
+// sends them, each one's path put in the text. Enviar pastes the text into the tab and presses Enter. And the files
+// sent from the keys bar's clip, whose path goes straight into the tab, with what is said of them (`Envios`).
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Escolhido, enviaArquivo, escolheArquivos, tiraFoto } from "./api";
-import { type Arquivo, aEnviar, comCaminho, linhaALinha, muda, nomeNoComputador, ouve, rascunho } from "./composicao";
+import {
+  type Arquivo, aEnviar, comCaminho, linhaALinha, muda, nomeNoComputador, ouve, ouveTodos, rascunho, todosOsArquivos,
+} from "./composicao";
 
 /** The box's text field over each tab, while the box is open there: where the path of a file that arrives goes. */
 const campos = new Map<string, HTMLTextAreaElement>();
+/** The tabs on the screen: each types the path of a file sent from its keys bar, or says it cannot now. */
+const abas = new Map<string, (caminho: string) => boolean>();
+/** `f` is the tab `chave`'s; the function to take it back. */
+export function recebeCaminhos(chave: string, f: (caminho: string) => boolean): () => void {
+  abas.set(chave, f);
+  return () => {
+    if (abas.get(chave) === f) abas.delete(chave);
+  };
+}
 let proximo = 1;
 
 /** What other apps shared with Keep ("Compartilhar"), copied and waiting for a tab's compose box: main.tsx asks the
@@ -28,6 +40,12 @@ export function ouveRecebidos(f: () => void): () => void {
   quemOuve.add(f);
   return () => quemOuve.delete(f);
 }
+/** What could not be read of the last share, read by the person; with `tudo`, the files that wait too. */
+function largaRecebidos(tudo: boolean) {
+  naoLido = null;
+  if (tudo) recebidos = [];
+  quemOuve.forEach((f) => f());
+}
 export const recebidosParaAnexar = async () => {
   const r = recebidos;
   recebidos = [];
@@ -42,8 +60,14 @@ export const daCamera = () => tiraFoto().then((f) => [f]);
 
 /** Files (from `de`: the picker, the camera, or what another app shared) sent one by one to the computer of the tab
  *  `chave`. Each one's path goes in the text that tab keeps when it arrives (the box may have been written in, closed
- *  or opened again meanwhile): where the cursor is, with the box open; at the end, with it closed. */
-export async function anexa(chave: string, computador: string, de: () => Promise<Escolhido[]> = doSeletor): Promise<void> {
+ *  or opened again meanwhile): where the cursor is, with the box open; at the end, with it closed. `naAba` (from the
+ *  tab, not the box): typed into the tab instead, when the box is not open and the tab takes it. */
+export async function anexa(
+  chave: string,
+  computador: string,
+  de: () => Promise<Escolhido[]> = doSeletor,
+  naAba = false,
+): Promise<void> {
   const escolhidos = await de().catch((e) => {
     // Going back from the picker or the camera is no failure.
     if (!String(e).includes("cancelado")) {
@@ -52,10 +76,13 @@ export async function anexa(chave: string, computador: string, de: () => Promise
     }
     return [] as Escolhido[];
   });
-  for (const escolhido of escolhidos) await enviaUm(chave, computador, escolhido);
+  for (const escolhido of escolhidos) await enviaUm(chave, computador, escolhido, naAba);
 }
 
-async function enviaUm(chave: string, computador: string, escolhido: Escolhido): Promise<void> {
+const tira = (chave: string, id: number) =>
+  muda(chave, (r) => ({ ...r, arquivos: r.arquivos.filter((a) => a.id !== id) }));
+
+async function enviaUm(chave: string, computador: string, escolhido: Escolhido, naAba: boolean): Promise<void> {
   const id = proximo++;
   const marca = (mudanca: Partial<Arquivo>) =>
     muda(chave, (r) => ({ ...r, arquivos: r.arquivos.map((a) => (a.id === id ? { ...a, ...mudanca } : a)) }));
@@ -69,6 +96,7 @@ async function enviaUm(chave: string, computador: string, escolhido: Escolhido):
     return;
   }
   const campo = campos.get(chave);
+  if (naAba && !campo && abas.get(chave)?.(caminho)) return tira(chave, id);
   const texto = rascunho(chave).texto;
   const r = campo
     ? comCaminho(texto, campo.selectionStart, campo.selectionEnd, caminho)
@@ -83,6 +111,78 @@ async function enviaUm(chave: string, computador: string, escolhido: Escolhido):
       campo.setSelectionRange(r.cursor, r.cursor);
     });
   }
+}
+
+/** What is said of a file on its way to the computer. `deOutra`: the workspace of the tab it is for, when it is not the
+ *  one on the screen. */
+function ItemEnviado({ chave, arquivo: a, deOutra, children }: {
+  chave: string;
+  arquivo: Arquivo;
+  deOutra?: string;
+  children: string;
+}) {
+  return (
+    <li class={a.estado}>
+      <span class="nome">{a.nome || "Arquivo"}</span>
+      <span class="detalhe">
+        {a.estado === "falhou" ? `não foi${deOutra ? ` para ${deOutra}` : ""}: ${a.motivo}` : children}
+      </span>
+      {a.estado !== "enviando" && (
+        <button class="tira" aria-label={`Tirar ${a.nome || "o aviso"}`} onClick={() => tira(chave, a.id)}>
+          ×
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** The files of the phone on their way to the computer, the ones that did not go and why, and the ones another app
+ *  shared, which wait for a tab: over the keys bar of the tab `chave`, or on a screen with no tab. One that did not go
+ *  is said wherever the person went meanwhile. */
+export function Envios({ chave, computador }: { chave?: string; computador?: string }) {
+  const [, redesenha] = useState(0);
+  useEffect(() => {
+    const muda = () => redesenha((n) => n + 1);
+    const paradas = [ouveTodos(muda), ouveRecebidos(muda)];
+    return () => paradas.forEach((p) => p());
+  }, []);
+  const arquivos = todosOsArquivos().filter((x) => x.chave === chave || x.arquivo.estado === "falhou");
+  const n = quantosRecebidos();
+  const naoLidoAqui = recebidoNaoLido();
+  if (arquivos.length === 0 && n === 0 && !naoLidoAqui) return null;
+  return (
+    <ul class={chave ? "envios sobre-as-teclas" : "envios na-lista"} aria-live="polite" onMouseDown={(e) => e.preventDefault()}>
+      {arquivos.map((x) => (
+        <ItemEnviado key={x.arquivo.id} {...x} deOutra={x.chave === chave ? undefined : x.chave.split("\n")[1]}>
+          {x.arquivo.estado === "enviando" ? "enviando…" : "no computador; o caminho está em Compor"}
+        </ItemEnviado>
+      ))}
+      {naoLidoAqui && (
+        <li class="falhou">
+          <span class="detalhe">Do que foi compartilhado, {naoLidoAqui}.</span>
+          <button class="tira" aria-label="Tirar o aviso" onClick={() => largaRecebidos(false)}>
+            ×
+          </button>
+        </li>
+      )}
+      {n > 0 && (
+        <li>
+          <span class="detalhe">
+            {n === 1 ? "Um arquivo compartilhado" : `${n} arquivos compartilhados`}
+            {chave ? "" : ": abra a aba para onde vai e toque em Anexar"}
+          </span>
+          {chave && computador && (
+            <button class="anexa" onClick={() => void anexa(chave, computador, recebidosParaAnexar, true)}>
+              Anexar
+            </button>
+          )}
+          <button class="tira" aria-label="Descartar o compartilhado" onClick={() => largaRecebidos(true)}>
+            ×
+          </button>
+        </li>
+      )}
+    </ul>
+  );
 }
 
 interface Props {
@@ -145,27 +245,11 @@ export function CaixaDeComposicao({ chave, computador, nomeDoComputador, colagem
         </p>
       )}
       {arquivos.length > 0 && (
-        <ul class="arquivos" aria-live="polite">
+        <ul class="envios" aria-live="polite">
           {arquivos.map((a) => (
-            <li key={a.id} class={a.estado}>
-              <span class="nome">{a.nome || "Arquivo"}</span>
-              <span class="detalhe">
-                {a.estado === "enviando"
-                  ? `enviando para ${nomeDoComputador}…`
-                  : a.estado === "enviado"
-                    ? `em ${nomeDoComputador}; o caminho está no texto`
-                    : `não foi: ${a.motivo}`}
-              </span>
-              {a.estado === "falhou" && (
-                <button
-                  class="tira"
-                  aria-label={`Tirar ${a.nome || "o aviso"}`}
-                  onClick={() => muda(chave, (r) => ({ ...r, arquivos: r.arquivos.filter((y) => y.id !== a.id) }))}
-                >
-                  ×
-                </button>
-              )}
-            </li>
+            <ItemEnviado key={a.id} chave={chave} arquivo={a}>
+              {a.estado === "enviando" ? `enviando para ${nomeDoComputador}…` : `em ${nomeDoComputador}; o caminho está no texto`}
+            </ItemEnviado>
           ))}
         </ul>
       )}

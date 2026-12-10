@@ -46,6 +46,7 @@ export interface Rascunho {
 const VAZIO: Rascunho = { texto: "", arquivos: [] };
 const guardados = new Map<string, Rascunho>();
 const ouvintes = new Map<string, Set<() => void>>();
+const ouvintesDeTodos = new Set<() => void>();
 
 /** What is kept for the tab `chave` while the app is open: the box closes and opens again over it, and a file being
  *  sent finishes going with the box open or not. */
@@ -57,7 +58,18 @@ export function muda(chave: string, f: (r: Rascunho) => Rascunho): void {
   const novo = f(rascunho(chave));
   if (novo.texto === "" && novo.arquivos.length === 0) guardados.delete(chave);
   else guardados.set(chave, novo);
-  for (const o of ouvintes.get(chave) ?? []) o();
+  for (const o of [...(ouvintes.get(chave) ?? []), ...ouvintesDeTodos]) o();
+}
+
+/** Every tab's files, each with the tab it is for. */
+export function todosOsArquivos(): { chave: string; arquivo: Arquivo }[] {
+  return [...guardados].flatMap(([chave, r]) => r.arquivos.map((arquivo) => ({ chave, arquivo })));
+}
+
+/** `o` called on every change to any tab's; what it returns stops that. */
+export function ouveTodos(o: () => void): () => void {
+  ouvintesDeTodos.add(o);
+  return () => void ouvintesDeTodos.delete(o);
 }
 
 /** `o` called on every change to the tab's; what it returns stops that. */

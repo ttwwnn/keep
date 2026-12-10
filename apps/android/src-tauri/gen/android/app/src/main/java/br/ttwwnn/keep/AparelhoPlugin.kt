@@ -296,14 +296,34 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** What the clipboard holds, as text; empty when it holds none. Android lets only the app in front read it. */
+    /** What the clipboard holds: text (empty when it holds none), or the images copied (a screenshot, a photo), copied
+     *  with what goes to a computer. Android lets only the app in front read it. */
     @Command
     fun cola(invoke: Invoke) {
         activity.runOnUiThread {
             val clip = activity.getSystemService(ClipboardManager::class.java).primaryClip
-            val texto = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(activity).toString() else ""
-            invoke.resolve(JSObject().put("texto", texto))
+            val itens = if (clip == null) emptyList() else (0 until clip.itemCount).map { clip.getItemAt(it) }
+            // Of another app's, lent to this one by the paste: never a path of the phone's, which another app may name.
+            val imagens = if (clip?.description?.hasMimeType("image/*") != true) emptyList()
+            else itens.mapNotNull { it.uri }.filter { it.scheme == "content" }
+            if (imagens.isEmpty()) {
+                val texto = itens.firstOrNull()?.coerceToText(activity)?.toString() ?: ""
+                invoke.resolve(JSObject().put("texto", texto).put("arquivos", app.tauri.plugin.JSArray()))
+            } else entregaCopias(invoke, imagens)
         }
+    }
+
+    /** The documents at `uris` copied (`copiaParaAnexos`) and handed to the page. Off the UI thread: a video takes
+     *  seconds to copy. */
+    private fun entregaCopias(invoke: Invoke, uris: List<Uri>) {
+        Thread {
+            try {
+                val copias = app.tauri.plugin.JSArray(uris.map { copiaParaAnexos(it) })
+                invoke.resolve(JSObject().put("texto", "").put("arquivos", copias))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "o arquivo não abriu")
+            }
+        }.start()
     }
 
     /** Where the picker's copies wait to be sent (the Rust side reads them from there, and deletes each one sent). */
@@ -329,14 +349,7 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("cancelado")
             return
         }
-        // Off the UI thread: a video takes seconds to copy.
-        Thread {
-            try {
-                invoke.resolve(JSObject().put("arquivos", app.tauri.plugin.JSArray(uris.map { copiaParaAnexos(it) })))
-            } catch (e: Exception) {
-                invoke.reject(e.message ?: "o arquivo não abriu")
-            }
-        }.start()
+        entregaCopias(invoke, uris)
     }
 
     /** The document at `uri` copied into the app's cache, where what goes to a computer waits: its path, its name and
@@ -349,6 +362,11 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                 activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst() && !c.isNull(0)) nome = c.getString(0)
                 }
+            }
+            // Without an extension, the computer's programs do not know an image for one (Claude Code, a path pasted).
+            if ('.' !in nome) {
+                val tipo = activity.contentResolver.getType(uri)
+                android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(tipo)?.let { nome += ".$it" }
             }
             anexos().mkdirs()
             val copiados = activity.contentResolver.openInputStream(uri)?.use { entrada ->

@@ -807,7 +807,7 @@ async fn copia(texto: String, app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn cola(app: AppHandle) -> Result<String, String> {
+async fn cola(app: AppHandle) -> Result<aparelho::Colado, String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::cola(&app)).await.map_err(|e| e.to_string())?
 }
 

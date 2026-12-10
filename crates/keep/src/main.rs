@@ -4,6 +4,8 @@
 mod adicionar;
 mod api;
 mod attach;
+#[cfg(target_os = "macos")]
+mod cede;
 mod controle;
 #[cfg(windows)]
 mod console;
@@ -213,7 +215,19 @@ fn enter(
     let abre = move |alvo: String| remoto::abre_aqui(alvo, destino.clone());
     #[cfg(not(unix))]
     let abre = |_: String| {};
-    match (attach::attach(conecta, name, tab, watching, options, &abre)?, host) {
+    // For the bridge of a phone on the same tab: where this one is seen.
+    #[cfg(target_os = "macos")]
+    if host.is_none() {
+        if let Some(shown) = &watching {
+            cede::anota(name, tab, cede::Mostra::Aqui(shown));
+        } else if std::env::var_os("SSH_CONNECTION").is_some() {
+            cede::anota(name, tab, cede::Mostra::Longe);
+        }
+    }
+    let outcome = attach::attach(conecta, name, tab, watching, options, &abre);
+    #[cfg(target_os = "macos")]
+    cede::desanota();
+    match (outcome?, host) {
         (attach::Outcome::Detached, _) => {
             println!("detached from {shown}");
         }

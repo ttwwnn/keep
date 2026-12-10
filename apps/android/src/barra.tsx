@@ -11,16 +11,22 @@ export interface Mods {
 }
 
 interface Props {
+  /** The clip, at the bar's start whatever its keys are: a file of the phone to the computer. */
+  anexa: () => void;
   teclas: Tecla[];
   mods: Mods;
   aperta: (t: Tecla) => void;
   seta: (s: Seta) => void;
 }
 
-export function BarraDeTeclas({ teclas, mods, aperta, seta }: Props) {
+export function BarraDeTeclas({ anexa, teclas, mods, aperta, seta }: Props) {
   return (
     // The mouse event a touch ends in would move the focus to the key: kept on the terminal.
-    <div class="teclas" role="toolbar" aria-label="Teclas" onMouseDown={(e) => e.preventDefault()}>
+    <div class="barra-de-teclas" onMouseDown={(e) => e.preventDefault()}>
+      <button type="button" tabIndex={-1} class="tecla anexar" aria-label="Anexar arquivo" onClick={anexa}>
+        <ClipeIcon />
+      </button>
+      <div class="teclas" role="toolbar" aria-label="Teclas">
       {teclas.map((t, i) =>
         t.tipo === "joystick" ? (
           <Joystick key={i} seta={seta} />
@@ -37,7 +43,17 @@ export function BarraDeTeclas({ teclas, mods, aperta, seta }: Props) {
           </button>
         ),
       )}
+      </div>
     </div>
+  );
+}
+
+function ClipeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"
+      stroke-linecap="round" stroke-linejoin="round">
+      <path d="m15 8.4-6.2 6.2a3.6 3.6 0 0 1-5.1-5.1l6.4-6.4a2.4 2.4 0 0 1 3.4 3.4l-6.4 6.4a1.2 1.2 0 0 1-1.7-1.7l5.7-5.7" />
+    </svg>
   );
 }
 

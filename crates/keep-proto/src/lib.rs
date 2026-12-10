@@ -26,6 +26,11 @@ pub const VERSION: &str = env!("KEEP_VERSAO");
 /// client and by the Android app.
 pub const MARCA_DA_PONTE: &[u8] = b"\0keep-ponte 1\n";
 
+/// Written by `keep ponte --cede=<s>` before its mark when it settles the tab's size itself, between the phone asking and
+/// this computer ([`ServerMsg::Fit`]): the Android app then leaves that to it. One that does not know the option, or
+/// runs where there is no telling whether the computer is in use, does not write it, and the app settles it as before.
+pub const CEDE_DA_PONTE: &[u8] = b"\0keep-ponte cede\n";
+
 /// The command line an ssh server gives the remote shell, which reads it as words: `<programa> <args>`, run by `sh`
 /// (any login shell can start it), each word quoted for it, with `~/.local/bin` ahead in the PATH.
 pub fn comando_remoto(programa: &str, args: &[&str]) -> String {
@@ -111,6 +116,8 @@ const T_CLOSED_ENDED: u8 = 0xa2;
 const T_WORKSPACES5: u8 = 0xb1;
 /// The answer to [`T_VERSION`].
 const T_VERSION_TEXT: u8 = 0xc1;
+/// [`ServerMsg::Fit`]: from the bridge of a phone's tab, never from the daemon.
+const T_FIT: u8 = 0xd1;
 
 // Blob frames carry their payload raw, with no length inside it — the frame
 // header already has one. They were renumbered when that redundant length was
@@ -473,6 +480,9 @@ pub enum ServerMsg {
     ClosedEnded(u32),
     /// The daemon's [`VERSION`].
     Version(String),
+    /// The grid the tab is on when it is not the one this viewer asked for: what to draw from here on, or 0×0 for its
+    /// own. Said by `keep ponte --cede` ([`CEDE_DA_PONTE`]) before the repaint drawn on it; no daemon says it.
+    Fit { cols: u16, rows: u16 },
 }
 
 // ---------------------------------------------------------------- encoding
@@ -1002,6 +1012,11 @@ impl ServerMsg {
                 b.str(version);
                 T_VERSION_TEXT
             }
+            ServerMsg::Fit { cols, rows } => {
+                b.u16(*cols);
+                b.u16(*rows);
+                T_FIT
+            }
         };
         write_frame(w, tag, &b.0)
     }
@@ -1064,6 +1079,7 @@ impl ServerMsg {
             T_REOPENED => ServerMsg::Reopened { workspace: c.str()?, tabs: read_ids(&mut c)? },
             T_CLOSED_ENDED => ServerMsg::ClosedEnded(c.u32()?),
             T_VERSION_TEXT => ServerMsg::Version(c.str()?),
+            T_FIT => ServerMsg::Fit { cols: c.u16()?, rows: c.u16()? },
             _ => return Err(bad("unknown server tag")),
         };
         Ok(Some(msg))

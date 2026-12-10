@@ -370,7 +370,7 @@ fn versao(s: &str) -> Option<(u32, u32, u32)> {
     partes.next().is_none().then_some(v)
 }
 
-/// `keep ponte [--subir]`, run on the server by ssh for `conecta`: this standard input and output joined to the
+/// `keep ponte [--subir] [--cede=<s>]`, run on the server by ssh for `conecta`: this standard input and output joined to the
 /// daemon's socket, once the mark is written. `--subir` starts the daemon first, when it is not running. On a Windows
 /// server the daemon listens on a named pipe, and the bridge is the same: OpenSSH gives it pipes, not a console.
 pub fn ponte(args: &[String]) -> i32 {
@@ -388,13 +388,32 @@ pub fn ponte(args: &[String]) -> i32 {
             return 4;
         }
     };
+    // A phone's tab, whose size this Mac and the phone share. Elsewhere there is no telling which is in use, and the
+    // phone, not told that it is settled here, settles it itself.
+    #[cfg(target_os = "macos")]
+    if let Some(tocado) = args.iter().find_map(|a| a.strip_prefix("--cede=")?.parse().ok()) {
+        return crate::cede::ponte(daemon, tocado);
+    }
     let mut saida = io::stdout().lock();
     if saida.write_all(MARCA).and_then(|_| saida.flush()).is_err() {
         return 1;
     }
     let Ok(mut entrada) = daemon.try_clone() else { return 1 };
     std::thread::spawn(move || {
-        let _ = io::copy(&mut io::stdin().lock(), &mut entrada);
+        let mut stdin = io::stdin().lock();
+        // For the bridge of a phone on the same tab: one of another computer is on it (`cede`).
+        #[cfg(target_os = "macos")]
+        {
+            let Ok(Some(msg)) = ClientMsg::read(&mut stdin) else {
+                let _ = entrada.shutdown(std::net::Shutdown::Both);
+                return;
+            };
+            if let ClientMsg::Attach { workspace, tab, .. } = &msg {
+                crate::cede::anota(workspace, *tab, crate::cede::Mostra::Longe);
+            }
+            let _ = msg.write(&mut entrada);
+        }
+        let _ = io::copy(&mut stdin, &mut entrada);
         // The client has gone: the daemon hears it as it hears a client's own socket close.
         let _ = entrada.shutdown(std::net::Shutdown::Write);
     });

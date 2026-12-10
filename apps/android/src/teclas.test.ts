@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PADRAO, comModificadores, fontePincada, lidas, seta } from "./teclas";
+import { PADRAO, comModificadores, fonteNaGrade, fontePincada, lidas, seta } from "./teclas";
 
 describe("a barra de teclas", () => {
   it("lê os nomes em qualquer caixa e o resto como texto", () => {
@@ -51,5 +51,17 @@ describe("a barra de teclas", () => {
     expect(fontePincada(13, 100, 50)).toBe(8);
     expect(fontePincada(20, 100, 400)).toBe(32);
     expect(fontePincada(13, 0, 50)).toBe(13);
+  });
+
+  it("encolhe a fonte até a linha do computador caber na largura do celular", () => {
+    // 45 columns at 13 px: 95 of them need 6.1, below what a pinch gives.
+    expect(fonteNaGrade(13, [45, 35], [95, 30])).toBe(6.1);
+    expect(fonteNaGrade(13, [45, 35], [120, 40])).toBe(4.8);
+    // Narrower than the phone: as it was. A taller one, down to 8, and the rest below.
+    expect(fonteNaGrade(13, [45, 35], [40, 30])).toBe(13);
+    expect(fonteNaGrade(13, [45, 35], [45, 50])).toBe(9);
+    expect(fonteNaGrade(13, [45, 35], [45, 200])).toBe(8);
+    // xterm.js refuses a font under 1.
+    expect(fonteNaGrade(13, [45, 35], [1000, 40])).toBe(1);
   });
 });

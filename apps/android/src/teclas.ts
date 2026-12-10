@@ -84,6 +84,15 @@ export function guardadas(): string {
   return localStorage.getItem(GUARDADAS) ?? PADRAO;
 }
 
+/** The font that fits the computer's grid of a tab, `grade`, to the phone, which at `fonte` fits `cabe` (columns by
+ *  lines): as small as its lines need to be whole; for a taller screen, not below FONTE_MIN. */
+export function fonteNaGrade(fonte: number, cabe: [number, number], grade: [number, number]): number {
+  const largura = (fonte * cabe[0]) / grade[0];
+  const altura = Math.max(FONTE_MIN, Math.floor((fonte * cabe[1]) / grade[1]));
+  // In tenths, down: a hair too wide would be a screen that scrolls to the side.
+  return Math.max(1, Math.floor(Math.min(fonte, largura, altura) * 10) / 10);
+}
+
 /** The font a pinch gives: the size it started at times how far the fingers went, within 8 and 32. */
 export function fontePincada(inicio: number, distanciaInicio: number, distancia: number): number {
   if (distanciaInicio <= 0) return inicio;
