@@ -55,6 +55,8 @@ const LIVRO_MAXIMO: u64 = 1 << 20;
 const SERVICO: &str = "openrouter-api-key";
 /// O nome da chave que o login cria no OpenRouter.
 const ROTULO: &str = "Jev (Keep)";
+/// O modelo que decide (o mesmo da skill `jev`).
+const MODELO: &str = "typesafe/jev-1.13";
 /// O problema dito no rodapé com o Chaveiro trancado.
 const CHAVEIRO_TRANCADO: &str = "Chaveiro trancado: o saldo volta quando ele destrancar";
 
@@ -445,6 +447,52 @@ fn livro() -> PathBuf {
 /// dela. O livro e o cache guardam isto, que não leva de volta à chave.
 fn id_da_chave(chave: &str) -> String {
     Sha256::digest(chave.trim().as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Pergunta ao Jev as `perguntas` sobre o `estado`, como o `jev perguntar` da skill: pela rota das decisões do
+/// OpenRouter, só por provedor que não retém nem coleta o conteúdo, e com o custo anotado no livro desta máquina, que o
+/// rodapé soma. As respostas (`answers`), ou por que não vieram. Sem chave (ou com o Chaveiro trancado), nem tenta.
+pub fn decidir(estado: &Value, perguntas: &Value) -> Result<Value, String> {
+    let chave = chave().ok_or("sem a chave do Jev nesta máquina (ou o Chaveiro trancado)")?;
+    let url = rede::url_de_teste(&["KEEP_IA_JEV_URL"], "https://openrouter.ai/api/alpha/decisions");
+    let corpo = json!({
+        "model": MODELO,
+        "state": estado,
+        "questions": perguntas,
+        "provider": { "zdr": true, "data_collection": "deny" },
+    });
+    let r = rede::post_json(&url, &[("Authorization", format!("Bearer {chave}"))], &corpo, Duration::from_secs(20))
+        .map_err(|e| format!("o Jev não respondeu ({e})"))?;
+    if r.status != 200 {
+        return Err(format!("o Jev respondeu {}", r.status));
+    }
+    let resposta: Value = serde_json::from_slice(&r.corpo).map_err(|_| "o Jev respondeu algo que não é JSON".to_string())?;
+    let respostas = resposta.get("answers").filter(|a| a.is_object()).cloned().ok_or("o Jev respondeu sem as respostas")?;
+    anota_no_livro(&chave, &resposta);
+    Ok(respostas)
+}
+
+/// Uma linha no livro das chamadas, como a skill a escreve: o custo dito, senão o dos tokens de entrada. Nunca falha.
+fn anota_no_livro(chave: &str, resposta: &Value) {
+    let uso = resposta.get("usage");
+    let custo = uso.and_then(|u| u.get("cost")).and_then(Value::as_f64).unwrap_or_else(|| {
+        uso.and_then(|u| u.get("input_tokens")).and_then(Value::as_f64).unwrap_or(0.0) * 0.042e-6
+    });
+    if custo <= 0.0 {
+        return;
+    }
+    let linha = json!({ "quando": agora(), "custo_usd": custo, "chave": id_da_chave(chave) }).to_string() + "\n";
+    let caminho = livro();
+    if let Some(pasta) = caminho.parent() {
+        let _ = std::fs::create_dir_all(pasta);
+    }
+    let mut abrir = std::fs::OpenOptions::new();
+    abrir.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut abrir, 0o600);
+    if let Ok(mut f) = abrir.open(&caminho) {
+        let _ = f.write_all(linha.as_bytes());
+    }
 }
 
 /// Uma chamada do livro.

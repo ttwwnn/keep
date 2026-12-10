@@ -146,7 +146,9 @@ pub fn papel(ws: &str, nome: &str) -> String {
          nova`) com o pedido completo: o contexto limpo rende melhor, e fechar libera memória. A aba que existe só recebe \
          (`keep geral mandar`) a tarefa do mesmo assunto, com contexto diretamente relacionado, ou o que completa a \
          pendência dela.\n\
-         - Quando o Keep avisar que abas terminaram, verifique cada uma e feche as resolvidas. {ESTADO_DA_GERAL}\n\
+         - O Keep fecha sozinho a aba que terminou sem pendência (o Jev lê o relatório final) e conta nas novidades; \
+         a que ele não fechou e terminou chega a você para conferir. Quando o Keep avisar que abas terminaram, verifique \
+         cada uma e feche as resolvidas. {ESTADO_DA_GERAL}\n\
          - Pergunta de uma aba que o Jev não respondeu chega a você (a pessoa trabalha com os workspaces recolhidos). Se \
          você já sabe a resposta (pelo workspace, pela memória, ou perguntando de novo ao Jev com esse contexto), responda \
          você mesma na aba, sem levar à pessoa: `keep geral responder --workspace \"{ws}\" --aba N --opcao K` (o número da \
@@ -198,6 +200,7 @@ pub fn novidades(eventos: &[Evento]) -> String {
                 "erro" => "parou com erro (retome-a)",
                 "fila" => "fila de memória",
                 "conta" => "trocou de conta sem pedido (avise a pessoa)",
+                "fechada" => "fechou sozinha, terminada sem pendência (o ⇧⌘T a reabre no primeiro minuto; não precisa fechar)",
                 _ => "a pessoa pediu",
             };
             let sep = if aba.is_empty() { "" } else { "," };

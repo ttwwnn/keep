@@ -549,6 +549,10 @@ function automationHelp(which: AutomationSwitch, on: boolean): string {
       return on
         ? "Engenharia ligada no Claude e no Codex: diagnóstico com teste vermelho antes da hipótese, e TDD sem teste que passa sempre"
         : "Engenharia desligada: as IAs não têm as skills de diagnóstico e TDD";
+    case "fechar-abas":
+      return on
+        ? "Fechar abas ligado: a aba que terminou e ficou parada 3 min fecha sozinha quando o Jev confirma que nada ficou pendente; Ctrl+Shift+Alt+T a traz de volta no primeiro minuto"
+        : "Fechar abas desligado: a aba que terminou fica aberta, e a aba geral recebe o aviso para conferir";
   }
 }
 

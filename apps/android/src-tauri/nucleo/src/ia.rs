@@ -51,7 +51,7 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
 }
 
 /// The skills the footer turns on and off, by the core's names (`keep ia automacao`).
-const AUTOMACOES: [&str; 6] = ["jev", "ponytail", "pr-agent", "impeccable", "seguranca", "engenharia"];
+const AUTOMACOES: [&str; 7] = ["jev", "ponytail", "pr-agent", "impeccable", "seguranca", "engenharia", "fechar-abas"];
 
 /// An account's key in the order: `claude:` or `gpt:` and a name without spaces, slashes or colons.
 fn chave_de_conta(k: &str) -> bool {
@@ -172,6 +172,7 @@ mod tests {
             "ia ordem mover claude:conta baixo --por=setas --json",
             "ia automacao --json",
             "ia automacao pr-agent desligar --json",
+            "ia automacao fechar-abas ligar --json",
             "ia jev --cache --json",
         ] {
             assert!(prazo(&palavras(chave), false).is_some(), "{chave}");

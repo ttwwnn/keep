@@ -516,6 +516,27 @@ arquivos e o que o gancho entrega).
   dela, parada e vazia, com a pessoa há 20 s sem teclado nem mouse, "[Keep] Terminaram e esperam sua conferência: aba N «nome»…" (adormecida, ela é acordada
   antes). A aba geral confere e fecha a que ficou sem pendências; a que só espera terceiro fica ou hiberna. As abas
   que já existiam quando a aba geral chegou só entram nas novidades.
+- **Fechar sozinha a que terminou sem pendência** (pedido de 10/12/2026: a pessoa não precisa mais mandar a aba geral
+  fechar, que podia estar ocupada, parada ou travada): a aba aberta depois da aba geral que terminou e ficou parada
+  3 min vai ao Jev, uma vez por resposta (`keep_ia::jev::decidir`, pela chave que o rodapé já lê, só por provedor sem
+  retenção, com o custo no livro do rodapé). Ele lê o começo do pedido e o fim do relatório e responde se algo ficou
+  pendente (pergunta ou decisão da pessoa, espera de merge, deploy, CI, revisão ou resposta, promessa da aba de voltar,
+  falha) e como a tarefa ficou. Só com a certeza dele nas duas (0,5, a da skill) de que nada ficou pendente, a aba
+  fecha pelo mesmo fechamento do ⌘W (`CloseLater`: o keepd a segura um minuto, e o ⇧⌘T a traz de volta com o Claude
+  vivo; as worktrees vão à Lixeira pela varredura das órfãs). A aba geral recebe a novidade ("fechou sozinha", com o
+  relatório e o motivo do Jev), o `geral.log` ganha "fechei a aba N por ter terminado sem pendência (Jev: …)", e ela não
+  vai à aba geral como "terminou". Com pendência, com o Jev em dúvida, sem chave ou fora do ar, fica, e o aviso de
+  sempre chega aos 10 min. Nunca fecham: a aba geral, a que trabalha, espera a pessoa (pergunta, permissão), tem menu
+  ou texto na caixa, tem comando, shell ou tarefa agendada em segundo plano ou rascunho de feedback, é painel ou tem
+  painéis, está à mostra (uma janela ou o celular ligados a ela) ou esteve nos últimos 3 min, foi aberta há menos de
+  3 min, a que a pessoa trouxe de volta depois de fechada sozinha, e as dos workspaces de fora (em
+  `fechar-abas.json`, na pasta de estado da IA: `{"workspaces_fora": ["<nome no Keep ou no app>"]}`, para o workspace
+  cuja regra é só fechar quando a pessoa pede). O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
+  rodando há 3 min, ninguém olhando, sem painéis, sem conversa hibernada nele, fora a aba geral e os workspaces de
+  fora; vira "fechei a aba N, um shell sem nada rodando". Desligado o botão **Fechar abas** do rodapé, nada fecha
+  sozinho; desligado o Jev, só o shell parado. A geral que fechou
+  antes não duplica: a aba some da lista e a rodada não a vê mais. Teste: `cargo test -p keep-restauro --test
+  fechar_sozinha` (o Jev falso numa porta local).
 - **Contexto limpo** (pedido de 05/12/2026): a aba que terminou não recebe a tarefa seguinte quando o contexto dela não
   tem relação direta com essa tarefa; a aba geral a fecha (resolvida e sem pendência) e abre uma nova com o pedido
   completo. A regra mora no papel e no lembrete da aba geral (`keep_ia::geral`).
@@ -545,4 +566,4 @@ keep geral responder --workspace W --aba N (--opcao K | --texto T)   responde a 
 
 O que a rodada fez vai a `geral.log`, ao lado das adormecidas. Testes: `cargo test -p keep-ia --lib geral` (o papel
 uma vez, depois só as novidades, só na aba geral do workspace) e `cargo test -p keep-restauro --lib geral` (achar a
-guardada, adotar a da pessoa, o último pedido e a resposta depois dele).
+guardada, adotar a da pessoa, o último pedido e a resposta depois dele, o veredito do Jev e as abas de fora).
