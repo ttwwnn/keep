@@ -388,8 +388,8 @@ pub fn ponte(args: &[String]) -> i32 {
             return 4;
         }
     };
-    // A phone's tab: it always has the phone's width here, and the phone is told the grid it draws. Elsewhere the
-    // phone, not told that it is settled here, settles it itself.
+    // A phone's tab: a window here that shows it keeps its size, and the phone is told the grid it draws. Elsewhere
+    // there is no telling what shows it, and the phone, not told that it is settled here, settles it itself.
     #[cfg(target_os = "macos")]
     if args.iter().any(|a| a.starts_with("--cede=")) {
         return crate::cede::ponte(daemon);
@@ -400,7 +400,20 @@ pub fn ponte(args: &[String]) -> i32 {
     }
     let Ok(mut entrada) = daemon.try_clone() else { return 1 };
     std::thread::spawn(move || {
-        let _ = io::copy(&mut io::stdin().lock(), &mut entrada);
+        let mut stdin = io::stdin().lock();
+        // For the bridge of a phone on the same tab: one of another computer is on it (`cede`).
+        #[cfg(target_os = "macos")]
+        {
+            let Ok(Some(msg)) = ClientMsg::read(&mut stdin) else {
+                let _ = entrada.shutdown(std::net::Shutdown::Both);
+                return;
+            };
+            if let ClientMsg::Attach { workspace, tab, .. } = &msg {
+                crate::cede::anota(workspace, *tab, crate::cede::Mostra::Longe);
+            }
+            let _ = msg.write(&mut entrada);
+        }
+        let _ = io::copy(&mut stdin, &mut entrada);
         // The client has gone: the daemon hears it as it hears a client's own socket close.
         let _ = entrada.shutdown(std::net::Shutdown::Write);
     });
