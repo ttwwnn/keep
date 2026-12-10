@@ -2,11 +2,12 @@
 // and what is drawn over the live terminal — the selection, the mode's cursor, and in the pane's top right corner a
 // small indicator that says the mode (the Mac's CopyModeOverlay). Shared by the Windows app (Ctrl+Shift+Alt+C, the
 // Mac's ⇧⌘C; any click, the keyboard going elsewhere or the terminal changing size leaves it, so the mouse selects
-// as it always did) and the Android one (a finger on the terminal puts the cursor there, a finger held and moved
-// chooses the stretch between, and the keys bar's own keys move it). While it is off, nothing here touches a key.
+// as it always did) and the Android one, where it is chosen as a phone's own text is (as in WhatsApp): a finger held
+// chooses the word under it, a handle at each end of the stretch drags that end, and a bar over it copies it or
+// chooses everything; the keys bar's own keys move the cursor. While it is off, nothing here touches a key.
 
 import type { IBufferCell, Terminal } from "@xterm/xterm";
-import { CopyMode, keyOf, type Key, type Row } from "./copyMode";
+import { CopyMode, keyOf, type Key, type Point, type Row } from "./copyMode";
 
 /** A terminal on the screen: xterm.js, and the element it was opened in. */
 export interface TermView {
@@ -31,6 +32,14 @@ interface Session {
   options: CopyOptions;
   /** Where a finger held on a phone's screen was held (`holdAt`), in the window's pixels. */
   heldY?: number;
+  /** The word the held finger chose (`holdAt`): moved on, the finger takes the stretch from it, the word kept whole. */
+  word?: { start: Point; end: Point };
+  /** A finger takes an end along (`holdAt`, `grabHandle`) until `letGo`: the bar over the stretch is out of its way. */
+  dragging?: boolean;
+  /** A phone's: the handles at the stretch's start and end, and the bar with Copiar and Selecionar tudo. Made once,
+   *  and only moved: a finger on a handle taken out of the page would lose its moves. */
+  handles?: [HTMLDivElement, HTMLDivElement];
+  toolbar?: HTMLDivElement;
 }
 
 const sessions = new Map<TermView, Session>();
@@ -107,14 +116,44 @@ export function startCopyMode(view: TermView, options: CopyOptions): void {
     () => resized.dispose(),
   );
   if (options.touch) {
-    // A finger puts the cursor where it touched; the keyboard coming and going on a phone says nothing.
-    const touched = (e: PointerEvent) => {
+    // The app tells the fingers apart (a tap, a hold, a handle taken, the screen rolled); the keyboard coming and
+    // going on a phone says nothing. The stretch's handles and its bar, on the screen with the cells.
+    const handle = (end: "start" | "end") => {
+      const div = document.createElement("div");
+      div.className = `copy-mode-handle ${end}`;
+      div.dataset.end = end;
+      div.hidden = true;
+      return div;
+    };
+    session.handles = [handle("start"), handle("end")];
+    const bar = document.createElement("div");
+    bar.className = "copy-mode-toolbar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Texto escolhido");
+    bar.hidden = true;
+    for (const [label, act] of [
+      ["Copiar", () => pressCopyKey(view, { text: "y" })],
+      ["Selecionar tudo", () => selectAll(view)],
+    ] as const) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.tabIndex = -1;
+      button.textContent = label;
+      button.addEventListener("click", act);
+      bar.appendChild(button);
+    }
+    // A press on the bar is the bar's: it takes no focus, and xterm.js does not put its cursor there.
+    bar.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      placeCursor(view, e.clientX, e.clientY);
-    };
-    view.element.addEventListener("pointerdown", touched, true);
-    session.done.push(() => view.element.removeEventListener("pointerdown", touched, true));
+    });
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    session.toolbar = bar;
+    screen.append(...session.handles, bar);
+    session.done.push(() => {
+      for (const h of session.handles ?? []) h.remove();
+      bar.remove();
+    });
   } else {
     const click = () => endCopyMode(view);
     view.element.addEventListener("mousedown", click, true);
@@ -136,7 +175,8 @@ export function endCopyMode(view: TermView): void {
   for (const undo of session.done) undo();
   session.layer.remove();
   session.indicator.remove();
-  view.term.scrollToBottom();
+  // A phone's screen stays where the person left it, as its own text does.
+  if (!session.options.touch) view.term.scrollToBottom();
   session.options.ended?.();
 }
 
@@ -195,7 +235,7 @@ export function placeCursor(view: TermView, clientX: number, clientY: number): v
   draw(view, session);
 }
 
-/** A finger held on the screen (a phone's): a selection by character starts at the cell under it, the cursor there.
+/** A finger held on the screen (a phone's): the word under it chosen (`CopyMode.wordAt`), the cursor at its end.
  *  Said back: what puts the cursor and the selection back as they were, for a touch that turns out not to have held. */
 export function holdAt(view: TermView, clientX: number, clientY: number): () => void {
   const session = sessions.get(view);
@@ -203,18 +243,59 @@ export function holdAt(view: TermView, clientX: number, clientY: number): () => 
   if (!session || !screen) return () => {};
   const { mode } = session;
   const { cursor, anchor, selection } = mode;
-  const { heldY } = session;
-  mode.cursor = cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length);
-  mode.anchor = { ...mode.cursor };
+  const { heldY, word } = session;
+  const held = mode.wordAt(cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length));
+  session.word = held;
+  mode.anchor = { ...held.start };
+  mode.cursor = { ...held.end };
   mode.selection = "chars";
   session.heldY = clientY;
+  session.dragging = true;
   draw(view, session);
   return () => {
     if (sessions.get(view) !== session) return;
     Object.assign(mode, { cursor, anchor, selection });
-    session.heldY = heldY;
+    Object.assign(session, { heldY, word, dragging: false });
     draw(view, session);
   };
+}
+
+const earlier = (a: Point, b: Point) => a.row < b.row || (a.row === b.row && a.col < b.col);
+
+/** A finger on one of the stretch's handles (a phone's): the end it holds becomes the cursor, which `dragTo` takes
+ *  along, the other end staying put. Said back: how far the finger is from the middle of that end's cell, to take off
+ *  where it goes, as the handle hangs under the text the finger would hide; null with nothing chosen. */
+export function grabHandle(view: TermView, end: "start" | "end", clientX: number, clientY: number): { dx: number; dy: number } | null {
+  const session = sessions.get(view);
+  const screen = session?.layer.parentElement;
+  if (!session || !screen || !session.mode.anchor || session.mode.selection === "none") return null;
+  const { mode } = session;
+  const anchor = mode.anchor!;
+  const [first, last] = earlier(mode.cursor, anchor) ? [mode.cursor, anchor] : [anchor, mode.cursor];
+  [mode.anchor, mode.cursor] = end === "start" ? [last, first] : [first, last];
+  const box = screen.getBoundingClientRect();
+  const x = box.left + ((mode.cursor.col + 0.5) * box.width) / mode.columns;
+  const y = box.top + ((mode.cursor.row - mode.top + 0.5) * box.height) / view.term.rows;
+  Object.assign(session, { word: undefined, heldY: y, dragging: true });
+  draw(view, session);
+  return { dx: clientX - x, dy: clientY - y };
+}
+
+/** The finger that took an end along is off the screen: the bar comes back over the stretch. */
+export function letGo(view: TermView): void {
+  const session = sessions.get(view);
+  if (!session?.dragging) return;
+  session.dragging = false;
+  draw(view, session);
+}
+
+/** Everything chosen, the history too (the bar's Selecionar tudo). */
+export function selectAll(view: TermView): void {
+  const session = sessions.get(view);
+  if (!session) return;
+  session.mode.selectAll();
+  session.word = undefined;
+  draw(view, session);
 }
 
 /** Which way the screen rolls under a finger held at `heldY` and now at `y`: up (-1) within half a row of the screen's
@@ -235,7 +316,15 @@ export function dragTo(view: TermView, clientX: number, clientY: number): -1 | 0
   if (!session || !screen) return 0;
   const { mode } = session;
   const box = screen.getBoundingClientRect();
-  mode.cursor = cellAt(clientX, clientY, box, mode.columns, view.term.rows, mode.top, mode.rows.length);
+  const at = cellAt(clientX, clientY, box, mode.columns, view.term.rows, mode.top, mode.rows.length);
+  // Past a line's end, its last cell: the blanks after it are not the text.
+  at.col = Math.min(at.col, Math.max(0, mode.contentLength(at.row) - 1));
+  const word = session.word;
+  // From the held word, the stretch grows the way the finger goes and keeps the word whole.
+  if (!word) mode.cursor = at;
+  else if (earlier(at, word.start)) [mode.anchor, mode.cursor] = [{ ...word.end }, at];
+  else if (earlier(at, word.end)) [mode.anchor, mode.cursor] = [{ ...word.start }, { ...word.end }];
+  else [mode.anchor, mode.cursor] = [{ ...word.start }, at];
   draw(view, session);
   return edgeOf(clientY, box, view.term.rows, session.heldY);
 }
@@ -281,13 +370,52 @@ function draw(view: TermView, session: Session): void {
     return div;
   };
   const shown = (row: number) => row >= mode.top && row < mode.top + mode.height;
-  const parts = mode
-    .highlighted()
+  const spans = mode.highlighted();
+  const parts = spans
     .filter((span) => shown(span.row))
     .map((span) => box("copy-mode-selection", span.row, span.from, span.to));
-  if (shown(mode.cursor.row)) {
+  // On a phone, a stretch by character shows its handles instead of the cursor.
+  const ends = !!session.handles && mode.selection === "chars";
+  if (shown(mode.cursor.row) && !ends) {
     const wide = mode.cell(mode.cursor.row, mode.cursor.col + 1) === "" && mode.cursor.col + 1 < mode.columns;
     parts.push(box("copy-mode-cursor", mode.cursor.row, mode.cursor.col, mode.cursor.col + (wide ? 1 : 0)));
   }
   layer.replaceChildren(...parts);
+  if (!session.handles || !session.toolbar) return;
+  // The handles say it, as on a phone's own text.
+  indicator.hidden = ends;
+  // The handles hang from the foot of the stretch's first and last cells, the start's to the left of it; one that
+  // would go past the screen's side turns to the other (`flipped`), as a phone's do, and stays in the finger's reach.
+  const first = spans[0];
+  const last = spans[spans.length - 1];
+  const [start, end] = session.handles;
+  start.hidden = !ends || !first || !shown(first.row);
+  end.hidden = !ends || !last || !shown(last.row);
+  if (!start.hidden) {
+    const x = first.from * width;
+    start.classList.toggle("flipped", x < start.offsetWidth);
+    Object.assign(start.style, { left: `${x}px`, top: `${(first.row - mode.top + 1) * height}px` });
+  }
+  if (!end.hidden) {
+    const x = (last.to + 1) * width;
+    end.classList.toggle("flipped", x + end.offsetWidth > screen.clientWidth);
+    Object.assign(end.style, { left: `${x}px`, top: `${(last.row - mode.top + 1) * height}px` });
+  }
+  // The bar over the stretch, or under it with no room above, or at the screen's top with neither on it; away while a
+  // finger takes an end along.
+  const bar = session.toolbar;
+  bar.hidden = !first || !!session.dragging;
+  if (bar.hidden) return;
+  const room = 8;
+  const above = (first.row - mode.top) * height - bar.offsetHeight - room;
+  const below = (last.row - mode.top + 1) * height + end.offsetHeight + room;
+  const top =
+    shown(first.row) && above >= 0
+      ? above
+      : shown(last.row) && below + bar.offsetHeight <= screen.clientHeight
+        ? below
+        : room;
+  const middle = first.row === last.row ? ((first.from + last.to + 1) / 2) * width : screen.clientWidth / 2;
+  const left = Math.max(0, Math.min(screen.clientWidth - bar.offsetWidth, middle - bar.offsetWidth / 2));
+  Object.assign(bar.style, { left: `${left}px`, top: `${top}px` });
 }

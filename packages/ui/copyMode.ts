@@ -34,6 +34,8 @@ const before = (a: Point, b: Point) => a.row < b.row || (a.row === b.row && a.co
 const same = (a: Point, b: Point) => a.row === b.row && a.col === b.col;
 const isBlank = (s: string) => s === " " || s === "\t" || s === " ";
 const letters = /^[\p{L}\p{N}]/u;
+/** What ends a word a finger chooses, besides a blank: xterm.js's `wordSeparator`. */
+const SEPARATORS = "()[]{}',\"`";
 
 export class CopyMode {
   readonly rows: Row[];
@@ -467,6 +469,35 @@ export class CopyMode {
       if (candidates.length) return { row, col: candidates[0] };
     }
     return null;
+  }
+
+  // ---------------------------------------------------------------- a phone's finger
+
+  /** The word a finger held on `p` chooses, as a terminal's double click does (xterm.js's): what lies between blanks
+   * and ()[]{}',"` — a path or an address whole — across rows the terminal wrapped, without the . : ; ! ? that ends a
+   * sentence. Past a line's end, its last word; on a blank or one of those, that cell alone. */
+  wordAt(p: Point): { start: Point; end: Point } {
+    const at = this.clamp({ row: p.row, col: Math.min(p.col, Math.max(0, this.contentLength(p.row) - 1)) });
+    const inWord = (q: Point) => {
+      const s = this.cell(q.row, q.col);
+      return s !== "" && !isBlank(s) && !SEPARATORS.includes(s);
+    };
+    if (!inWord(at)) return { start: at, end: at };
+    let start = at;
+    for (let s = this.before(start); s && !s[1] && inWord(s[0]); s = this.before(start)) start = s[0];
+    let end = at;
+    for (let s = this.after(end); s && !s[1] && inWord(s[0]); s = this.after(end)) end = s[0];
+    while (before(start, end) && ".:;!?".includes(this.cell(end.row, end.col))) end = this.before(end)![0];
+    return { start, end };
+  }
+
+  /** Everything there is, the history and the screen, to the last thing written: the screen stays where it is. */
+  selectAll(): void {
+    let last = this.rows.length - 1;
+    while (last > 0 && this.contentLength(last) === 0) last--;
+    this.anchor = { row: 0, col: 0 };
+    this.cursor = this.clamp({ row: last, col: Math.max(0, this.contentLength(last) - 1) });
+    this.selection = "chars";
   }
 
   // ---------------------------------------------------------------- what is selected

@@ -439,20 +439,28 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   no histórico, ↓ e Enter vão ao seguinte, ↑ ao anterior, e o voltar a fecha.
 - **Modo de cópia por toque.** "Modo de cópia" na paleta, ou a tecla "Seleção" da barra: o modo de cópia do
   computador (o do vim, `packages/ui/copyMode.ts`, provado pelos casos comuns com o Mac) sobre o painel com o teclado,
-  com um cursor e a seleção desenhados por cima do terminal. O dedo no terminal põe o cursor na célula que tocou; no
+  com um cursor e a seleção desenhados por cima do terminal. Um toque no terminal põe o cursor na célula que tocou; no
   lugar da barra de teclas, as teclas do modo: as setas, palavra seguinte e anterior, começo e fim da linha, uma tela
   acima e abaixo, Seleção, Linhas e Bloco, Copiar (o trecho vai para a área de transferência do Android, marcado como
   sensível) e Sair. Um teclado ligado ao celular usa as teclas do vim direto. Nenhuma tecla chega ao programa da aba
   enquanto o modo está ligado, e o voltar do Android sai dele. O teclado do Android sai enquanto o modo está ligado e
-  volta na saída, se estava na tela (desde a 0.3.267).
-  - **Arrastar para escolher** (desde a 0.3.237): o dedo parado no texto do terminal por meio segundo liga o modo de
-    cópia, se não estava, e começa ali uma seleção por caractere; movido sem soltar, ele leva o cursor, e o trecho vai
-    de onde foi segurado até onde está. Na borda de cima ou de baixo (ou além dela), a tela rola uma linha a cada
-    80 ms enquanto ele fica lá, e o trecho cresce junto. Solto, o trecho fica escolhido para Copiar ou para as teclas
-    do modo. O dedo que se move antes do meio segundo rola o histórico, como sempre, e o toque rápido num caminho
-    ainda abre a folha dele. O toque longo é também o menu de contexto do Android, que o app recusa no terminal: até a
-    0.3.266, o xterm.js respondia a ele pondo o campo dele sob o dedo e selecionando-o, e o teclado abria por cima do
-    modo de cópia, com a seleção do próprio Android.
+  volta na saída, se estava na tela (desde a 0.3.267). O que a aba escreve enquanto há texto escolhido espera e entra
+  na saída: o texto fica onde foi escolhido.
+  - **Escolher como no WhatsApp** (desde a 0.3.271; da 0.3.237 à 0.3.270, o dedo segurado escolhia letra a letra a
+    partir de onde parou, sem alças, com as teclas do vim no lugar da barra): o dedo parado no texto por meio segundo
+    escolhe a palavra sob ele (o que fica entre espaços e `()[]{}',"`, como no clique duplo do xterm.js: um caminho ou
+    um endereço inteiros, sem o ponto que fecha a frase), com uma alça em cada ponta e, sobre o trecho, uma barra com
+    Copiar e Selecionar tudo (o histórico inteiro). Movido sem soltar, o dedo estende o trecho a partir da palavra;
+    cada alça arrastada leva a sua ponta, e o dedo fica um pouco abaixo da letra, para não a esconder. Na borda de cima
+    ou de baixo (ou além dela), a tela rola uma linha a cada 80 ms enquanto o dedo fica lá, e o trecho cresce junto. Um
+    toque fora do trecho, o voltar, uma tecla da barra ou uma colagem largam o texto; a tela fica onde estava. A
+    barra de teclas continua no lugar (o Copiar dela copia o trecho; Seleção troca para as teclas do modo); o teclado
+    sai enquanto há texto escolhido e volta depois, se estava na tela (o toque longo do Chromium tira o foco do campo
+    de qualquer jeito, pela lógica de foco do mouse sobre o que está sob o dedo). O dedo que se move antes do meio
+    segundo rola o histórico, como sempre, e o toque rápido num caminho ainda abre a folha dele. O toque longo é também
+    o menu de contexto do Android, que o app recusa no terminal: até a 0.3.266, o xterm.js respondia a ele pondo o
+    campo dele sob o dedo e selecionando-o, e o teclado abria por cima do modo de cópia, com a seleção do próprio
+    Android.
 - **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code ou
   (desde a 0.3.209) um Codex: o `keep` de lá lê a transcrição da conversa (a do Codex, achada pelo nome que a linha de
   status dele dá à conversa, como os apps a acham: `keep_ia::tela::conversa_do_codex` e `keep_conversa::codex_source`) (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
