@@ -881,8 +881,30 @@ nada sai, nada é digitado, vale com a aba trabalhando — salvo com a conversa 
 nela (o dono da conversa, acima). A troca pedida (o rodapé, o menu, `keep ia trocar`) vale sempre como
 `--interromper` (pedido de 10/12/2026: «se eu quiser trocar, tem que trocar e ponto final»): o turno, a pergunta
 aberta e o trabalho em segundo plano param (no Unix o Claude sai pelo sinal mesmo sem parar no Esc), e o
-`keep continuar` diz à conversa o que parou; só o texto digitado na caixa, que se perderia, a segura. Na
-sincronização, confere a tela (trabalhando,
+`keep continuar` diz à conversa o que parou. Nada a segura (só o texto na caixa que o Keep não consegue ler, que a
+saída perderia):
+
+- O texto digitado e não enviado na caixa (também o que a pessoa teclou durante o turno interrompido) é lido da tela
+  (`tela::texto_da_caixa`: a linha que a caixa quebrou sozinha volta a ser uma, e a quebra que a pessoa deu fica; o
+  Claude Code 2.1.341 quebra no espaço e parte a palavra maior que a caixa, de largura igual às colunas − 4) e
+  guardado em `<estado>/rascunhos/<ms>-<workspace>-<aba>.txt` (só o dono lê) antes de a aba sair da IA. A caixa
+  esvazia pelo Backspace antes do `/quit` do Codex e do `/exit` digitado (que iriam para o fim do texto, e o Enter o
+  enviaria); o sinal do Claude não digita nada. Com a IA nova de pé, a pergunta de como retomar a conversa grande
+  respondida (docs/restauro.md, "Retomar pelo resumo") e a caixa vazia à vista (também com a IA já trabalhando no
+  contexto da conversa anterior: a caixa aceita texto durante o turno), o texto volta colado nela (colagem
+  delimitada; o Claude Code 2.1.341 mostra a colagem de 4 linhas ou mais, ou comprida, como "[Pasted text #1 +N
+  lines]", e colar de novo a abre no texto). Voltou idêntico, com as mesmas quebras: o arquivo sai, e o resultado
+  diz "o texto que estava na caixa voltou para ela". Voltou de outro jeito (numa linha só, sem a colagem delimitada;
+  ou o marcador da colagem, que não mostra o texto): o resultado diz que voltou e onde está o original. Não voltou,
+  ou a troca falhou depois de guardá-lo: o resultado diz onde ele está. O arquivo é gravado antes de qualquer tecla,
+  e a caixa esvazia pelo que ela mostra a cada vez (o Esc pode ter devolvido a ela a última mensagem enviada). Sem
+  conseguir gravar o arquivo, a aba fica como estava.
+- A conversa da aba aberta noutro processo (outra aba, outro terminal): a aba retoma uma cópia dela
+  (`claude --resume <id> --fork-session`: outro id, o histórico inteiro), e o processo de lá segue com a dele, sem
+  nada tirado de quem o usa ("retomou uma cópia da conversa na IA·N …; a original segue aberta no processo P").
+
+Na sincronização, o texto digitado e a conversa aberta noutro processo seguram a aba (a pessoa pode estar
+escrevendo, e o que ela teclasse depois da saída iria ao shell); ela confere a tela (trabalhando,
 diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; a sessão `status: "shell"` é o turno
 encerrado com um shell em segundo plano, que o rodapé conta, e não turno em curso; o rascunho de feedback na fila
 não segura a troca, e nunca é enviado: Sair do Claude, abaixo), sai do programa
@@ -1162,7 +1184,7 @@ Nunca sem consentimento (pedido de 25/11/2026):
   sem "x".
 
 Quem parou no limite (o que bloqueia uma conta por 5 min, ou até a janela recusada recomeçar, ou até uma medição
-mais nova):
+mais nova; e, quando o serviço ou a frase do limite diz o recomeço, a deixa esgotada até ele):
 
 - O transcrito manda, quando ele existe: a última fala da conversa principal (depois da abertura do processo) é a
   de erro, `"error": "rate_limit"`, com o que o serviço disse em `quotaLimits` (`status: "rejected"`, a janela da
@@ -1180,13 +1202,23 @@ mais nova):
   saído pela conta de antes: decide o recomeço dito, se casa com o medido no `uso` de uma conta só (a mesma regra
   da `provada`); sem casar, nenhuma leva a culpa e a medição seguinte diz. A aba que parou na conta de antes da
   troca já saiu dela: fica onde está, e o `keep continuar` a retoma.
-- Uma parada culpa uma vez só (lembrada por 12 h, em `ia-prioridade.json`): a mesma, ainda no fim do transcrito
-  ou à vista, não culpa a conta nova depois de uma troca, nem bloqueia de novo a mesma conta quando o bloqueio
-  vence; daí em diante, quem diz é a medição, a não ser que o serviço tenha dito a janela recusada e o recomeço
+- Uma parada culpa uma vez só (lembrada por 12 h, em `ia-prioridade.json`): a mesma, ainda no fim do transcrito ou à
+  vista, não culpa a conta nova depois de uma troca, nem bloqueia de novo a mesma conta quando o bloqueio vence; daí
+  em diante, quem diz é a medição, a não ser que o serviço tenha dito a janela recusada e o recomeço
   (`quotaLimits`): aí a conta fica esgotada até esse recomeço (pedido de 10/12/2026: leitura e mensagem divergentes,
   a medição dava folga e as abas voltavam a ela). A recusa fica no `uso.json` da conta (`recusa`: a janela, `5h` ou
-  `7d`, e o recomeço), a medição não a desfaz, e toda leitura dela até lá sai com a janela em 100%, o recomeço dito e
-  `limitReached`: no rodapé ("no limite") e em `keep ia uso`, como na fila. A parada só na tela segue com os 5 min.
+  `7d`, e o recomeço), a medição não a desfaz, e toda leitura dela até lá sai com a janela em 100%, o recomeço dito
+  e `limitReached`: no rodapé ("no limite") e em `keep ia uso`, como na fila. Sem o que o serviço disse (o Claude
+  que não grava `quotaLimits`, ou a parada só na tela), vale o que a frase do limite diz (pedido de 10/12/2026: a
+  conta ficava bloqueada só 5 min): `tela::recomeco_dito` lê "resets 5pm", "resets 5:30pm", "resets Dec 14 at 7am
+  (America/Sao_Paulo)" e "resets in 2 hours", contados de quando a frase foi dita (a do transcrito pelo carimbo da
+  fala; a da tela, da última vez que a tela da aba mudou, e uma vez só: a frase julgada não culpa de novo quando a
+  tela muda em volta dela): a hora sem data é a próxima depois disso (na tela, a que passou há menos de uma hora é a
+  de hoje: a frase ficou à vista depois do recomeço, que já veio; e a que passou há mais, sem o nome da janela, não
+  vale; a janela de 5 h que daria mais de 5 h é de uma frase velha, e não vale), e "Jan 3" dito em dezembro é do ano
+  seguinte. A janela é a que a frase nomeia ("session limit" = 5 h; "weekly" = 7 dias); sem nome, a que recomeça em
+  até 5 h é a de 5 h. A hora vale no fuso do computador, que é o que o Claude Code mostra; o fuso entre parênteses
+  não é lido.
 - Sem o transcrito, quem diz é a tela, como antes, com a mesma regra. A tela conta as 12 últimas linhas até o fim
   da conversa: numa conversa curta numa aba alta, o aviso fica no alto, acima de linhas em branco.
 

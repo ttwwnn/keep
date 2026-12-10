@@ -499,7 +499,15 @@ pub fn rodada() -> Value {
                     .then(|| conta_que_parou(&p, &linhas, i.atual.as_deref(), vale_em, t))
                     .flatten()
                     .and_then(|k| contas::achar(&contas, &k));
-                (culpada, marca, p.recomeca, p.janela)
+                // Sem o que o serviço disse, o que a frase diz (pedido de 10/12/2026: a conta fica esgotada até o
+                // recomeço dito, e não 5 min).
+                let (janela, recomeca) = match (p.janela, p.recomeca, p.dito) {
+                    (Some(j), Some(r), _) => (Some(j), Some(r)),
+                    // A janela que o serviço disse vale; a frase completa só o recomeço.
+                    (j, _, Some((da_frase, r))) => (Some(j.unwrap_or(da_frase)), Some(r)),
+                    (j, r, None) => (j, r),
+                };
+                (culpada, marca, recomeca, janela)
             }
             // A conversa andou depois da parada (o "continue", a resposta da conta nova) ou não parou no limite.
             Some(None) => (None, String::new(), None, None),
@@ -509,16 +517,38 @@ pub fn rodada() -> Value {
                 // A tela que já culpou uma conta é a de antes da troca: não culpa a conta nova, nem depois
                 // que o bloqueio da antiga venceu (a tela segue à vista enquanto ninguém digita).
                 let nova = !culpas.contains_key(&marca) && !bloqueios.values().any(|b| b.marca == marca);
-                (atual.filter(|_| nova), marca, None, None)
+                // E fica lembrada enquanto segue à vista: 12 h depois, a mesma frase não culpa de novo (com o recomeço
+                // dito, esgotaria a conta da aba até a próxima vez que a hora dela passasse).
+                if let Some(em) = culpas.get_mut(&marca) {
+                    *em = t;
+                }
+                // A frase estava na tela desde a última vez que ela mudou, e não só desde agora (o Keep fechado, o Mac
+                // dormindo): contada de lá. shortcut: a frase vista pela primeira vez muito depois de dita, com a tela
+                // mudando noutro ponto nesse meio-tempo, conta de quando a tela mudou.
+                let mudou = chrono::DateTime::from_timestamp_millis(a.info.last_active as i64).filter(|_| a.info.last_active > 0);
+                let desde = mudou.map_or_else(chrono::Local::now, |m| m.with_timezone(&chrono::Local));
+                // A frase do limite é julgada uma vez só, na primeira que ela culparia uma conta, e não a cada mudança
+                // da tela em volta dela (o texto na caixa, o rodapé, que dão outra marca): a vencida culparia na rodada
+                // seguinte, e o recomeço contado de depois, com uma hora já passada, seria o de amanhã. E fica lembrada
+                // enquanto segue à vista.
+                let aviso = tela::aviso_na_tela(&linhas_tela).map(|f| format!("dito|{}|{}|{f}", historico::nascimento(&r), i.pid));
+                let julgada = aviso.as_ref().is_some_and(|k| culpas.contains_key(k));
+                let culpa = atual.filter(|_| nova && !julgada);
+                if let Some(k) = aviso.filter(|_| julgada || culpa.is_some()) {
+                    culpas.insert(k, t);
+                }
+                let dito = culpa.as_ref().and_then(|_| tela::recomeco_na_tela(&linhas_tela, desde));
+                (culpa, marca, dito.map(|d| d.1), dito.map(|d| d.0.to_string()))
             }
             None => (None, String::new(), None, None),
         };
+        // A parada cujo recomeço dito já veio acabou, e não é de nenhuma (a frase ainda à vista, uma parada antiga).
+        let culpada = culpada.filter(|_| recomeca.is_none_or(|fim| fim > t));
         if let Some(c) = culpada {
             // Lembrada só quando culpou alguém: a conta da aba ainda não reconhecida culpa depois.
             culpas.insert(marca.clone(), t);
-            // O serviço disse a janela recusada e quando ela recomeça: a conta fica esgotada até lá, mesmo com a medição
-            // dizendo menos. shortcut: a parada só na tela (sem o transcrito) bloqueia 5 min, sem ler o "resets" da
-            // frase; ler a hora dela quando um Claude sem `quotaLimits` voltar a aparecer.
+            // O serviço disse a janela recusada e quando ela recomeça, ou a frase do limite o disse (no transcrito, ou
+            // só na tela): a conta fica esgotada até lá, mesmo com a medição dizendo menos.
             if let (Some(janela), Some(fim)) = (janela.as_deref(), recomeca) {
                 uso::marcar_recusa(c, janela, fim);
             }
@@ -1205,6 +1235,7 @@ mod testes {
             janela: Some("five_hour".into()),
             recomeca,
             da_conta: true,
+            dito: None,
         };
         const ANTES: f64 = 1_700_000_000.0; // antes de todos os recomeços
         const DA_ANA: Option<f64> = Some(1_900_000_060.0);

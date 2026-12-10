@@ -250,12 +250,34 @@ só esse aviso, uma vez, parada e com a caixa vazia (pedido de 10/12/2026: o
 shell e as tarefas agendadas só da sessão pararam, para ela refazer). A mesma rodada
 responde sim à pergunta de confiança na pasta da aba que ficou nela sem
 ninguém para responder, onde o núcleo abona a pasta (docs/ia.md, `pode-confiar`),
-e confirma o resumo na pergunta de como retomar uma conversa grande, que o
-Claude Code de dezembro de 2026 faz ao retomar ("Resume from summary (instant,
-recommended)" / "Resume full session as-is" / "Don't ask again"; uma aba ficou
-nela depois de mudar de conta em 10/12/2026): só com o ponteiro na recomendada e
-a tela igual depois de uma olhada (`confiar::responder_retomadas`); quem mexeu
-no ponteiro decide.
+e responde a pergunta de como retomar uma conversa grande, que o Claude Code de
+dezembro de 2026 faz ao retomar ("This session is 2h 19m old and 360.2k tokens":
+"Resume from summary (instant, recommended)" / "Resume full session as-is" /
+"Don't ask again"; uma aba ficou nela depois de mudar de conta em 10/12/2026):
+só com o ponteiro na recomendada e a tela igual depois de uma olhada
+(`confiar::responder_retomadas`); quem mexeu no ponteiro decide. A troca de conta
+que devolve um rascunho à caixa responde a mesma pergunta na hora.
+
+Retomar pelo resumo: a decisão de 10/12/2026 («retomar pelo resumo perde
+detalhes»), em `confiar::retomar_inteira`:
+
+- Inteira ("Resume full session as-is": a seta para baixo, o ponteiro conferido
+  e o Enter) quando a conversa cabe com folga na janela de contexto do modelo,
+  até 80% dela, e a conta da aba tem cota para relê-la. Os tokens vêm da
+  pergunta; a janela, da última statusLine da aba (`context_window_size`, a do
+  Claude que levava a conversa, se é dela, pelo `session_id`; a de outra
+  conversa que rodou antes no shell não vale; sem ela, 200 mil); a cota, da
+  medição da conta em que a aba roda (folga, `uso::Folga::Tem`, e fora da
+  reserva do ritmo).
+- Pelo resumo em todo o resto: a conversa que passa de 80% da janela seria
+  compactada logo pelo próprio Claude (um resumo do mesmo jeito, e sem espaço
+  para o trabalho que vem); a conta sem cota, no fim da janela ou na reserva,
+  gastaria nela a releitura inteira sem o cache (o cache é de cada conta, e a
+  troca sempre o perde); sem saber os tokens, vale a recomendação do Claude.
+- Por quê: o resumo é mais barato, mas perde detalhes de que o trabalho em curso
+  depende; a releitura sem o cache custa uma vez, e as falas seguintes voltam a
+  usar o cache. Com cota e espaço na janela, o detalhe vale mais.
+- Nunca o "Don't ask again", que deixaria todas as retomadas sem a pergunta.
 
 - Quem diz que parou é o transcrito (última fala da conversa principal, depois
   da abertura do processo); a sessão estacionada em segundo plano conta pela

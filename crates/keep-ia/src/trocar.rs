@@ -664,7 +664,7 @@ fn home_codex(contas: &[Conta], chave: Option<&str>) -> PathBuf {
 }
 
 /// A linha que sobe a IA do destino.
-fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], contexto: Option<&Path>) -> Result<Subida, Recusa> {
+fn subida(ws: &str, d: &Destino, ident: Option<&str>, copia: bool, parametros: &[String], contexto: Option<&Path>) -> Result<Subida, Recusa> {
     let mut args = Vec::new();
     let programa = match d.motor() {
         Motor::Claude => {
@@ -674,6 +674,9 @@ fn subida(ws: &str, d: &Destino, ident: Option<&str>, parametros: &[String], con
                 remote_control::sem_ponte(id);
                 args.push("--resume".into());
                 args.push(id.into());
+                if copia {
+                    args.push("--fork-session".into());
+                }
             }
             claude_bin()
         }
@@ -756,7 +759,7 @@ fn devolve_ao_codex(
     let Some(conta) = conta else { return false };
     let Ok(ambiente) = contas::ambiente(conta) else { return false };
     let d = Destino { escolha: escolha.into(), conta: conta.clone(), ambiente };
-    let Ok(s) = subida(ws, &d, Some(tid), parametros, None) else { return false };
+    let Ok(s) = subida(ws, &d, Some(tid), false, parametros, None) else { return false };
     matches!(digita(ws, tab, &linha::linha(sintaxe, &s), true), Ok(true)) && subiu(ws, tab, "codex", 10)
 }
 
@@ -787,9 +790,9 @@ fn troca_a_quente(p: &Pedido, r: &Retrato, contas: &[Conta]) -> Result<String, R
 }
 
 /// Uma troca por aba de cada vez, entre todos os processos.
-struct TravaDaAba(std::fs::File);
+pub(crate) struct TravaDaAba(std::fs::File);
 
-fn trava_da_aba(ws: &str, tab: u32) -> Result<TravaDaAba, Recusa> {
+pub(crate) fn trava_da_aba(ws: &str, tab: u32) -> Result<TravaDaAba, Recusa> {
     use sha2::{Digest, Sha256};
     let nome: String = Sha256::digest(format!("{}|{ws}|{tab}", daemon::socket().display()).as_bytes())
         .iter()
@@ -861,6 +864,108 @@ fn escolha_da_hibernada(
 }
 
 pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
+    let mut rascunho: Option<PathBuf> = None;
+    trocar_guardando(p, &mut rascunho).map_err(|mut r| {
+        if let Some(arq) = rascunho {
+            r.detalhe.push_str(&format!(" O texto que estava na caixa da aba está guardado em {}.", arq.display()));
+        }
+        r
+    })
+}
+
+/// O texto digitado na caixa e não enviado, guardado em `<estado>/rascunhos` antes de a aba sair do Claude ou do Codex
+/// (só o dono lê). `None` se não deu para gravar.
+fn guarda_rascunho(ws: &str, tab: u32, texto: &str) -> Option<PathBuf> {
+    let nome: String = ws.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    let arq = caminhos::estado().join("rascunhos").join(format!("{}-{nome}-{tab}.txt", crate::contas::donos::agora_ms()));
+    std::fs::create_dir_all(arq.parent()?).ok()?;
+    caminhos::grava_privado(&arq, texto.as_bytes()).ok()?;
+    Some(arq)
+}
+
+/// O texto sem os espaços nem as quebras, que a caixa redistribui.
+fn compacto(t: &str) -> String {
+    t.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// A caixa vazia depois de o rascunho dela ser guardado: o `/quit` do Codex e o `/exit` digitado do Claude iriam para
+/// o fim do texto da pessoa, e o Enter o enviaria. Apaga com Backspace (o Ctrl+C sem texto pede a saída) o que ela
+/// mostra a cada vez, também a última mensagem que o Esc tenha devolvido a ela, e no mínimo o rascunho.
+fn esvazia_caixa(ws: &str, tab: u32, prog: &Programa, texto: &str) -> Result<(), Recusa> {
+    let colunas = aba_viva(ws, tab)?.1.info.cols;
+    let na_caixa = || {
+        let (linhas, limpas) = tela_de(ws, tab);
+        tela::texto_da_caixa(prog, &linhas, &limpas, colunas)
+    };
+    for _ in 0..3 {
+        let n = na_caixa().map_or(0, |t| t.chars().count()).max(texto.chars().count());
+        tecla(ws, tab, &vec![0x7f; n + 16])?;
+        if daemon::espera(Duration::from_secs(3), Duration::from_millis(200), || na_caixa().is_none().then_some(())).is_some() {
+            return Ok(());
+        }
+    }
+    Err(Recusa::nova(
+        "tela-inesperada",
+        "O texto da caixa não saiu inteiro dela (parte pode ter saído); a IA da aba segue aberta, na mesma conta.",
+    ))
+}
+
+/// Cola de volta na caixa da IA que subiu o rascunho guardado. Antes, espera a caixa vazia à vista (até 30 s), também
+/// com a IA trabalhando (a que sobe com o contexto da conversa anterior começa por ele, e a caixa aceita texto durante
+/// o turno, sem enviá-lo), e responde a pergunta de como retomar a conversa grande, que a esconde
+/// (`confiar::responder_retomada`). A colagem que o Claude Code mostra como "[Pasted text #1 +N lines]" vai de novo, o
+/// que a abre no texto (2.1.341: "paste again to expand"). Devolve se o texto ficou na caixa e se ficou idêntico, com as
+/// mesmas quebras (sem a colagem delimitada ele vai numa linha só; o marcador da colagem não mostra o texto).
+fn devolve_rascunho(ws: &str, tab: u32, agente: &str, texto: &str) -> (bool, bool) {
+    let prog = if agente == "codex" { Programa::Codex } else { Programa::Claude };
+    let Ok((_, a)) = aba_viva(ws, tab) else { return (false, false) };
+    let colunas = a.info.cols;
+    let na_caixa = || {
+        let (linhas, limpas) = tela_de(ws, tab);
+        tela::texto_da_caixa(&prog, &linhas, &limpas, colunas)
+    };
+    let livre = daemon::espera(Duration::from_secs(30), Duration::from_millis(300), || {
+        if prog == Programa::Claude && crate::confiar::responder_retomada(ws, tab).is_some() {
+            return None;
+        }
+        let (linhas, limpas) = tela_de(ws, tab);
+        let vazia = tela::caixa(&prog, &linhas, &limpas, colunas).is_some_and(|t| t.is_empty());
+        (vazia && tela::situacao(&prog, &linhas, &limpas).0 != Estado::Dialogo).then_some(())
+    });
+    if livre.is_none() {
+        return (false, false);
+    }
+    let colagem = daemon::tela_vt(ws, tab).is_ok_and(|vt| vt.rfind("\x1b[?2004h") > vt.rfind("\x1b[?2004l"));
+    // Sem a colagem delimitada, o Enter de cada quebra enviaria o texto: vai numa linha só.
+    let dados = if colagem { format!("\x1b[200~{texto}\x1b[201~") } else { texto.replace(['\r', '\n'], " ") };
+    let marcadores = |t: &str| t.matches("[Pasted text #").count() + t.matches("[Pasted Content ").count();
+    for vez in 0..2 {
+        if vez == 1 && !(prog == Programa::Claude && na_caixa().is_some_and(|t| marcadores(&t) > 0)) {
+            break;
+        }
+        if tecla(ws, tab, dados.as_bytes()).is_err() {
+            return (false, false);
+        }
+        // A primeira, até o texto aparecer; a segunda, até o marcador se abrir no texto.
+        let _ = daemon::espera(Duration::from_secs(5), Duration::from_millis(200), || {
+            na_caixa().filter(|t| vez == 0 || marcadores(t) == 0).map(|_| ())
+        });
+    }
+    let quebras = |t: &str| t.matches('\n').count();
+    match na_caixa() {
+        Some(t) if compacto(&t) == compacto(texto) => (true, quebras(&t) == quebras(texto)),
+        // A segunda colagem não abriu a primeira, e o texto ficou em dobro na caixa: ela esvazia, e ele fica só no
+        // arquivo (enviado assim, iria duas vezes).
+        Some(t) if marcadores(&t) > 1 => {
+            let _ = esvazia_caixa(ws, tab, &prog, &t);
+            (false, false)
+        }
+        Some(t) => (marcadores(&t) == 1, false),
+        None => (false, false),
+    }
+}
+
+fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String, Recusa> {
     if !abas::chave_valida(&p.para) {
         return Err(Recusa::nova("uso", format!("“{}” não é uma conta.", p.para)));
     }
@@ -930,7 +1035,7 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     let sessao = if prog == Programa::Claude && anexo.is_none() { frente.and_then(sessoes::sessao_claude) } else { None };
 
     // A situação da tela.
-    let linhas = tela_de(&p.ws, p.aba).0;
+    let (linhas, limpas) = tela_de(&p.ws, p.aba);
     let trabalho = if prog == Programa::Claude && anexo.is_none() { tela::segundo_plano_no_rodape(&linhas) } else { Vec::new() };
     let fundo_txt = if trabalho.is_empty() {
         String::new()
@@ -938,6 +1043,19 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
         format!(" e tem trabalho em segundo plano ({}), que para quando ela sai do Claude", trabalho.join(", "))
     };
     let (mut est, mut detalhe) = situacao(&a, &prog, sessao.as_ref());
+    // O texto digitado na caixa e não enviado (também durante o turno), lido da tela antes de qualquer tecla: o Esc
+    // pode devolver à caixa a última mensagem, que já foi enviada. Uma pergunta aberta esconde a caixa. Só na troca
+    // pedida (a sincronização espera).
+    let rascunho: Option<String> = match prog.agente() {
+        Some(_) if p.interromper && est != Estado::Dialogo => tela::texto_da_caixa(&prog, &linhas, &limpas, a.info.cols),
+        _ => None,
+    };
+    // O texto da caixa sai com a IA: guardado antes de qualquer tecla.
+    if let Some(texto) = &rascunho {
+        *guardado = Some(guarda_rascunho(&p.ws, p.aba, texto).ok_or_else(|| {
+            Recusa::nova("erro", "Não deu para guardar o texto digitado na caixa da aba; ela ficou como estava.")
+        })?);
+    }
     if est == Estado::Dialogo && p.cancelar_limite && tela::espera_limite(&linhas) {
         for _ in 0..2 {
             tecla(&p.ws, p.aba, b"\x1b")?;
@@ -967,10 +1085,21 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 return Err(Recusa::nova("ocupada", "A aba não parou depois do Esc; tente de novo."));
             }
         }
-        Estado::Digitado => {
+        // A sincronização espera: a pessoa pode estar escrevendo, e o que ela teclasse depois da saída iria ao shell. A
+        // troca pedida sai com o texto guardado e o devolve à caixa (pedido de 10/12/2026: «tem que trocar e ponto
+        // final», sem perder o que foi digitado).
+        Estado::Digitado if !p.interromper => {
             return Err(Recusa::nova("tela-inesperada", "Há texto digitado na caixa da aba; apague-o antes de trocar."));
         }
-        Estado::Livre => {}
+        // O texto que o Keep não consegue ler da caixa não fica guardado: a saída o perderia (e o `/quit` ou o `/exit`
+        // digitado iria para o fim dele, e o Enter o enviaria). O que a pessoa digitou não se perde.
+        Estado::Digitado if rascunho.is_none() => {
+            return Err(Recusa::nova(
+                "tela-inesperada",
+                "Há texto na caixa da aba que o Keep não conseguiu ler para guardar; envie-o ou apague-o antes de trocar.",
+            ));
+        }
+        Estado::Digitado | Estado::Livre => {}
     }
 
     let chave_hist = historico::chave(&r, &p.ws, p.aba);
@@ -1017,6 +1146,7 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     // processo (segundo plano, ou aberta noutra aba): conferido ANTES de a
     // aba sair do que roda nela.
     let mut fundo: Option<SessaoClaude> = None;
+    let mut copia_de: Option<u32> = None;
     if destino.motor() == Motor::Claude && prog != Programa::Claude {
         let alvo = anterior_claude.as_deref().map(sessoes::continuacao);
         let viva = alvo.as_deref().and_then(sessoes::sessao_viva).or_else(|| {
@@ -1033,7 +1163,7 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 anterior_claude = Some(v.id.clone());
                 fundo = Some(v);
             }
-            Some(v) => {
+            Some(v) if !p.interromper => {
                 return Err(Recusa::nova(
                     "em-uso",
                     format!(
@@ -1042,6 +1172,12 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                         v.cwd.as_deref().unwrap_or("?")
                     ),
                 ));
+            }
+            // Na troca pedida, esta aba retoma uma cópia dela (`--fork-session`: outro id, o histórico inteiro), e o
+            // processo de lá segue com a dele, sem nada tirado de quem o usa (pedido de 10/12/2026).
+            Some(v) => {
+                anterior_claude = Some(v.id.clone());
+                copia_de = Some(v.pid);
             }
             None => anterior_claude = alvo,
         }
@@ -1095,6 +1231,10 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
             if p.parar_fundo || p.interromper {
                 parado = if trabalho.is_empty() { frente.map(sessoes::trabalho_de_fundo).unwrap_or_default() } else { trabalho.clone() };
             }
+            // O sinal sai sem nada digitado; o `/exit` digitado precisa da caixa vazia.
+            if let Some(texto) = rascunho.as_deref().filter(|_| !(cfg!(unix) && claude_da_frente(&p.ws, p.aba).is_some())) {
+                esvazia_caixa(&p.ws, p.aba, &prog, texto)?;
+            }
             sai(&p.ws, p.aba, p.interromper || p.parar_fundo, sintaxe, true)?;
             let na_tela = tela::id_na_tela(&tela_de(&p.ws, p.aba).0, "claude");
             anterior_claude = na_tela.or(sid);
@@ -1122,6 +1262,9 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 if agente_alvo != "codex" {
                     preparado = Some(prepara("codex", tid, conta_codex.as_deref())?);
                 }
+            }
+            if let Some(texto) = &rascunho {
+                esvazia_caixa(&p.ws, p.aba, &prog, texto)?;
             }
             if !digita(&p.ws, p.aba, "/quit", true)? {
                 return Err(Recusa::nova("tela-inesperada", "O /quit não apareceu na caixa; nada foi feito."));
@@ -1205,7 +1348,8 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
             ident = None;
         }
     }
-    let mut s = subida(&p.ws, &destino, ident.as_deref(), &parametros, contexto_arq.as_deref())?;
+    let copia = copia_de.filter(|_| destino.motor() == Motor::Claude && ident.is_some() && ident == anterior_claude);
+    let mut s = subida(&p.ws, &destino, ident.as_deref(), copia.is_some(), &parametros, contexto_arq.as_deref())?;
     s.pasta = pasta_de_partida(&a, anterior_claude.as_deref());
     // O Claude sobe no armazém da aba (só o acesso da conta): a próxima troca
     // de conta nele é a quente. Sem como prepará-lo, sobe como antes.
@@ -1251,9 +1395,20 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
         e.contexto = contexto_arq.as_ref().map(|c| c.display().to_string());
         e.ultima_conversa = None;
     });
+    // O rascunho de volta à caixa; o arquivo fica só se ele não voltou.
+    let rascunho_voltou = rascunho.as_deref().map(|t| devolve_rascunho(&p.ws, p.aba, agente_alvo, t));
+    if rascunho_voltou == Some((true, true)) {
+        if let Some(arq) = guardado.take() {
+            let _ = std::fs::remove_file(arq);
+        }
+    }
     let mut feito = format!(
         "{} {}",
-        if ident.is_some() { "retomou a conversa na" } else { "abriu conversa nova na" },
+        match (&ident, copia) {
+            (Some(_), Some(_)) => "retomou uma cópia da conversa na",
+            (Some(_), None) => "retomou a conversa na",
+            (None, _) => "abriu conversa nova na",
+        },
         rotulo_em(&contas, &destino.conta.order_key)
     );
     if destino.escolha == SEGUIR_ORDEM {
@@ -1267,6 +1422,20 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
     }
     if !parado.is_empty() {
         feito.push_str(&format!("; o trabalho em segundo plano dela ({}) parou na saída do Claude", parado.join(", ")));
+    }
+    if let Some(pid) = copia {
+        feito.push_str(&format!("; a original segue aberta no processo {pid}"));
+    }
+    match (rascunho_voltou, guardado.take()) {
+        (Some((true, true)), _) => feito.push_str("; o texto que estava na caixa voltou para ela"),
+        (Some((true, false)), Some(arq)) => feito.push_str(&format!(
+            "; o texto que estava na caixa voltou para ela, e o original está guardado em {}",
+            arq.display()
+        )),
+        (Some((false, _)), Some(arq)) => {
+            feito.push_str(&format!("; o texto que estava na caixa não voltou para ela e está guardado em {}", arq.display()))
+        }
+        _ => {}
     }
     Ok(feito)
 }
@@ -1738,7 +1907,7 @@ mod ponta_a_ponta {
         let mexida = abre();
         tecla("T", mexida, b"\x1b[B").unwrap();
         assert!(tela_tem("T", mexida, "❯ 2. Resume full session"), "{}", daemon::tela("T", mexida).unwrap_or_default());
-        assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), parada)]);
+        assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), parada, "pelo resumo")]);
         assert!(tela_tem("T", parada, "Retomada pelo resumo"), "{}", daemon::tela("T", parada).unwrap_or_default());
         let fica = daemon::tela("T", mexida).unwrap_or_default();
         assert!(fica.contains("❯ 2. Resume full session"), "a mexida fica com quem mexeu: {fica}");
@@ -1831,6 +2000,181 @@ mod ponta_a_ponta {
                 std::env::remove_var("FALSA_DONO");
                 std::env::remove_var("FALSA_CONFIANCA");
             }
+        }
+    }
+
+    /// A decisão de 10/12/2026 («retomar pelo resumo perde detalhes»): a conversa grande volta inteira quando cabe com
+    /// folga na janela de contexto do modelo (a statusLine da aba diz a janela) e a conta da aba tem cota; numa janela
+    /// de 200 mil, ou com a conta sem cota, pelo resumo.
+    #[test]
+    fn a_conversa_grande_volta_inteira_quando_cabe_e_a_conta_tem_cota() {
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let c = casa("retomada-inteira");
+        perfis(&[("G", "u-1", "ana@x.com")]);
+        c.global("G", "r");
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let status = c.raiz.join("status");
+        std::fs::create_dir_all(&status).unwrap();
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            std::env::set_var("FALSA_RETOMADA", "1");
+            std::env::set_var("KEEP_STATUS_DIR", &status);
+        }
+        let lista = contas::listar(true);
+        let ana = contas::achar(&lista, "claude:ana").expect("a Ana").clone();
+        crate::uso::testes::semanal(&ana, 10.0);
+        // A conversa de 360,2 mil tokens, retomada numa aba cujo Claude tinha a janela de contexto `janela` na conversa
+        // `de` (a própria, sem ela).
+        let abre_de = |janela: u64, de: Option<&str>| {
+            let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+            assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+            let shell = daemon::listar().unwrap().aba("T", tab).unwrap().info.shell_pid;
+            let conversa = format!("00000000-0000-4000-8000-00000000000{tab}");
+            let linha = json!({ "session_id": de.unwrap_or(&conversa), "context_window": { "context_window_size": janela } });
+            std::fs::write(status.join(format!("{shell}.json")), linha.to_string()).unwrap();
+            let comando = format!("{} --resume {conversa}", bin.join("claude").display());
+            assert!(digita("T", tab, &comando, true).unwrap());
+            assert!(tela_tem("T", tab, "Resume from summary"), "{}", daemon::tela("T", tab).unwrap_or_default());
+            tab
+        };
+        let abre = |janela: u64| abre_de(janela, None);
+        let longa = abre(1_000_000);
+        let curta = abre(200_000);
+        // A janela grande era de outra conversa, que rodou antes no mesmo shell: não vale, e fica a padrão.
+        let alheia = abre_de(1_000_000, Some("00000000-0000-4000-8000-0000000000ff"));
+        let mut feitas = crate::confiar::responder_retomadas();
+        feitas.sort();
+        assert_eq!(
+            feitas,
+            vec![("T".to_string(), longa, "inteira"), ("T".to_string(), curta, "pelo resumo"), ("T".to_string(), alheia, "pelo resumo")]
+        );
+        assert!(tela_tem("T", longa, "Retomada inteira"), "{}", daemon::tela("T", longa).unwrap_or_default());
+        assert!(tela_tem("T", curta, "Retomada pelo resumo"), "{}", daemon::tela("T", curta).unwrap_or_default());
+        // A conta sem cota (a semanal no fim): a que cabe também volta pelo resumo.
+        crate::uso::testes::semanal(&ana, 100.0);
+        let sem_cota = abre(1_000_000);
+        assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), sem_cota, "pelo resumo")]);
+        assert!(tela_tem("T", sem_cota, "Retomada pelo resumo"), "{}", daemon::tela("T", sem_cota).unwrap_or_default());
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+            std::env::remove_var("FALSA_RETOMADA");
+            std::env::remove_var("KEEP_STATUS_DIR");
+        }
+    }
+
+    /// A troca pedida sempre troca (pedido de 10/12/2026: «se eu quiser trocar, tem que trocar e ponto final»). Com texto
+    /// digitado e não enviado na caixa, a aba sai com ele guardado e o cola de volta na caixa da IA que sobe: do Claude,
+    /// que sai pelo sinal, e do Codex, cuja caixa esvazia antes do `/quit` (que iria para o fim do texto, e o Enter o
+    /// enviaria). Com a conversa da aba aberta noutro processo, a aba retoma uma cópia dela (`--fork-session`), e o
+    /// processo de lá segue com a dele.
+    #[test]
+    fn a_troca_pedida_guarda_o_rascunho_e_copia_a_conversa_aberta_noutro_lugar() {
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let keep = falsa.parent().unwrap().parent().unwrap().join("keep");
+        assert!(keep.is_file(), "compile o launcher: cargo build -p keep -p keep-ia --examples --bins");
+        let c = casa("sempre");
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let _fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        c.codex(&c.raiz.join(".codex"), "ana@x.com", "acct-1");
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for nome in ["claude", "codex"] {
+            std::fs::copy(&falsa, bin.join(nome)).unwrap();
+        }
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_IA_CODEX_BIN", bin.join("codex"));
+            std::env::set_var("KEEP_IA_KEEP_BIN", &keep);
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            // A caixa aceita a colagem delimitada, como as de verdade.
+            std::env::set_var("FALSA_ENVIO", "colagem");
+        }
+        let _ = contas::listar(true); // os donos ficam em cache
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+        // Como o rodapé, o menu e `keep ia trocar` pedem.
+        let p = |para: &str| Pedido { ws: "T".into(), aba: tab, para: para.into(), interromper: true, ..Default::default() };
+        let caixa = |prog: Programa| {
+            let (linhas, limpas) = tela_de("T", tab);
+            tela::texto_da_caixa(&prog, &linhas, &limpas, 160)
+        };
+        let guardados = || std::fs::read_dir(caminhos::estado().join("rascunhos")).map(|d| d.count()).unwrap_or(0);
+        trocar(&p("claude:ana")).unwrap();
+        assert!(tela_tem("T", tab, "FALSO claude"));
+
+        // 1. Claude → Codex com o texto na caixa: o Claude sai pelo sinal, e o texto volta na caixa do Codex.
+        const RASCUNHO: &str = "meu rascunho sem enviar";
+        assert!(digita("T", tab, RASCUNHO, false).unwrap());
+        assert_eq!(caixa(Programa::Claude).as_deref(), Some(RASCUNHO));
+        let feito = trocar(&p("gpt:principal")).unwrap();
+        assert!(feito.ends_with("; o texto que estava na caixa voltou para ela"), "{feito}");
+        assert!(tela_tem("T", tab, "FALSO codex"));
+        assert_eq!(caixa(Programa::Codex).as_deref(), Some(RASCUNHO), "{}", daemon::tela("T", tab).unwrap_or_default());
+        assert_eq!(guardados(), 0, "o arquivo do texto que voltou sai");
+
+        // 2. Codex → Claude da Bia: a caixa do Codex esvazia antes do /quit, e o texto volta na caixa do Claude.
+        let feito = trocar(&p("claude:bia")).unwrap();
+        assert!(feito.ends_with("; o texto que estava na caixa voltou para ela"), "{feito}\n{}", daemon::tela("T", tab).unwrap_or_default());
+        assert!(tela_tem("T", tab, "conta=F"), "{}", daemon::tela("T", tab).unwrap_or_default());
+        assert_eq!(caixa(Programa::Claude).as_deref(), Some(RASCUNHO), "{}", daemon::tela("T", tab).unwrap_or_default());
+        assert_eq!(guardados(), 0);
+
+        // 3. A conversa da aba aberta noutro processo: a aba vai ao Codex (a conversa do Claude fica no histórico dela)
+        // e sai dele à mão; noutra aba, a pessoa abre a mesma conversa do Claude.
+        let conversa = ia_da_aba(tab).conversa.expect("a conversa na Bia");
+        trocar(&p("gpt:principal")).unwrap();
+        assert!(tela_tem("T", tab, "FALSO codex"));
+        tecla("T", tab, &[0x7f; 64]).unwrap();
+        assert!(digita("T", tab, "/quit", true).unwrap());
+        assert!(espera_shell("T", tab, 15), "{}", daemon::tela("T", tab).unwrap_or_default());
+        let outra = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 160, 40).unwrap();
+        assert!(tela_tem("T", outra, "$"), "o prompt do shell");
+        assert!(digita("T", outra, &format!("{} --resume {conversa}", bin.join("claude").display()), true).unwrap());
+        assert!(tela_tem("T", outra, &format!("id={conversa}")));
+        let de_la = ia_da_aba(outra);
+        // A troca pedida retoma uma cópia; a de lá segue viva, na conversa dela.
+        let feito = trocar(&p("claude:ana")).unwrap();
+        assert!(feito.starts_with("retomou uma cópia da conversa na IA·1"), "{feito}");
+        assert!(feito.contains(&format!("a original segue aberta no processo {}", de_la.pid)), "{feito}");
+        assert!(tela_tem("T", tab, "--fork-session"), "{}", daemon::tela("T", tab).unwrap_or_default());
+        let copia = ia_da_aba(tab).conversa.expect("a cópia");
+        assert_ne!(copia, conversa);
+        assert!(processos::vivo(de_la.pid));
+        assert_eq!(ia_da_aba(outra).conversa.as_deref(), Some(conversa.as_str()));
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+            std::env::remove_var("FALSA_ENVIO");
         }
     }
 
@@ -2098,25 +2442,45 @@ mod ponta_a_ponta {
             assert!(limpa.is_some(), "{}", daemon::tela("T", tab).unwrap_or_default());
         };
 
+        // A frase do limite, com o recomeço de 2 a 3 h daqui, que ainda não veio a qualquer hora do dia.
+        let as_horas = (chrono::Local::now() + chrono::Duration::hours(3)).format("%-I%P").to_string();
+        let da_sessao = format!("You've hit your session limit - resets {as_horas}");
+
         // 1. Um Claude que não grava a recusa, só a frase: a parada no fim do transcrito, de quando a conta da aba já
         // valia, é da Ana; a aba passa à Bia.
-        limite("-", "You've hit your session limit - resets 5pm");
+        limite("-", &da_sessao);
         assert_eq!(rodada("frase, 1ª"), (Some("claude:bia".into()), 1, vec![]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"));
         // A mesma parada, de antes de a Bia valer no Claude, com a tela da Ana ainda à vista: a Bia não leva a culpa.
         assert_eq!(rodada("frase, 2ª"), (Some("claude:bia".into()), 0, vec![]));
-        // Cinco minutos depois o bloqueio da Ana venceu (a Ana volta a ser o alvo): a Bia ainda não leva a culpa, e
-        // a aba, em uso há pouco, fica na Bia.
+        // Cinco minutos depois o bloqueio da Ana venceu, e a medição segue dando folga a ela; mas a frase disse quando a
+        // janela de 5 h dela recomeça (pedido de 10/12/2026: a conta fica esgotada até a hora dita, e não 5 min): a Ana
+        // segue fora, a Bia ainda não leva a culpa, e a aba fica na Bia.
         let arquivo = caminhos::estado().join("ia-prioridade.json");
-        let mut registro: Value = serde_json::from_str(&std::fs::read_to_string(&arquivo).unwrap()).unwrap();
-        registro["limites"] = json!({});
-        std::fs::write(&arquivo, registro.to_string()).unwrap();
-        assert_eq!(rodada("frase, depois do bloqueio"), (Some("claude:ana".into()), 0, vec![]));
+        let sem_os_bloqueios_de_5_min = || {
+            let mut registro: Value = serde_json::from_str(&std::fs::read_to_string(&arquivo).unwrap()).unwrap();
+            registro["limites"] = json!({});
+            std::fs::write(&arquivo, registro.to_string()).unwrap();
+        };
+        // A Ana no limite da janela de 5 h até a hora que a frase diz, também no rodapé e em `keep ia uso`.
+        let esgotada_ate_o_recomeco = |frase: &str| {
+            let fim = tela::recomeco_dito(frase, chrono::Local::now()).expect("a hora da frase").1;
+            let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+            let medidas = crate::uso::medir(true, None);
+            let l = medidas.iter().find(|l| l.account.e("claude:ana")).expect("a linha da Ana");
+            assert!(crate::uso::no_limite(l, agora), "{:?}", l.reading);
+            let cinco = l.reading.as_ref().and_then(|r| r.windows.iter().find(|j| j.label == "5h")).expect("a janela de 5 h");
+            assert_eq!(cinco.percent, 100.0);
+            assert!(cinco.resets_at.is_some_and(|r| (r - fim).abs() < 1.0), "{:?} contra {fim}", cinco.resets_at);
+        };
+        esgotada_ate_o_recomeco(&da_sessao);
+        sem_os_bloqueios_de_5_min();
+        assert_eq!(rodada("frase, depois do bloqueio"), (Some("claude:bia".into()), 0, vec![]));
         // A conversa andou na Bia (o "continue"), com a frase da Ana ainda à vista: nenhuma conta parou.
         assert!(digita("T", tab, "continue", true).unwrap());
         assert!(tela_tem("T", tab, "Feito: continue, conta=F"));
         assert!(tela::limite_na_tela(&tela_de("T", tab).0), "a frase da Ana segue à vista");
-        assert_eq!(rodada("frase, a conversa andou"), (Some("claude:ana".into()), 0, vec![]));
+        assert_eq!(rodada("frase, a conversa andou"), (Some("claude:bia".into()), 0, vec![]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"));
 
         // 2. O que o serviço disse, numa frase que a tela não conhece: a parada é da Bia (pelo recomeço dela, ou por
@@ -2137,9 +2501,7 @@ mod ponta_a_ponta {
         // Os bloqueios de 5 min venceram, e a medição segue dando folga às duas, mas o serviço disse que cada uma
         // recomeça só às 17h46 e às 18h46 de 17/03/2030: as duas seguem esgotadas até lá, também no rodapé e em
         // `keep ia uso` (pedido de 10/12/2026: leitura e mensagem divergentes), e a aba espera.
-        let mut registro: Value = serde_json::from_str(&std::fs::read_to_string(&arquivo).unwrap()).unwrap();
-        registro["limites"] = json!({});
-        std::fs::write(&arquivo, registro.to_string()).unwrap();
+        sem_os_bloqueios_de_5_min();
         assert_eq!(rodada("serviço, depois dos bloqueios"), (None, 0, vec!["todas-no-limite".to_string()]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"));
         let medidas = crate::uso::medir(true, None);
@@ -2155,7 +2517,7 @@ mod ponta_a_ponta {
         let conversa = ia_da_aba(tab).conversa.expect("a conversa da aba");
         std::fs::remove_file(crate::sessoes::transcrito_claude(&conversa).expect("o transcrito")).unwrap();
         limpa_a_tela();
-        limite("-", "You've hit your session limit - resets 5pm");
+        limite("-", &da_sessao);
         // Com a conta da aba ainda não reconhecida, a tela não culpa ninguém, e não fica lembrada por isso.
         let estado = caminhos::abas().join("estado.json");
         let original = std::fs::read_to_string(&estado).unwrap();
@@ -2171,11 +2533,12 @@ mod ponta_a_ponta {
         // Reconhecida a conta, a mesma tela culpa a Ana, e a aba passa à Bia.
         assert_eq!(rodada("tela, 1ª"), (Some("claude:bia".into()), 1, vec![]));
         assert_eq!(rodada("tela, 2ª"), (Some("claude:bia".into()), 0, vec![]));
-        // Nem depois que o bloqueio da Ana venceu: a tela que já culpou uma conta fica lembrada.
-        let mut registro: Value = serde_json::from_str(&std::fs::read_to_string(&arquivo).unwrap()).unwrap();
-        registro["limites"] = json!({});
-        std::fs::write(&arquivo, registro.to_string()).unwrap();
-        assert_eq!(rodada("tela, depois do bloqueio"), (Some("claude:ana".into()), 0, vec![]));
+        // Só na tela, sem nada no transcrito, o limite também vale até a hora que ela diz, e não 5 min.
+        esgotada_ate_o_recomeco(&da_sessao);
+        // Depois que o bloqueio de 5 min venceu, a Ana segue fora até lá, e a tela que já culpou uma conta fica
+        // lembrada: a Bia não leva a culpa.
+        sem_os_bloqueios_de_5_min();
+        assert_eq!(rodada("tela, depois do bloqueio"), (Some("claude:bia".into()), 0, vec![]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"));
 
         // 5. A conversa parou num limite que o transcrito não diz se é da conta (um formato que ele não conhece):
@@ -2185,7 +2548,7 @@ mod ponta_a_ponta {
             caminhos::claude().join("projects/-falso").join(format!("{conversa}.jsonl"))
         }), "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"pedido feito no claude\"}}\n").unwrap();
         limpa_a_tela();
-        limite("-", "Usage limit reached - resets 5pm");
+        limite("-", &format!("Usage limit reached - resets {as_horas}"));
         assert_eq!(rodada("formato novo"), (Some("claude:ana".into()), 1, vec![]));
         assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"));
 

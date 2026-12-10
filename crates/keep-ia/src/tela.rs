@@ -507,12 +507,14 @@ fn fim_da_conversa(linhas: &[String], n: usize) -> &[String] {
 /// Os avisos de limite do CLI no rodapé (nunca uma menção qualquer a
 /// "limit" na conversa).
 pub fn limite_na_tela(linhas: &[String]) -> bool {
-    static R: OnceLock<Regex> = OnceLock::new();
-    let aviso = re(
-        r"^\s*(?:[■⎿●⚠]\s*)?(?:You've hit your (?:usage|session|weekly) limit|Usage limit reached)\b",
-        &R,
-    );
+    let aviso = aviso_da_conta();
     fim_da_conversa(linhas, 12).iter().any(|l| aviso.is_match(l)) || espera_limite(linhas)
+}
+
+/// A linha do aviso de limite da conta inteira (o de um modelo só, "You've hit your Opus limit", não é).
+fn aviso_da_conta() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(r"^\s*(?:[■⎿●⚠]\s*)?(?:You've hit your (?:usage|session|weekly) limit|Usage limit reached)\b", &R)
 }
 
 /// Uma impressão das últimas linhas, para não contar a mesma tela de
@@ -521,6 +523,169 @@ pub fn impressao(linhas: &[String]) -> String {
     use sha2::{Digest, Sha256};
     let fim = fim_da_conversa(linhas, 12).join("\n");
     Sha256::digest(fim.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect()
+}
+
+const MESES: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/// A janela da conta (`five_hour`, `seven_day`) e quando ela recomeça (segundos unix), pelo que a frase do limite diz
+/// ("You've hit your session limit · resets 5:30pm", "… weekly limit · resets Dec 14 at 7am (America/Sao_Paulo)"),
+/// contado de `desde`, quando a frase foi dita: a hora sem data é a próxima depois dele. Sem o nome da janela na frase,
+/// a que recomeça em até 5 h é a de 5 h.
+/// shortcut: a hora vale no fuso deste computador, que é o que o Claude Code mostra; o fuso entre parênteses não é
+/// lido (usar chrono-tz se aparecer um Claude que mostra outro fuso).
+pub fn recomeco_dito(frase: &str, desde: chrono::DateTime<chrono::Local>) -> Option<(&'static str, f64)> {
+    recomeco_com(frase, desde, false)
+}
+
+/// `recomeco_dito` com `desde` `estimado` (a tela, da última vez que ela mudou): a hora sem data que passou há menos
+/// de uma hora é a de hoje, já passada ("resets 5pm" lida às 17h01), e não a de amanhã (o que esgotaria a conta por um
+/// dia); e a que passou há mais, sem o nome da janela na frase, não vale: tanto pode ser a semanal de amanhã quanto a
+/// de 5 h de uma frase velha ("Usage limit reached · resets 5pm" lida às 18h30).
+fn recomeco_com(frase: &str, desde: chrono::DateTime<chrono::Local>, estimado: bool) -> Option<(&'static str, f64)> {
+    use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone};
+    static HORA: OnceLock<Regex> = OnceLock::new();
+    static DAQUI: OnceLock<Regex> = OnceLock::new();
+    let hora = re(
+        r"(?i)\bresets\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?\b",
+        &HORA,
+    );
+    let daqui = re(r"(?i)\bresets\s+in\s+(\d+)\s*(minute|min|hour|hr|day)s?\b", &DAQUI);
+    let mut rolou = false;
+    let quando = if let Some(c) = daqui.captures(frase) {
+        let n: i64 = c[1].parse().ok()?;
+        let por = match c[2].to_ascii_lowercase().as_str() {
+            "minute" | "min" => 60,
+            "hour" | "hr" => 3600,
+            _ => 86_400,
+        };
+        desde + TimeDelta::seconds(n * por)
+    } else {
+        let c = hora.captures(frase)?;
+        let mut h: u32 = c[3].parse().ok()?;
+        let m: u32 = match c.get(4) {
+            Some(m) => m.as_str().parse().ok()?,
+            None => 0,
+        };
+        match c.get(5).map(|ap| ap.as_str().to_ascii_lowercase()) {
+            Some(ap) if (1..=12).contains(&h) => h = h % 12 + if ap == "pm" { 12 } else { 0 },
+            Some(_) => return None,
+            // "resets 5", sem am/pm nem minutos, não é hora.
+            None if c.get(4).is_none() => return None,
+            None => {}
+        }
+        let as_horas = NaiveTime::from_hms_opt(h, m, 0)?;
+        let local = |d: NaiveDate| Local.from_local_datetime(&d.and_time(as_horas)).earliest();
+        match (c.get(1), c.get(2)) {
+            (Some(mes), Some(dia)) => {
+                let mes = MESES.iter().position(|x| mes.as_str().eq_ignore_ascii_case(x))? as u32 + 1;
+                let dia: u32 = dia.as_str().parse().ok()?;
+                let q = local(NaiveDate::from_ymd_opt(desde.year(), mes, dia)?)?;
+                // "Jan 3" dito em dezembro é do ano seguinte.
+                if q < desde - TimeDelta::days(180) { local(NaiveDate::from_ymd_opt(desde.year() + 1, mes, dia)?)? } else { q }
+            }
+            // A próxima depois de `desde` (menos a hora de folga, se estimado).
+            _ => {
+                let q = local(desde.date_naive())?;
+                rolou = q <= desde - TimeDelta::hours(if estimado { 1 } else { 0 });
+                if rolou { local(desde.date_naive() + TimeDelta::days(1))? } else { q }
+            }
+        }
+    };
+    let fim = quando.timestamp() as f64;
+    let minusculas = frase.to_lowercase();
+    let de_5h = minusculas.contains("session limit") || minusculas.contains("5-hour");
+    if estimado && rolou && !de_5h && !minusculas.contains("weekly") && fim - desde.timestamp() as f64 > 5.0 * 3600.0 {
+        return None;
+    }
+    let janela = if de_5h {
+        "five_hour"
+    } else if minusculas.contains("weekly") {
+        "seven_day"
+    } else if fim - desde.timestamp() as f64 <= 5.0 * 3600.0 {
+        "five_hour"
+    } else {
+        "seven_day"
+    };
+    // A janela de 5 h que recomeçaria a mais de 5 h daqui é de uma frase velha ("resets 5pm" lida às 18h30, de ontem):
+    // ela esgotaria a conta por quase um dia.
+    if janela == "five_hour" && fim - desde.timestamp() as f64 > 5.0 * 3600.0 + 60.0 {
+        return None;
+    }
+    Some((janela, fim))
+}
+
+/// O aviso de limite da conta à vista (`limite_na_tela`), que numa aba estreita continua na linha de baixo.
+pub fn aviso_na_tela(linhas: &[String]) -> Option<String> {
+    let fim = fim_da_conversa(linhas, 12);
+    let i = fim.iter().rposition(|l| aviso_da_conta().is_match(l))?;
+    Some(fim[i..(i + 2).min(fim.len())].iter().map(|l| l.trim()).collect::<Vec<_>>().join(" "))
+}
+
+/// `recomeco_dito` do aviso à vista (`aviso_na_tela`), contado de `desde`, a última vez que a tela da aba mudou (a
+/// frase já estava nela): uma estimativa, e a do transcrito tem o carimbo de quando foi dita (`recomeco_com`).
+pub fn recomeco_na_tela(linhas: &[String], desde: chrono::DateTime<chrono::Local>) -> Option<(&'static str, f64)> {
+    recomeco_com(&aviso_na_tela(linhas)?, desde, true)
+}
+
+// ------------------------------------------------------- rascunho na caixa
+
+/// O texto digitado na caixa do Claude ou do Codex (o rascunho que a pessoa não enviou), como ela o escreveu: a linha
+/// que a caixa quebrou sozinha volta a ser uma, e a quebra que a pessoa deu fica. O Claude Code 2.1.341 quebra no
+/// espaço, que some, e parte a palavra maior que a caixa (`colunas` − 4 de largura). `None` com a caixa vazia (a
+/// sugestão esmaecida não conta) ou fora da vista.
+/// shortcut: conta caracteres, não a largura deles na tela (CJK e emoji ocupam duas); usar unicode-width se um
+/// rascunho assim voltar com as linhas trocadas.
+pub fn texto_da_caixa(prog: &Programa, linhas: &[String], limpas: &[String], colunas: u16) -> Option<String> {
+    caixa(prog, linhas, limpas, colunas).filter(|t| !t.is_empty())
+}
+
+/// O que está na caixa do Claude ou do Codex à vista (`texto_da_caixa`): vazio com a caixa vazia, `None` sem caixa.
+pub fn caixa(prog: &Programa, linhas: &[String], limpas: &[String], colunas: u16) -> Option<String> {
+    static REGUA: OnceLock<Regex> = OnceLock::new();
+    let regua = re(r"^(?: *[╰╭└┌])?[─━]{3,}", &REGUA);
+    let marca = |l: &str| l.trim_start_matches(['│', ' ']).chars().next();
+    let (inicio, fim) = match prog {
+        // O ❯ logo abaixo da régua é o da caixa; os do histórico e os do próprio rascunho, não.
+        Programa::Claude => {
+            let i = (1..linhas.len()).rev().find(|&i| marca(&linhas[i]) == Some('❯') && regua.is_match(&linhas[i - 1]))?;
+            (i, (i + 1..linhas.len()).find(|&j| regua.is_match(&linhas[j]))?)
+        }
+        // A do Codex vai até a última linha em branco (ou régua) antes do rodapé, a última com texto: o rascunho pode
+        // ter linhas em branco no meio. shortcut: sem rodapé à vista, a linha em branco do rascunho encerra a caixa.
+        Programa::Codex => {
+            let i = (0..linhas.len()).rev().find(|&i| matches!(marca(&linhas[i]), Some('›' | '»')))?;
+            let ultima = (i..linhas.len()).rev().find(|&j| !linhas[j].trim().is_empty()).unwrap_or(i);
+            let separa = |j: &usize| linhas[*j].trim().is_empty() || regua.is_match(&linhas[*j]);
+            (i, (i + 1..=ultima).rev().find(separa).unwrap_or(ultima + 1))
+        }
+        _ => return None,
+    };
+    let m = marca(&linhas[inicio])?;
+    let primeira = limpas.get(inicio)?.split_once(m).map(|(_, d)| d.strip_prefix(' ').unwrap_or(d)).unwrap_or("");
+    let mut partes: Vec<&str> = vec![primeira.trim_end()];
+    partes.extend(limpas.get(inicio + 1..fim)?.iter().map(|l| l.strip_prefix("  ").unwrap_or(l.trim_start()).trim_end()));
+    while partes.last().is_some_and(|p| p.is_empty()) {
+        partes.pop();
+    }
+    if partes.iter().all(|p| p.trim().is_empty()) {
+        return Some(String::new());
+    }
+    let largura = usize::from(colunas).saturating_sub(4).max(1);
+    let n = |s: &str| s.chars().count();
+    let mut texto = partes[0].to_string();
+    for par in partes.windows(2) {
+        let (a, b) = (par[0], par[1]);
+        let palavra = b.split(' ').next().map_or(0, n);
+        texto.push_str(if n(a) >= largura {
+            ""
+        } else if !b.is_empty() && palavra < largura && n(a) + 1 + palavra > largura {
+            " "
+        } else {
+            "\n"
+        });
+        texto.push_str(b);
+    }
+    Some(texto)
 }
 
 #[cfg(test)]
@@ -738,5 +903,85 @@ mod testes {
         let andou = l("  ⎿  You've hit your session limit · resets 5pm\n\n> continue: o limite de uso já liberou\n\n● Feito.\n\nlinha\n\nlinha\n\n──────\n❯ \n──────");
         assert_eq!(andou.len(), 13);
         assert!(!limite_na_tela(&andou));
+    }
+
+    #[test]
+    fn a_hora_em_que_o_limite_dito_recomeca() {
+        use chrono::{Local, TimeZone};
+        // Quarta, 10/12/2026, 14h30 no fuso deste computador.
+        let desde = Local.with_ymd_and_hms(2026, 12, 10, 14, 30, 0).unwrap();
+        let em = |d: u32, h: u32, m: u32| Local.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap().timestamp() as f64;
+        let dito = |f: &str| recomeco_dito(f, desde);
+        assert_eq!(dito("You've hit your session limit · resets 5pm"), Some(("five_hour", em(10, 17, 0))));
+        assert_eq!(dito("You've hit your session limit - resets 5:30pm"), Some(("five_hour", em(10, 17, 30))));
+        // A hora que já passou hoje é a de amanhã.
+        assert_eq!(dito("You've hit your weekly limit · resets 3am"), Some(("seven_day", em(11, 3, 0))));
+        // A de 5 h que passou seria a de amanhã, a mais de 5 h: a frase não vale.
+        assert_eq!(dito("You've hit your session limit · resets 2pm"), None);
+        // Na tela, a que passou há menos de uma hora é a de hoje: a frase ficou à vista depois do recomeço.
+        let tela = |f: &str| recomeco_na_tela(&l(&format!("  ⎿  {f}\n──────\n❯ \n──────")), desde);
+        assert_eq!(tela("You've hit your session limit · resets 2pm"), Some(("five_hour", em(10, 14, 0))));
+        assert_eq!(tela("You've hit your session limit · resets 1pm"), None);
+        // Sem o nome da janela, a hora que passou é a semanal de amanhã no transcrito, e na tela não vale (pode ser a
+        // de 5 h de uma frase velha).
+        assert_eq!(dito("Usage limit reached · resets 1pm"), Some(("seven_day", em(11, 13, 0))));
+        assert_eq!(tela("Usage limit reached · resets 1pm"), None);
+        assert_eq!(tela("You've hit your weekly limit · resets 1pm"), Some(("seven_day", em(11, 13, 0))));
+        assert_eq!(dito("You've hit your weekly limit · resets Dec 14 at 7am (America/Sao_Paulo)"), Some(("seven_day", em(14, 7, 0))));
+        assert_eq!(dito("You've hit your weekly limit, resets Dec 14 at 7am"), Some(("seven_day", em(14, 7, 0))));
+        assert_eq!(dito("You've hit your weekly limit · resets 8pm (America/Sao_Paulo)"), Some(("seven_day", em(10, 20, 0))));
+        // Sem o nome da janela: até 5 h é a de 5 h; mais longe, a da semana.
+        assert_eq!(dito("Usage limit reached · resets 6pm"), Some(("five_hour", em(10, 18, 0))));
+        assert_eq!(dito("You've hit your limit · resets 11pm"), Some(("seven_day", em(10, 23, 0))));
+        assert_eq!(dito("You've hit your usage limit · resets in 2 hours"), Some(("five_hour", desde.timestamp() as f64 + 7200.0)));
+        // "Jan 3" dito em dezembro é do ano seguinte.
+        let janeiro = Local.with_ymd_and_hms(2027, 1, 3, 9, 0, 0).unwrap().timestamp() as f64;
+        assert_eq!(dito("You've hit your weekly limit · resets Jan 3 at 9am"), Some(("seven_day", janeiro)));
+        // Sem hora que se leia, nada.
+        assert_eq!(dito("You've hit your session limit"), None);
+        assert_eq!(dito("You've hit your session limit · resets 5"), None);
+        assert_eq!(dito("You've hit your session limit · resets 13pm"), None);
+        // Na tela, o aviso que a aba estreita partiu em dois.
+        let tela = l("● Rodei.\n  ⎿  You've hit your weekly limit · resets Dec 14\n     at 7am (America/Sao_Paulo)\n──────\n❯ \n──────");
+        assert_eq!(recomeco_na_tela(&tela, desde), Some(("seven_day", em(14, 7, 0))));
+        assert_eq!(recomeco_na_tela(&l("● Pronto.\n──────\n❯ \n──────"), desde), None);
+        // O aviso de um modelo só, abaixo do da conta, não diz o recomeço da conta.
+        let tela = l("  ⎿  You've hit your session limit · resets 5pm\n  ⎿  You've hit your Opus limit · resets Dec 14 at 7am\n──────\n❯ \n──────");
+        assert_eq!(recomeco_na_tela(&tela, desde), Some(("five_hour", em(10, 17, 0))));
+    }
+
+    #[test]
+    fn o_rascunho_da_caixa_como_a_pessoa_o_escreveu() {
+        let regua = "─".repeat(60);
+        // O Claude Code 2.1.341 numa aba de 60 colunas (a caixa tem 56): quebra no espaço, que some, e parte a
+        // palavra maior que a caixa; a quebra que a pessoa deu fica.
+        let tela = format!(
+            "● Pronto.\n\n                                     ctrl+g to edit in Vim\n{regua}\n❯ primeira linha curta\n  \
+             segunda linha bem comprida com muitas palavras para\n  passar da largura da caixa e quebrar sozinha no meio do\n  \
+             caminho sem enter\n  terceira_palavra_enorme_sem_espacos_que_nao_cabe_na_larg\n  ura_da_caixa_de_jeito_nenhum fim\n\
+             {regua}\n\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+        );
+        let linhas = l(&tela);
+        assert_eq!(
+            texto_da_caixa(&Programa::Claude, &linhas, &linhas, 60).as_deref(),
+            Some(
+                "primeira linha curta\nsegunda linha bem comprida com muitas palavras para passar da largura da caixa e quebrar \
+                 sozinha no meio do caminho sem enter\nterceira_palavra_enorme_sem_espacos_que_nao_cabe_na_largura_da_caixa_de_jeito_nenhum fim"
+            )
+        );
+        // A caixa vazia (a sugestão esmaecida sai das limpas), e o ❯ do histórico, que não é a caixa.
+        let vazia = l(&format!("❯ faça o relatório\n● Feito.\n{regua}\n❯ \n{regua}"));
+        assert_eq!(texto_da_caixa(&Programa::Claude, &vazia, &vazia, 60), None);
+        let sugestao = l(&format!("● Feito.\n{regua}\n❯ Try \"fix lint errors\"\n{regua}"));
+        let sem = l(&format!("● Feito.\n{regua}\n❯ \n{regua}"));
+        assert_eq!(texto_da_caixa(&Programa::Claude, &sugestao, &sem, 60), None);
+        // O Codex: a caixa acaba na linha em branco antes do rodapé, e a do meio do rascunho fica nele.
+        let codex = l("• Feito.\n\n› revise o módulo\n  e rode os testes\n\n  ⏎ send   ⌃J newline\n\n");
+        assert_eq!(texto_da_caixa(&Programa::Codex, &codex, &codex, 80).as_deref(), Some("revise o módulo\ne rode os testes"));
+        let paragrafos = l("• Feito.\n\n› revise o módulo\n\n  e rode os testes\n\n  GPT-6 xhigh · ~\n  ? for shortcuts");
+        assert_eq!(
+            texto_da_caixa(&Programa::Codex, &paragrafos, &paragrafos, 80).as_deref(),
+            Some("revise o módulo\n\ne rode os testes")
+        );
     }
 }

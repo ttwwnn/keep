@@ -254,6 +254,9 @@ pub struct ParadaNoLimite {
     /// recusada, ou, sem ela, a frase de sessão, semana ou uso que a tela
     /// também reconhece. O de um modelo só (Opus, Fable) não é.
     pub da_conta: bool,
+    /// O que a frase diz da janela e do recomeço (`tela::recomeco_dito`, contado de quando ela foi dita), para o
+    /// Claude que não grava o que o serviço disse: a conta fica esgotada até lá, e não só 5 min.
+    pub dito: Option<(String, f64)>,
 }
 
 /// As janelas da conta inteira: as que tiram a conta da fila
@@ -292,12 +295,18 @@ pub fn parada_no_limite(d: &Value) -> Option<ParadaNoLimite> {
         return None;
     }
     let quando_ms = carimbo_ms(d);
+    let da_conta = janela.is_some() || tela::limite_na_tela(&[texto.trim().to_string()]);
     Some(ParadaNoLimite {
         uuid: d.get("uuid").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| quando_ms.to_string()),
         quando_ms,
         janela: janela.map(str::to_string),
         recomeca: janela.and(recusa).and_then(|i| i.get("resetsAt")).and_then(Value::as_f64),
-        da_conta: janela.is_some() || tela::limite_na_tela(&[texto.trim().to_string()]),
+        da_conta,
+        // Só o da conta inteira: o limite de um modelo só não esgota a conta.
+        dito: chrono::DateTime::from_timestamp_millis(quando_ms as i64)
+            .filter(|_| quando_ms > 0 && da_conta)
+            .and_then(|q| tela::recomeco_dito(&texto, q.with_timezone(&chrono::Local)))
+            .map(|(j, fim)| (j.to_string(), fim)),
     })
 }
 

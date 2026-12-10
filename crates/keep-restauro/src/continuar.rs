@@ -1062,9 +1062,9 @@ pub fn cli(args: &[String]) -> i32 {
         for (ws, aba) in keep_ia::confiar::responder_paradas() {
             registrar(&format!("{ws}:{aba}: respondi sim à pergunta de confiança na pasta"));
         }
-        // E a parada na pergunta de como retomar a conversa grande, pelo resumo que o Claude recomenda.
-        for (ws, aba) in keep_ia::confiar::responder_retomadas() {
-            registrar(&format!("{ws}:{aba}: retomei a conversa pelo resumo, como o Claude recomenda"));
+        // E a parada na pergunta de como retomar a conversa grande: inteira, quando cabe e a conta tem cota, ou pelo resumo.
+        for (ws, aba, como) in keep_ia::confiar::responder_retomadas() {
+            registrar(&format!("{ws}:{aba}: retomei a conversa {como}"));
         }
     }
     match resposta {
@@ -1208,6 +1208,7 @@ mod testes {
                 janela: Some("five_hour".into()),
                 recomeca,
                 da_conta: true,
+                dito: None,
             }),
         };
         // A conta de agora é a dona do recomeço 1_793_833_200 (5 h).

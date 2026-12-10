@@ -11,6 +11,8 @@
 //! ponteiro em "No, exit", em cima; a seta para baixo leva ao sim, o Enter
 //! confirma, e o Enter no não (ou um Esc) sai.
 //!
+//! Com `--fork-session`, o retomado abre uma cópia da conversa, com outro id e o transcrito dela.
+//!
 //! Com `FALSA_RETOMADA=1`, o retomado pergunta depois como retomar a conversa grande, como o Claude Code de dezembro
 //! de 2026 ("Resume from summary" recomendada, com o ponteiro nela; "Resume full session as-is"; "Don't ask again"):
 //! a seta para baixo desce, o Enter confirma, e a tela diz "● Retomada pelo resumo." ou "● Retomada inteira.".
@@ -392,7 +394,9 @@ mod falsa {
         } else {
             argv.windows(2).find(|w| w[0] == "--resume").map(|w| w[1].clone())
         };
-        let id = retomada.clone().unwrap_or_else(uuid_novo);
+        // `--resume <id> --fork-session`: uma cópia da conversa, com outro id e o histórico dela.
+        let copia_de = retomada.clone().filter(|_| !codex && argv.iter().any(|a| a == "--fork-session"));
+        let id = if copia_de.is_some() { uuid_novo() } else { retomada.clone().unwrap_or_else(uuid_novo) };
         let pid = std::process::id();
         let sessao = casa().join(".claude/sessions").join(format!("{pid}.json"));
         let anota = |status: &str| {
@@ -427,6 +431,9 @@ mod falsa {
             }
         } else {
             let _ = std::fs::create_dir_all(transcrito.parent().unwrap());
+            if let Some(original) = &copia_de {
+                let _ = std::fs::copy(transcrito.with_file_name(format!("{original}.jsonl")), &transcrito);
+            }
             if !transcrito.exists() {
                 let _ = std::fs::write(
                     &transcrito,
@@ -481,7 +488,9 @@ mod falsa {
         let marca = if codex { "›" } else { "❯" };
         let caixa = |out: &mut std::io::Stdout, acima: &str| {
             let linha = "─".repeat(30);
-            let _ = write!(out, "{acima}\r\n{linha}\r\n{marca} \x1b7\r\n{linha}\r\n  ? for shortcuts\x1b8");
+            // O cursor volta à caixa subindo duas linhas, e não pela posição guardada (ESC 7), que a tela cheia
+            // desfaz ao rolar.
+            let _ = write!(out, "{acima}\r\n{linha}\r\n{marca} \r\n{linha}\r\n  ? for shortcuts\x1b[2A\r\x1b[2C");
             let _ = out.flush();
         };
         let envio = var("FALSA_ENVIO");
@@ -642,10 +651,12 @@ mod falsa {
                         outro if codex => caixa(&mut out, &format!("\r\n> {outro}\r\n● Feito.")),
                         // A espera do limite no rodapé, como o 2.1.31x a mostra, sem nada no transcrito.
                         "/espera" if !codex => {
+                            // O recomeço de 2 a 3 h daqui, que ainda não veio a qualquer hora do dia.
                             let linha = "─".repeat(30);
+                            let recomeco = (chrono::Local::now() + chrono::Duration::hours(3)).format("%-I%P");
                             let _ = write!(
                                 out,
-                                "\r\n{linha}\r\n{marca} \r\n{linha}\r\n⚠ Usage limit reached · resets 5pm\r\ncontinuing automatically · esc to cancel"
+                                "\r\n{linha}\r\n{marca} \r\n{linha}\r\n⚠ Usage limit reached · resets {recomeco}\r\ncontinuing automatically · esc to cancel"
                             );
                             let _ = out.flush();
                         }
