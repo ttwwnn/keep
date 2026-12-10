@@ -2794,8 +2794,8 @@ async function pelaPagina() {
     await digitaNaPaleta("aparência");
     await naPaleta("Aparência: tema e tamanho do texto");
     await espera("a tela Aparência", `!!document.querySelector(".temas .linha")`, 30);
-    // The pinch, earlier, left the font where the fingers took it: from the default, A+ is 14 px.
-    if (await avalia(`!${botao("Padrão")}?.disabled`)) await toca("Padrão");
+    // From the default (Padrão disabled there), A+ is 14 px. Until 0.3.269 the pinch, earlier, left the font here too.
+    if (await avalia(`!!${botao("Padrão")}`)) await toca("Padrão");
     await espera("o texto no padrão", `localStorage.getItem("keep.fonte") === "13"`);
     await toca("A+");
     await espera("o texto maior", `localStorage.getItem("keep.fonte") === "14"`);
