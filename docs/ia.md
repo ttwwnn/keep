@@ -90,10 +90,10 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
     que esperava a troca, `keep ia preparar --escolha=`, `KEEP_IA_ESCOLHA`;
   - não recebe a aba que segue a ordem, nem como último recurso "para a aba não ficar sem IA"
     (`quente::conta_da_ordem`, `trocar::destino`): sem nenhuma ligada, `sem-conta`;
-  - não recebe a conversa que volta (restauração, acordar, importação, `keep restauro`): a do Claude presa nela volta
-    seguindo a ordem, e a do Codex não volta (a aba fica no shell; a hibernada segue hibernada, e a recusa diz por
-    quê). A aba presa nela em que o Claude sobe de novo passa a seguir a ordem, e o `escolhaPor` diz "…, com a IA·n
-    desligada";
+  - não recebe a conversa que volta (restauração, acordar, importação, `keep restauro`): a do Claude presa nela, ou
+    levada a ela no menu enquanto dormia, volta seguindo a ordem, e a do Codex não volta (a aba fica no shell; a
+    hibernada segue hibernada, e a recusa diz por quê). A aba presa nela em que o Claude sobe de novo passa a seguir a
+    ordem, e o `escolhaPor` diz "…, com a IA·n desligada";
   - não abre conversa pelo que se digita numa aba (a porta das abas, `rodar::conta_desligada`, no `keep ia rodar` do
     Mac e no `keep ia confinar` do `ai.ps1` do Windows): o `codex` (sem `CODEX_HOME`, o principal) e o Claude que
     subiria no login global, ou numa pasta de login posta à mão, numa conta desligada saem com 1 e o porquê; o que não
@@ -214,13 +214,17 @@ A 88% de uso ainda há folga, a 90% não.
 - `keep nova --pedido` e `--passagem` escolhem a primeira conta do Claude apta da fila. Sem nenhuma, tentam
   `gpt:principal` somente se estiver ligada e com folga medida. Sem ele, a reserva cede (09/12/2026): a primeira
   conta ligada do Claude com folga medida e, sem ela, a primeira ligada sem leitura recente que não esteja no
-  limite. A conversa só espera ("aguardando a escolha de uma conta") sem nenhuma conta ligada disponível.
+  limite. A conversa no Fable, sem nenhuma conta com ele, vai do mesmo jeito a uma ligada fora dele; e, por último, o
+  `gpt:principal` ligado sem leitura recente (10/12/2026). A conversa só espera ("aguardando a escolha de uma conta")
+  sem nenhuma: desligadas, acima do teto que a pessoa pôs, ou no limite (99% ou mais: o serviço já recusa ali).
   `--argumentos` continua sendo uma chamada explícita ao Claude, incluindo os links `claude-cli://`.
 - Ao voltar da hibernação ou do restauro, o Claude segue a mesma seleção. Se for para o GPT, o Codex recebe o
-  contexto local da conversa, sem perder o transcrito do Claude. Sem destino (nenhuma conta ligada disponível), a
-  conversa fica guardada. A retomada
+  contexto local da conversa, sem perder o transcrito do Claude. Sem destino (nenhuma conta ligada com cota), a
+  conversa fica guardada e entra na fila de memória, que a acorda quando houver (10/12/2026). A retomada
   de uma conversa do próprio Codex continua na conta dele. Uma conta fixada pela pessoa ignora a reserva, mas
-  respeita os limites e chavinhas em vigor.
+  respeita os limites e chavinhas em vigor: desligada, no limite ou fora do Keep, a conversa segue a ordem sozinha
+  (`restaurar::destino`). A conversa aberta com `--model fable` que volta numa conta sem o Fable sobe no modelo que o
+  substitui.
 - O ritmo não interrompe nem promove uma aba em curso por ela ter atingido a reserva. Também não há aviso no rodapé
   quando todas estão sem folga. A aba que precisa sair da conta dela (desligada no rodapé, cheia ou acima do teto) e
   não acha conta fora da reserva vai à primeira ligada com folga dentro dela, antes do GPT. Uma conta ligada escolhida à mão pelo menu, `keep nova --para=CONTA` ou

@@ -49,6 +49,16 @@ fn conversa_da_aba(tab: u32) -> String {
     .expect("a conversa da aba")
 }
 
+/// O Claude da aba sobe na conta.
+fn esta_na(aba: u32, conta: &str, quando: &str) {
+    let mut visto = None;
+    let chegou = daemon::espera(Duration::from_secs(15), Duration::from_millis(200), || {
+        visto = keep_ia::abas::ler().ok()?.1.into_iter().find(|i| i.aba == aba)?.atual;
+        (visto.as_deref() == Some(conta)).then_some(())
+    });
+    assert!(chegou.is_some(), "{quando}: a aba está em {visto:?}, e não em {conta}");
+}
+
 /// A última fala da conversa fica para trás (a IA falsa não põe hora nas falas: vale o arquivo).
 fn envelhece(casa: &Path, conversa: &str) {
     let arq = casa.join(".claude/projects/-falso").join(format!("{conversa}.jsonl"));
@@ -222,7 +232,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(adormecer::listar().unwrap()["abas"].as_array().unwrap().len(), 1, "a que acordou sai da lista");
     assert!(tela_tem("A", recente, "Pronto.", 15));
     // a corrida: mostrar a aba enquanto o Claude ainda sai dela (a entrada já gravada, o Claude vivo) não perde a conversa
-    adormecer::registrar(&k1, "A", recente, ia_recente, None);
+    adormecer::registrar(&k1, "A", recente, ia_recente, None, false);
     let r = adormecer::acordar("A", recente).unwrap();
     assert_eq!(r["acordadas"], 0, "{r:#}");
     assert!(r["falhas"][0].as_str().unwrap().contains("ainda está saindo"), "{r:#}");
@@ -361,6 +371,70 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(r["acordadas"], 1, "a conta fixada antes de hibernar segue nela mesmo na reserva: {r:#}");
     assert!(tela_tem("A", nova, &format!(r#""--effort", "max", "--resume", "{id}""#), 15));
     assert_eq!(nome_no_app(nova).as_deref(), Some("Meu nome"), "o nome dado pela pessoa fica ao acordar");
+
+    // ---- presa numa conta desligada ou no limite, a conversa acorda sozinha na primeira ligada com folga (10/12/2026: o
+    // acordar falhava, e a aba ficava parada com cota noutra conta)
+    contas::claude("vizinha", 20.0, 24.0);
+    let liga = |conta: &str, ligada: bool| {
+        for fable in [false, true] {
+            keep_ia::contas::desligar(conta, !ligada, fable).unwrap();
+        }
+    };
+    let dorme = |aba: u32, para: &str| {
+        assert!(tela_tem("A", aba, "Pronto.", 15));
+        assert_eq!(adormecer::adormecer_agora("A", Some(aba), &HashSet::new()).unwrap()["adormecidas"], 1);
+        let p = keep_ia::trocar::Pedido { ws: "A".into(), aba, para: para.into(), ..Default::default() };
+        keep_ia::trocar::trocar(&p).unwrap();
+    };
+    let acorda_na = |aba: u32, conta: &str, quando: &str| {
+        let r = adormecer::acordar("A", aba).unwrap();
+        assert_eq!(r["acordadas"], 1, "{quando}: {r:#}");
+        esta_na(aba, conta, quando);
+    };
+    let seguir = keep_ia::abas::SEGUIR_ORDEM;
+    dorme(nova, "claude:principal");
+    liga("claude:principal", false);
+    acorda_na(nova, "claude:vizinha", "a escolhida à mão foi desligada");
+    liga("claude:principal", true);
+    contas::claude("principal", 99.0, 24.0);
+    dorme(nova, "claude:principal");
+    acorda_na(nova, "claude:vizinha", "a escolhida à mão está no limite (99%: o serviço já recusa)");
+
+    // ---- sem cota em nenhuma ligada (a única em 99%), a conversa espera na fila, e volta sozinha quando houver
+    let na_fila = || keep_restauro::fila::listar().unwrap()["fila"].as_array().unwrap().len();
+    let volta_com_cota = |aba: u32, quando: &str| {
+        let r = keep_restauro::fila::andar();
+        assert_eq!(r["espera"], keep_ia::uso::AGUARDA_CONTA, "{quando}: {r:#}");
+        contas::claude("principal", 20.0, 24.0);
+        let r = keep_restauro::fila::andar();
+        assert_eq!(r["abertas"][0]["aba"], aba, "{quando}: {r:#}");
+        assert_eq!(na_fila(), 0);
+        esta_na(aba, "claude:principal", quando);
+    };
+    dorme(nova, seguir);
+    liga("claude:vizinha", false);
+    for _ in 0..2 {
+        let r = adormecer::acordar("A", nova).unwrap();
+        assert_eq!(r["acordadas"], 0, "{r:#}");
+        assert!(r["falhas"][0].as_str().unwrap().contains(keep_ia::uso::AGUARDA_CONTA), "{r:#}");
+        assert_eq!(keep_restauro::fila::andar()["espera"], keep_ia::uso::AGUARDA_CONTA);
+        assert_eq!(na_fila(), 1, "uma vez só, por mais que o app a mostre");
+    }
+    volta_com_cota(nova, "a que o app mostrou sem cota");
+    // O mesmo com a que estava viva no reinício.
+    assert!(tela_tem("A", nova, "Pronto.", 15));
+    retrato::gravar().unwrap();
+    daemon::fecha_aba("A", nova).unwrap();
+    assert!(daemon::espera(Duration::from_secs(10), Duration::from_millis(200), || keep_ia::sessoes::sessao_viva(&id).is_none().then_some(())).is_some());
+    let sock3 = raiz.join("k3.sock");
+    sobe_daemon(&sock3);
+    unsafe { std::env::set_var("KEEP_SOCKET", &sock3) };
+    contas::claude("principal", 99.0, 24.0);
+    let f = restaurar::restaurar(false, false).unwrap();
+    assert_eq!((f.abas, f.conversas, f.falhas.len()), (1, 0, 0), "{f:?}");
+    let nova = f.criadas[0].aba;
+    volta_com_cota(nova, "a restaurada sem cota");
+    assert!(tela_tem("A", nova, "Pronto.", 15));
 
     let keep = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("keep");
     if keep.is_file() {

@@ -344,8 +344,11 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   conta do acordar, não da última fala de dias atrás (`acordadas.json`, por keepd). O zzz da pessoa vale sempre.
   A retomada automática do Claude segue a [reserva de ritmo](ia.md#reserva-de-ritmo-do-claude), inclusive depois de
   um reinício. Sem Claude com folga, o GPT ligado e com folga pode retomar pelo contexto local; sem ele, a reserva
-  cede e vale a primeira conta ligada do Claude disponível. Sem nenhuma conta ligada disponível, a conversa continua
-  guardada. A seleção de conta feita à mão enquanto a aba espera vale ao acordar.
+  cede e vale a primeira conta ligada do Claude disponível. A conta escolhida à mão enquanto a
+  aba espera vale ao acordar, se estiver ligada e com cota; senão a conversa volta sozinha pela ordem (pedido de
+  10/12/2026: enquanto houver cota numa conta ligada, nada fica parado). Sem nenhuma conta ligada com cota, a conversa
+  continua guardada, marcada em `adormecidas.json` (`espera_conta`), e a fila de memória (abaixo, "A memória do
+  computador") a recolhe e a acorda quando houver; a restaurada depois de um reinício, também.
 - **Reinício**: o retrato leva a aba adormecida com a conversa (`adormecida`)
   e a restauração a recria adormecida, sem subir a conversa; ela acorda do
   mesmo jeito. A varredura de worktrees não a toma por órfã (o shell da aba
@@ -413,7 +416,8 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   a vez dela, com a mesma medida dos pedidos novos, acorda na mesma aba (`acordadas-pela-fila.json`), e a aba geral
   fica sabendo. Uma volta só: a que a fila acordou e ninguém falou com ela desde então terminou, e não volta de
   novo. Sai da fila calada a que acordou antes por outro caminho (a pessoa a mostrou, ou dorme de novo pelo zzz) e a
-  de um keepd que se foi. As 12 h e o zzz não põem ninguém na fila.
+  de um keepd que se foi. As 12 h e o zzz não põem ninguém na fila. A que não voltou por falta de conta com cota
+  entra também, e espera sem segurar as outras nem hibernar ninguém.
 - **Segurar abas novas** (`keep nova`): sem lugar para mais uma (memória apertada, ou sem disponível para o peso dela),
   as paradas hibernam primeiro (`abrir_vaga`, poupando as abas que o app mostrou nos últimos 5 min, de
   `vistas.json`: a rodada grava as que o app mostra, e o acordar, cada aba mostrada), mas só quando hibernar abre o
@@ -462,7 +466,8 @@ para abrir lugar; o swap não segura a fila).
 Testes: `cargo build -p keep-ia --examples && cargo test -p keep-restauro
 --test adormecer` (daemon do teste, IA falsa em quatro abas: só a parada,
 livre e fora de vista adormece; o retrato a leva; acordar a retoma; o reinício
-a mantém adormecida; a parada com o menu que engole o Enter sai pelo sinal; com rascunho de feedback na fila
+a mantém adormecida; a presa numa conta desligada ou no limite acorda na primeira ligada com cota, e a sem nenhuma
+volta pela fila quando há; a parada com o menu que engole o Enter sai pelo sinal; com rascunho de feedback na fila
 ou tarefa agendada ela fica, sem nada digitado; a worktree da dica curta volta ao acordar) e
 `tools/adormecer-test.sh` (o KeepDev de verdade: a aba
 fora de vista adormece, a da frente não, mostrar a aba a acorda, e o zzz da

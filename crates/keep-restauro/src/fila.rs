@@ -16,7 +16,9 @@
 //!
 //! A aba que o Keep hibernou pela memória (a rodada ou o lugar para uma aba nova) entra aqui também (pedido de
 //! 27/11/2026): quando chegar a vez dela, com a mesma medida dos pedidos novos, a conversa acorda (`adormecer`). Sai
-//! calada se acordou antes por outro caminho (a pessoa a mostrou) ou se o Keep reiniciou.
+//! calada se acordou antes por outro caminho (a pessoa a mostrou) ou se o Keep reiniciou. A que não voltou por falta
+//! de conta com cota (a pessoa a mostrou, ou o Keep a restaurou) fica marcada entre as hibernadas, e a fila a recolhe
+//! na rodada seguinte (pedido de 10/12/2026).
 //!
 //! ```text
 //! keep restauro fila    → os pedidos que esperam
@@ -48,8 +50,15 @@ pub enum Item {
     /// O Claude na primeira aba de um workspace novo, que vira a aba geral dele (`keep geral iniciar`); vale só no
     /// keepd em que a aba existe.
     Iniciar { workspace: String, aba: u32, keepd: Keepd },
-    /// A conversa que o Keep hibernou pela memória, de volta na mesma aba; vale só no keepd em que a aba existe.
-    Acordar { workspace: String, aba: u32, keepd: Keepd },
+    /// A conversa que o Keep hibernou pela memória, ou que não achou `conta` com cota, de volta na mesma aba; vale só
+    /// no keepd em que a aba existe.
+    Acordar {
+        workspace: String,
+        aba: u32,
+        keepd: Keepd,
+        #[serde(default)]
+        conta: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -95,6 +104,7 @@ fn de_quem(item: &Item) -> (String, String) {
             (pedido.workspace.clone().unwrap_or_default(), pedido.nome.clone().unwrap_or_else(|| "aba nova".into()))
         }
         Item::Iniciar { workspace, aba, .. } => (workspace.clone(), format!("o Claude da aba {aba}, a geral do workspace novo")),
+        Item::Acordar { workspace, aba, conta: true, .. } => (workspace.clone(), format!("a aba {aba}, à espera de conta com cota")),
         Item::Acordar { workspace, aba, .. } => (workspace.clone(), format!("a aba {aba}, hibernada pela memória")),
     }
 }
@@ -293,12 +303,13 @@ pub fn mover(app: &Path, ws: &str, antes: Option<&str>) -> Result<(), String> {
     crate::gravar(&app.join("windows.json"), &janelas).map_err(|e| format!("não gravei a ordem dos workspaces: {e}"))
 }
 
-/// As abas hibernadas pela memória, para voltar pela fila (que se ordena pela barra lateral ao andar).
-fn com_as_que_voltam(a: &mut Arquivo, abas: &[(String, u32)]) {
+/// As abas hibernadas pela memória, ou sem `conta` com cota, para voltar pela fila (que se ordena pela barra lateral ao
+/// andar).
+fn com_as_que_voltam(a: &mut Arquivo, abas: &[(String, u32)], conta: bool) {
     let Some(keepd) = keepd_de_agora().filter(|_| !abas.is_empty()) else { return };
     for (workspace, aba) in abas {
-        registrar(&format!("{workspace}: a aba {aba}, hibernada pela memória, na fila para voltar"));
-        let item = Item::Acordar { workspace: workspace.clone(), aba: *aba, keepd: keepd.clone() };
+        let item = Item::Acordar { workspace: workspace.clone(), aba: *aba, keepd: keepd.clone(), conta };
+        registrar(&format!("{workspace}: {}, na fila para voltar", de_quem(&item).1));
         a.itens.push(NaFila { desde_ms: crate::agora_ms(), item });
     }
 }
@@ -313,8 +324,19 @@ pub(crate) fn voltar(abas: &[(String, u32)]) {
         return;
     };
     let mut a = ler();
-    com_as_que_voltam(&mut a, abas);
+    com_as_que_voltam(&mut a, abas, false);
     let _ = gravar(&a);
+}
+
+/// As hibernadas marcadas à espera de conta com cota que ainda não estão na fila entram nela.
+fn recolher_as_sem_conta(a: &mut Arquivo) {
+    let Some(k) = keepd_de_agora() else { return };
+    let na_fila = |w: &str, n: u32| a.itens.iter().any(|f| matches!(&f.item, Item::Acordar { workspace, aba, .. } if workspace == w && *aba == n));
+    let novas: Vec<(String, u32)> = adormecer::esperam_conta(&k).into_iter().filter(|(w, n)| !na_fila(w, *n)).collect();
+    if !novas.is_empty() {
+        com_as_que_voltam(a, &novas, true);
+        let _ = gravar(a);
+    }
 }
 
 /// A aba de um `Acordar` ainda dorme da hibernação que a pôs na fila (não acordou por outro caminho, nem dorme de
@@ -347,7 +369,7 @@ fn cabe(a: &mut Arquivo, mais: usize, aliviar: bool) -> Result<(), (String, memo
         return Err((porque, s));
     }
     if let Ok((_, voltam)) = adormecer::abrir_vaga(mais) {
-        com_as_que_voltam(a, &voltam);
+        com_as_que_voltam(a, &voltam, false);
     }
     let s = situacao();
     match s.falta(mais) {
@@ -449,6 +471,7 @@ pub fn andar() -> Value {
         return json!({ "motivo": "outra rodada da fila em andamento" });
     };
     let mut a = ler();
+    recolher_as_sem_conta(&mut a);
     if a.itens.is_empty() {
         return json!({ "abertas": [], "esperam": 0 });
     }
@@ -478,19 +501,22 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
         let Some(i) = a.itens.iter().position(|f| !aguardam_conta.contains(f)) else { break };
         let primeiro = a.itens[i].clone();
         // A aba que já acordou por outro caminho (ou de um keepd que se foi) sai sem pedir memória.
-        if let Item::Acordar { workspace, aba, keepd: dela } = &primeiro.item {
+        if let Item::Acordar { workspace, aba, keepd: dela, .. } = &primeiro.item {
             if !ainda_dorme(workspace, *aba, dela, primeiro.desde_ms, keepd.as_ref()) {
                 a.itens.remove(i);
                 registrar(&format!("{workspace}: a aba {aba} saiu da fila sem precisar dela (já acordou, ou o Keep reiniciou)"));
                 continue;
             }
         }
-        if let Item::Nova { pedido } = &primeiro.item {
-            if nova::destino(pedido).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA) {
-                espera = Some(keep_ia::uso::AGUARDA_CONTA.into());
-                aguardam_conta.push(primeiro);
-                continue;
-            }
+        let sem_conta = match &primeiro.item {
+            Item::Nova { pedido } => nova::destino(pedido).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA),
+            Item::Acordar { workspace, aba, keepd, .. } => adormecer::sem_conta(keepd, workspace, *aba),
+            Item::Iniciar { .. } => false,
+        };
+        if sem_conta {
+            espera = Some(keep_ia::uso::AGUARDA_CONTA.into());
+            aguardam_conta.push(primeiro);
+            continue;
         }
         // Medir, a cada vez; hibernar paradas para a fila andar, no máximo uma vez por minuto.
         let falta = match cabe(a, 1, false) {
@@ -516,6 +542,7 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
             Ok((ws, aba)) => {
                 registrar(&format!("{ws}: «{nome}» abriu da fila (aba {aba})"));
                 let texto = match &primeiro.item {
+                    Item::Acordar { conta: true, .. } => format!("a conversa que esperava conta com cota desde as {} voltou", hora(primeiro.desde_ms)),
                     Item::Acordar { .. } => format!("a conversa hibernada pela memória às {} voltou da fila de memória", hora(primeiro.desde_ms)),
                     _ => format!("abriu da fila de memória o pedido das {} («{nome}»)", hora(primeiro.desde_ms)),
                 };
@@ -598,7 +625,7 @@ mod testes {
         assert_eq!(barra.abas["A"], [7, 2, 5]);
         let k = keepd();
         let item = |desde_ms, item| NaFila { desde_ms, item };
-        let acordar = |ws: &str, aba| Item::Acordar { workspace: ws.into(), aba, keepd: k.clone() };
+        let acordar = |ws: &str, aba| Item::Acordar { workspace: ws.into(), aba, keepd: k.clone(), conta: false };
         let mut fila = vec![
             item(1, Item::Nova { pedido: pedido(None) }),
             item(2, Item::Nova { pedido: pedido(Some("A")) }),
@@ -724,7 +751,7 @@ mod testes {
             itens: vec![
                 NaFila { desde_ms: 5, item: Item::Nova { pedido: p.clone() } },
                 NaFila { desde_ms: 6, item: Item::Iniciar { workspace: "N".into(), aba: 1, keepd: Keepd { pid: 9, inicio_ms: 3, socket_nasceu: None } } },
-                NaFila { desde_ms: 7, item: Item::Acordar { workspace: "W".into(), aba: 4, keepd: Keepd { pid: 9, inicio_ms: 3, socket_nasceu: None } } },
+                NaFila { desde_ms: 7, item: Item::Acordar { workspace: "W".into(), aba: 4, keepd: Keepd { pid: 9, inicio_ms: 3, socket_nasceu: None }, conta: false } },
             ],
             aliviou_ms: 0,
         };
