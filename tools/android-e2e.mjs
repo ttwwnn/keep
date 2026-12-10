@@ -814,15 +814,23 @@ async function pelaPagina() {
         await digita("printf '%0100d\\n' 0");
         await espera("a linha de 100 colunas numa linha só do celular",
           `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100))`);
-        // Two fingers there make the text bigger, and it fits again when they come back, the computer's size the same
-        // throughout (`vistos`): the font, kept as Aparência's, and never the page, which Android zoomed until 0.3.253.
-        const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte")])`;
+        // Two fingers there make the text bigger, the lines whole and the rest to the side, and it fits again when they
+        // come back, the computer's size the same throughout (`vistos`): the font kept for this tab on the computer's
+        // size, neither Aparência's (0.3.270) nor the page's, which Android zoomed until 0.3.253. Left and opened again,
+        // the tab is as it was left.
+        const daGrade = `Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).filter(([k]) => k.endsWith("\\ngrade")).map(([, f]) => f)`;
+        const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte"), ${daGrade}])`;
         const antesDaPinca = JSON.parse(await avalia(daPinca));
         // The fingers twice as far apart: the font twice what fits (fontePincada), within 8 and 32.
         const pincada = Math.min(32, Math.max(8, Math.round(parseFloat(antesDaPinca[1]) * 2)));
         await pinca(40, 80);
-        await espera(`${pincada} px na aba do computador (era ${JSON.stringify(antesDaPinca)})`, `${daPinca} === '[1,"${pincada}px","${pincada}"]'`)
+        await espera(`${pincada} px na aba do computador (era ${JSON.stringify(antesDaPinca)})`,
+          `${daPinca} === ${JSON.stringify(JSON.stringify([1, `${pincada}px`, antesDaPinca[2], [pincada]]))}`)
           .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
+        // Until 0.3.269 the rows broke again at the phone's width: the rules came in pieces.
+        const inteiraAoLado = `(() => { const t = document.querySelector(".terminal"); return [t.scrollWidth - t.clientWidth, [...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100) && l.getBoundingClientRect().height < 1.5 * parseFloat(l.style.lineHeight))]; })()`;
+        const [aoLado, inteira100] = await avalia(inteiraAoLado);
+        if (aoLado < 100 || !inteira100) throw new Error(`ampliada, a linha de 100 colunas não ficou inteira, com o resto para o lado: ${aoLado} px ao lado, inteira ${inteira100}`);
         const fundo = `(() => { const t = document.querySelector(".terminal"); return [t.scrollTop, t.scrollHeight - t.clientHeight]; })()`;
         const [topo, sobra] = await avalia(fundo);
         if (sobra < 100) throw new Error(`a tela do computador em ${pincada} px só passa ${sobra} px da do celular`);
@@ -832,34 +840,20 @@ async function pelaPagina() {
         await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         const [depois] = await avalia(fundo);
         if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
-        // Bigger than where it fits, the computer's rows break again at the phone's width (0.3.269): nothing goes to
-        // the side, and the line of 100 columns takes more than one of the phone's lines. Until 0.3.268 it went past the
-        // right edge.
-        const zeros = `[...document.querySelectorAll(".xterm-rows > div")].find((l) => l.textContent.trim() === "0".repeat(100))`;
-        const quebra = JSON.parse(await avalia(`(() => { const t = document.querySelector(".terminal"); const z = ${zeros};
-          return JSON.stringify({ reflui: t.classList.contains("reflui"), lado: t.scrollWidth - t.clientWidth,
-            linhas: z && z.getBoundingClientRect().height / parseFloat(z.style.lineHeight) }); })()`));
-        if (!quebra.reflui || quebra.lado > 1 || !(quebra.linhas > 1.5)) {
-          throw new Error(`ampliada, a tela do computador não quebrou na largura do celular: ${JSON.stringify(quebra)}`);
-        }
-        // A finger held on the line's last piece: copy mode, on the computer's size, from that same line.
-        const ponto = JSON.parse(await avalia(`(() => { const z = ${zeros}; z.scrollIntoView({ block: "center" });
-          const r = z.getBoundingClientRect(); return JSON.stringify({ x: r.left + 30, y: r.bottom - parseFloat(z.style.lineHeight) / 2 }); })()`));
-        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: ponto.x, y: ponto.y }] });
-        await espera("o modo de cópia pelo dedo segurado na tela quebrada", `!!document.querySelector(".copy-mode-cursor")`, 5);
-        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        const naCopia = JSON.parse(await avalia(`(() => { const z = ${zeros}.getBoundingClientRect();
-          const c = document.querySelector(".copy-mode-cursor").getBoundingClientRect(); const meio = c.top + c.height / 2;
-          return JSON.stringify({ reflui: document.querySelector(".terminal").classList.contains("reflui"), naLinha: meio >= z.top && meio <= z.bottom }); })()`));
-        if (naCopia.reflui || !naCopia.naLinha) throw new Error(`o dedo segurado na tela quebrada: ${JSON.stringify(naCopia)}`);
-        await voltar();
-        await espera("a tela quebrada de novo depois do modo de cópia",
-          `!document.querySelector(".copy-mode-cursor") && document.querySelector(".terminal").classList.contains("reflui")`);
+        const reabre = async (como, fonte) => {
+          await voltar();
+          await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
+          await tocaNoElemento(geral, `abrir de novo a geral ${como}`);
+          await espera(`a geral de novo ${como}`, `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso") &&
+            Math.abs(parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) - ${fonte}) <= 0.15`, 30)
+            .catch(async (e) => { throw new Error(`${e.message}; ficou ${await avalia(daPinca)}`); });
+        };
+        await reabre("ampliada", pincada);
         await pinca(80, 30);
-        // What fits, from the font kept: a tenth of a pixel apart at most from what fitted before.
-        await espera("a tela do computador de volta ao que cabe", `(([escala, fonte, guardada]) => escala === 1 &&
-          Math.abs(parseFloat(fonte) - ${parseFloat(antesDaPinca[1])}) <= 0.15 && guardada === "${pincada}")(JSON.parse(${daPinca}))`);
-        await avalia(`(localStorage.removeItem("keep.fonte"), window.__TAURI_INTERNALS__.invoke("prefere", { mudancas: [["keep.fonte", null]] }))`);
+        // What fits, a tenth of a pixel apart at most from what fitted before; nothing kept for the tab there.
+        await espera("a tela do computador de volta ao que cabe", `(([escala, fonte, guardada, daAba]) => escala === 1 &&
+          Math.abs(parseFloat(fonte) - ${parseFloat(antesDaPinca[1])}) <= 0.15 && guardada === ${JSON.stringify(antesDaPinca[2])} && daAba.length === 0)(JSON.parse(${daPinca}))`);
+        await reabre("no que cabe", parseFloat(antesDaPinca[1]));
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
@@ -922,7 +916,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      passo("na aba que o computador mostra, dois dedos aumentam a letra, as linhas de lá quebram na largura do celular sem nada para o lado (o dedo segurado escolhe na mesma linha), e a letra volta ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá");
+      passo("na aba que o computador mostra, dois dedos aumentam a letra com as linhas inteiras e o resto para o lado, e a devolvem ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, ampliada ou no que cabe, sem mudar a fonte das outras");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();
@@ -1511,7 +1505,8 @@ async function pelaPagina() {
       } } });
     })()`);
     await pinca(40, 70);
-    await espera("a fonte nova guardada", `localStorage.getItem("keep.fonte") === "23"`);
+    await espera("a fonte nova guardada para esta aba, não para as outras", `localStorage.getItem("keep.fonte") !== "23" &&
+      Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).some(([k, f]) => k.endsWith("\\ncelular") && f === 23)`);
     const idos = await avalia(`(window.__devolveIpc(), window.__tamanhos)`);
     const fonte = await avalia(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
     if (fonte !== "23px") throw new Error(`a fonte da aba é ${fonte}, não 23px`);
@@ -1523,7 +1518,7 @@ async function pelaPagina() {
     if (idos.length === 0 || entre.some((ms) => ms < 120)) {
       throw new Error(`a pinça mandou ${idos.length} tamanhos ao computador, com estes intervalos (ms): ${entre}`);
     }
-    passo(`dois dedos se afastando levaram a fonte de 13 a 23 px, com ${idos.length} tamanhos mandados ao computador, e ela fica guardada para as próximas abas`);
+    passo(`dois dedos se afastando levaram a fonte de 13 a 23 px, com ${idos.length} tamanhos mandados ao computador, e ela fica guardada para esta aba, não para as outras`);
 
     console.log("==> o tema");
     const noturno = adb("shell", "cmd", "uimode", "night").trim();
@@ -2514,7 +2509,8 @@ async function pelaPagina() {
     adb("shell", "input", "keyevent", "4");
     await esperaFrente("o Keep de volta", PACOTE);
     await naFolha("Pôr o caminho na aba");
-    await espera("o caminho na aba", `${semFolha} && document.querySelector(".xterm-rows").innerText.includes("relatorio-e2e.pdf")`);
+    // Joined across the rows the phone's width broke it over.
+    await espera("o caminho na aba", `${semFolha} && document.querySelector(".xterm-rows").innerText.replaceAll("\\n", "").includes("relatorio-e2e.pdf")`);
     execFileSync(KEEP, ["enviar", WORKSPACE, String(segunda.aba), "--tecla", "ctrl-c"]);
     passo("Arquivos da conversa lê a transcrição do Claude da aba no computador; o arquivo vem ao celular para abrir ou compartilhar, e o caminho vai para a aba");
     // A Codex in the same tab: a program by that name (cat, renamed, which shows a Codex screen and stays), its status
@@ -2798,8 +2794,8 @@ async function pelaPagina() {
     await digitaNaPaleta("aparência");
     await naPaleta("Aparência: tema e tamanho do texto");
     await espera("a tela Aparência", `!!document.querySelector(".temas .linha")`, 30);
-    // The pinch, earlier, left the font where the fingers took it: from the default, A+ is 14 px.
-    if (await avalia(`!${botao("Padrão")}?.disabled`)) await toca("Padrão");
+    // From the default (Padrão disabled there), A+ is 14 px. Until 0.3.269 the pinch, earlier, left the font here too.
+    if (await avalia(`!!${botao("Padrão")}`)) await toca("Padrão");
     await espera("o texto no padrão", `localStorage.getItem("keep.fonte") === "13"`);
     await toca("A+");
     await espera("o texto maior", `localStorage.getItem("keep.fonte") === "14"`);
