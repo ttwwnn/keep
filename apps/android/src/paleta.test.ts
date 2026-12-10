@@ -63,7 +63,7 @@ describe("as abas e as pastas", () => {
 });
 
 describe("o que se digita", () => {
-  const item = (rotulo: string, detalhe = ""): Item => ({ tipo: "aba", workspace: "w", aba: 1, rotulo, detalhe });
+  const item = (rotulo: string, detalhe = ""): Item => ({ tipo: "aba", workspace: "w", aba: 1, rotulo, detalhe, geral: false });
 
   test("sem acento nem caixa, todas as palavras, o começo antes do meio", () => {
     expect(nota(item("Pré-visualização"), "pre")).toBe(0);

@@ -760,6 +760,8 @@ struct PickerModel: Hashable {
         /// When the tab last did anything. Nil for folders, for hits, and for
         /// a daemon too old to say.
         let lastActive: Date?
+        /// A running tab that is its workspace's general one: drawn without its number.
+        var general: Bool = false
         var id: String {
             switch kind {
             case .running(let tab): return "run:\(tab)"
@@ -773,7 +775,7 @@ struct PickerModel: Hashable {
         }
         /// The title as the list shows it, with the tab's number; what is typed is looked for in `title`.
         @MainActor var drawnTitle: String {
-            if case .running(let tab) = kind { return Session.numberedTitle(title, of: tab) }
+            if case .running(let tab) = kind { return Session.numberedTitle(title, of: tab, general: general) }
             return title
         }
         /// A place to start something, rather than something already running.
@@ -917,6 +919,8 @@ struct SessionSnapshot: Hashable {
         var said: String? = nil
         /// Its conversation is out of memory: the title is struck through, as on the sidebar's row.
         var asleep: Bool = false
+        /// The workspace's general tab, as on the sidebar's row: its title goes without the number.
+        var general: Bool = false
     }
 
     struct ActiveTab: Hashable {

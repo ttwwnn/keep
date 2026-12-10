@@ -734,7 +734,8 @@ async function pelaPagina() {
     passo("pareado; a lista mostra o workspace do teste, e a tela volta a sair em captura");
 
     // A tab's name comes after its number, the general one's in the header too (0.3.252).
-    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText.replace(/^\\d+ /, "") === ${JSON.stringify(WORKSPACE)})`;
+    // The header is the general tab, and says the workspace's name without the tab's number (pedido de 10/12/2026).
+    const workspace = `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText === ${JSON.stringify(WORKSPACE)})`;
     const geral = `${workspace}?.querySelector(".geral-workspace")`;
     const idGeral = criaGeral();
     await espera("o cabeçalho como aba geral, sem uma cópia na lista",
@@ -1809,7 +1810,7 @@ async function pelaPagina() {
     const semFolha = `!document.querySelector(".folha")`;
     const naAba = `${semFolha} && !!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`;
     const secao = (nome) =>
-      `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText.replace(/^\\d+ /, "") === ${JSON.stringify(nome)})`;
+      `[...document.querySelectorAll(".workspace")].find((s) => s.querySelector("h2 .nome")?.innerText === ${JSON.stringify(nome)})`;
     const acoesDoWorkspace = (nome) =>
       tocaNoElemento(`${secao(nome)}?.querySelector('button[aria-label^="Ações do workspace"]')`, `as ações do workspace ${nome}`);
     const comCelular = (workspace, aba) => (l) => l.abas.find((a) => a.workspace === workspace && a.aba === aba && a.clientes > 0);
@@ -3267,7 +3268,7 @@ async function pelaAcessibilidade() {
     `${KEEP} estado "estado do roteiro" --nivel bloqueado --workspace ${WORKSPACE} --aba ${idGeral} && sleep 900`,
     "--tecla", "enter"]);
   const geral = (ns) => ns.find((n) => n.ativo && n.classe.endsWith("Button") &&
-    n.texto.toLowerCase().startsWith(`${idGeral} ${WORKSPACE.toLowerCase()}`) && n.texto.includes("espera você"));
+    n.texto.toLowerCase().startsWith(WORKSPACE.toLowerCase()) && n.texto.includes("espera você"));
   const semDuplicata = (ns) => geral(ns) && abaVisivel(ns) && !ns.some((n) => n.texto.includes("Geral de teste"));
   await esperaTela("o cabeçalho com a espera da geral, sem a duplicata", semDuplicata, 45);
   await tocaNo("Recolher as abas de " + WORKSPACE);

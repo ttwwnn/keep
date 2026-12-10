@@ -77,8 +77,10 @@ export function detalhe(a: Aba): string {
 }
 
 /** A tab's name as the app shows it: the number the computer knows the tab by (`keep enviar W N`) between the mark
- *  its AI writes and the rest. Drawn only: no name, search or title carries it. */
-export function comNumero(id: number, nome: string): string {
+ *  its AI writes and the rest. Drawn only: no name, search or title carries it. The workspace's general tab goes
+ *  without: it is the workspace, called by its name (pedido de 10/12/2026). */
+export function comNumero(id: number, nome: string, geral: boolean): string {
+  if (geral) return nome;
   return nome.replace(/^[✳◐◑◒◓✻✽\s]*/u, (marca) => `${marca}${id} `);
 }
 

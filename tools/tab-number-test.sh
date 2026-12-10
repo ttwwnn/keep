@@ -3,15 +3,18 @@
 # A tab's title shows the tab's number (pedido de 09/12/2026): the one
 # `keep ls`, `keep geral abas` and `keep enviar W N` know it by, between its
 # AI's mark and the title, in the row of tabs and in the sidebar. Drawn only.
+# The workspace's general tab goes without (pedido de 10/12/2026): it is the
+# workspace, and the header says its name alone.
 #
 # A workspace of a daemon of the test's own, with a tab closed in the middle
 # so that a number is not a place: tab 1 titled by its program with Claude
-# Code's mark, tab 3 named, tab 4 the workspace's general tab. Read through
-# the accessibility tree: no keys, no mouse.
+# Code's mark, tab 3 named, tab 4 the workspace's general tab, named too, and
+# tab 5 with no title. Read through the accessibility tree: no keys, no mouse.
 #
 #   tools/tab-number-test.sh          CAPTURA=<file.png> saves the window, sidebar open
 #
-# To see it fail: give `Session.numberedTitle` back its `title` as it came.
+# To see it fail: give `Session.numberedTitle` back its `title` as it came, or
+# have it number the general tab too.
 #
 # Your app and your daemon are never touched.
 
@@ -71,10 +74,11 @@ SHELL=/bin/sh "$APP/Contents/Resources/keepd" >>"$WORK/daemon.log" 2>&1 &
 DAEMON_PID=$!
 waited=0
 while [ ! -S "$SOCKET" ] && [ "$waited" -lt 40 ]; do sleep 0.25; waited=$((waited + 1)); done
-for _ in 1 2 3 4; do (cd "$WORK" && "$KEEP" new "$WS" >/dev/null 2>&1); done
+for _ in 1 2 3 4 5; do (cd "$WORK" && "$KEEP" new "$WS" >/dev/null 2>&1); done
 # The closed tab is held for a minute, out of the list: its number is not given again.
 "$KEEP" aba fechar "$WS" 2 >/dev/null
 "$KEEP" aba renomear "$WS" 3 Nome dado >/dev/null
+"$KEEP" aba renomear "$WS" 4 Geral dada >/dev/null
 "$KEEP" enviar "$WS" 1 --texto "printf '\\033]2;✳ Pesquisa\\007'; sleep 900" --tecla enter >/dev/null
 listed() { "$KEEP" ls --json | python3 -c 'import json, sys; print(" | ".join("%s:%s" % (a["aba"], a["nome"]) for a in json.load(sys.stdin)["abas"] if a["aba"] in (1, 3)))'; }
 "$KEEP" ls --json | python3 -c '
@@ -112,7 +116,8 @@ waited=0
 while [ "$(row "3 Nome dado")" = no ] && [ "$waited" -lt 20 ]; do sleep 0.5; waited=$((waited + 1)); done
 check "tab 1, titled by its program" yes "$(row "1 Pesquisa")"
 check "tab 3, named, after the gap of the closed one" yes "$(row "3 Nome dado")"
-check "the header, which is the general tab, says its number" yes "$(row "4 $WS")"
+check "the header, which is the general tab, says the workspace's name" yes "$(row "$WS")"
+check "and not the general tab's number" no "$(row "4 $WS")"
 if [ -n "${CAPTURA:-}" ] && swiftc -O tools/mousedrag.swift -o "$WORK/mousedrag" 2>/dev/null; then
     screencapture -x -o -l "$("$WORK/mousedrag" windows | awk 'NR == 1 { print $1 }')" "$CAPTURA" && say "  captured: $CAPTURA"
 fi
@@ -122,7 +127,8 @@ say "the row of tabs"
 launch true
 check "tab 1: the mark, the number, the title" "✳ 1 Pesquisa" "$(wait_value "strip-title-$WS/1" "✳ 1 Pesquisa")"
 check "tab 3: the number and the name" "3 Nome dado" "$(wait_value "strip-title-$WS/3" "3 Nome dado")"
-check "tab 4, with no title: called by its number, once" "Tab 4" "$(wait_value "strip-title-$WS/4" "Tab 4")"
+check "tab 4, the general one: the name without the number" "Geral dada" "$(wait_value "strip-title-$WS/4" "Geral dada")"
+check "tab 5, with no title: called by its number, once" "Tab 5" "$(wait_value "strip-title-$WS/5" "Tab 5")"
 
 say ""
 say "drawn only"

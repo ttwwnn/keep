@@ -407,8 +407,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - Na lista, cada aba vem com os painéis dela embaixo, cada um sob o painel de onde saiu, e o painel flutuante diz
     "flutua" ou "guardado". Os painéis da aba geral vêm logo abaixo do cabeçalho.
   - O título de cada aba vem com o número dela (0.3.252), o mesmo do `keep ver --aba N` e o que o Claude cita: na
-    lista, no cabeçalho que é a aba geral, no título da tela, na paleta e nas folhas. É só desenhado: o nome, o
-    Renomear e a busca da paleta seguem sem ele.
+    lista, no título da tela, na paleta e nas folhas. É só desenhado: o nome, o Renomear e a busca da paleta seguem
+    sem ele. A aba geral vai sem número (0.3.272): ela é o workspace, e o cabeçalho e o título da tela dizem só o nome
+    dele.
 - **Os painéis da aba.** A aba aberta mostra os painéis dela como o computador os desenha (`packages/ui/panes.ts`,
   a mesma árvore do app do Windows, porto do `PaneTree` do Mac): o `keep ls --json` de lá diz de que lado cada painel
   saiu (`direcao`; de um `keep` mais antigo, à direita). No celular, uma faixa sobre o terminal lista os painéis da aba

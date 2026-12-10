@@ -371,7 +371,7 @@ struct WorkspaceSidebar: View {
                         .help("em \(host)")
                         .accessibilityLabel("em \(host)")
                 }
-                Text(verbatim: general.map { Session.numberedTitle(row.title, of: $0.id) } ?? row.title)
+                Text(verbatim: row.title)
                     .font(identifier)
                     .foregroundStyle(
                         generalWants ? RestingInk(Palette.attentionInk)
@@ -702,7 +702,7 @@ struct WorkspaceSidebar: View {
                 } else if tab.busy {
                     BusyMark(program: tab.command, font: .system(size: 10 * textZoom))
                 }
-                Text(verbatim: Session.numberedTitle(tab.title, of: tab.id))
+                Text(verbatim: Session.numberedTitle(tab.title, of: tab.id, general: tab.general))
                     .font(.system(size: 12 * textZoom,
                                   weight: wantsYou || chosen || tab.claudeActivity == .doneUnseen ? .semibold : .regular))
                     // Struck through: its conversation is out of memory and
