@@ -71,6 +71,11 @@ export interface UsageLine {
    * Absent from a core older than the app.
    */
   desligada?: boolean;
+  /**
+   * At its limit, as the core judges it: the five-hour or the weekly window at its end (99%: the service refuses there
+   * before it says 100) before it starts over, or the service saying so (pedido de 10/12/2026). Absent from an older core.
+   */
+  noLimite?: boolean;
 }
 
 export const engineTitle = (engine: Engine) => (engine === "claude" ? "Claude" : "GPT");
@@ -122,10 +127,15 @@ export function momentText(atMs: number, nowMs: number): string {
   return `em ${two(at.getDate())}/${two(at.getMonth() + 1)} às ${time}`;
 }
 
-/** "agora", "há 3 min", "há 2h". */
+/**
+ * How old a reading is: "agora" (under 10 s), "há 40 s", "há 3 min", "há 2h" — the Mac's `UsageText.ago`. Written
+ * beside the footer's readings, so a late one shows it (pedido de 10/12/2026).
+ */
 export function agoText(atMs: number, nowMs: number): string {
-  const minutes = Math.floor((nowMs - atMs) / 60000);
-  if (minutes < 1) return "agora";
+  const seconds = Math.floor((nowMs - atMs) / 1000);
+  if (seconds < 10) return "agora";
+  if (seconds < 60) return `há ${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `há ${minutes} min`;
   return `há ${Math.floor(minutes / 60)}h`;
 }

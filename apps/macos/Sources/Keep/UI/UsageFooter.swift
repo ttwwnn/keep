@@ -59,7 +59,6 @@ final class UsageMonitor: ObservableObject {
     private var timer: Timer?
     private var glance: Timer?
     private var inFlight = false
-    private var lastClick = Date.distantPast
     /// A click that came while a question was out, owed a round of its own.
     private var clickPending = false
     /// A round of the due accounts owed when the question out lands.
@@ -132,16 +131,16 @@ final class UsageMonitor: ObservableObject {
         self.glance = glance
     }
 
-    /// The footer's refresh button: every account, now — within reason.
+    /// The footer's refresh button: every account, now — within the core's reason (one such round in 15 s, never
+    /// through a service's "too many requests"), which it says beside each account rather than here dropping the
+    /// click: a click that changed nothing used to look like a footer that did not listen (10/12/2026).
     func measureNow() {
-        guard Date().timeIntervalSince(lastClick) > 15 else { return }
         guard !inFlight else {
             // Not dropped: run as soon as the question out lands.
             clickPending = true
             measuring = true
             return
         }
-        lastClick = Date()
         measure(clicked: true)
     }
 
@@ -414,6 +413,8 @@ final class UsageMonitor: ObservableObject {
                 self.inFlight = false
                 self.measuring = false
                 if case .success(let answer)? = last { self.adopt(answer, askedAt: askedAt) }
+                // The click asked for figures it did not get: why, rather than the old ones as if they were new.
+                if clicked, case .failure(let problem)? = last { self.say("Não deu para medir agora: \(problem.detail)") }
                 if case .success(let answer)? = credit { self.adoptJev(answer.jev, askedAt: askedAt) }
                 if !self.owed.isEmpty {
                     let owed = self.owed
@@ -657,10 +658,11 @@ struct UsageFooter: View {
             // empty box.
             Color.clear.frame(height: 0)
         } else {
-            // Re-read the clock every half minute, so "4h10" keeps counting
-            // down between readings without anybody publishing anything.
+            // Re-read the clock every ten seconds, so "4h10" keeps counting
+            // down and "há 40 s" up between readings without anybody
+            // publishing anything.
             // Keep the footer snug until the window is too short for it.
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+            TimelineView(.periodic(from: .now, by: 10)) { context in
                 ScrollView {
                     footer(now: context.date)
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footerHeight = $0 }
@@ -786,6 +788,12 @@ struct UsageFooter: View {
                         }
                     })
                     .frame(width: 16 * scale, height: 14 * scale)
+            }
+            if monitor.measuring {
+                Text("medindo…")
+                    .font(numbers)
+                    .foregroundStyle(UsageInk.inkFaint)
+                    .accessibilityIdentifier("usage-measuring")
             }
             Button {
                 monitor.measureNow()
@@ -939,7 +947,7 @@ struct UsageFooter: View {
             if let note = note(line, now: now) {
                 Text(note)
                     .font(numbers)
-                    .foregroundStyle(line.reading?.limitReached == true ? UsageInk.critical : UsageInk.inkFaint)
+                    .foregroundStyle(line.atLimit ? UsageInk.critical : UsageInk.inkFaint)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1179,14 +1187,20 @@ struct UsageFooter: View {
             }
             .frame(height: 16 * scale)
             .help(([numbered(line)] + [line.account.email].compactMap { $0 }
-                + windows.map { "\($0.title): \(UsageText.percent($0.percent))" })
+                + windows.map { "\($0.title): \(UsageText.percent($0.percent))" }
+                + [age(line)].compactMap { $0 })
                 .joined(separator: "\n"))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(line.account.engine.title) \(name) \(figures)")
+            .accessibilityLabel(["\(line.account.engine.title) \(name) \(figures)", age(line)].compactMap { $0 }.joined(separator: ", "))
             arrows(line, at: index)
         }
         // The account's line is never cut: name, figures, switch and arrows, whole.
         .keptWhole("account \(line.account.order) folded")
+    }
+
+    /// "Medido há 3 min": the folded line's figures' age, in its tooltip and to the accessibility tree.
+    private func age(_ line: AccountUsage) -> String? {
+        line.measuredAt.map { "Medido \(UsageText.ago($0, now: Date()))" }
     }
 
     private func compactFigures(_ windows: [UsageWindow]) -> Text {
@@ -1483,7 +1497,7 @@ struct UsageFooter: View {
 
     private func note(_ line: AccountUsage, now: Date) -> String? {
         var parts: [String] = []
-        if line.reading?.limitReached == true {
+        if line.atLimit {
             parts.append("no limite")
         } else if let reserved = line.reservedNote {
             parts.append(reserved)
@@ -1494,9 +1508,8 @@ struct UsageFooter: View {
         } else if line.reading == nil {
             parts.append("medindo…")
         }
-        if let at = line.measuredAt, now.timeIntervalSince(at) > 15 * 60 {
-            parts.append("medido \(UsageText.ago(at, now: now))")
-        }
+        // Every reading says how old it is: one late, or kept through a failure, shows it (10/12/2026).
+        if let at = line.measuredAt { parts.append("medido \(UsageText.ago(at, now: now))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

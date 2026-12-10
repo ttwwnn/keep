@@ -196,7 +196,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     match fila::nova(&pedido("Tarefa Y")).unwrap() {
         fila::Desfecho::NaFila { porque, resumo, posicao } => {
             assert_eq!(porque, "pressão de memória em alerta");
-            assert_eq!(resumo, "0,3 GB livres, 2 conversas vivas", "a que está à vista e a geral, que ela segura");
+            assert_eq!(resumo, "7,7 GB / 8,0 GB em uso, 0,3 GB livres, 2 conversas vivas", "a que está à vista e a geral, que ela segura");
             assert_eq!(posicao, 1);
         }
         fila::Desfecho::Aberta(..) => panic!("abriu sem memória"),

@@ -201,6 +201,11 @@ muda("o conta.json de uma pasta do kit") {
     try! fm.createDirectory(at: cofre.appendingPathComponent("fixas/aaaa1111"), withIntermediateDirectories: true)
     try! "{}".write(to: cofre.appendingPathComponent("fixas/aaaa1111/conta.json"), atomically: true, encoding: .utf8)
 }
+muda("as leituras do núcleo (uso.json)") {
+    let estado = casa.appendingPathComponent("Library/Application Support/Keep/ia")
+    try! fm.createDirectory(at: estado, withIntermediateDirectories: true)
+    try! "{}".write(to: estado.appendingPathComponent("uso.json"), atomically: true, encoding: .utf8)
+}
 muda("o login do Codex") {
     try! fm.createDirectory(at: casa.appendingPathComponent(".codex"), withIntermediateDirectories: true)
     try! "{}".write(to: casa.appendingPathComponent(".codex/auth.json"), atomically: true, encoding: .utf8)
@@ -268,7 +273,9 @@ let meioDia = cal.date(from: DateComponents(year: 2026, month: 9, day: 26, hour:
 confere(UsageText.moment(cal.date(byAdding: .hour, value: 3, to: meioDia)!, now: meioDia, calendar: cal) == "hoje às 15:00", "momento: hoje")
 confere(UsageText.moment(cal.date(byAdding: .hour, value: 19, to: meioDia)!, now: meioDia, calendar: cal) == "amanhã às 07:00", "momento: amanhã")
 confere(UsageText.moment(cal.date(byAdding: .day, value: 2, to: meioDia)!, now: meioDia, calendar: cal) == "em 28/09 às 12:00", "momento: data")
-confere(UsageText.ago(t0.addingTimeInterval(-30), now: t0) == "agora" && UsageText.ago(t0.addingTimeInterval(-23 * 60), now: t0) == "há 23 min", "há quanto tempo")
+confere(UsageText.ago(t0.addingTimeInterval(-5), now: t0) == "agora" && UsageText.ago(t0.addingTimeInterval(-12), now: t0) == "há 12 s"
+        && UsageText.ago(t0.addingTimeInterval(-23 * 60), now: t0) == "há 23 min" && UsageText.ago(t0.addingTimeInterval(-7300), now: t0) == "há 2h",
+        "há quanto tempo, em segundos no primeiro minuto")
 
 // --- o aviso de troca de conta sem pedido, e o × que o dispensa (pedido de 04/12/2026)
 do {

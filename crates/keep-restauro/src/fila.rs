@@ -2,7 +2,7 @@
 //!
 //! `keep nova` (a aba geral abrindo trabalho) não sobe uma conversa a mais com a memória apertada ou no teto de
 //! conversas vivas (`memoria`): primeiro hiberna as paradas (`adormecer::abrir_vaga`) e, se ainda faltar, o pedido
-//! entra aqui, e `keep nova` responde "na fila: memória cheia (X livres, N conversas vivas)". O workspace que a pessoa
+//! entra aqui, e `keep nova` responde "na fila: memória cheia (U / T em uso, X livres, N conversas vivas)". O workspace que a pessoa
 //! acaba de criar (`keep geral iniciar`) não espera (pedido de 04/12/2026): hiberna as paradas do mesmo jeito e o
 //! Claude sobe já. A fila anda a cada 15 s (`keep continuar`, que os dois apps rodam), um pedido por rodada, quando
 //! couber mais uma (a seguinte é medida já com a que abriu); a aba geral do workspace fica sabendo de cada pedido que

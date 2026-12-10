@@ -55,9 +55,9 @@ struct MemoryMeter: View {
     @State private var zoom = GhosttyApp.shared.zoomLevel
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 3)) { _ in
+        TimelineView(.periodic(from: .now, by: 3)) { context in
             if let reading = MemoryReading.now() {
-                content(reading)
+                content(reading, readAt: context.date)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: GhosttyApp.textSizeDidChange)) { _ in
@@ -65,19 +65,29 @@ struct MemoryMeter: View {
         }
     }
 
-    private func content(_ reading: MemoryReading) -> some View {
+    /// The reading is taken as the bar is drawn, every 3 s: its age, beside the title, says so — as the phone's
+    /// footer says how old the reading it brought from here is (pedido de 10/12/2026: "a atualização do uso de
+    /// memória RAM está com delay").
+    private func content(_ reading: MemoryReading, readAt: Date) -> some View {
         let level = UsageText.level(reading.percent)
         let figures = "\(MemoryReading.gigabytes(reading.used)) / \(MemoryReading.gigabytes(reading.total))"
+        let age = UsageText.ago(readAt, now: Date())
         return VStack(alignment: .leading, spacing: 0) {
             Rectangle()
                 .fill(UsageInk.wash(0.08))
                 .frame(height: 1)
-            Text("Memória RAM")
-                .font(Font(GhosttyApp.shared.tabNameFont))
-                .foregroundStyle(UsageInk.inkFaint)
-                .padding(.horizontal, 17)
-                .padding(.top, 7)
-                .padding(.bottom, 5)
+            HStack(spacing: 6) {
+                Text("Memória RAM")
+                Spacer(minLength: 4)
+                Text(age)
+                    .monospacedDigit()
+                    .accessibilityIdentifier("memory-age")
+            }
+            .font(Font(GhosttyApp.shared.tabNameFont))
+            .foregroundStyle(UsageInk.inkFaint)
+            .padding(.horizontal, 17)
+            .padding(.top, 7)
+            .padding(.bottom, 5)
             HStack(spacing: 6) {
                 GeometryReader { space in
                     ZStack(alignment: .leading) {
@@ -102,9 +112,10 @@ struct MemoryMeter: View {
         // The whole panel is the button, the gap round the bar included.
         .contentShape(Rectangle())
         .onTapGesture { ActivityMonitor.showMemory() }
-        .help("Memória RAM do computador em uso (\(Int(reading.percent.rounded()))%). Clique para ver os processos.")
+        .help("Memória RAM do computador em uso (\(Int(reading.percent.rounded()))%), lida \(age), às "
+            + "\(readAt.formatted(date: .omitted, time: .standard)). Clique para ver os processos.")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Memória RAM em uso: \(figures)")
+        .accessibilityLabel("Memória RAM em uso: \(figures), lida \(age)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { ActivityMonitor.showMemory() }
     }

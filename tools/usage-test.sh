@@ -191,6 +191,10 @@ sabotage "$CHOICE" "following the order pointing at an account switched off" \
     'claude.first(where: \.isAvailable) ?? claude.first { $0.desligada != true }|||claude.first(where: \.isAvailable) ?? claude.first' || ok=1
 sabotage "$USAGE" "the watcher blind to the order" \
     '[".ativa", ".preferida", ".ordem"]|||[".ativa", ".preferida"]' || ok=1
+sabotage "$USAGE" "the watcher blind to the core's readings" \
+    'parts.append("uso " + stamp(|||_ = ("uso " + stamp(' || ok=1
+sabotage "$USAGE" "a reading's age in minutes only, under a minute 'agora'" \
+    'if seconds < 60 { return "há \(seconds) s" }|||if seconds < 60 { return "agora" }' || ok=1
 sabotage "$USAGE" "the watcher blind to Keep's own logins" \
     'for file in ["keep.json", "conta.json"] {|||for file in ["conta.json"] {' || ok=1
 sabotage "$USAGE" "the core's dates read as Foundation's own" \

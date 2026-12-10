@@ -268,10 +268,14 @@ impl Situacao {
         self.leitura.as_ref().is_some_and(|l| l.falta_para(self.peso * mais as u64))
     }
 
-    /// "0,3 GB livres, 9 conversas vivas".
+    /// "7,7 GB / 8,0 GB em uso, 0,3 GB livres, 9 conversas vivas": primeiro o que os rodapés mostram, com os mesmos
+    /// números e o mesmo sentido (pedido de 10/12/2026: o rodapé dizia 5,1 GB em uso e esta linha só 1,4 GB livres,
+    /// que não somam os 8 GB: a disponível e o usado são somas diferentes), depois a disponível, que decide a fila.
     pub fn resumo(&self) -> String {
-        let livres = self.leitura.as_ref().map_or("memória sem leitura".into(), |l| format!("{} livres", gb(l.disponivel)));
-        format!("{livres}, {}", conversas(self.vivas))
+        let memoria = self.leitura.as_ref().map_or("memória sem leitura".into(), |l| {
+            format!("{} / {} em uso, {} livres", gb(l.usado), gb(l.total), gb(l.disponivel))
+        });
+        format!("{memoria}, {}", conversas(self.vivas))
     }
 
     pub fn json(&self) -> Value {
@@ -345,7 +349,11 @@ mod testes {
         assert_eq!(s(1, 270, Some(leitura(8192, 4000, (0, 0), 4))).falta(1).as_deref(), Some("pressão de memória crítica"));
         assert_eq!(s(1, 270, Some(leitura(8192, 1200, (0, 0), 1))).falta(0).as_deref(), Some("só 1,2 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)"));
         assert_eq!(s(40, 270, None).falta(1), None, "sem leitura, nada é segurado");
-        assert_eq!(s(9, 270, Some(leitura(8192, 60, (4200, 5120), 2))).resumo(), "0,1 GB livres, 9 conversas vivas");
+        assert_eq!(s(9, 270, Some(leitura(8192, 60, (4200, 5120), 2))).resumo(), "7,9 GB / 8,0 GB em uso, 0,1 GB livres, 9 conversas vivas");
+        // O usado do rodapé e a disponível são somas diferentes: a linha diz as duas, a do rodapé primeiro.
+        let medida = Leitura { usado: 5222 * MB, ..leitura(8192, 1434, (0, 0), 1) };
+        assert_eq!(s(15, 270, Some(medida)).resumo(), "5,1 GB / 8,0 GB em uso, 1,4 GB livres, 15 conversas vivas");
+        assert_eq!(s(2, 270, None).resumo(), "memória sem leitura, 2 conversas vivas");
     }
 
     #[test]

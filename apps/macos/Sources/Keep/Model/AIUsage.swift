@@ -137,6 +137,11 @@ enum AIAccounts {
         // The book the Jev's skill writes a line in at each decision it pays
         // for: the core adds what OpenRouter has not counted yet.
         parts.append("jev livro " + stamp(home.appendingPathComponent(".claude/jev/chamadas.jsonl")))
+        // The core's readings of the accounts, which any round writes — this app's, the sync's, a `keep ia uso` in a
+        // terminal: what it knows shows within a glance, not at this app's next round a minute later.
+        for state in ["Library/Application Support/Keep/ia", ".keep-ia-estado"] {
+            parts.append("uso " + stamp(home.appendingPathComponent(state + "/uso.json")))
+        }
         // The footer's switches: the Jev's "off" file, where each AI keeps its
         // plugins on and off, and the skills the core writes in each (including
         // the native Keep skill, which the core restores if it is missing),
@@ -211,6 +216,13 @@ struct AccountUsage: Identifiable, Equatable, Codable {
     /// `uso::Linha::usavel`): no conversation uses it, and a tab's menu does not offer it (pedido de 05/12/2026:
     /// "mesmo com a IA3 desligada ela estava sendo usada"). Nil from a core older than the app.
     var desligada: Bool?
+    /// At its limit, as the core judges it (`noLimite` in `keep ia uso`): the five-hour or the weekly window at its
+    /// end (99%: the service refuses there before it says 100) before it starts over, or the service saying so. What
+    /// the footer writes as "no limite" (pedido de 10/12/2026). Nil from a core older than the app.
+    var noLimite: Bool?
+
+    /// What the footer says of the account's allowance: at its limit by the service's word or by the core's.
+    var atLimit: Bool { reading?.limitReached == true || noLimite == true }
 
     init(
         account: AIAccountSummary, reading: UsageReading? = nil, measuredAt: Date? = nil,
@@ -554,10 +566,14 @@ enum UsageText {
         return "em \(clock.string(from: date)) às \(time)"
     }
 
-    /// "agora", "há 3 min", "há 2h".
+    /// How old a reading is: "agora" (under 10 s), "há 40 s", "há 3 min", "há 2h". Written beside every reading of
+    /// the footer, so a late one shows it (pedido de 10/12/2026: "a atualização do uso de memória RAM está com delay,
+    /// bem como a atualização do uso da IA").
     static func ago(_ date: Date, now: Date) -> String {
-        let minutes = Int(now.timeIntervalSince(date) / 60)
-        if minutes < 1 { return "agora" }
+        let seconds = Int(now.timeIntervalSince(date))
+        if seconds < 10 { return "agora" }
+        if seconds < 60 { return "há \(seconds) s" }
+        let minutes = seconds / 60
         if minutes < 60 { return "há \(minutes) min" }
         return "há \(minutes / 60)h"
     }

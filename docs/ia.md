@@ -692,6 +692,14 @@ mesmas nos dois sistemas (`crates/keep-ia/src/ajustar_claude.rs` no Mac):
 - GPT: `GET https://chatgpt.com/backend-api/wham/usage` (`ChatGPT-Account-Id`).
 - Uma medição por conta a cada 5 min; "Medir agora" força (no mínimo 15 s entre forçadas); 429
   respeita `Retry-After`. As leituras (sem token) ficam em `<estado>/uso.json`.
+- O "Medir agora" que encontra outra rodada medindo (a da sincronização, um `keep ia uso` num terminal) espera ela
+  terminar, até 30 s, e mede depois dela; antes devolvia o que havia, e o rodapé seguia com o número de antes. O app
+  do Mac pergunta ao núcleo a cada clique (o limite de 15 s é só o do núcleo) e diz "medindo…" até a resposta; se ela
+  falha, diz o motivo.
+- Cada leitura diz a idade no rodapé ("medido agora", "medido há 40 s", "medido há 3 min"; a linha dobrada, na dica
+  e para o leitor de tela), e a uma conta sem leitura nova o motivo vem junto (o 429 e até quando). O app do Mac vigia
+  o `uso.json`: o que qualquer rodada grava aparece em até 2 s, sem esperar a rodada do app, de minuto em minuto
+  (pedido de 10/12/2026: "a atualização do uso da IA está com delay").
 
 ## Jev (crédito do OpenRouter)
 

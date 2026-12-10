@@ -23,6 +23,8 @@ use crate::{caminhos, programas, rede};
 
 const PERIODO: f64 = 300.0;
 const ENTRE_CLIQUES: f64 = 15.0;
+/// Quanto o "Medir agora" espera a rodada de outro processo terminar: o app do Mac dá 60 s à resposta inteira.
+const ESPERA_DO_CLIQUE: Duration = Duration::from_secs(30);
 
 /// Uma janela de consumo: uma barra no rodapé.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -250,6 +252,22 @@ fn grava_cache(c: &Cache) {
 struct Trava(PathBuf);
 
 impl Trava {
+    /// A trava de quem clicou: a rodada que outro processo está fazendo termina antes, em segundos (cada consulta tem
+    /// 15 s), e o clique mede depois dela, em vez de devolver o que havia antes (pedido de 10/12/2026: "mesmo clicando
+    /// para atualizar não está mostrando a porcentagem correta").
+    fn espera(limite: Duration) -> Option<Trava> {
+        let inicio = std::time::Instant::now();
+        loop {
+            if let Some(t) = Trava::pega() {
+                return Some(t);
+            }
+            if inicio.elapsed() >= limite {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
     fn pega() -> Option<Trava> {
         let caminho = caminhos::estado().join("uso.trava");
         let _ = std::fs::create_dir_all(caminhos::estado());
@@ -599,8 +617,9 @@ pub fn reservadas_de(lista: &[Conta]) -> Vec<String> {
 /// todas as linhas. `forcar` é o "Medir agora".
 pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
     let lista = contas::listar(true);
-    let Some(_trava) = Trava::pega() else {
-        // Outra rodada está medindo: o que ela já tem serve.
+    let trava = if forcar { Trava::espera(ESPERA_DO_CLIQUE) } else { Trava::pega() };
+    let Some(_trava) = trava else {
+        // Outra rodada está medindo: o que ela já tem serve (o clique esperou por ela até o limite).
         return linhas(lista, &le_cache());
     };
     let mut cache = le_cache();
@@ -684,11 +703,23 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
     linhas(lista, &cache)
 }
 
+/// Se o Keep tem a conta por esgotada, fora as chavinhas e o teto: a janela de 5 h ou a semanal no fim (`NO_FIM`) antes
+/// do recomeço, ou o serviço dizendo que está no limite numa leitura de até 20 min, como `folga_na_janela` julga. O que
+/// os rodapés escrevem como "no limite" (pedido de 10/12/2026: a semanal medida em 99% já recusava as abas, e o rodapé
+/// só dizia "no limite" aos 100%).
+fn no_limite(l: &Linha, agora: f64) -> bool {
+    let Some(r) = &l.reading else { return false };
+    let no_fim = r.windows.iter().any(|j| {
+        (j.label == "5h" || j.label == "7d") && j.percent >= NO_FIM && j.resets_at.is_none_or(|v| v > agora)
+    });
+    no_fim || (r.limit_reached && l.measured_at.is_some_and(|m| agora - m <= 20.0 * 60.0))
+}
+
 /// As linhas como saem no JSON, cada uma com a decisão do núcleo: se a
 /// conta pode receber trabalho agora (`disponivel`, a mesma regra das abas),
-/// se está acima do teto da semanal (`reservada`) e se está desligada por
+/// se está acima do teto da semanal (`reservada`), se está desligada por
 /// inteiro no rodapé (`desligada`: nenhuma conversa a usa, e o menu da aba não a
-/// oferece). Programas que rodam o Claude fora das abas seguem a fila por elas.
+/// oferece) e se está no limite (`noLimite`). Programas que rodam o Claude fora das abas seguem a fila por elas.
 fn linhas_json(lista: &[Linha], agora: f64) -> Vec<Value> {
     lista
         .iter()
@@ -698,6 +729,7 @@ fn linhas_json(lista: &[Linha], agora: f64) -> Vec<Value> {
                 o.insert("disponivel".into(), json!(l.disponivel_em(agora)));
                 o.insert("reservada".into(), json!(l.reservada_em(agora)));
                 o.insert("desligada".into(), json!(!l.usavel(None)));
+                o.insert("noLimite".into(), json!(no_limite(l, agora)));
             }
             v
         })
@@ -869,6 +901,61 @@ pub(crate) mod testes {
         assert_eq!(cache.len(), 3);
         assert!(cache[1].problem.as_deref().is_some_and(|p| p.contains("HTTP 429")));
         assert_eq!(cache[0].reading.as_ref().map(|l| l.windows.len()), Some(2));
+    }
+
+    #[test]
+    fn no_limite_aos_99_da_semanal_ou_da_sessao_ate_o_recomeco() {
+        // 07h53 de 10/12/2026: a semanal medida em 99% e as abas já com "You've hit your weekly limit"; o rodapé só
+        // dizia "no limite" aos 100%.
+        let t = 1_900_000_000.0;
+        let linha = |rotulo: &str, pct: f64, recomeca: f64, limite: bool, idade: f64| {
+            let mut l = crate::abas::testes::linha(Motor::Claude, "ana", &[(rotulo, recomeca)]);
+            let r = l.reading.as_mut().unwrap();
+            r.windows[0].percent = pct;
+            r.limit_reached = limite;
+            l.measured_at = Some(t - idade);
+            l
+        };
+        let json = |l: &Linha| linhas_json(std::slice::from_ref(l), t)[0]["noLimite"].as_bool();
+        assert_eq!(json(&linha("7d", 99.0, t + 3600.0, false, 40.0)), Some(true), "a semanal aos 99%");
+        assert_eq!(json(&linha("5h", 100.0, t + 3600.0, false, 40.0)), Some(true), "a sessão cheia");
+        assert_eq!(json(&linha("7d", 98.0, t + 3600.0, false, 40.0)), Some(false));
+        assert_eq!(json(&linha("7d", 99.0, t - 60.0, false, 4000.0)), Some(false), "a semana já recomeçou");
+        assert_eq!(json(&linha("Fable", 100.0, t + 3600.0, false, 40.0)), Some(false), "a barra de um modelo não esgota a conta");
+        assert_eq!(json(&linha("7d", 50.0, t + 3600.0, true, 60.0)), Some(true), "o serviço dizendo que está no limite");
+        assert_eq!(json(&linha("7d", 50.0, t + 3600.0, true, 1500.0)), Some(false), "numa leitura de mais de 20 min, não");
+    }
+
+    #[test]
+    fn o_clique_espera_a_rodada_de_outro_processo_e_mede_depois_dela() {
+        // 10/12/2026: o clique que chegava com a sincronização medindo devolvia o cache, e o rodapé seguia com o
+        // número de antes. Agora ele espera a outra rodada soltar a trava e mede.
+        let c = casa("uso-clique-espera");
+        perfis(&[("segredo-ana", "u-1", "ana@x.com")]);
+        c.global("segredo-ana", "r");
+        let pedidos = servidor(|_| (200, vec![], CHEIA.into()));
+        medir(false, None);
+        assert_eq!(quantos(&pedidos), 1);
+        zera_o_clique();
+        let outra = Trava::pega().expect("a trava da outra rodada");
+        let solta = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            drop(outra);
+        });
+        let inicio = std::time::Instant::now();
+        let l = medir(true, None);
+        let levou = inicio.elapsed();
+        solta.join().unwrap();
+        assert!(levou >= Duration::from_millis(500), "o clique esperou a outra rodada: {levou:?}");
+        assert_eq!(quantos(&pedidos), 2, "e mediu depois dela");
+        assert!(l[0].measured_at.is_some_and(|m| agora() - m < 5.0));
+        // Sem clique, a rodada que acha a trava ocupada não espera: devolve o que há.
+        let _outra = Trava::pega().unwrap();
+        let inicio = std::time::Instant::now();
+        zera_o_clique();
+        medir(false, Some("claude:ana"));
+        assert!(inicio.elapsed() < Duration::from_millis(400));
+        assert_eq!(quantos(&pedidos), 2);
     }
 
     #[test]

@@ -337,7 +337,8 @@ describe("saying it", () => {
     expect(momentText(new Date(2026, 9, 4, 13, 5).getTime(), now)).toBe("hoje às 13:05");
     expect(momentText(new Date(2026, 9, 5, 7, 0).getTime(), now)).toBe("amanhã às 07:00");
     expect(momentText(new Date(2026, 9, 28, 7, 0).getTime(), now)).toBe("em 28/10 às 07:00");
-    expect(agoText(now - 30_000, now)).toBe("agora");
+    expect(agoText(now - 5_000, now)).toBe("agora");
+    expect(agoText(now - 30_000, now)).toBe("há 30 s");
     expect(agoText(now - 3 * 60_000, now)).toBe("há 3 min");
     expect(agoText(now - 2 * 3600_000, now)).toBe("há 2h");
   });
@@ -351,6 +352,8 @@ describe("saying it", () => {
     expect(noteText(line({}, null, { problem: "sem rede; tenta de novo em 1 min" }), now)).toBe("sem rede; tenta de novo em 1 min");
     const old = line({}, { windows: [], limitReached: true }, { measuredAt: now / 1000 - 20 * 60 });
     expect(noteText(old, now)).toBe("no limite · medido há 20 min");
+    // At 99% the core holds it at its limit (noLimite), as the service refuses there (10/12/2026).
+    expect(noteText(line({}, { windows: [], limitReached: false }, { measuredAt: now / 1000 - 60, noLimite: true }), now)).toBe("no limite");
   });
 });
 

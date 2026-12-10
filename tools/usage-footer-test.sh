@@ -49,6 +49,9 @@
 #     refusal's word goes at once; the core's warning of tabs moved without being asked goes, asks the core
 #     nothing, and stays away in its next round, but a new episode of the same words, or another account and
 #     reason, shows again; the trace says it was put away, never its words;
+#   - each reading says how old it is, the RAM's ("lida agora") and each account's ("medido há 3 min"); a reading
+#     the core wrote, by any round, shows within seconds; every click on "Medir agora" is asked of the core, none
+#     dropped by the app, and while it measures the header says "medindo…" (pedido de 10/12/2026);
 #   - without a `keep` to ask, there is no footer.
 #
 #   tools/usage-footer-test.sh
@@ -631,10 +634,60 @@ check "the order the kit has is untouched" \
 rm -f "$WORK/ia/falha" "$WORK/ia/lento"
 
 say ""
+say "each reading says how old it is, and what the core learns shows at once (pedido de 10/12/2026)"
+ax
+check "the RAM says it was read just now" yes \
+    "$(grep -qE '^Memória RAM em uso: [0-9]+,[0-9] GB / [0-9]+,[0-9] GB, lida agora$' "$WORK/ax.txt" && echo yes || echo no)"
+check "an account's figures say how old they are" yes "$(grep -qE 'medido (agora|há [0-9]+ (s|min))' "$WORK/ax.txt" && echo yes || echo no)"
+# A reading another round wrote — the sync's, a `keep ia uso` in a terminal — is on screen within a glance, not at
+# this app's next round, a minute on: the weekly 88% of the principal becomes 97% in the core's file.
+python3 - "$FAKE/.keep-ia-estado/uso.json" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+cache = json.load(open(path))
+hits = 0
+for record in cache["contas"].values():
+    for window in (record.get("reading") or {}).get("windows", []):
+        if window["label"] == "7d" and window["percent"] == 88:
+            window["percent"] = 97
+            hits += 1
+assert hits == 1, hits
+json.dump(cache, open(path + ".teste", "w"))
+os.replace(path + ".teste", path)
+PY
+check "a reading the core wrote shows within four seconds" yes "$(until_text "Claude 7d 97%" 40)"
+# Two clicks in a row are both asked of the core, the second not dropped by the app: the core keeps its own 15 s,
+# and each account says how old what it gave is.
+clicks() { grep -acE "usage +uso agora: " "$WORK/app.log"; }
+until_clicks() {  # until_clicks <count> <tenths>
+    local tries=$2
+    while [ "$(clicks)" -lt "$1" ] && [ "$tries" -gt 0 ]; do sleep 0.1; tries=$((tries - 1)); done
+    clicks
+}
+asked_before=$(clicks)
+"$AXPRESS" "$APP_NAME" press "Medir agora"
+check "a click is asked of the core" $((asked_before + 1)) "$(until_clicks $((asked_before + 1)) 150)"
+"$AXPRESS" "$APP_NAME" press "Medir agora"
+check "and one right after it too" $((asked_before + 2)) "$(until_clicks $((asked_before + 2)) 150)"
+check "the click measured again: the figure is the service's" yes "$(until_text "Claude 7d 88%" 40)"
+# A click with the services slow says it is measuring until the answer lands.
+sleep 16
+touch "$WORK/slow"
+"$AXPRESS" "$APP_NAME" press "Medir agora"
+check "and while it measures, says so" yes "$(until_shown usage-measuring $((SECONDS + 3)))"
+until_clicks $((asked_before + 3)) 200 >/dev/null
+rm -f "$WORK/slow"
+sleep 0.5
+check "and stops saying it when the answer lands" no "$(shown usage-measuring)"
+# The core's 15 s between clicks run out, so the next section's click measures.
+sleep 16
+
+say ""
 say "signing in to another account"
 # A round of readings set out now, and kept in flight past the login: when it
 # lands it must not take away an account it had not heard of.
 touch "$WORK/slow"
+slow_rounds=$(grep -acE "usage +uso agora: [0-9]{4,}ms" "$WORK/app.log")
 "$AXPRESS" "$APP_NAME" press "Medir agora"
 sleep 0.5
 "$AXPRESS" "$APP_NAME" open "Entrar em outra conta"
@@ -650,7 +703,7 @@ check "at the end of the order" "5 · GPT" "$(heading gpt:nova)"
 # The round lands when its slowest answer does: six seconds on (the limited
 # account is not asked again before its Retry-After).
 waited=0
-while ! grep -aqE "usage +uso agora: [0-9]{4,}ms" "$WORK/app.log" && [ "$waited" -lt 60 ]; do
+while [ "$(grep -acE "usage +uso agora: [0-9]{4,}ms" "$WORK/app.log")" -le "$slow_rounds" ] && [ "$waited" -lt 60 ]; do
     sleep 0.25; waited=$((waited + 1))
 done
 rm -f "$WORK/slow"

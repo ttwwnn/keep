@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { gigabytes, memoryOf, usageLines } from "@keep/ui/usage";
-import { ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
+import { idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
 
@@ -44,6 +44,8 @@ test("a janela diz quanto e quando reinicia; a conta diz por que não roda", () 
   expect(notaDaConta(linha({}, { off: true }))).toBe("desligada");
   expect(notaDaConta(linha({ problem: "login vencido" }))).toBe("login vencido");
   expect(notaDaConta(linha({ reading: { windows: [], limitReached: true } }))).toBe("no limite");
+  // At 99% the core already holds it at its limit, as the service refuses there (07h53 de 10/12/2026).
+  expect(notaDaConta(linha({ reading: { windows: [{ label: "7d", title: "", percent: 99, resetsAt: null }], limitReached: false }, noLimite: true }))).toBe("no limite");
   expect(notaDaConta(linha({}))).toBeNull();
 });
 
@@ -68,4 +70,17 @@ test("os problemas do config.lua só quando ele existe", () => {
   expect(problemasDoLua({ existe: true, problemas: ["linha 3: keep.ao recebe uma função", 7] })).toEqual(["linha 3: keep.ao recebe uma função"]);
   expect(problemasDoLua({ existe: false, problemas: ["x"] })).toEqual([]);
   expect(problemasDoLua({ ok: false })).toEqual([]);
+});
+
+test("cada leitura diz a idade: a RAM pela hora em que chegou, cada conta pela medição de lá (pedido de 10/12/2026)", () => {
+  const agora = Date.UTC(2026, 11, 10, 10, 53);
+  expect(idadeDaMemoria(agora - 3_000, agora)).toBe("lida agora");
+  expect(idadeDaMemoria(agora - 12_000, agora)).toBe("lida há 12 s");
+  expect(idadeDaMemoria(agora - 5 * 60_000, agora)).toBe("lida há 5 min");
+  const linha = (measuredAt: number | null) =>
+    ({ account: { engine: "claude", key: "k", alias: "a" }, reading: null, measuredAt, problem: null }) as unknown as Parameters<typeof idadeDaConta>[0];
+  // The case of 07h53: a reading 0,7 min old says so, and one kept through an HTTP 429 says how old it is.
+  expect(idadeDaConta(linha(agora / 1000 - 42), agora)).toBe("medido há 42 s");
+  expect(idadeDaConta(linha(agora / 1000 - 11 * 60), agora)).toBe("medido há 11 min");
+  expect(idadeDaConta(linha(null), agora)).toBeNull();
 });

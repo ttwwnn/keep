@@ -416,7 +416,7 @@ export function removalQuestion(answer: CoreAnswer, key: string): RemovalQuestio
 export function noteText(line: UsageLine, nowMs: number): string | null {
   const parts: string[] = [];
   const reserved = reservedNote(line, nowMs);
-  if (line.reading?.limitReached) parts.push("no limite");
+  if (line.reading?.limitReached || line.noLimite) parts.push("no limite");
   else if (reserved) parts.push(reserved);
   if (line.account.warning) parts.push(line.account.warning);
   if (line.problem) parts.push(line.problem);

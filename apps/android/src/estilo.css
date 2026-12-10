@@ -1587,6 +1587,18 @@ button.parear-outro {
   flex-basis: 100%;
 }
 
+/* How old the memory shown is ("lida há 12 s"), at the end of its title line: a late reading shows it. */
+.rodape .memoria .nome {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rodape .idade {
+  color: var(--tinta-fraca);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The footer's switches (rodape.tsx): an account's beside its name, the skills' in a row of their own. */
 .rodape .acoes-da-conta {
   display: flex;

@@ -360,7 +360,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
         </div>
       )}
       {line.account.engine === "claude" && <PaceButton line={line} index={index} />}
-      {note && <div class={`usage-note ${line.reading?.limitReached ? "critical" : ""}`}>{note}</div>}
+      {note && <div class={`usage-note ${line.reading?.limitReached || line.noLimite ? "critical" : ""}`}>{note}</div>}
     </div>
   );
 }

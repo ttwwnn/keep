@@ -392,6 +392,11 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   menos o peso de uma conversa, ficar acima do mínimo. O peso é medido: o RSS médio do Claude e do Codex vivos nas
   abas e metade dele de folga, para os filhos dela e para crescer (450 MB sem nenhuma medida, e fora do macOS).
   `keep restauro memoria` mostra o `peso` e o `cabeMaisUma`.
+- **Usada e livre**: o rodapé mostra a RAM em uso (`usado`: memória de apps, fixa e comprimida, a "Memória usada" do
+  Monitor de Atividade), e a fila decide pela disponível. As duas não somam o total (os arquivos em cache ativos não
+  entram em nenhuma), por isso o `resumo` diz as duas, na unidade do rodapé: "5,1 GB / 8,0 GB em uso, 1,4 GB livres,
+  15 conversas vivas" (10/12/2026: o rodapé dizia 5,1 GB em uso e o resumo só 1,4 GB livres, e os números pareciam
+  não bater). O rodapé diz a idade da leitura ("lida agora"); no Mac ela é feita a cada 3 s, ao desenhar a barra.
 - **Hibernar pela memória**: apertada, a rodada do adormecer (o app, a cada
   minuto) tira do Claude as paradas há 10 min (turno encerrado, sem esperar a pessoa, sem trabalho em segundo plano,
   fora de vista), a parada há mais tempo primeiro e a aba geral por último, uma por vez, medindo de novo entre elas,
@@ -409,7 +414,7 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   lugar: com a disponível abaixo do mínimo, contado o peso das conversas pedidas. A pressão sozinha não baixa na hora, e a
   fila hibernava uma conversa por minuto sem abrir nada (27/11/2026). Se ainda faltar, o pedido vai
   para a fila (`fila.json`), antes das abas que hibernaram para ele, e `keep nova` responde "na fila: memória cheia
-  (X livres, N conversas vivas)", com o motivo e a posição. O texto do pedido vai já para o arquivo que a aba vai
+  (U / T em uso, X livres, N conversas vivas)", com o motivo e a posição. O texto do pedido vai já para o arquivo que a aba vai
   ler e a pasta é conferida na hora. Se não houver uma conta apta quando for abrir, o pedido já na fila
   continua guardado sem impedir a abertura de outros pedidos aptos.
 - **O workspace novo não espera** (`keep geral iniciar`, pedido de 04/12/2026): a pessoa acabou de criá-lo, e ele

@@ -2,13 +2,16 @@
 // memory in use there (`keep restauro memoria`), the AI accounts' usage as last measured there (`keep ia uso --cache`;
 // the phone never asks for a new measure), each account's switches (on, its Fable, its place in the order: `keep ia
 // ordem`), the skills' switches (`keep ia automacao`) and the Jev's credit as last measured (`keep ia jev --cache`).
-// Read again while the list is on the screen, and after each switch: the memory every few seconds, as the Mac's bar
-// moves; the rest, which changes slowly, every 30 s.
+// Read again while the list is on the screen, and after each switch: the memory every 5 s and the accounts every
+// 10 s, as the Mac's footer moves (each with its age, "lida há 12 s", "medido há 3 min", so a late one shows: pedido
+// de 10/12/2026); the rest, which changes slowly, every 30 s. A reading that fails keeps the last one, its age growing,
+// and says why.
 
 import { useEffect, useState } from "preact/hooks";
 import {
   AUTOMATION_TITLES,
   accountLeft,
+  agoText,
   automationNamed,
   gigabytes,
   jevNote,
@@ -33,6 +36,19 @@ import * as api from "./api";
 export const RELEITURA_MS = 30_000;
 /** And the memory, as often as the list (`keep restauro memoria` takes a few hundredths of a second there). */
 export const MEMORIA_MS = 5_000;
+/** And the accounts' usage as the computer last measured it: it measures each every 5 min, and `keep ia uso --cache`
+ * costs it about a tenth of a second of work. */
+export const USO_MS = 10_000;
+
+/** "lida agora", "lida há 12 s": how old the memory shown is, by the phone's clock when it came. */
+export const idadeDaMemoria = (lidaEm: number, agora: number) => `lida ${agoText(lidaEm, agora)}`;
+
+/** "medido há 3 min": how old an account's figures are, by the computer's measure. */
+export const idadeDaConta = (linha: UsageLine, agora: number) =>
+  linha.measuredAt === null || linha.measuredAt === undefined ? null : `medido ${agoText(linha.measuredAt * 1000, agora)}`;
+
+/** Why a reading of the computer failed, in a few words. */
+const motivo = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The bar of one account's window, as the computer's footer words it. */
 export function rotuloDaJanela(rotulo: string, pct: number, volta: number | null, agora: number): string {
@@ -45,7 +61,7 @@ export function notaDaConta(linha: UsageLine): string | null {
   if (linha.desligada || linha.account.off) return "desligada";
   if (linha.problem) return linha.problem;
   if (linha.account.warning) return linha.account.warning;
-  if (linha.reading?.limitReached) return "no limite";
+  if (linha.reading?.limitReached || linha.noLimite) return "no limite";
   return null;
 }
 
@@ -95,7 +111,11 @@ function Barra({ pct, rotulo }: { pct: number; rotulo: string }) {
 
 export function Rodape({ computador }: { computador: string }) {
   const [memoria, setMemoria] = useState<Memory | null>(null);
+  const [memoriaEm, setMemoriaEm] = useState(0);
   const [linhas, setLinhas] = useState<UsageLine[] | null>(null);
+  /** Why the last reading of the memory, or of the accounts, failed; the one before stays, with its age. */
+  const [semMemoria, setSemMemoria] = useState<string | null>(null);
+  const [semUso, setSemUso] = useState<string | null>(null);
   const [automacao, setAutomacao] = useState<Automation | null>(null);
   const [jev, setJev] = useState<JevLine | null>(null);
   const [lua, setLua] = useState<string[]>([]);
@@ -106,19 +126,36 @@ export function Rodape({ computador }: { computador: string }) {
   useEffect(() => {
     let vivo = true;
     let vezes = 0;
-    const le = (tudo: boolean) => {
+    const le = (n: number) => {
       if (document.hidden) return;
-      void api.ia(computador, ["restauro", "memoria"]).then((r) => vivo && setMemoria(memoryOf(r)), () => vivo && setMemoria(null));
-      if (!tudo) return;
       setAgora(Date.now());
-      void api.ia(computador, ["ia", "uso", "--cache", "--json"]).then((r) => vivo && setLinhas(usageLines(r)), () => vivo && setLinhas(null));
+      void api.ia(computador, ["restauro", "memoria"]).then(
+        (r) => {
+          if (!vivo) return;
+          setMemoria(memoryOf(r));
+          setMemoriaEm(Date.now());
+          setAgora(Date.now());
+          setSemMemoria(null);
+        },
+        (e) => vivo && setSemMemoria(motivo(e)),
+      );
+      if (n % (USO_MS / MEMORIA_MS) !== 0) return;
+      void api.ia(computador, ["ia", "uso", "--cache", "--json"]).then(
+        (r) => {
+          if (!vivo) return;
+          setLinhas(usageLines(r));
+          setSemUso(r.ok === true ? null : r.detalhe || r.motivo || "o Keep de lá não respondeu o uso");
+        },
+        (e) => vivo && setSemUso(motivo(e)),
+      );
+      if (n % (RELEITURA_MS / MEMORIA_MS) !== 0) return;
       void api.ia(computador, ["ia", "automacao", "--json"]).then((r) => vivo && setAutomacao(readAutomation(r)), () => {});
       void api.ia(computador, ["ia", "jev", "--cache", "--json"]).then((r) => vivo && setJev(readJev(r.jev)), () => {});
       void api.ia(computador, ["lua", "conferir", "--json"]).then((r) => vivo && setLua(problemasDoLua(r)), () => {});
     };
-    const visivel = () => le(true);
+    const visivel = () => le(0);
     visivel();
-    const relogio = setInterval(() => le(++vezes % (RELEITURA_MS / MEMORIA_MS) === 0), MEMORIA_MS);
+    const relogio = setInterval(() => le(++vezes), MEMORIA_MS);
     document.addEventListener("visibilitychange", visivel);
     return () => {
       vivo = false;
@@ -163,19 +200,24 @@ export function Rodape({ computador }: { computador: string }) {
       )}
       {memoria && (
         <div class="memoria">
-          <span class="nome">Memória RAM</span>
+          <span class="nome">
+            Memória RAM <span class="idade">{idadeDaMemoria(memoriaEm, agora)}</span>
+          </span>
           <Barra pct={memoria.percent} rotulo={`Memória RAM ${percentText(memoria.percent)}`} />
           <span class="detalhe">
             {gigabytes(memoria.used)} / {gigabytes(memoria.total)}
           </span>
           {memoria.tight && <span class="detalhe aperto">{memoria.tight}</span>}
+          {semMemoria && <span class="detalhe aperto">sem leitura nova: {semMemoria}</span>}
         </div>
       )}
+      {semUso && linhas && linhas.length > 0 && <p class="detalhe">Consumo de IA sem leitura nova: {semUso}</p>}
       {linhas && linhas.length > 0 && (
         <ul class="contas" aria-label="Consumo de IA">
           {linhas.map((l, i) => {
             const nome = numberedName(i + 1, l.account);
             const nota = notaDaConta(l);
+            const detalhe = [nota, idadeDaConta(l, agora)].filter(Boolean).join(" · ");
             const chave = l.account.orderKey;
             return (
               <li key={`${l.account.engine}:${l.account.key}`} class={nota === "desligada" ? "conta desligada" : "conta"}>
@@ -183,7 +225,7 @@ export function Rodape({ computador }: { computador: string }) {
                   {nome}
                   {l.account.plan ? ` · ${l.account.plan}` : ""}
                 </span>
-                {nota && <span class="detalhe">{nota}</span>}
+                {detalhe && <span class="detalhe">{detalhe}</span>}
                 <span class="acoes-da-conta">
                   <Chave nome="Ligada" rotulo={`${nome} ligada`} ligado={ligada(l)} desabilitado={fazendo}
                     alterna={() => void faz(pedeLigar(chave, !ligada(l)), `Não deu para ${ligada(l) ? "desligar" : "ligar"} ${nome}`)} />
