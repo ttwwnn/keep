@@ -121,12 +121,55 @@ fn mensagem_com(tipo: Tipo, fundo_parado: &Path) -> String {
         .and_then(|m| m.elapsed().ok())
         .is_some_and(|d| d < Duration::from_millis(RECOMECA_MS));
     match std::fs::read_to_string(fundo_parado).ok().filter(|f| tipo == Tipo::Limite && recente && !f.trim().is_empty()) {
-        Some(fundo) => format!(
-            "{} Na troca de conta, o trabalho em segundo plano desta conversa ({}) parou com a saída do Claude: refaça o que ainda for preciso dele.",
-            tipo.mensagem(),
-            fundo.trim()
-        ),
+        Some(fundo) => format!("{} {}", tipo.mensagem(), aviso_do_fundo(fundo.trim())),
         None => tipo.mensagem().to_string(),
+    }
+}
+
+/// O aviso do trabalho em segundo plano que a troca de conta parou na conversa (`fundo`: o que parou, como o rodapé o
+/// conta). As tarefas agendadas só da sessão morrem com o Claude, como o shell.
+fn aviso_do_fundo(fundo: &str) -> String {
+    format!(
+        "Na troca de conta, o trabalho em segundo plano desta conversa ({fundo}) parou com a saída do Claude, e as tarefas \
+         agendadas só da sessão também: refaça o que ainda for preciso deles."
+    )
+}
+
+/// O aviso à conversa que não parou no limite e cujo trabalho em segundo plano a troca de conta parou
+/// (`trocar::fundo_parado`, gravado depois que o Claude dela reabriu, há menos de uma hora): o "continue" do limite, que
+/// o diz, não vem para ela, e ela esperaria pelo que não roda mais (pedido de 10/12/2026: «o Keep manda à aba, depois,
+/// uma linha avisando que o shell e as tarefas agendadas da sessão pararam, para ela refazer»). Uma vez, com a conversa
+/// parada e a caixa vazia à vista. `None` sem nada a avisar.
+fn avisar_fundo_parado(c: &Conversa, seco: bool) -> Option<String> {
+    let arq = keep_ia::trocar::fundo_parado(&c.sid);
+    let gravado = std::fs::metadata(&arq).and_then(|m| m.modified()).ok()?;
+    let gravado_ms = gravado.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let fundo = std::fs::read_to_string(&arq).unwrap_or_default();
+    if fundo.trim().is_empty() || gravado_ms < c.inicio_ms || crate::agora_ms().saturating_sub(gravado_ms) > RECOMECA_MS {
+        // De outro processo da conversa, ou velho: não é mais deste.
+        if !seco {
+            let _ = std::fs::remove_file(&arq);
+        }
+        return None;
+    }
+    if keep_ia::sessoes::sessao_claude(c.pid).is_some_and(|s| s.status == "busy") {
+        return Some("trabalhando; o aviso do trabalho em segundo plano parado fica para o fim do turno".into());
+    }
+    let t = tela_da_aba(&c.ws, c.tab)?;
+    let rodape = t.linhas[t.rodape.min(t.linhas.len())..].join("\n");
+    if t.caixa.is_none() || !t.digitado.is_empty() || rodape.contains("esc to interrupt") {
+        return Some("o aviso do trabalho em segundo plano parado espera a caixa vazia".into());
+    }
+    if seco {
+        return Some("avisaria do trabalho em segundo plano parado".into());
+    }
+    match digitar(&c.ws, c.tab, &aviso_do_fundo(fundo.trim()), false, 0.0) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&arq);
+            registrar(&format!("{}: avisei do trabalho em segundo plano que a troca de conta parou ({})", c.rotulo, fundo.trim()));
+            Some("avisei do trabalho em segundo plano parado".into())
+        }
+        Err(e) => Some(format!("não avisei do trabalho em segundo plano parado: {e}")),
     }
 }
 
@@ -320,7 +363,7 @@ pub fn vista_desviada(t: &Tela) -> Option<(&'static str, &'static [u8])> {
     if base.iter().any(|l| l.contains("Showing detailed transcript")) {
         return Some(("no modo transcrito (ctrl+o)", b"\x0f"));
     }
-    if dialogo_do_limite(&cheias[cheias.len().saturating_sub(9)..]) {
+    if dialogo_do_limite(&cheias[cheias.len().saturating_sub(12)..]) {
         return Some(("no diálogo do limite de uso", b"\x1b"));
     }
     if base.iter().any(|l| l.contains("enter to return") && l.contains("space to reply")) {
@@ -336,13 +379,14 @@ pub fn vista_desviada(t: &Tela) -> Option<(&'static str, &'static [u8])> {
     None
 }
 
-/// O menu do limite de uso ("What do you want to do?" / "1. Stop…" / "Esc to cancel"), os três juntos.
+/// O menu do limite de uso ("What do you want to do?" / "1. Stop…" / "Esc to cancel", também em minúsculas, como o
+/// Claude Code de dezembro de 2026 desenha o rodapé), os três juntos.
 fn dialogo_do_limite(ultimas: &[&String]) -> bool {
     static PARAR: OnceLock<Regex> = OnceLock::new();
     let parar = re(r"^\s*(?:❯\s*)?1\.\s+Stop(?: and wait for limit to reset)?\s*$", &PARAR);
     ultimas.iter().any(|l| l.contains("What do you want to do?"))
         && ultimas.iter().any(|l| parar.is_match(l))
-        && ultimas.last().is_some_and(|l| l.contains("Esc to cancel"))
+        && ultimas.last().is_some_and(|l| l.to_lowercase().contains("esc to cancel"))
 }
 
 /// A tela diz que o turno acabou, mesmo com a sessão `busy` (o Claude Code a deixa assim enquanto um workflow ou um
@@ -849,7 +893,8 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
         let erro = match avaliar(&caminho, c.inicio_ms) {
             Ok(e) => e,
             Err(motivo) => {
-                vistas.push(json!({ "aba": c.rotulo, "situacao": motivo }));
+                let situacao = avisar_fundo_parado(c, seco || status).unwrap_or(motivo);
+                vistas.push(json!({ "aba": c.rotulo, "situacao": situacao }));
                 continue;
             }
         };
@@ -1244,6 +1289,12 @@ mod testes {
         assert_eq!(vista_desviada(&rolada).map(|v| v.1), Some(&b"\x1b[1;5F"[..]));
         let limite = ler_tela(" What do you want to do?\r\n ❯ 1. Stop and wait for limit to reset\r\n   2. Wait here\r\n Esc to cancel");
         assert_eq!(vista_desviada(&limite).map(|v| v.1), Some(&b"\x1b"[..]));
+        // O de dezembro de 2026: três opções e o rodapé em minúsculas.
+        let hoje = ler_tela(
+            " You've hit your weekly limit · resets Dec 14 at 7am\r\n What do you want to do?\r\n ❯ 1. Stop and wait for limit to reset\r\n   \
+             2. Wait here, then continue automatically when the limit resets\r\n   3. Switch to usage credits\r\n\r\n enter to confirm · esc to cancel",
+        );
+        assert_eq!(vista_desviada(&hoje).map(|v| v.1), Some(&b"\x1b"[..]));
         assert!(vista_desviada(&ler_tela(TELA_PARADA)).is_none());
     }
 

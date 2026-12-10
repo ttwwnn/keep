@@ -349,12 +349,12 @@ pub fn pergunta_de_saida(linhas: &[String]) -> Option<PerguntaDeSaida> {
 }
 
 /// A pergunta que o `/exit` abre quando a conversa tem rascunho de feedback na fila ("You have 1 unsent feedback
-/// draft", com "Enter to review & send · Esc to discard and exit" embaixo), no pé da tela. Depois dela o `/exit` não
-/// volta atrás: o Enter abre o envio, e o Esc descarta o rascunho e sai. As linhas vêm com o esmaecido (o rodapé
-/// dela é esmaecido).
+/// draft", com "Enter to review & send · Esc to discard and exit" embaixo, ou em minúsculas, como o Claude Code de
+/// dezembro de 2026 desenha o rodapé das perguntas), no pé da tela. Depois dela o `/exit` não volta atrás: o Enter
+/// abre o envio, e o Esc descarta o rascunho e sai. As linhas vêm com o esmaecido (o rodapé dela é esmaecido).
 pub fn rascunho_na_saida(linhas: &[String]) -> bool {
-    let fim: Vec<&str> = linhas.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).rev().take(3).collect();
-    fim.first().is_some_and(|l| l.contains("Esc to discard and exit"))
+    let fim: Vec<String> = linhas.iter().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).rev().take(3).collect();
+    fim.first().is_some_and(|l| l.contains("esc to discard and exit"))
         && fim.iter().skip(1).any(|l| l.contains("unsent feedback draft"))
 }
 
@@ -468,15 +468,18 @@ pub fn conversa_do_codex(linhas: &[String]) -> Option<String> {
 // ----------------------------------------------------------------- limite
 
 /// O diálogo do Claude no limite: "What do you want to do? ❯ 1. Stop and wait
-/// for limit to reset … Esc to cancel".
+/// for limit to reset … Esc to cancel". O de dezembro de 2026 tem mais opções
+/// ("2. Wait here, then continue automatically…", "3. Switch to usage
+/// credits") e o rodapé em minúsculas ("enter to confirm · esc to cancel"):
+/// com o rodapé só em maiúsculas, a troca não o fechava e a aba ficava nele.
 pub fn dialogo_limite(linhas: &[String]) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     let parar = re(r"^\s*(?:❯\s*)?1\.\s+Stop(?: and wait for limit to reset)?\s*$", &R);
     let com_texto: Vec<&String> = linhas.iter().filter(|l| !l.trim().is_empty()).collect();
-    let fim = &com_texto[com_texto.len().saturating_sub(9)..];
+    let fim = &com_texto[com_texto.len().saturating_sub(12)..];
     fim.iter().any(|l| l.contains("What do you want to do?"))
         && fim.iter().any(|l| parar.is_match(l))
-        && fim.last().is_some_and(|l| l.contains("Esc to cancel"))
+        && fim.last().is_some_and(|l| l.to_lowercase().contains("esc to cancel"))
 }
 
 /// O Claude esperando o limite passar, no diálogo ou no rodapé ("⚠ Usage
@@ -628,6 +631,8 @@ mod testes {
         ));
         assert!(rascunho_na_saida(&tela));
         assert!(rascunho_na_saida(&l("You have 2 unsent feedback drafts\nEnter to review & send · Esc to discard and exit")));
+        // O rodapé em minúsculas, como o das outras perguntas do Claude Code de dezembro de 2026.
+        assert!(rascunho_na_saida(&l("You have 1 unsent feedback draft\nenter to review & send · esc to discard and exit")));
         // Só no pé da tela: a mesma frase citada na conversa, com a caixa de entrada embaixo, não é ela.
         let citada = l(&format!(
             "● Ele mostra \"You have 1 unsent feedback draft\" e \"Esc to discard and exit\".\n{regua}\n❯ \n{regua}\n  ⏵⏵ bypass permissions on · 1 feedback draft"
@@ -703,6 +708,13 @@ mod testes {
 
     #[test]
     fn as_telas_de_limite() {
+        // O de 10/12/2026, nas abas presas na conta esgotada: três opções e o rodapé em minúsculas.
+        let hoje = l(
+            "⏺ Vou rodar os testes.\n\n You've hit your weekly limit · resets Dec 14 at 7am\n\n What do you want to do?\n\n \
+             ❯ 1. Stop and wait for limit to reset\n   2. Wait here, then continue automatically when the limit resets\n   \
+             3. Switch to usage credits\n\n enter to confirm · esc to cancel",
+        );
+        assert!(dialogo_limite(&hoje) && espera_limite(&hoje) && limite_na_tela(&hoje));
         let d = l("You've hit your limit\nWhat do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Upgrade\nEsc to cancel");
         assert!(dialogo_limite(&d) && espera_limite(&d) && limite_na_tela(&d));
         let r = l("● ok\n⚠ Usage limit reached · resets 3am\ncontinuing automatically · esc to cancel");

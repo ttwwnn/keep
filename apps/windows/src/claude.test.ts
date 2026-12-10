@@ -130,6 +130,12 @@ describe("Claude Code's turn", () => {
 
   it("a dialog: waiting for you", () => {
     expect(readActivity("Deseja continuar?\n❯ 1. Sim\n  2. Não\n\nEsc to cancel")).toBe("waitingForYou");
+    // The footer in lower case, as Claude Code draws it since December 2026 (the usage limit menu).
+    expect(
+      readActivity(
+        "What do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Wait here, then continue automatically\n  3. Switch to usage credits\n\nenter to confirm · esc to cancel",
+      ),
+    ).toBe("waitingForYou");
   });
 
   it("a plan's approval without Esc to cancel: waiting for you by the pointer", () => {

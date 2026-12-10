@@ -142,9 +142,9 @@ export function readActivity(text: string): ClaudeActivity | undefined {
     const t = trimmed(l);
     return t.startsWith("❯") || t.startsWith(">");
   };
-  // A dialog first: Claude Code ends most it draws with `Esc to cancel`.
+  // A dialog first: Claude Code ends most it draws with `Esc to cancel`, in lower case since December 2026.
   const tail = lines.filter((l) => l.trim() !== "").slice(-4);
-  if (tail.some((l) => l.includes("Esc to cancel"))) return "waitingForYou";
+  if (tail.some((l) => l.toLowerCase().includes("esc to cancel"))) return "waitingForYou";
   // The prompt box: a rule, the prompt, a rule.
   const rule = findLastIndex(lines, isRule);
   const opening = rule >= 0 ? findLastIndex(lines, isRule, rule) : -1;

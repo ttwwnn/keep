@@ -386,6 +386,8 @@ pub fn rodada() -> Value {
         armazem_proprio: bool,
         /// A conversa está no Fable: vale a chavinha do Fable de cada conta, e não a geral.
         fable: bool,
+        /// Fixada numa conta ligada e abaixo do teto: fica nela enquanto ela serve.
+        fixa: bool,
     }
     let mut seguidoras = Vec::new();
     // As que estão numa conta sem Remote Control, num Claude que subiu podendo abri-lo.
@@ -423,12 +425,18 @@ pub fn rodada() -> Value {
     };
     let presa_desligada =
         |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| !usavel(c) || acima_do_teto(c));
+    // E as fixadas numa conta do Claude que ainda serve: a tela e o transcrito de cada uma dizem se a conta dela parou
+    // no limite, e a fixação numa conta esgotada não vale (pedido de 10/12/2026); enquanto ela serve, a aba fica.
+    let fixada = |i: &abas::IaAba| {
+        i.conta != SEGUIR_ORDEM && contas::achar(&contas, &i.conta).is_some_and(|c| c.engine == contas::Motor::Claude)
+    };
     let no_fable = |i: &abas::IaAba| i.agente == "claude" && abas::no_fable(i.pid);
     let com_modelo = ia.into_iter().map(|i| {
         let fable = no_fable(&i);
         (i, fable)
     });
-    for (i, fable) in com_modelo.filter(|(i, _)| i.conta == SEGUIR_ORDEM || presa_desligada(i)) {
+    for (i, fable) in com_modelo.filter(|(i, _)| i.conta == SEGUIR_ORDEM || presa_desligada(i) || fixada(i)) {
+        let fixa = i.conta != SEGUIR_ORDEM && !presa_desligada(&i);
         let Some(a) = r.aba(&i.workspace, i.aba) else { continue };
         let prog = tela::programa(&a.info.command);
         let (linhas_tela, limpas) = trocar::tela_de(&i.workspace, i.aba);
@@ -481,7 +489,7 @@ pub fn rodada() -> Value {
         let ociosa = a.info.last_active != 0
             && crate::contas::donos::agora_ms().saturating_sub(a.info.last_active) >= OCIOSA_MS;
         let armazem_proprio = vale_em.is_some();
-        seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio, fable });
+        seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio, fable, fixa });
     }
 
     // A folga de cada conta para uma conversa no Fable (`fable`) ou fora dele, cada uma pela sua chavinha da conta:
@@ -519,6 +527,10 @@ pub fn rodada() -> Value {
         // A conta de agora segura a aba enquanto não se sabe que ela está cheia: a medição ausente ou velha não tira
         // ninguém de onde está.
         let atual_livre = atual.is_some_and(|c| folga(c, s.fable) != uso::Folga::Cheia) && !s.limite_da_atual;
+        // A fixada fica na conta dela enquanto ela serve, e também quando não se sabe em que conta ela roda.
+        if s.fixa && (atual_livre || atual.is_none()) {
+            continue;
+        }
         // Ao entrar na reserva, a aba que ainda pode trabalhar termina onde está.
         if atual_livre && atual.is_some_and(em_reserva) {
             continue;
@@ -584,9 +596,14 @@ pub fn rodada() -> Value {
             continue;
         }
         let chave_aba = historico::chave(&r, &i.workspace, i.aba);
-        // Parada no limite da conta em que está, a aba sai mesmo com trabalho em segundo plano (pedido de 09/12/2026),
-        // e a espera por ele, de antes do limite, não a segura mais.
-        let parar_fundo = s.limite && !atual_livre;
+        // Parada no limite da conta em que está, ou numa conta esgotada pela leitura ou desligada no rodapé, a aba sai
+        // mesmo com trabalho em segundo plano (pedidos de 09/12 e 10/12/2026: a aba não faz mais nada naquela conta, e
+        // o `keep continuar` diz à conversa o que parou), e a espera por ele não a segura mais. Acima do teto, não: a
+        // conta ainda serve, e o trabalho termina nela.
+        let esgotada = atual.is_some_and(|c| {
+            !usavel(c) || bloqueios.contains_key(&c.key) || linhas.iter().any(|l| l.account.key == c.key && uso::no_limite(l, t))
+        });
+        let parar_fundo = !atual_livre && (s.limite || esgotada);
         if let Some(e) = anterior.esperas.get(&chave_aba) {
             if e.alvo == alvo.order_key && e.ate > t && !(parar_fundo && e.detalhe.contains("segundo plano")) {
                 esperas.insert(chave_aba.clone(), e.clone());
@@ -609,13 +626,20 @@ pub fn rodada() -> Value {
             Ok(feito) => {
                 // O que parou com a saída do Claude é da conversa: a aba geral sabe, para decidir se o refaz.
                 if parar_fundo && feito.contains("segundo plano") {
+                    let por = if s.limite {
+                        "bateu o limite"
+                    } else if atual.is_some_and(|c| !usavel(c)) {
+                        "estava numa conta desligada no rodapé"
+                    } else {
+                        "estava numa conta esgotada"
+                    };
                     novidades.push(crate::geral::Evento {
                         quando_ms: crate::contas::donos::agora_ms(),
                         workspace: i.workspace.clone(),
                         aba: i.aba,
                         nome: String::new(),
                         tipo: "conta".into(),
-                        texto: format!("bateu o limite e {feito}."),
+                        texto: format!("{por} e {feito}."),
                     });
                 }
                 alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));

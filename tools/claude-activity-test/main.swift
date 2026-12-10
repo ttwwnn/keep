@@ -67,6 +67,8 @@ check(read(screen(status: "✻ Cooked for 3m 12s", footer: "\(mode) · ← for a
       "agents listed under the box after a plain ended turn: over")
 check(read(screen(status: "✻ Baked for 23s", footer: mode)) == .done, "a plain ended turn: over")
 check(read("Deseja continuar?\n❯ 1. Sim\n  2. Não\n\nEsc to cancel") == .waitingForYou, "a dialog: waiting for you")
+check(read("What do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Wait here, then continue automatically\n  3. Switch to usage credits\n\nenter to confirm · esc to cancel") == .waitingForYou,
+      "a dialog with the footer in lower case (December 2026): waiting for you")
 
 for status in ["Working", "• Working (12s • esc to interrupt)", "Working…", "Workflow"] {
     check(ClaudeActivity.readCodex(onScreen: "Previous message\n\(status)\n\n» \n100% context left") == .waitingForWorkflow,

@@ -26,7 +26,10 @@
 //! grava (`error: rate_limit` e a recusa da janela de 5 h, com o recomeço em
 //! segundos unix). Com `-` no recomeço, só a frase, como as versões antigas. `/espera` mostra a espera do
 //! limite no rodapé ("continuing automatically"), sem gravar nada; `/limpar` limpa a tela; `/fundo`
-//! deixa a sessão ociosa com um shell em segundo plano (status "shell", e "1 shell" no rodapé).
+//! deixa a sessão ociosa com um shell em segundo plano (status "shell", e "1 shell" no rodapé). `/menu-limite`
+//! para no menu do limite como o Claude Code de dezembro de 2026 o desenha (três opções e o rodapé em minúsculas), com
+//! a fala de erro no transcrito: o Esc, o 1 e o Enter o fecham esperando; o 3 liga os créditos de uso e o grava no
+//! transcrito (`usage_credits`), o que o Keep nunca escolhe.
 //!
 //! O que se mediu no 2.1.337 (05/12/2026) e o Claude falso repete:
 //! - O SIGTERM é o mesmo encerramento do `/exit`, sem pergunta nenhuma: as tarefas em segundo plano morrem, a
@@ -659,6 +662,39 @@ mod falsa {
                         "/limpar" => {
                             let _ = write!(out, "\x1b[2J\x1b[H");
                             caixa(&mut out, "● Pronto.");
+                        }
+                        "/menu-limite" if !codex => {
+                            let fala = serde_json::json!({
+                                "type": "assistant", "uuid": uuid_novo(), "isApiErrorMessage": true, "error": "rate_limit",
+                                "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                                "message": {"role": "assistant", "content": [{"type": "text", "text": "You've hit your weekly limit · resets Dec 14 at 7am"}]}
+                            });
+                            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&transcrito) {
+                                let _ = writeln!(f, "{fala}");
+                            }
+                            let _ = write!(
+                                out,
+                                "\r\n  ⎿  You've hit your weekly limit · resets Dec 14 at 7am\r\n\r\n What do you want to do?\r\n\r\n \
+                                 ❯ 1. Stop and wait for limit to reset\r\n   2. Wait here, then continue automatically when the limit resets\r\n   \
+                                 3. Switch to usage credits\r\n\r\n enter to confirm · esc to cancel"
+                            );
+                            let _ = out.flush();
+                            while std::io::stdin().read(&mut byte).unwrap_or(0) == 1 {
+                                match byte[0] {
+                                    b'3' => {
+                                        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&transcrito) {
+                                            let _ = writeln!(f, r#"{{"type":"system","subtype":"usage_credits"}}"#);
+                                        }
+                                        caixa(&mut out, "\r\n● Créditos de uso ligados.");
+                                        break;
+                                    }
+                                    0x1b | b'1' | b'\r' => {
+                                        caixa(&mut out, "\r\n● Parado até o limite recomeçar.");
+                                        break;
+                                    }
+                                    _ => {}
+                                }
+                            }
                         }
                         outro if outro.starts_with("/limite ") => {
                             let (recomeco, frase) = outro["/limite ".len()..].split_once(' ').unwrap_or(("-", ""));
