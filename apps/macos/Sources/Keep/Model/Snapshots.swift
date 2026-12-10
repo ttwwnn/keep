@@ -336,13 +336,14 @@ enum ClaudeActivity: Hashable {
             return t.hasPrefix("❯") || t.hasPrefix(">")
         }
         // A dialog first: Claude Code ends most it draws (a question, a
-        // permission, trusting a folder, a picker) with `Esc to cancel`.
+        // permission, trusting a folder, a picker) with `Esc to cancel`, in
+        // lower case since December 2026 (`enter to confirm · esc to cancel`).
         // Checked before the box, because a permission shows the prompt that
         // asked for it (`❯ Crie o arquivo…`) between two rules of its own.
         let tail = lines.reversed().lazy
             .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             .prefix(4)
-        if tail.contains(where: { $0.contains("Esc to cancel") }) { return .waitingForYou }
+        if tail.contains(where: { $0.lowercased().contains("esc to cancel") }) { return .waitingForYou }
         // The prompt box, found the way the mode is: a rule, the prompt, a
         // rule.
         guard let rule = lines.lastIndex(where: isRule),

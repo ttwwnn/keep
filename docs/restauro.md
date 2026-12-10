@@ -244,7 +244,10 @@ depois de a causa passar. O app roda `keep continuar` a cada 15 s: a conversa
 cuja última fala é esse erro recebe "continue: …; siga exatamente de onde
 parou." quando a causa volta. No limite, se a troca de conta parou o trabalho
 em segundo plano da conversa na última hora (`trocar::fundo_parado`), o
-"continue" diz o que parou, para ela não esperar por ele. A mesma rodada
+"continue" diz o que parou, para ela não esperar por ele; a conversa que não
+parou no limite (a troca a tirou de uma conta esgotada ou desligada) recebe
+só esse aviso, uma vez, parada e com a caixa vazia (pedido de 10/12/2026: o
+shell e as tarefas agendadas só da sessão pararam, para ela refazer). A mesma rodada
 responde sim à pergunta de confiança na pasta da aba que ficou nela sem
 ninguém para responder, onde o núcleo abona a pasta (docs/ia.md, `pode-confiar`).
 

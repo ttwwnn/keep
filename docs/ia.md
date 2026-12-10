@@ -109,7 +109,9 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   (`model.id`); a sincronização leva a aba que segue a ordem, no Fable, para a primeira conta livre com o Fable
   ligado, e as outras para a primeira com a geral ligada. A aba presa numa conta (escolhida no menu) só sai dela com
   a conta desligada por inteiro: a geral e a do Fable desligadas, ou a geral desligada numa conta sem barra do Fable
-  (`sincronizar::presa_sai`). Com uma das duas ligada ela fica, qualquer que seja o modelo da conversa: a conta foi
+  (`sincronizar::presa_sai`); acima do teto da semanal (abaixo); ou esgotada, pela leitura (a de 5 h ou a semanal no
+  fim, `uso::no_limite`) ou pelo limite na tela ou no transcrito dela (pedido de 10/12/2026: «fixação numa conta
+  desligada ou esgotada não vale»). Saindo, passa a seguir a ordem. Com uma das duas ligada ela fica, qualquer que seja o modelo da conversa: a conta foi
   escolha da pessoa, e o modelo é que acompanha a conta, trocado pelo Jev na mensagem seguinte (`keep ia modelos
   --aba`); antes (0.3.102 e 0.3.103) a aba posta à mão numa conta só com o Fable voltava sozinha para outra enquanto
   a conversa estava no Opus. O núcleo diz `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não
@@ -826,9 +828,11 @@ nem para fechar a aba".
   pelo retrato do shell, `shell-snapshots`) e as tarefas agendadas só da sessão (`CronCreate`, o `/loop`), que
   não têm processo nem aparecem no rodapé ou na sessão: saem do transcrito, desde o nascimento do processo
   (`sessoes::trabalho_de_fundo`). Só a troca com `--interromper` sai mesmo assim, e o trabalho para.
-- **Com rascunho de feedback na fila da conversa, também não sai** (`rascunho-de-feedback`), nem com
-  `--interromper`: o `/exit` pergunta por ele (enviar ou descartar), e essa escolha é da pessoa; o SIGTERM sairia
-  sem a pergunta.
+- **Com rascunho de feedback na fila da conversa, a troca de conta sai mesmo assim, e nunca o envia** (pedido de
+  10/12/2026: «descartar sem enviar nada à Anthropic, ou trocar sem perguntar»; a aba ficava presa na conta
+  esgotada): o SIGTERM sai sem a pergunta dele, e ele fica na fila; no `/exit` digitado, o Esc o descarta, e o Enter,
+  que o enviaria, nunca. Fora da troca (a hibernação, a aba geral fechando uma aba), a saída segue recusada
+  (`rascunho-de-feedback`), nem com `--interromper`: o `/exit` pergunta por ele, e enviar ou descartar é da pessoa.
 - **No macOS e no Linux, a saída é o SIGTERM ao processo do Claude da frente** (o pid que o keepd diz, com a
   sessão anotada). É o mesmo encerramento do `/exit` (grava a conversa, devolve o terminal, imprime o `--resume`,
   mantém a worktree), sem nada digitado na caixa, sem pergunta de saída e sem como a conversa ir para segundo plano
@@ -868,11 +872,14 @@ estavam em branco, e a conversa da worktree acordava fora dela.
 
 `trocar` (aba, para): de uma conta do Claude para outra com o Claude aberto, a troca a quente (acima):
 nada sai, nada é digitado, vale com a aba trabalhando — salvo com a conversa gravada noutra conta, que sai e volta
-nela (o dono da conversa, acima). Nos outros casos, confere a tela (trabalhando,
+nela (o dono da conversa, acima). A troca pedida (o rodapé, o menu, `keep ia trocar`) vale sempre como
+`--interromper` (pedido de 10/12/2026: «se eu quiser trocar, tem que trocar e ponto final»): o turno, a pergunta
+aberta e o trabalho em segundo plano param (no Unix o Claude sai pelo sinal mesmo sem parar no Esc), e o
+`keep continuar` diz à conversa o que parou; só o texto digitado na caixa, que se perderia, a segura. Na
+sincronização, confere a tela (trabalhando,
 diálogo, trabalho em segundo plano = `ocupada`, a não ser com `--interromper`; a sessão `status: "shell"` é o turno
-encerrado com um shell em segundo plano, que o rodapé conta, e não turno em curso; conversa do Claude com
-rascunho de feedback na fila = `rascunho-de-feedback`, porque o Claude pergunta por ele ao sair, e enviar ou
-descartar é da pessoa), sai do programa
+encerrado com um shell em segundo plano, que o rodapé conta, e não turno em curso; o rascunho de feedback na fila
+não segura a troca, e nunca é enviado: Sair do Claude, abaixo), sai do programa
 (o Claude como em Sair do Claude, abaixo; o Codex pelo `/quit`), espera o shell, e digita a linha do shell da aba (zsh/bash/fish, PowerShell, cmd)
 com o ambiente da conta (para o Claude, o armazém da aba) e a retomada
 (`claude --resume <id>` / `codex resume <id>`). Se a pasta da aba sumiu (uma worktree apagada), a
@@ -883,12 +890,23 @@ não sai, abre-se a aba do login, e a troca acontece sozinha quando ele termina.
 tem a pergunta de confiança na pasta respondida como no `keep ia confiar` (a casa nunca fica gravada como
 confiável, e o app só responde numa aba desenhada).
 
-A aba parada no limite da conta em que está, que a `sincronizar` precisa tirar dela, sai mesmo com trabalho em
-segundo plano (pedido de 09/12/2026): o trabalho para com a saída do Claude, sem Esc nenhum (o Esc numa aba parada
-devolvia à caixa a última mensagem da pessoa), a espera de 5 min por ele não a segura, e a aba geral recebe "bateu
-o limite e retomou a conversa na IA·N; o trabalho em segundo plano dela (…) parou na saída do Claude". A própria
-conversa sabe pelo "continue" do `keep continuar`, que leva o que parou (`<estado>/fundo-parado/<conversa>`, gravado
-pela troca e apagado quando o "continue" entra).
+A aba parada no limite da conta em que está, ou numa conta esgotada pela leitura (`uso::no_limite`), parada por
+outra aba há pouco ou desligada no rodapé, que a `sincronizar` precisa tirar dela, sai mesmo com trabalho em
+segundo plano (pedidos de 09/12 e 10/12/2026: a aba não faz mais nada naquela conta): o trabalho para com a saída do
+Claude, sem Esc nenhum (o Esc numa aba parada devolvia à caixa a última mensagem da pessoa), a espera de 5 min por
+ele não a segura, e a aba geral recebe "bateu o limite" ("estava numa conta esgotada", "estava numa conta desligada
+no rodapé") "e retomou a conversa na IA·N; o trabalho em segundo plano dela (…) parou na saída do Claude". Acima do
+teto da semanal, não: a conta ainda serve, e o trabalho termina nela. A própria conversa sabe pelo "continue" do
+`keep continuar`, que leva o que parou (`<estado>/fundo-parado/<conversa>`, gravado pela troca e apagado quando o
+"continue" entra); a que não parou no limite não recebe o "continue", e o `keep continuar` lhe manda só o aviso,
+uma vez, com a conversa parada e a caixa vazia: o trabalho em segundo plano parou, e as tarefas agendadas só da
+sessão também, para ela refazer o que ainda for preciso.
+
+O menu do limite ("What do you want to do?", "1. Stop and wait for limit to reset", "2. Wait here…", "3. Switch to
+usage credits") fecha pelo Esc (`tela::dialogo_limite`), nunca pela opção 3, que ligaria os créditos de uso. O
+Claude Code de dezembro de 2026 desenha o rodapé das perguntas em minúsculas ("enter to confirm · esc to cancel"), e
+a troca, que só o reconhecia em maiúsculas, recusava a aba nele como "pergunta aberta" (10/12/2026: cinco abas
+presas na conta esgotada); o `keep continuar`, o app do Mac e o do Windows liam o mesmo rodapé.
 
 O resumo chega pronto na primeira mensagem: `keep ia iniciar-com-contexto` lê o cartão local e passa
 seu conteúdo diretamente como argumento da IA, sem inserir mensagens no comando do shell. O arquivo

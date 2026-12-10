@@ -483,8 +483,16 @@ fn claude_da_frente(ws: &str, tab: u32) -> Option<SessaoClaude> {
 /// `interromper`. No Unix, pelo SIGTERM ao processo do Claude da frente, o mesmo encerramento do `/exit` (grava a
 /// conversa, devolve o terminal, imprime o `--resume`, mantém a worktree), sem nada digitado na caixa, sem pergunta de
 /// saída e sem a conversa poder ir para segundo plano com outro id. O `/exit` digitado fica para o Windows, que não
-/// tem o sinal, e para o keepd antigo, que não diz o processo da frente.
+/// tem o sinal, e para o keepd antigo, que não diz o processo da frente. Com rascunho de feedback na fila, recusa.
 pub fn sai_do_claude(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe) -> Result<(), Recusa> {
+    sai(ws, tab, interromper, sintaxe, false)
+}
+
+/// A saída do `sai_do_claude`; na troca de conta (`na_troca`), o rascunho de feedback na fila não a segura (pedido de
+/// 10/12/2026: «descartar sem enviar nada à Anthropic, ou trocar sem perguntar; nunca enviar»): o sinal sai sem a
+/// pergunta dele, e ele fica na fila, sem ir a lugar nenhum; no `/exit` digitado, o Esc o descarta. O Enter, que o
+/// enviaria, nunca.
+fn sai(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe, na_troca: bool) -> Result<(), Recusa> {
     let claude = claude_da_frente(ws, tab);
     if !interromper {
         let mut fundo = tela::segundo_plano_no_rodape(&tela_de(ws, tab).0);
@@ -496,9 +504,9 @@ pub fn sai_do_claude(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sint
             ));
         }
     }
-    // Com rascunho de feedback na fila, o `/exit` pergunta por ele (enviar ou descartar), e essa escolha é da pessoa;
-    // o sinal sairia sem a pergunta.
-    if claude.as_ref().is_some_and(|s| sessoes::rascunhos_de_feedback(&s.id, Some(s.pid)) > 0) {
+    // Com rascunho de feedback na fila, o `/exit` pergunta por ele (enviar ou descartar), e fora da troca essa escolha
+    // é da pessoa; o sinal sairia sem a pergunta.
+    if !na_troca && claude.as_ref().is_some_and(|s| sessoes::rascunhos_de_feedback(&s.id, Some(s.pid)) > 0) {
         return Err(Recusa::nova(
             "rascunho-de-feedback",
             "A conversa tem rascunho de feedback na fila, e o Claude pergunta por ele ao sair. Envie ou descarte o rascunho pelo /feedback do Claude; nada saiu.",
@@ -508,7 +516,7 @@ pub fn sai_do_claude(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sint
     if let Some(s) = &claude {
         return sai_pelo_sinal(ws, tab, s);
     }
-    sai_pelo_exit(ws, tab, interromper, sintaxe)
+    sai_pelo_exit(ws, tab, interromper, sintaxe, na_troca)
 }
 
 /// O SIGTERM ao Claude `s`, e a espera do shell. Sem sair em `ESPERA_SAIDA`, o SIGKILL, só com o transcrito parado
@@ -560,8 +568,9 @@ fn apaga_exit(ws: &str, tab: u32) {
 }
 
 /// A saída pelo `/exit` digitado: responde as perguntas de saída (a worktree fica; com trabalho em segundo plano, sai
-/// só com `interromper`), e a conversa que foi para segundo plano em vez de sair é recusa.
-fn sai_pelo_exit(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe) -> Result<(), Recusa> {
+/// só com `interromper`; o rascunho de feedback na fila, na troca de conta, sai descartado pelo Esc), e a conversa que
+/// foi para segundo plano em vez de sair é recusa.
+fn sai_pelo_exit(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe, na_troca: bool) -> Result<(), Recusa> {
     // Um `/exit` por tentativa, e nenhum outro enquanto o último segue sem efeito na tela: repeti-lo não adianta.
     if tela::exit_sem_efeito(&tela_de(ws, tab).0) {
         return Err(Recusa::nova("exit-sem-efeito", "O último /exit da conversa ficou sem efeito, e o Keep não o repete; o Claude segue aberto."));
@@ -574,6 +583,7 @@ fn sai_pelo_exit(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe)
     let mut pronto = ShellPronto::novo(ws, tab);
     let mut respondida = false;
     let mut worktree_respondida = false;
+    let mut rascunho_descartado = false;
     let fim = std::time::Instant::now() + Duration::from_secs(20);
     while std::time::Instant::now() < fim {
         let linhas = tela_de(ws, tab).0;
@@ -604,8 +614,14 @@ fn sai_pelo_exit(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe)
             }
             continue;
         }
-        if tela::rascunho_na_saida(&linhas) {
-            // O Enter abre o envio do rascunho e o Esc o descarta: nenhum dos dois cabe ao Keep.
+        if tela::rascunho_na_saida(&linhas) && na_troca {
+            // O Esc descarta o rascunho e sai; o Enter abriria o envio.
+            if !rascunho_descartado {
+                tecla(ws, tab, b"\x1b")?;
+                rascunho_descartado = true;
+            }
+        } else if tela::rascunho_na_saida(&linhas) {
+            // O Enter abre o envio do rascunho e o Esc o descarta: fora da troca, nenhum dos dois cabe ao Keep.
             return Err(Recusa::nova(
                 "rascunho-de-feedback",
                 "O Claude parou na pergunta do rascunho de feedback na fila da conversa (o Enter revisa e envia; o Esc descarta e sai); o Keep não a responde.",
@@ -946,7 +962,8 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 let s = if prog == Programa::Claude { frente.and_then(sessoes::sessao_claude) } else { None };
                 (situacao(&a, &prog, s.as_ref()).0 == Estado::Livre).then_some(())
             });
-            if livre.is_none() {
+            // O Claude sai pelo sinal mesmo sem parar no Esc.
+            if livre.is_none() && !(cfg!(unix) && prog == Programa::Claude) {
                 return Err(Recusa::nova("ocupada", "A aba não parou depois do Esc; tente de novo."));
             }
         }
@@ -1063,13 +1080,6 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 ));
             }
             let sid = sessao.as_ref().map(|s| s.id.clone()).or_else(|| frente.and_then(|f| abas::conversa_do_processo(f, "claude")));
-            if sid.as_deref().is_some_and(|id| sessoes::rascunhos_de_feedback(id, frente) > 0) {
-                // O Claude pergunta por ele ao sair (enviar ou descartar), e essa escolha é da pessoa.
-                return Err(Recusa::nova(
-                    "rascunho-de-feedback",
-                    "A conversa tem rascunho de feedback na fila, e o Claude pergunta por ele ao sair. Envie ou descarte o rascunho pelo /feedback do Claude e troque de novo; nada foi trocado.",
-                ));
-            }
             if agente_alvo != "claude" {
                 if let Some(id) = &sid {
                     preparado = Some(prepara("claude", id, conta_agora.as_deref())?);
@@ -1082,10 +1092,10 @@ pub fn trocar(p: &Pedido) -> Result<String, Recusa> {
                 })?;
                 remote_control::anotar_reabertura(id, frente.and_then(processos::inicio_ms).unwrap_or(u64::MAX));
             }
-            if p.parar_fundo && !p.interromper {
+            if p.parar_fundo || p.interromper {
                 parado = if trabalho.is_empty() { frente.map(sessoes::trabalho_de_fundo).unwrap_or_default() } else { trabalho.clone() };
             }
-            sai_do_claude(&p.ws, p.aba, p.interromper || p.parar_fundo, sintaxe)?;
+            sai(&p.ws, p.aba, p.interromper || p.parar_fundo, sintaxe, true)?;
             let na_tela = tela::id_na_tela(&tela_de(&p.ws, p.aba).0, "claude");
             anterior_claude = na_tela.or(sid);
             origem = Some(Origem { motor: "claude".into(), id: anterior_claude.clone(), conta: conta_agora.clone() });
@@ -1281,7 +1291,10 @@ fn origem_do_comando(por: Option<&str>) -> String {
     }
 }
 
-/// `keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho]`.
+/// `keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho]`. A troca pedida (o
+/// rodapé, o menu, a linha de comando) interrompe sempre, com ou sem `--interromper` (pedido de 10/12/2026: «se eu
+/// quiser trocar, tem que trocar e ponto final»): o turno, a pergunta aberta e o trabalho em segundo plano param, e o
+/// `keep continuar` diz à conversa o que parou. Só a sincronização espera a aba ficar livre.
 pub fn cli(a: &crate::cli::Args) -> i32 {
     let (Some(ws), Some(aba), Some(para)) = (a.opcao("ws"), a.opcao("aba").and_then(|n| n.parse().ok()), a.opcao("para")) else {
         return crate::cli::uso_errado("keep ia trocar --ws=<W> --aba=<N> --para=<chave> [--interromper] [--por=menu|cabecalho]");
@@ -1290,7 +1303,7 @@ pub fn cli(a: &crate::cli::Args) -> i32 {
         ws: ws.into(),
         aba,
         para: para.into(),
-        interromper: a.tem("interromper"),
+        interromper: true,
         por: origem_do_comando(a.opcao("por")),
         ..Default::default()
     };
@@ -1421,7 +1434,10 @@ mod ponta_a_ponta {
         // mandou interromper: o Claude sai pelo sinal mesmo com o comando em
         // segundo plano, que para com ele.
         let feito = trocar(&p("gpt:principal", true)).unwrap();
-        assert_eq!(feito, "abriu conversa nova na IA·3 com o contexto da tarefa anterior");
+        assert_eq!(
+            feito,
+            "abriu conversa nova na IA·3 com o contexto da tarefa anterior; o trabalho em segundo plano dela (1 comando rodando) parou na saída do Claude"
+        );
         assert!(!daemon::tela("T", tab).unwrap_or_default().contains("/exit"), "digitou /exit");
         let parou = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || {
             tarefas.iter().all(|&p| !processos::vivo(p)).then_some(())
@@ -1686,6 +1702,199 @@ mod ponta_a_ponta {
             std::env::remove_var("PS1");
             std::env::remove_var("FALSA_CONFIANCA");
         }
+    }
+
+    /// A casa dos testes da conta esgotada: a Ana (o login global) e a Bia, nessa ordem, a semanal da Ana em 100%
+    /// quando `cheia`, o Claude falso com dono da conversa e sem a pergunta de confiança, e uma aba no shell.
+    struct Esgotada {
+        c: crate::contas::testes::Casa,
+        keep: PathBuf,
+        tab: u32,
+        cheia: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        _uso: std::sync::Arc<std::sync::Mutex<Vec<crate::uso::testes::Pedido>>>,
+        _fixa: PathBuf,
+        shell_antes: Option<std::ffi::OsString>,
+    }
+
+    fn esgotada(nome: &str) -> Option<Esgotada> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return None;
+        };
+        let keep = falsa.parent().unwrap().parent().unwrap().join("keep");
+        assert!(keep.is_file(), "compile o launcher: cargo build -p keep -p keep-ia --examples --bins");
+        let c = casa(nome);
+        perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
+        c.global("G", "r");
+        let _fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+        c.ordem(&["claude:ana", "claude:bia"]);
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_IA_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("KEEP_IA_KEEP_BIN", &keep);
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            std::env::set_var("FALSA_DONO", "1");
+            std::env::set_var("FALSA_CONFIANCA", "1");
+        }
+        let cheia = std::sync::Arc::new(AtomicBool::new(false));
+        let da_ana = std::sync::Arc::clone(&cheia);
+        let _uso = crate::uso::testes::servidor(move |p| match p.token.as_str() {
+            "G" if da_ana.load(Ordering::SeqCst) => (200, vec![], r#"{"five_hour":{"utilization":10},"seven_day":{"utilization":100}}"#.into()),
+            _ => (200, vec![], r#"{"five_hour":{"utilization":1},"seven_day":{"utilization":2}}"#.into()),
+        });
+        let _ = contas::listar(true); // os donos ficam em cache
+        let _ = crate::uso::medir(false, None);
+        let tab = daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 260, 40).unwrap(); // larga: a IA falsa não quebra a linha da caixa
+        assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+        Some(Esgotada { c, keep, tab, cheia, _uso, _fixa, shell_antes })
+    }
+
+    impl Esgotada {
+        fn tela(&self) -> String {
+            daemon::tela("T", self.tab).unwrap_or_default()
+        }
+
+        /// A Ana chega ao fim da semanal, pela leitura.
+        fn esgota_a_ana(&self) {
+            self.cheia.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = crate::uso::medir(false, Some("claude:ana"));
+        }
+    }
+
+    impl Drop for Esgotada {
+        fn drop(&mut self) {
+            // SAFETY: a casa (e a trava) está de pé até o fim deste valor.
+            unsafe {
+                match self.shell_antes.take() {
+                    Some(s) => std::env::set_var("SHELL", s),
+                    None => std::env::remove_var("SHELL"),
+                }
+                std::env::remove_var("PS1");
+                std::env::remove_var("FALSA_DONO");
+                std::env::remove_var("FALSA_CONFIANCA");
+            }
+        }
+    }
+
+    /// 10/12/2026: cinco abas ficaram no menu do limite ("What do you want to do? … 3. Switch to usage credits"), que o
+    /// Claude Code passou a desenhar com o rodapé em minúsculas: a troca não o fechava e dizia "pergunta aberta". E a aba
+    /// fixada numa conta esgotada não seguia a ordem. Agora a fixada sai da conta esgotada, o menu fecha pelo Esc (nunca
+    /// pelo 3, que ligaria os créditos de uso) e a conversa volta na conta com folga.
+    #[test]
+    fn a_aba_fixada_numa_conta_esgotada_sai_pelo_menu_do_limite_sem_os_creditos() {
+        let Some(e) = esgotada("menu-do-limite") else { return };
+        let tab = e.tab;
+        // Fixada na Ana, como pelo menu da aba; a conversa nasce dela.
+        let fixa = Pedido { ws: "T".into(), aba: tab, para: "claude:ana".into(), ..Default::default() };
+        assert_eq!(trocar(&fixa).unwrap(), "abriu conversa nova na IA·1");
+        assert!(tela_tem("T", tab, "conta=G"), "{}", e.tela());
+        assert!(digita("T", tab, "um", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: um, conta=G"), "{}", e.tela());
+        let id = ia_da_aba(tab).conversa.clone().expect("a conversa da sessão anotada");
+
+        // Com folga na Ana, a fixada fica nela.
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+        assert_eq!(ia_da_aba(tab).conta, "claude:ana", "{r}");
+
+        // A Ana esgota, e a aba para no menu do limite.
+        e.esgota_a_ana();
+        assert!(digita("T", tab, "/menu-limite", true).unwrap());
+        assert!(tela_tem("T", tab, "enter to confirm · esc to cancel"), "{}", e.tela());
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
+        assert_eq!(r["alteradas"][0]["feito"], "retomou a conversa na IA·2 (seguindo a ordem)", "{r}");
+        let ia = ia_da_aba(tab);
+        assert_eq!((ia.conta.as_str(), ia.atual.as_deref(), ia.conversa.as_deref()), ("claude:ordem", Some("claude:bia"), Some(id.as_str())));
+        assert!(digita("T", tab, "dois", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: dois, conta=F"), "{}", e.tela());
+        // O menu fechou pelo Esc: os créditos de uso, nunca.
+        let transcrito = crate::sessoes::transcrito_claude(&id).expect("o transcrito");
+        assert!(!std::fs::read_to_string(transcrito).unwrap().contains("usage_credits"));
+    }
+
+    /// 10/12/2026: abas numa conta esgotada pela leitura, sem o limite na tela, não trocavam por um shell em segundo
+    /// plano, e uma, pelo rascunho de feedback na fila. Agora a troca vai mesmo assim: o shell para, o rascunho fica na
+    /// fila sem ser enviado, e o `keep continuar` diz à conversa, que não parou no limite, o que parou, para ela refazer.
+    #[test]
+    fn a_conta_esgotada_nao_segura_a_aba_pelo_shell_nem_pelo_rascunho() {
+        let Some(e) = esgotada("fundo-esgotada") else { return };
+        let tab = e.tab;
+        let ordem = Pedido { ws: "T".into(), aba: tab, para: "claude:ordem".into(), ..Default::default() };
+        assert_eq!(trocar(&ordem).unwrap(), "abriu conversa nova na IA·1 (seguindo a ordem)");
+        assert!(tela_tem("T", tab, "conta=G"), "{}", e.tela());
+        assert!(digita("T", tab, "um", true).unwrap());
+        assert!(tela_tem("T", tab, "Feito: um, conta=G"), "{}", e.tela());
+        let ia = ia_da_aba(tab);
+        let id = ia.conversa.clone().expect("a conversa da sessão anotada");
+
+        // Um shell em segundo plano, e um rascunho de feedback na fila da conversa.
+        assert!(digita("T", tab, "/fundo", true).unwrap());
+        assert!(tela_tem("T", tab, "1 shell · ↓ to manage"), "{}", e.tela());
+        let config = crate::processos::variavel(ia.pid, "CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(crate::caminhos::claude);
+        let fila = config.join("feedback/drafts");
+        std::fs::create_dir_all(&fila).unwrap();
+        let rascunho = fila.join("d-1.json");
+        let criado = chrono::Utc::now().to_rfc3339();
+        std::fs::write(
+            &rascunho,
+            format!(r#"{{"draft_id":"d-1","status":"queued","source_session_id":"{id}","created_at":"{criado}","text":"o rascunho"}}"#),
+        )
+        .unwrap();
+        assert_eq!(crate::sessoes::rascunhos_de_feedback(&id, Some(ia.pid)), 1);
+
+        // A Ana esgota pela leitura; a tela não mostra o limite.
+        e.esgota_a_ana();
+        let r = crate::sincronizar::rodada();
+        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
+        assert_eq!(
+            r["alteradas"][0]["feito"],
+            "retomou a conversa na IA·2 (seguindo a ordem); o trabalho em segundo plano dela (1 shell) parou na saída do Claude",
+            "{r}"
+        );
+        assert!(tela_tem("T", tab, &format!("id={id} conta=F")), "{}", e.tela());
+        assert!(rascunho.is_file(), "o rascunho segue na fila, sem envio");
+        assert_eq!(std::fs::read_to_string(fundo_parado(&id)).ok().as_deref(), Some("1 shell"));
+        let eventos = std::fs::read_to_string(crate::caminhos::restauro().join(crate::geral::EVENTOS)).unwrap_or_default();
+        assert!(eventos.contains("estava numa conta esgotada e retomou a conversa na IA·2"), "{eventos}");
+
+        // A conversa não parou no limite: o "continue" dele não vem, e o `keep continuar` diz o que parou, uma vez.
+        let continuar = || String::from_utf8_lossy(&std::process::Command::new(&e.keep).arg("continuar").output().unwrap().stdout).into_owned();
+        let saida = continuar();
+        assert!(tela_tem("T", tab, "Feito: Na troca de conta, o trabalho em segundo plano desta conversa (1 shell) parou"), "{}\n{saida}", e.tela());
+        assert!(!fundo_parado(&id).exists());
+        continuar();
+        let vezes = e.tela().matches("Feito: Na troca de conta").count();
+        assert_eq!(vezes, 1, "{}", e.tela());
+
+        // A troca pedida pela pessoa (o rodapé, o menu, `keep ia trocar`) nunca recusa (pedido de 10/12/2026): com o
+        // turno em curso e um comando em segundo plano, sem `--interromper`, ela interrompe, troca, e o `keep continuar`
+        // diz o que parou.
+        e.cheia.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = crate::uso::medir(false, Some("claude:ana"));
+        assert!(digita("T", tab, "/tarefa", true).unwrap());
+        assert!(digita("T", tab, "/trabalhar", true).unwrap());
+        assert!(tela_tem("T", tab, "esc to interrupt"), "{}", e.tela());
+        let aba = format!("--aba={tab}");
+        let saida = std::process::Command::new(&e.keep)
+            .args(["ia", "trocar", "--ws=T", aba.as_str(), "--para=claude:ana", "--por=menu"])
+            .output()
+            .unwrap();
+        let r: serde_json::Value = serde_json::from_slice(&saida.stdout).unwrap_or_default();
+        assert_eq!(r["ok"], true, "{r} {}", e.tela());
+        assert!(tela_tem("T", tab, &format!("id={id} conta=G")), "{}", e.tela());
+        assert_eq!(std::fs::read_to_string(fundo_parado(&id)).ok().as_deref(), Some("1 comando rodando"));
+        let saida = continuar();
+        assert!(tela_tem("T", tab, "(1 comando rodando) parou com a saída do Claude"), "{}\n{saida}", e.tela());
+        let _ = &e.c;
     }
 
     /// Excluir a conta de uma aba aberta (pedido de 04/12/2026): a pergunta diz a aba e para onde ela vai; a aba presa
@@ -2482,7 +2691,7 @@ mod ponta_a_ponta {
             return;
         };
         let s = sobe_o_falso(tab, &bin, "FALSA_MENU_ENGOLE=1");
-        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false).unwrap_err();
         assert!(r.detalhe.starts_with("O Claude não saiu"), "{r:?}");
         assert!(processos::vivo(s.pid));
         let caixa_vazia = daemon::espera(Duration::from_secs(5), Duration::from_millis(100), || {
@@ -2504,12 +2713,12 @@ mod ponta_a_ponta {
         };
         let s = sobe_o_falso(tab, &bin, "FALSA_EXIT_MUDO=1");
         let exits = || daemon::tela("T", tab).unwrap_or_default().matches("/exit").count();
-        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+        let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false).unwrap_err();
         assert!(r.detalhe.starts_with("O Claude não saiu"), "{r:?}");
         assert_eq!(exits(), 1, "um /exit na tentativa");
         // As tentativas seguintes (a rodada de memória volta a cada minuto) não digitam outro.
         for _ in 0..2 {
-            let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix).unwrap_err();
+            let r = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false).unwrap_err();
             assert_eq!(r.motivo, "exit-sem-efeito", "{r:?}");
         }
         assert_eq!(exits(), 1, "nenhum /exit a mais:\n{}", daemon::tela("T", tab).unwrap_or_default());
@@ -2517,7 +2726,7 @@ mod ponta_a_ponta {
         // Um pedido depois dele e o /exit volta a valer, uma vez.
         comando(tab, "oi", false);
         assert!(tela_tem("T", tab, "Feito: oi"));
-        let _ = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix);
+        let _ = sai_pelo_exit("T", tab, false, linha::Sintaxe::Posix, false);
         assert_eq!(exits(), 2);
     }
 }

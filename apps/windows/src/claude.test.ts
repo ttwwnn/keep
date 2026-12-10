@@ -130,6 +130,12 @@ describe("Claude Code's turn", () => {
 
   it("a dialog: waiting for you", () => {
     expect(readActivity("Deseja continuar?\n❯ 1. Sim\n  2. Não\n\nEsc to cancel")).toBe("waitingForYou");
+    // The footer in lower case, as Claude Code draws it since December 2026, on a question without numbers.
+    expect(
+      readActivity(
+        "Quick safety check: Is this a project you created or one you trust?\n\n❯ Yes, I trust this folder\n  No, exit\n\nenter to confirm · esc to cancel",
+      ),
+    ).toBe("waitingForYou");
   });
 
   it("a plan's approval without Esc to cancel: waiting for you by the pointer", () => {

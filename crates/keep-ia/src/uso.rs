@@ -707,7 +707,7 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
 /// do recomeço, ou o serviço dizendo que está no limite numa leitura de até 20 min, como `folga_na_janela` julga. O que
 /// os rodapés escrevem como "no limite" (pedido de 10/12/2026: a semanal medida em 99% já recusava as abas, e o rodapé
 /// só dizia "no limite" aos 100%).
-fn no_limite(l: &Linha, agora: f64) -> bool {
+pub(crate) fn no_limite(l: &Linha, agora: f64) -> bool {
     let Some(r) = &l.reading else { return false };
     let no_fim = r.windows.iter().any(|j| {
         (j.label == "5h" || j.label == "7d") && j.percent >= NO_FIM && j.resets_at.is_none_or(|v| v > agora)
