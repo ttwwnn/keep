@@ -164,14 +164,18 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
 - **O tamanho da aba.** A janela do Mac nunca muda. Enquanto ela mostra a aba, o celular que abre a mesma aba desenha
   a grade do Mac inteira na largura dele, com a fonte menor até as linhas caberem (abaixo de 8 px quando precisa), sem
-  rolagem para o lado e sem faixa preta; dois dedos aumentam a letra ali, e o que deixa de caber fica a um dedo, para
-  o lado também. Com o Mac parado ou em uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
+  rolagem para o lado e sem faixa preta; dois dedos aumentam a letra ali, e as linhas do Mac quebram na largura do
+  celular, como nas outras abas, também sem nada para o lado (desde a 0.3.269; até a 0.3.268 passavam da borda
+  direita). Com o Mac parado ou em uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
   Com a aba escondida no Mac (outra aba na frente, a janela fechada) ou sem o Mac nela, a aba tem a largura do
   celular; mostrada de novo no Mac, volta na hora ao tamanho dele. A janela de outro computador ligado à aba também
   fica com o tamanho dela.
   A aba tem um tamanho só (o do PTY), e os programas de tela cheia (o Claude Code, o Codex) desenham para ele: o
-  celular não pode refluir as linhas do Mac sem desmontar a tela deles, e uma segunda grade só do celular pediria um
-  segundo programa. A perda menor é a letra pequena no celular enquanto o Mac mostra a mesma aba.
+  celular não pode mudar a grade do PTY sem estreitar o Mac, e uma segunda grade só do celular pediria um segundo
+  programa. A letra ampliada quebra só o desenho do celular: cada linha do Mac continua uma linha, partida na borda
+  dele, e as molduras do Claude Code quebram junto. O modo de cópia e a busca desenham sobre as células da grade do
+  Mac: enquanto estão abertos, a aba volta a ela, com a letra ampliada e o resto para o lado (o dedo segurado escolhe
+  a partir da mesma letra). Um toque num caminho ou num link vai à célula dele na grade do Mac.
   Quem cuida disso é a ponte da aba do celular (`keep ponte --cede`, só no macOS; esta regra é do `keep` 0.3.266 ou
   mais novo). Os clientes da aba se anotam ao lado do socket do keepd: o do app do Mac, com o arquivo que diz se a aba
   está na tela; o de outro computador. Um `keep` que não se anotou (num terminal deste Mac) conta como janela na tela.
@@ -635,6 +639,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Android, e o teclado sai enquanto o modo está ligado (acima, "Modo de cópia por toque"); o cursor é um traço; as
    fontes são as do celular; e o tema escuro tem a paleta do Keep Escuro, com as mensagens da pessoa em verde-limão
    (acima, "Pinça e tema" e "Fatias", item 5).
+37. **A pinça igual em todas as abas** (0.3.269): na aba que uma janela do Mac mostra, a letra ampliada quebra as
+   linhas do Mac na largura do celular em vez de passar da borda direita, sem mudar a janela do Mac (acima, "O tamanho
+   da aba").
 
 ## Compilar e instalar
 
@@ -718,8 +725,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
   - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40, como a janela do
     app do Mac, com o arquivo que diz se a aba está na tela (`tools/android-e2e-cliente.py`), o celular abre a mesma
-    aba e a desenha nos 120×40, que não mudam: uma linha de 100 colunas cabe numa linha só; dois dedos aumentam a letra
-    e a devolvem ao que cabe. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do Mac cabem inteiras, sem
+    aba e a desenha nos 120×40, que não mudam: uma linha de 100 colunas cabe numa linha só; dois dedos aumentam a
+    letra, e ela quebra na largura do celular, sem nada para o lado; o dedo segurado no fim dela abre o modo de cópia
+    na grade do Mac com o cursor nela, e a saída quebra de novo; os dedos devolvem a letra ao que cabe. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do Mac cabem inteiras, sem
     rolagem para o lado e sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
     vai à largura do celular, e uma linha de 60 colunas quebra nela, inteira; mostrada de novo, os 120×40 voltam em até
     1,5 s. Sozinho, o celular dá o tamanho dele à aba, e o computador que volta a olhar retoma o seu;
