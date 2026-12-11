@@ -1021,6 +1021,11 @@ check "said aloud" yes "$(has "Senha para a IA")"
 # The one password of before the names (0.3.114), left by an older Keep.
 printf '{"senha":"antiga"}' >"$CHAVEIRO/Keep: senha para a IA"
 printf '{"desde":"04/12 17:30"}' >"$FAKE/.claude/contas/.senha.json"
+# What the app says lies under them, without a pointer: the titlebar's empty stretch once took these points for
+# itself, and a click there died in it.
+for control in automation-senha automation-email pair-cellphone; do
+    check "$control is what lies under its own centre" "$control" "$("$AXPRESS" "$APP_NAME" under "$control" 2>/dev/null)"
+done
 # A real click, through the window server: under the titlebar, the key has to be the one that gets it.
 osascript -e "tell application \"System Events\" to set frontmost of process \"$APP_NAME\" to true" >/dev/null 2>&1
 sleep 0.5
