@@ -53,7 +53,9 @@ export function tinta(a: Aba): string | null {
   if (at === "segundo plano") return "segundo-plano";
   if (at === "trabalhando" || (at === undefined && a.ocupada)) {
     if (a.modo) return `modo-${a.modo}`;
-    return a.comando === "claude" ? "claude" : a.comando === "codex" ? "codex" : "ocupado";
+    // The program as the Mac names it (`Session.program`): the AI the core found, else what runs in the tab.
+    const programa = a.programa ?? a.comando;
+    return programa === "claude" ? "claude" : programa === "codex" ? "codex" : "ocupado";
   }
   if (at === "acabou") return "turno-encerrado";
   return null;
@@ -121,6 +123,7 @@ export function abaDoAviso(id: number, nome: string): Aba {
     nivel: "",
     estado_texto: "",
     ia: null,
+    programa: null,
     segundo_plano: [],
     modo: null,
     clientes: 0,

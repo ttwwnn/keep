@@ -705,6 +705,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    você, trabalhando, em segundo plano, terminou), com um pontinho por aba no trabalho, como o Mac. Cada aba, no
    cabeçalho e na lista, tem a cor que o Mac lhe dá, com o modo do Claude que o `keep ls --json` passou a dizer
    (`ia.modo`, lido do rodapé da caixa pela regra do Mac, `keep_ia::tela::modo_no_rodape`).
+43. **O programa da aba como o Mac o nomeia** (0.3.287): o processo do Claude Code se chama pela versão dele
+   (`2.1.345`), e a aba do Claude no turno, sem modo lido, saía no âmbar de um comando qualquer; agora a cor vem da IA
+   que o núcleo achou na aba (`ia.programa`), como o `Session.program` do Mac: o laranja do Claude.
 
 ## Compilar e instalar
 

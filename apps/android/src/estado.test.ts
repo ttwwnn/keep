@@ -86,6 +86,9 @@ describe("o estado de uma aba na lista", () => {
     }
     expect(tinta(aba({ ocupada: true, comando: "claude", ia: "trabalhando" }))).toBe("claude");
     expect(tinta(aba({ ocupada: true, comando: "codex", ia: "trabalhando" }))).toBe("codex");
+    // Claude Code's process is called after its version: the AI the core found names it, as on the Mac.
+    expect(tinta(aba({ ocupada: true, comando: "2.1.345", programa: "claude", ia: "trabalhando" }))).toBe("claude");
+    expect(tinta(aba({ ocupada: true, comando: "node", programa: "codex", ia: "trabalhando" }))).toBe("codex");
     expect(tinta(aba({ ocupada: true, comando: "npm" }))).toBe("ocupado");
     // The turn's own colour comes before the mode's, as on the Mac.
     expect(tinta(aba({ comando: "claude", ia: "esperando", modo: "bypass" }))).toBe("esperando");
