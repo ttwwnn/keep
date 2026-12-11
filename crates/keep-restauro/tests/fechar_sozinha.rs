@@ -206,6 +206,9 @@ fn a_aba_que_terminou_sem_pendencia_fecha_sozinha_e_as_outras_ficam() {
     let shell = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
     let rodando = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
     assert!(tela_tem("A", shell, "$", 15) && tela_tem("A", rodando, "$", 15));
+    // Um workspace só com um shell parado (o Pai restaurado sem conversa, 11/12/2026): a última aba dele fica.
+    let sozinho = daemon::nova_aba("S", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
+    assert!(tela_tem("S", sozinho, "$", 15));
     assert!(keep_ia::trocar::digita("A", rodando, "sleep 600", true).unwrap());
     let ocupado = || daemon::listar().ok()?.aba("A", rodando).filter(|a| a.info.busy).map(|_| ());
     assert!(daemon::espera(Duration::from_secs(10), Duration::from_millis(100), ocupado).is_some(), "o sleep roda");
@@ -255,6 +258,7 @@ fn a_aba_que_terminou_sem_pendencia_fecha_sozinha_e_as_outras_ficam() {
     assert!(!aberta("A", shell), "o shell comum parado fecha sozinho: {r:#}");
     assert!(aberta("A", rodando), "o shell com um comando rodando fica: {r:#}");
     assert!(registro.contains(&format!("A: fechei a aba {shell}, um shell sem nada rodando")), "{registro}");
+    assert!(aberta("S", sozinho), "a última aba de um workspace nunca fecha sozinha: o workspace iria junto: {r:#}");
 
     // ---- com comando em segundo plano, o workspace de fora e a aba geral: ficam
     assert!(aberta("A", fundo), "o comando em segundo plano segura a aba: {r:#}");
