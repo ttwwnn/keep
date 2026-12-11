@@ -93,6 +93,10 @@ export function fonteNaGrade(fonte: number, cabe: [number, number], grade: [numb
   return Math.max(1, Math.floor(Math.min(fonte, largura, altura) * 10) / 10);
 }
 
+/** What xterm.js sends by itself to a program that asked for it, not what is typed: the focus leaving and coming back
+ *  (`?1004`) and the mouse (`?1000` to `?1003`) in the SGR and URXVT encodings; the X10 one goes by onBinary. */
+export const ehAviso = (dados: string) => /^\x1b\[(?:[IO]|<?\d+;\d+;\d+[Mm])$/.test(dados);
+
 /** The font a pinch gives: the size it started at times how far the fingers went, within 8 and 32. */
 export function fontePincada(inicio: number, distanciaInicio: number, distancia: number): number {
   if (distanciaInicio <= 0) return inicio;

@@ -34,7 +34,7 @@ import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
-import { FONTE_MIN, comModificadores, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { FONTE_MIN, comModificadores, ehAviso, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { espelhaOTeclado } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, fonteDaAba, guardaFonteDaAba, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
@@ -288,7 +288,7 @@ export function TelaDaAba({
       // The search's marks and the mark of a line gone to are decorations, a proposed part of xterm.js.
       allowProposedApi: true,
       ...tipografia,
-      fontSize: fonteDaAba(chave, false) ?? fonteAtual(),
+      fontSize: fonteDaAba(chave) ?? fonteAtual(),
       cursorBlink: true,
       // The computer's own (GhosttyApp.swift, `cursor-style = bar`), until a program asks for another.
       cursorStyle: "bar",
@@ -490,11 +490,11 @@ export function TelaDaAba({
     term.onResize(conferePergunta);
 
     // While the computer in use shows the tab too, the size its window set (the core tells it, `grade`): drawn as it
-    // is. The font gets as small as the lines need to fit the phone's width, whole, with nothing to the side; not
-    // below FONTE_MIN for the rest of a taller screen, which is a finger away below. Two fingers make it bigger than
-    // that (`ampliada`), and the rest goes a finger away, to the side too, the lines whole, until they bring it back to
-    // where it fits. Each tab keeps its own font on each size (fonteDaAba): until 0.3.269 a pinch changed every tab's,
-    // and a tab of the computer's size came back bigger than it was left; 0.3.269 broke its lines at the phone's width.
+    // is, in the tab's own font, the same as when the computer does not show it, the lines whole and what does not fit
+    // a finger away, to the side and below (`ampliada`). Two fingers make the font smaller down to where the lines
+    // fit the phone's width, with nothing to the side (`menor`, below 8 px when they need it), and bigger again; the
+    // tab keeps where they left it (fonteDaAba). Until 0.3.275 the tab opened where its lines fit, and a computer's
+    // window of 96 columns read small on the phone; 0.3.269 broke its lines at the phone's width.
     let grade: [number, number] | null = null;
     // The phone's own size of the tab: what it tells, whichever one is drawn. It has it while the computer is not in use.
     let propria: [number, number] = [term.cols, term.rows];
@@ -502,15 +502,34 @@ export function TelaDaAba({
     // Two fingers on the terminal: how far apart they started and the middle between them, the font then, and the
     // one they ask for now.
     let pinca: { distancia: number; x: number; y: number; fonte: number; pede: number } | null = null;
-    /** The tab's font on the phone's own size: as it was pinched to there, else Aparência's. */
-    const fonteNoCelular = () => fonteDaAba(chave, false) ?? fonteAtual();
-    const aplicaGrade = ([cols, rows]: [number, number]) => {
+    /** The tab's font: as it was pinched to, else Aparência's. */
+    const fonteNoCelular = () => fonteDaAba(chave) ?? fonteAtual();
+    // The cursor's row in view on the computer's screen, where the prompt and the newest lines are, from when it is
+    // laid out (opened, the keyboard up or down) until a finger moves it: it stood at the top, or where the phone's own
+    // screen had the cursor before the computer's came (Android brings the keyboard's field into view, and xterm.js
+    // keeps that field at the cursor), the prompt a finger away below.
+    let seguindo = false;
+    let quadroDoCursor = 0;
+    const mostraOCursor = () => {
+      quadroDoCursor ||= requestAnimationFrame(() => {
+        quadroDoCursor = 0;
+        const el = caixa.current, tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
+        if (!el || !tela || !grade || !seguindo || pinca) return;
+        const alta = tela.offsetHeight / term.rows;
+        const base = (term.buffer.active.cursorY + 1) * alta;
+        if (base > el.scrollTop + el.clientHeight || base - alta < el.scrollTop) el.scrollTop = base - el.clientHeight;
+      });
+    };
+    term.onWriteParsed(() => {
+      if (seguindo) mostraOCursor();
+    });
+    const aplicaGrade =([cols, rows]: [number, number]) => {
       const fonte = fonteNoCelular();
       if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
       const cabe = ajuste.proposeDimensions();
       if (cabe) propria = [cabe.cols, cabe.rows];
       const menor = cabe ? fonteNaGrade(fonte, [cabe.cols, cabe.rows], [cols, rows]) : fonte;
-      const pedida = pinca?.pede ?? fonteDaAba(chave, true) ?? 0;
+      const pedida = pinca?.pede ?? fonte;
       ampliada = pedida > Math.max(menor, FONTE_MIN);
       const mostra = ampliada ? pedida : menor;
       if (mostra !== fonte) term.options.fontSize = mostra;
@@ -518,6 +537,10 @@ export function TelaDaAba({
       if (term.cols !== cols || term.rows !== rows) {
         guardaOFundo(term, rows);
         term.resize(cols, rows);
+      }
+      if (!pinca) {
+        seguindo = true;
+        mostraOCursor();
       }
     };
     const tamanho = () => (mostrando.current && document.visibilityState === "visible" ? propria : [0, 0]);
@@ -558,9 +581,15 @@ export function TelaDaAba({
     };
     term.onData((d) => {
       // In copy mode nothing typed reaches the program (the phone's keyboard hands text, not keys); over text a finger
-      // chose, a paste (Compor, a path) leaves the text and goes on.
-      largaOToque();
-      if (inCopyMode(naCopia)) return esqueceOTeclado();
+      // chose, a paste (Compor, a path) leaves the text and goes on. What xterm.js reports by itself is not typed:
+      // Chromium's long press moves the focus and the mouse, and a program that asked for them (the Claude Code) took
+      // the text a finger had just chosen away, until 0.3.275.
+      const aviso = ehAviso(d);
+      if (!aviso) largaOToque();
+      if (inCopyMode(naCopia)) {
+        if (!aviso) esqueceOTeclado();
+        return;
+      }
       if ((presas.ctrl || presas.alt) && [...d].length === 1) {
         d = comModificadores(d, presas.ctrl, presas.alt);
         solta();
@@ -773,6 +802,7 @@ export function TelaDaAba({
       passoDaPinca = 0;
       const antes = term.options.fontSize ?? 13;
       if (!pinca || pinca.pede === antes) return;
+      seguindo = false;
       reajusta();
       if (!grade) return;
       // What is under the fingers stays there: only on the computer's size is there more of the screen than shown.
@@ -894,6 +924,7 @@ export function TelaDaAba({
     /** On the computer's size, what of the screen lies above or below the phone's comes first: whether the finger's
      *  way went to show it. */
     const mostraORestoDaGrade = (px: number) => {
+      seguindo = false;
       if (!grade || (px > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop) < 1) return false;
       el.scrollTop += px;
       return true;
@@ -1087,8 +1118,7 @@ export function TelaDaAba({
       aplicaPinca();
       const { pede, fonte } = pinca;
       pinca = null;
-      // Brought back to where the computer's size fits, the tab has none of its own there.
-      if (pede !== fonte) guardaFonteDaAba(chave, !!grade, !grade || ampliada ? pede : null);
+      if (pede !== fonte) guardaFonteDaAba(chave, pede);
     };
     const el = caixa.current!;
     el.addEventListener("touchstart", comeca, { capture: true, passive: true });

@@ -61,10 +61,11 @@ export function mudaFonte(passo: -1 | 0 | 1): number {
   return nova;
 }
 
-/** The font each tab was pinched to, apart on the phone's own size and on the computer's (`grade`, docs/android.md,
- *  "O tamanho da aba"): the tab comes back as it was left, and a pinch on one leaves the others. Until 0.3.269 the
- *  pinch changed Aparência's font, the one of every tab. shortcut: a tab closed keeps its entry, a few bytes; prune by
- *  the computers' lists if they ever pile up. */
+/** The font each tab was pinched to, the same whether the computer shows the tab or not (docs/android.md, "O tamanho
+ *  da aba"): the tab comes back as it was left, and a pinch on one leaves the others. Until 0.3.269 the pinch changed
+ *  Aparência's font, the one of every tab; in 0.3.270 to 0.3.275 a tab kept one font per size (keys ending in
+ *  `\ngrade` and `\ncelular`, now left unread). shortcut: a tab closed keeps its entry, a few bytes; prune by the
+ *  computers' lists if they ever pile up. */
 export const FONTES_DAS_ABAS = "keep.fontes-das-abas";
 
 function fontesDasAbas(): Record<string, unknown> {
@@ -76,20 +77,14 @@ function fontesDasAbas(): Record<string, unknown> {
   }
 }
 
-const daAba = (aba: string, naGrade: boolean) => `${aba}\n${naGrade ? "grade" : "celular"}`;
-
-/** The font the tab (`computador\nworkspace\naba`) was pinched to on that size; none if it was not, or was brought
- *  back to where the computer's size fits. */
-export function fonteDaAba(aba: string, naGrade: boolean): number | undefined {
-  const f = fontesDasAbas()[daAba(aba, naGrade)];
+/** The font the tab (`computador\nworkspace\naba`) was pinched to; none if it was not. */
+export function fonteDaAba(aba: string): number | undefined {
+  const f = fontesDasAbas()[aba];
   return typeof f === "number" && f >= FONTE_MIN && f <= FONTE_MAX ? f : undefined;
 }
 
-export function guardaFonteDaAba(aba: string, naGrade: boolean, fonte: number | null) {
-  const todas = fontesDasAbas();
-  if (fonte === null) delete todas[daAba(aba, naGrade)];
-  else todas[daAba(aba, naGrade)] = fonte;
-  guarda(FONTES_DAS_ABAS, JSON.stringify(todas));
+export function guardaFonteDaAba(aba: string, fonte: number) {
+  guarda(FONTES_DAS_ABAS, JSON.stringify({ ...fontesDasAbas(), [aba]: fonte }));
 }
 
 /** The names a search keeps: every word of it in the name, case and accents aside. */
