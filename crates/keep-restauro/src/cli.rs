@@ -5,7 +5,7 @@
 //!   keep restauro manter                   restaura o que faltar e grava o retrato (o app, a cada 30 s)
 //!   keep restauro adormecer [--seco] [--vista W/N]…   fecha a conversa parada há 12 h fora de vista, e as paradas há 10 min
 //!                                                     com a memória apertada (o app, a cada minuto)
-//!   keep restauro adormecer --agora W [--aba N] [--vista W/N]…  o mesmo para a aba N (ou as livres do workspace W), sem esperar as 12 h
+//!   keep restauro adormecer --agora W [--aba N] [--volta] [--vista W/N]…  o mesmo para a aba N (ou as livres do workspace W), sem esperar as 12 h; com `--volta`, ela entra na fila de memória e volta sozinha quando couber
 //!   keep restauro memoria                             a memória, as conversas vivas, o teto e se cabe mais uma
 //!   keep restauro fila                                os pedidos de aba nova e as abas hibernadas pela memória que esperam
 //!   keep restauro adormecidas                         as abas adormecidas de agora (o app do Windows, para riscar o título)
@@ -38,7 +38,7 @@ pub fn main(args: &[String]) -> i32 {
             match args.windows(2).find(|w| w[0] == "--agora") {
                 Some(w) => {
                     let aba = args.windows(2).find(|a| a[0] == "--aba").and_then(|a| a[1].parse().ok());
-                    crate::adormecer::adormecer_agora(&w[1], aba, &vistas)
+                    crate::adormecer::adormecer_agora(&w[1], aba, &vistas, tem("--volta"))
                 }
                 None => crate::adormecer::adormecer(&vistas, tem("--seco")),
             }
@@ -87,7 +87,7 @@ pub fn main(args: &[String]) -> i32 {
         }
         _ => {
             eprintln!(
-                "uso: keep restauro retrato [--print] | restaurar [--fase=abas] [--seco] | manter | adormecer [--seco] [--agora W [--aba N]] [--vista W/N]… | adormecidas | acordar --workspace W --aba N | memoria | fila | importar --de PASTA [--disponivel ID]… [--seco] | importado --pid N --inicio MS [--keepd-atual PID:MS]"
+                "uso: keep restauro retrato [--print] | restaurar [--fase=abas] [--seco] | manter | adormecer [--seco] [--agora W [--aba N] [--volta]] [--vista W/N]… | adormecidas | acordar --workspace W --aba N | memoria | fila | importar --de PASTA [--disponivel ID]… [--seco] | importado --pid N --inicio MS [--keepd-atual PID:MS]"
             );
             return 2;
         }

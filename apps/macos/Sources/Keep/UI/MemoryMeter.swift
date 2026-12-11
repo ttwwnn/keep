@@ -48,21 +48,79 @@ struct MemoryReading: Equatable {
     }
 }
 
+/// What the memory queue reads, under the bar (pedido de 11/12/2026): the bar counts the RAM in use, the queue the
+/// memory still free and the kernel's pressure, which hold new conversations back while the bar still looks roomy.
+struct QueueMemory: Equatable {
+    /// "1,5 GB livres · pressão em alerta · swap 1,8 de 2,0 GB".
+    var reading: String
+    /// "2 na fila: pressão de memória em alerta"; nil with nothing waiting.
+    var waiting: String?
+
+    /// `keep restauro memoria`'s answer read; nil without a reading.
+    init?(_ answer: [String: Any]) {
+        let number = { (value: Any?) in (value as? NSNumber)?.uint64Value }
+        guard let l = answer["leitura"] as? [String: Any], let free = number(l["disponivel"]) else { return nil }
+        var parts = ["\(MemoryReading.gigabytes(free)) livres"]
+        switch number(l["pressao"]) ?? 0 {
+        case 1: parts.append("pressão normal")
+        case 2: parts.append("pressão em alerta")
+        case 4...: parts.append("pressão crítica")
+        default: break
+        }
+        if let total = number(l["swapTotal"]), total > 0 {
+            parts.append("swap \(MemoryReading.gigabytes(number(l["swapUsado"]) ?? 0).dropLast(3)) de \(MemoryReading.gigabytes(total))")
+        }
+        reading = parts.joined(separator: " · ")
+        let queued = number(answer["fila"]) ?? 0
+        waiting = queued > 0 ? "\(queued) na fila: \(answer["falta"] as? String ?? "abre na próxima rodada")" : nil
+    }
+}
+
 /// The RAM bar above the AI usage footer: how much of the computer's memory
 /// is in use, written in gigabytes beside the bar. Quiet like the footer's
 /// bars — only past 75% does it take amber, then red from 90.
 struct MemoryMeter: View {
     @State private var zoom = GhosttyApp.shared.zoomLevel
+    @State private var queue: QueueMemory?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 3)) { context in
-            if let reading = MemoryReading.now() {
-                content(reading, readAt: context.date)
+        VStack(alignment: .leading, spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 3)) { context in
+                if let reading = MemoryReading.now() {
+                    content(reading, readAt: context.date)
+                }
             }
+            if let queue { queueLine(queue) }
         }
         .onReceive(NotificationCenter.default.publisher(for: GhosttyApp.textSizeDidChange)) { _ in
             zoom = GhosttyApp.shared.zoomLevel
         }
+        // The queue's own reading takes the core a few hundredths of a second: every 10 s, off the main thread.
+        .task {
+            while !Task.isCancelled {
+                queue = await Task.detached(priority: .utility) { TabRestore.memory().flatMap(QueueMemory.init) }.value
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
+    private func queueLine(_ queue: QueueMemory) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(queue.reading).foregroundStyle(UsageInk.inkFaint)
+            if let waiting = queue.waiting {
+                Text(waiting).foregroundStyle(UsageInk.fill(.attention))
+            }
+        }
+        .font(Font(GhosttyApp.shared.tabNameFont))
+        .monospacedDigit()
+        .lineLimit(2)
+        .padding(.horizontal, 17)
+        .padding(.top, -3)
+        .padding(.bottom, 8)
+        .help("O que a fila de memória mede para abrir conversas: a memória livre, a pressão do kernel e o swap.")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Fila de memória: \(queue.reading)" + (queue.waiting.map { "; \($0)" } ?? ""))
+        .accessibilityIdentifier("memory-queue")
     }
 
     /// The reading is taken as the bar is drawn, every 3 s: its age, beside the title, says so — as the phone's

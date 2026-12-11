@@ -388,7 +388,9 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   (`trabalhando num turno`, `rodando um comando`, `esperando uma resposta sua`,
   `com uma pergunta aberta`), que o app mostra; aba sem Claude diz `o Keep não
   achou o Claude nesta aba`. Sem `--aba`, as abas livres de W, poupando as
-  `--vista`.
+  `--vista`. Com `--volta` (pedido de 11/12/2026), a hibernada entra na fila de memória e volta sozinha quando couber,
+  como a que a memória hibernou: é o que a aba geral usa para abrir lugar (ela hibernava sem fila, e as abas não
+  voltavam nem com memória sobrando). Sem `--volta`, ela só volta quando alguém a mostrar ou mandar algo.
 - **Quais estão adormecidas**: o app do Mac lê `adormecidas.json` e o do Windows
   pergunta (`keep restauro adormecidas`, a cada 5 s); ambos riscam o título da
   aba, na barra lateral e na faixa de abas. Vale só para o keepd em uso.
@@ -434,6 +436,10 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   entram em nenhuma), por isso o `resumo` diz as duas, na unidade do rodapé: "5,1 GB / 8,0 GB em uso, 1,4 GB livres,
   15 conversas vivas" (10/12/2026: o rodapé dizia 5,1 GB em uso e o resumo só 1,4 GB livres, e os números pareciam
   não bater). O rodapé diz a idade da leitura ("lida agora"); no Mac ela é feita a cada 3 s, ao desenhar a barra.
+  Debaixo da barra, o rodapé do Mac mostra o que a fila mede (`keep restauro memoria`, a cada 10 s): "1,5 GB livres ·
+  pressão em alerta · swap 1,8 de 2,0 GB" e, com pedidos esperando, quantos e o que segura o próximo (`fila` e
+  `falta` no JSON): "2 na fila: pressão de memória em alerta" (pedido de 11/12/2026: a barra parecia ter RAM de sobra
+  enquanto a fila via pouca).
 - **Hibernar pela memória**: apertada, a rodada do adormecer (o app, a cada
   minuto) tira do Claude as paradas há 10 min (turno encerrado, sem esperar a pessoa, sem trabalho em segundo plano,
   fora de vista), a parada há mais tempo primeiro e a aba geral por último, uma por vez, medindo de novo entre elas,
@@ -481,7 +487,7 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
 - **A aba geral automática** (a rodada que abre uma para o workspace) também espera, sem fila: a rodada seguinte tenta.
 
 ```
-keep restauro memoria    a leitura, as conversas vivas, o peso de uma, o aperto e se cabe mais uma
+keep restauro memoria    a leitura, as conversas vivas, o peso de uma, o aperto, se cabe mais uma, o que segura a fila e quantos esperam
 keep restauro fila       os pedidos de aba nova e as abas hibernadas pela memória que esperam memória
 ```
 

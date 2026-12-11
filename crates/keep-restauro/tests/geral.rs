@@ -177,7 +177,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     let guardado = std::fs::read(&transcrito).unwrap();
     std::fs::remove_file(&transcrito).unwrap();
     unsafe { std::env::set_var("KEEP_ADORMECER_PARADA_S", "0") };
-    let r = keep_restauro::adormecer::adormecer_agora("A", Some(g), &Default::default()).unwrap();
+    let r = keep_restauro::adormecer::adormecer_agora("A", Some(g), &Default::default(), false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert!(r.to_string().contains("conversa sem nenhuma fala"), "{r:#}");
     std::fs::write(&transcrito, guardado).unwrap();

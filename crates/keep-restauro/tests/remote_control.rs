@@ -255,7 +255,7 @@ fn a_conta_sem_remote_control_nunca_recebe_um_claude_sem_a_trava() {
 
     // ---- hibernada na conta, acorda com a trava; noutra conta, sem ela
     let dorme_e_acorda = |tab: u32| {
-        let r = adormecer::adormecer_agora("A", Some(tab), &Default::default()).unwrap();
+        let r = adormecer::adormecer_agora("A", Some(tab), &Default::default(), false).unwrap();
         assert_eq!(r["adormecidas"], 1, "{r:#}");
         assert!(tela_tem(tab, "Resume this session", 10));
         digita(tab, "clear");
