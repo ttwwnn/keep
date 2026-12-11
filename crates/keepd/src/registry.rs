@@ -66,6 +66,14 @@ impl Registry {
         Self { log, ..self }
     }
 
+    /// One line in the log, after the time: who closed what (pedido de 11/12/2026: workspaces sumiam sem que se
+    /// soubesse por quem).
+    pub fn note(&self, line: String) {
+        if let Some(log) = &self.log {
+            note(log, &[line]);
+        }
+    }
+
     /// The same, starting the shells of its tabs with the integration kept in
     /// `dir` (`zsh.rs`).
     pub fn with_integration(self, integration: Option<PathBuf>) -> Self {
@@ -348,9 +356,9 @@ impl Registry {
         count
     }
 
-    /// Drop dead tabs, then workspaces left with nothing in them. How the
-    /// ones that died within seconds of opening ended is written down: nobody
-    /// was there to see it, and their workspace can go with them.
+    /// Drop dead tabs, then workspaces left with nothing in them. How each
+    /// one ended is written down: nobody asked for that close, and their
+    /// workspace can go with them.
     pub fn reap(&self) {
         let workspaces: Vec<Arc<Workspace>> = match self.workspaces.lock() {
             Ok(g) => g.values().cloned().collect(),
@@ -368,11 +376,14 @@ impl Registry {
 }
 
 /// Add the lines to the log, each after the time in unix seconds. Best effort:
-/// a log that cannot be written changes nothing else.
-// shortcut: no rotation; a tab that dies as it opens is rare — rotate if the file ever grows.
+/// a log that cannot be written changes nothing else. Past 1 MB it starts
+/// over, the old one kept beside it as `.1`: every close goes in it.
 fn note(log: &Path, lines: &[String]) {
     if let Some(dir) = log.parent() {
         let _ = std::fs::create_dir_all(dir);
+    }
+    if std::fs::symlink_metadata(log).is_ok_and(|m| m.is_file() && m.len() > 1_000_000) {
+        let _ = std::fs::rename(log, log.with_extension("log.1"));
     }
     // Never through a link planted beside the socket (it would append to whatever it points at), only for the
     // owner, and one line per entry: a workspace name with a newline in it cannot forge another.

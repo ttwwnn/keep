@@ -862,10 +862,11 @@ impl Workspace {
     /// Drop tabs whose child exited and that nobody is watching.
     ///
     /// A finished tab someone is still attached to stays: they may not have
-    /// read the last of its output yet. One that ended within seconds of
-    /// opening goes before anyone saw why, so how it ended comes back, a line
-    /// each, for the daemon's log (`Registry::reap`): its shell is given until
-    /// `until` to be done.
+    /// read the last of its output yet. How each one ended comes back, a line
+    /// each, for the daemon's log (`Registry::reap`): one that ended within
+    /// seconds of opening went before anyone saw why, and the last one of a
+    /// workspace takes the workspace with it. Its shell is given until `until`
+    /// to be done.
     pub fn reap(&self, until: Instant) -> Vec<String> {
         let mut young = Vec::new();
         if let Ok(mut guard) = self.tabs.lock() {
@@ -877,7 +878,9 @@ impl Workspace {
             if departed.is_empty() {
                 return Vec::new();
             }
-            for e in guard.iter().filter(|e| departed.contains_key(&e.id) && e.tab.age() < YOUNG) {
+            // Every one that ended by itself, not only the young: the last tab of a workspace that ends takes the
+            // workspace with it, and nobody asked for that close (11/12/2026).
+            for e in guard.iter().filter(|e| departed.contains_key(&e.id)) {
                 young.push((e.id, e.tab.age(), Arc::clone(&e.tab)));
             }
             guard.retain(|e| !departed.contains_key(&e.id));
@@ -892,13 +895,12 @@ impl Workspace {
         young
             .into_iter()
             .map(|(id, age, tab)| {
-                format!(
-                    "{}/{}: morreu {:.1} s depois de abrir; {}",
-                    self.name,
-                    id,
-                    age.as_secs_f32(),
-                    ended(tab.exit_status_by(until), tab.shell_pid()),
-                )
+                let fim = ended(tab.exit_status_by(until), tab.shell_pid());
+                if age < YOUNG {
+                    format!("{}/{}: morreu {:.1} s depois de abrir; {fim}", self.name, id, age.as_secs_f32())
+                } else {
+                    format!("{}/{}: o shell acabou sozinho; {fim}", self.name, id)
+                }
             })
             .collect()
     }
