@@ -148,6 +148,16 @@ export const level = (percent: number): Level => (percent >= 90 ? "critical" : p
 /** A reading older than this, or none, is shown faded. */
 export const STALE_AFTER_S = 15 * 60;
 
+/** An account's windows with Fable's weekly one before the general "7d", as the footers show them. */
+export function fableBeforeTotal<T extends { label: string }>(w: T[]): T[] {
+  const total = w.findIndex((x) => x.label === "7d");
+  const fable = w.findIndex((x) => x.label === "Fable");
+  if (total < 0 || fable < total) return w;
+  const out = [...w];
+  [out[total], out[fable]] = [out[fable], out[total]];
+  return out;
+}
+
 // ------------------------------------------------------------------ the Jev's credit
 
 /**

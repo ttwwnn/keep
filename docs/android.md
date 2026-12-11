@@ -458,9 +458,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     um endereço inteiros, sem o ponto que fecha a frase), com uma alça em cada ponta e, sobre o trecho, uma barra com
     Copiar e Selecionar tudo (o histórico inteiro); sem uma ponta do trecho à vista, a barra fica no alto do que está à
     vista (na grade do Mac, a parte para onde a tela foi rolada). Movido sem soltar, o dedo estende o trecho a partir da
-    palavra; cada alça arrastada leva a sua ponta, e o dedo fica um pouco abaixo da letra, para não a esconder. Na borda
-    de cima ou de baixo (ou além dela), a tela rola uma linha a cada 80 ms enquanto o dedo fica lá, e o trecho cresce
-    junto. Um toque fora do trecho, o voltar, uma tecla da barra ou uma colagem largam o texto; a tela fica onde estava.
+    palavra; cada alça arrastada leva a sua ponta, e o dedo fica um pouco abaixo da letra, para não a esconder. Perto da
+    borda de cima ou de baixo do que está à vista (uma linha, ao menos 24 px; na grade do Mac, a parte à vista) ou além
+    dela, a tela rola enquanto o dedo fica lá, como no WhatsApp: uma linha a cada 80 ms ao entrar na borda, mais
+    quanto mais perto dela e além dela, até seis; a grade do Mac rola primeiro, depois o histórico, e o trecho cresce
+    junto. Solto o dedo, para. O que a aba escreve enquanto há texto escolhido espera o texto ser largado, também a
+    tela inteira que volta quando o computador não acompanhou o celular no meio de uma resposta longa: a seleção fica,
+    e a tela não volta ao fim. Um toque fora do trecho, o voltar, uma tecla da barra ou uma colagem largam o texto; a
+    tela fica onde estava.
     A barra de teclas continua no lugar (o Copiar dela copia o trecho; Seleção troca para as teclas do modo); o teclado
     sai enquanto há texto escolhido e volta depois, se estava na tela (o toque longo do Chromium tira o foco do campo de
     qualquer jeito, pela lógica de foco do mouse sobre o que está sob o dedo). O dedo que se move antes do meio segundo
@@ -670,6 +675,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    toque longo numa aba do Claude Code deixa o texto escolhido: o foco e o mouse que o xterm.js relata ao programa
    não o largam mais; e a barra com Copiar fica na parte da grade à vista, também depois do Selecionar tudo (acima,
    "Escolher como no WhatsApp").
+40. **O rodapé como o do Mac, e a borda que rola** (0.3.279): sob a lista, o consumo de IA dobrado como no rodapé do
+   Mac, uma linha por conta, na ordem de lá: o lugar e o nome do login ("1 · ana", o nome do serviço sem e-mail), a
+   sessão e a semana ("0% · 63%", o Fable antes da semana, com as cores de nível), a chave e as setas; o Jev/OpenRouter
+   igual, com o gasto de 30 dias. A seta do "Consumo de IA" abre o resto de cada conta: o e-mail, o aviso, a idade da
+   medição, as barras e a chave do Fable. As chaves das Skills, numa grade de duas colunas de mesma largura. A conta a
+   mais que só o celular via (o login global que a sessão SSH do celular lê com o Chaveiro trancado, sem dizer de quem
+   é) não aparece mais, como no Mac, que o lê e o junta à conta dona (`docs/ia.md`). E o dedo que escolhe texto rola
+   a tela na borda do que está à vista (acima, "Escolher como no WhatsApp").
 
 ## Compilar e instalar
 

@@ -298,14 +298,33 @@ export function selectAll(view: TermView): void {
   draw(view, session);
 }
 
-/** Which way the screen rolls under a finger held at `heldY` and now at `y`: up (-1) within half a row of the screen's
- *  top or above it, down (1) likewise at its foot, else none; and only once the finger went half a row that way from
- *  where it was held, so one held on the first or the last row chooses along it without the screen running off. */
-export function edgeOf(y: number, box: { top: number; height: number }, rows: number, heldY = y): -1 | 0 | 1 {
-  const half = rows > 0 ? box.height / rows / 2 : 0;
-  if (y < box.top + half && y < heldY - half) return -1;
-  if (y > box.top + box.height - half && y > heldY + half) return 1;
+/** How near the edge of what is in sight a held finger rolls the screen: a row, and never less than a fingertip. */
+export const edgeZone = (row: number) => Math.max(row, 24);
+
+/** Which way the screen rolls under a finger held at `heldY` and now at `y`, in what is in sight of the screen (`box`,
+ *  rows of `row` px): up (-1) within the edge's zone of its top (`edgeZone`) or above it, down (1) likewise at its
+ *  foot, else none; and only once the finger went half a row that way from where it was held, so one held on the first
+ *  or the last row chooses along it without the screen running off. */
+export function edgeOf(y: number, box: { top: number; height: number }, row: number, heldY = y): -1 | 0 | 1 {
+  const zone = edgeZone(row);
+  if (y < box.top + zone && y < heldY - row / 2) return -1;
+  if (y > box.top + box.height - zone && y > heldY + row / 2) return 1;
   return 0;
+}
+
+/** How many rows a tick rolls for a finger `depth` px into the edge's zone (past the edge, more than the zone): one as
+ *  it comes in, one more each half zone nearer the edge and beyond it, up to 6, as a phone's own text rolls faster the
+ *  further the finger goes (pedido de 11/12/2026). */
+export const rowsAtDepth = (depth: number, zone: number) =>
+  Math.max(1, Math.min(6, 1 + Math.floor(Math.max(0, depth) / (zone / 2))));
+
+/** What is in sight of a finger's screen, in the page's px: the part of the cells' box that a box rolling or cutting
+ *  it shows (a computer's grid on a phone goes past it), a row's height, and that box. */
+function sightOf(view: TermView, screen: HTMLElement) {
+  const s = screen.getBoundingClientRect();
+  const box = cutter(screen);
+  const seen = inSight(s, box?.getBoundingClientRect() ?? s);
+  return { top: s.top + seen.top, height: seen.bottom - seen.top, row: s.height / Math.max(1, view.term.rows), box };
 }
 
 /** The held finger moved to a point: the cursor under it, the selection from where it was held to there. Said back:
@@ -326,16 +345,30 @@ export function dragTo(view: TermView, clientX: number, clientY: number): -1 | 0
   else if (earlier(at, word.end)) [mode.anchor, mode.cursor] = [{ ...word.start }, { ...word.end }];
   else [mode.anchor, mode.cursor] = [{ ...word.start }, at];
   draw(view, session);
-  return edgeOf(clientY, box, view.term.rows, session.heldY);
+  const seen = sightOf(view, screen);
+  return edgeOf(clientY, seen, seen.row, session.heldY);
 }
 
-/** A row more of the history (`way` -1) or of the screen's foot (1) for the held finger at a point: the screen rolls a
- *  line, and the cursor goes on following the finger. False at the end, where nothing is left to roll. */
+/** Rows more of the history (`way` -1) or of the screen's foot (1) for the held finger at a point: more the deeper it
+ *  is in the edge's zone or past it (`rowsAtDepth`); a box that rolls the screen in it (a computer's grid on a phone)
+ *  rolls first, then the history. The cursor goes on following the finger. False at the end, where nothing is left. */
 export function rollHeld(view: TermView, way: -1 | 1, clientX: number, clientY: number): boolean {
   const session = sessions.get(view);
-  if (!session) return false;
+  const screen = session?.layer.parentElement;
+  if (!session || !screen) return false;
   const { mode } = session;
-  const top = Math.min(Math.max(0, mode.top + way), Math.max(0, mode.rows.length - mode.height));
+  const at = sightOf(view, screen);
+  const zone = edgeZone(at.row);
+  const rows = rowsAtDepth(way < 0 ? at.top + zone - clientY : clientY - (at.top + at.height - zone), zone);
+  if (at.box && /auto|scroll/.test(getComputedStyle(at.box).overflowY)) {
+    const before = at.box.scrollTop;
+    at.box.scrollTop += way * rows * at.row;
+    if (at.box.scrollTop !== before) {
+      dragTo(view, clientX, clientY);
+      return true;
+    }
+  }
+  const top = Math.min(Math.max(0, mode.top + way * rows), Math.max(0, mode.rows.length - mode.height));
   if (top === mode.top) return false;
   mode.scrolled(top, view.term.rows);
   view.term.scrollToLine(top);

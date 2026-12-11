@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { CopyMode } from "@keep/ui/copyMode";
-import { cellAt, edgeOf, inSight } from "@keep/ui/copyModeView";
+import { cellAt, edgeOf, edgeZone, inSight, rowsAtDepth } from "@keep/ui/copyModeView";
 
 // A screen 400 × 200 px from (10, 20), showing 80 × 20 cells from row 100 of 150: each cell 5 × 10 px.
 const caixa = { left: 10, top: 20, width: 400, height: 200 };
@@ -20,26 +20,39 @@ test("fora da tela, a célula da tela mais perto; nunca além das linhas que há
   expect(cellAt(0, 0, { left: 0, top: 0, width: 0, height: 0 }, 80, 20, 3, 10)).toEqual({ row: 3, col: 0 });
 });
 
-test("o dedo que escolhe texto rola a tela na borda: meia linha do topo ou do pé, ou além deles", () => {
-  // 20 rows of 10 px from y = 20: half a row is 5 px. Held in the middle.
-  expect(edgeOf(24, caixa, 20, 120)).toBe(-1);
-  expect(edgeOf(-30, caixa, 20, 120)).toBe(-1);
-  expect(edgeOf(25, caixa, 20, 120)).toBe(0);
-  expect(edgeOf(120, caixa, 20, 120)).toBe(0);
-  expect(edgeOf(215, caixa, 20, 120)).toBe(0);
-  expect(edgeOf(216, caixa, 20, 120)).toBe(1);
-  expect(edgeOf(900, caixa, 20, 120)).toBe(1);
+test("o dedo que escolhe texto rola a tela na borda do que está à vista: uma linha do topo ou do pé (um dedo, 24 px), ou além deles", () => {
+  // 20 rows of 10 px from y = 20: the zone is 24 px, a fingertip, more than a row. Held in the middle.
+  expect(edgeZone(10)).toBe(24);
+  expect(edgeZone(30)).toBe(30);
+  expect(edgeOf(43, caixa, 10, 120)).toBe(-1);
+  expect(edgeOf(-30, caixa, 10, 120)).toBe(-1);
+  expect(edgeOf(44, caixa, 10, 120)).toBe(0);
+  expect(edgeOf(120, caixa, 10, 120)).toBe(0);
+  expect(edgeOf(196, caixa, 10, 120)).toBe(0);
+  expect(edgeOf(197, caixa, 10, 120)).toBe(1);
+  expect(edgeOf(900, caixa, 10, 120)).toBe(1);
+  // A computer's grid on a phone: only its part in sight counts, rows 5 to 14 here (y 70 to 170).
+  const vista = { top: 70, height: 100 };
+  expect(edgeOf(80, vista, 10, 120)).toBe(-1);
+  expect(edgeOf(160, vista, 10, 120)).toBe(1);
+  expect(edgeOf(120, vista, 10, 100)).toBe(0);
 });
 
 test("o dedo segurado na primeira ou na última linha escolhe ao longo dela sem a tela rolar", () => {
   // Held on the top half of the first row, and moved along it: no roll, until it goes half a row up.
-  expect(edgeOf(22, caixa, 20, 22)).toBe(0);
-  expect(edgeOf(20, caixa, 20, 22)).toBe(0);
-  expect(edgeOf(16, caixa, 20, 22)).toBe(-1);
+  expect(edgeOf(22, caixa, 10, 22)).toBe(0);
+  expect(edgeOf(20, caixa, 10, 22)).toBe(0);
+  expect(edgeOf(16, caixa, 10, 22)).toBe(-1);
   // Likewise on the foot of the last.
-  expect(edgeOf(218, caixa, 20, 218)).toBe(0);
-  expect(edgeOf(223, caixa, 20, 218)).toBe(0);
-  expect(edgeOf(224, caixa, 20, 218)).toBe(1);
+  expect(edgeOf(218, caixa, 10, 218)).toBe(0);
+  expect(edgeOf(223, caixa, 10, 218)).toBe(0);
+  expect(edgeOf(224, caixa, 10, 218)).toBe(1);
+});
+
+test("a tela rola mais depressa quanto mais o dedo entra na borda ou passa dela (pedido de 11/12/2026)", () => {
+  // A 24 px zone: a row a tick as the finger comes in, two halfway to the edge, three on it, up to six past it.
+  expect([0, 11, 12, 23, 24, 36, 48, 60, 500].map((d) => rowsAtDepth(d, 24))).toEqual([1, 1, 2, 2, 3, 4, 5, 6, 6]);
+  expect(rowsAtDepth(-5, 24)).toBe(1);
 });
 
 // Rows as the terminal has them: a character per cell, `wrapped` when the row runs on into the next.

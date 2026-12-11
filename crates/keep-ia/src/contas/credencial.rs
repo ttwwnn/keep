@@ -178,9 +178,17 @@ pub fn estado_do_chaveiro() -> Chaveiro {
 pub fn chaveiro_trancado() -> Option<String> {
     match estado_do_chaveiro() {
         Chaveiro::Aberto => None,
-        Chaveiro::Trancado => Some("o Chaveiro está trancado: espero destravar, sem abrir pedido de senha".into()),
-        Chaveiro::SemResposta => Some("o Chaveiro não responde (o securityd fora do ar): espero, sem chamar o security".into()),
+        Chaveiro::Trancado => Some(TRANCADO.into()),
+        Chaveiro::SemResposta => Some(SEM_RESPOSTA.into()),
     }
+}
+
+const TRANCADO: &str = "o Chaveiro está trancado: espero destravar, sem abrir pedido de senha";
+const SEM_RESPOSTA: &str = "o Chaveiro não responde (o securityd fora do ar): espero, sem chamar o security";
+
+/// Se o login não se leu só por causa do Chaveiro (`chaveiro_trancado`), e não por ele mesmo.
+pub fn so_o_chaveiro(por: &str) -> bool {
+    por == TRANCADO || por == SEM_RESPOSTA
 }
 
 /// Por que não trocar agora a conta de uma aba por causa do Chaveiro: trancado, ou sem resposta (o `securityd` fora do

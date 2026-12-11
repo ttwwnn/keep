@@ -362,7 +362,11 @@ fn achado_de_login(lido: Lido, armazem: Armazem, perguntar: bool, quem: &str) ->
 /// O login global e as pastas fixas.
 fn armazens_claude(perguntar: bool) -> Vec<Achado> {
     let mut saida = Vec::new();
-    if let Some(mut a) = achado_de_login(credencial::global(), Armazem::Global, perguntar, "global") {
+    let global = credencial::global();
+    // O global que só o Chaveiro trancado esconde (é como a sessão SSH do celular o vê) não diz de quem é: não é uma
+    // conta a mais, e o app do Mac, que o lê, o junta à conta dona (pedido de 11/12/2026: a IA·4 só no celular).
+    let so_o_chaveiro = matches!(&global, Lido::Ilegivel(por) if credencial::so_o_chaveiro(por));
+    if let Some(mut a) = achado_de_login(global, Armazem::Global, perguntar, "global").filter(|_| !so_o_chaveiro) {
         // Dono que o servidor não confirmou (token vencido, sem rede): o kit
         // sabe qual slot está no global. Sem o kit, o `.ativa` é sobra dele e
         // não diz nada: emprestado a um global morto, punha uma segunda conta

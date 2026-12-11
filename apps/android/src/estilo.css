@@ -1601,26 +1601,100 @@ button.parear-outro {
   font-size: 13px;
 }
 
-.rodape .memoria,
-.rodape .conta {
+.rodape .memoria {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
 }
 
-.rodape .contas {
+.rodape .memoria .nome {
+  flex-basis: 100%;
+}
+
+/* The AI accounts as the computer's footer folds them (pedido de 11/12/2026): a line each, the place and the login's
+   name, the figures, the switch and the arrows; the arrow of "Consumo de IA" shows each one's details under it. */
+.rodape .uso,
+.rodape .contas,
+.rodape .detalhes-da-conta {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+}
+
+.rodape .uso {
+  gap: 4px;
+}
+
+.rodape .contas {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.rodape .conta .nome,
-.rodape .memoria .nome {
-  flex-basis: 100%;
+.rodape .dobra {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  font-weight: 600;
+}
+
+.rodape .linha-da-conta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rodape .linha-da-conta .nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rodape .numeros {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A reading older than 15 min, or one a failure kept: faded, its age beside it, as on the computer. */
+.rodape .numeros.velha {
+  opacity: 0.55;
+}
+
+.rodape .linha-da-conta .idade {
+  flex: none;
+  white-space: nowrap;
+  color: var(--tinta-calma);
+}
+
+.rodape .skills {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rodape .linha-da-conta .chave,
+.rodape .linha-da-conta .mover {
+  flex: none;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+}
+
+.rodape .mover.vazio {
+  visibility: hidden;
+}
+
+.rodape .detalhes-da-conta {
+  gap: 4px;
+  padding-bottom: 8px;
 }
 
 .rodape .conta.desligada {
@@ -1694,30 +1768,24 @@ button.parear-outro {
   font-variant-numeric: tabular-nums;
 }
 
-/* The footer's switches (rodape.tsx): an account's beside its name, the skills' in a row of their own. */
-.rodape .acoes-da-conta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  flex-basis: 100%;
-}
-
-.rodape .acoes-da-conta .chave,
-.rodape .skills .chave {
-  min-height: 44px;
+/* The footer's named switches (rodape.tsx), the skills' and an account's Fable, as the computer's grid: two columns
+   of one width, the name to the left and the switch to the right of its cell, each row one height. */
+.rodape .grade-de-chaves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
-.rodape .mover {
-  min-width: 44px;
+.rodape .grade-de-chaves .chave {
+  min-width: 0;
   min-height: 44px;
+  gap: 8px;
+  padding: 0 12px;
 }
 
-.rodape .skills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 16px;
+.rodape .grade-de-chaves .chave .nome {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The rows on a layer of their own: the part line the finger moves them by (terminal.tsx) is the compositor's work,
