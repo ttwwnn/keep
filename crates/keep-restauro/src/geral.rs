@@ -156,6 +156,19 @@ fn pergunta_ao_jev(pedido: &str, fim: &str) -> Result<String, String> {
 }
 
 /// O que segura aberta a aba de `c` que terminou, antes de perguntar ao Jev; `None`, nada.
+/// Um workspace nunca some por uma limpeza sozinha (pedido de 11/12/2026: a rodada fechou o único shell restaurado do
+/// Pai, e o workspace foi junto): a última aba dele, contadas as que esta rodada já fechou, só fecha a pedido da pessoa.
+fn ultima_do_workspace(v: &Visao, ws: &str, fechadas: &[(String, u32, String)]) -> Option<String> {
+    let abertas = v
+        .lista
+        .abas
+        .iter()
+        .filter(|a| a.ws == ws && !a.info.finished && a.info.split_of == 0)
+        .filter(|a| !fechadas.iter().any(|(w, t, _)| w == ws && *t == a.info.id))
+        .count();
+    (abertas <= 1).then(|| "a última aba do workspace: ele só fecha a pedido da pessoa".into())
+}
+
 fn segura(v: &Visao, c: &Conversa, x: &Vista, fechar: &FecharAbas, agora: u64) -> Option<String> {
     let espera = prazo("KEEP_GERAL_FECHAR_S", FECHAR_MS);
     if x.fechada_ms != 0 {
@@ -664,7 +677,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         let quieta = agora.saturating_sub(*quando) >= prazo("KEEP_GERAL_FECHAR_S", FECHAR_MS);
         let ligado = fechar.ligado() && keep_ia::automacao::jev_nao_desligado();
         if x.nova && ligado && status == "idle" && quieta && *uuid != x.fim && *uuid != x.julgado {
-            match segura(&v, c, x, &fechar, agora) {
+            match segura(&v, c, x, &fechar, agora).or_else(|| ultima_do_workspace(&v, &c.ws, &fechadas)) {
                 Some(porque) if seco => {
                     relato.push(json!({ "workspace": c.ws, "aba": c.tab, "situacao": format!("terminou; não fecha sozinha: {porque}") }));
                 }
@@ -715,7 +728,14 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
                 let paineis = v.lista.abas.iter().any(|p| &p.ws == ws && p.info.split_of == tab && !p.info.finished);
                 let parado = !a.info.busy && a.info.last_active != 0 && agora.saturating_sub(a.info.last_active) >= espera;
                 let geral = gerais.iter().any(|g| &g.workspace == ws && g.aba == tab);
-                if !parado || paineis || geral || a.info.clients > 0 || v.adormecida(ws, tab).is_some() || v.vivas.contains_key(&(ws.clone(), tab)) {
+                if !parado
+                    || paineis
+                    || geral
+                    || a.info.clients > 0
+                    || v.adormecida(ws, tab).is_some()
+                    || v.vivas.contains_key(&(ws.clone(), tab))
+                    || ultima_do_workspace(&v, ws, &fechadas).is_some()
+                {
                     continue;
                 }
                 if seco {
