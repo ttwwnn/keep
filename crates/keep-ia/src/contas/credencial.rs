@@ -191,6 +191,27 @@ pub fn so_o_chaveiro(por: &str) -> bool {
     por == TRANCADO || por == SEM_RESPOSTA
 }
 
+/// O que a pessoa lê na conta cujo login só o Chaveiro esconde, em palavras simples (pedido de 11/12/2026: "não tem
+/// o Chaveiro aqui e não está claro como usá-lo"). O Keep nunca pede nem digita a senha dele: só diz o que fazer.
+pub const AVISO_TRANCADO: &str = "O cofre de senhas do Mac (Chaveiro) está trancado, então o Keep não consegue ler o \
+    login desta conta. Destranque o Mac na tela dele (senha de entrada) e toque em Tentar de novo.";
+pub const AVISO_SEM_RESPOSTA: &str = "O cofre de senhas do Mac (Chaveiro) não está respondendo, então o Keep não \
+    consegue ler o login desta conta agora. Toque em Tentar de novo daqui a pouco.";
+
+/// O aviso da conta para um login ilegível só por causa do Chaveiro (`so_o_chaveiro`).
+pub fn aviso_do_chaveiro(por: &str) -> Option<&'static str> {
+    match por {
+        TRANCADO => Some(AVISO_TRANCADO),
+        SEM_RESPOSTA => Some(AVISO_SEM_RESPOSTA),
+        _ => None,
+    }
+}
+
+/// Se o aviso é um dos do Chaveiro (`aviso_do_chaveiro`).
+pub fn e_aviso_do_chaveiro(aviso: &str) -> bool {
+    aviso == AVISO_TRANCADO || aviso == AVISO_SEM_RESPOSTA
+}
+
 /// Por que não trocar agora a conta de uma aba por causa do Chaveiro: trancado, ou sem resposta (o `securityd` fora do
 /// ar). O login que não se lê não é conta que acabou: a aba fica na conta dela e a rodada seguinte olha de novo.
 pub fn chaveiro_indisponivel() -> Option<String> {

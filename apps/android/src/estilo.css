@@ -581,6 +581,42 @@ textarea {
   overflow-x: auto;
 }
 
+/* The computer's grid in the tab's font, wider than the phone (reflui.ts): each row a line of text that wraps at the
+   phone's width, a word kept whole, its next lines in as far as its text (--recuo); a blank row keeps a row's height
+   (--alta). A row that only draws a rule or a frame is cut at the side, not broken in pieces (0.3.269's). The screen
+   is as tall as its rows flow, and the box rolls it. */
+.terminal.reflui {
+  overflow-x: hidden;
+}
+
+.terminal.reflui .xterm-screen {
+  width: auto !important;
+  height: auto !important;
+}
+
+.terminal.reflui .xterm-rows > div {
+  width: auto !important;
+  height: auto !important;
+  min-height: var(--alta);
+  overflow: visible !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: break-word;
+  padding-left: var(--recuo, 0);
+  text-indent: calc(-1 * var(--recuo, 0));
+}
+
+.terminal.reflui .xterm-rows span {
+  display: inline !important;
+  height: auto !important;
+}
+
+.terminal.reflui .xterm-rows > div.regua {
+  white-space: pre !important;
+  overflow: hidden !important;
+  padding-left: 0;
+  text-indent: 0;
+}
+
 /* The question's buttons up, the grid taller than the room left (reajusta): its bottom in view, over the buttons. */
 .terminal.segura-linhas {
   display: flex;
@@ -1695,6 +1731,18 @@ button.parear-outro {
 .rodape .detalhes-da-conta {
   gap: 4px;
   padding-bottom: 8px;
+}
+
+/* The account's warning whole, on as many lines as it takes (the Chaveiro's is a sentence). */
+.rodape .detalhes-da-conta .detalhe {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rodape .detalhes-da-conta .tentar {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 16px;
 }
 
 .rodape .conta.desligada {

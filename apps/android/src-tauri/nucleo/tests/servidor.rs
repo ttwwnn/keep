@@ -580,18 +580,14 @@ async fn o_tamanho_da_aba_e_do_computador_so_enquanto_ele_esta_em_uso() {
         assert_eq!(servidor.tamanho_da(&workspace, aba), (120, 40), "o celular estreitou a janela do computador em uso");
     }
 
-    // Nobody at the computer, the phone touched since: the phone's size, and the screen drawn at it.
+    // Nobody at the computer: its window keeps its size all the same (0.3.266, docs/android.md "O tamanho da aba";
+    // until then the phone took the tab when the computer sat idle).
     servidor.ocioso(60);
-    servidor.ate_o_tamanho(&workspace, aba, (80, 24)).await;
-    eventos.ate(5, |e, _| *e == Evento::Grade(0, 0)).await;
-    eventos.ate(5, |e, _| matches!(e, Evento::Tela(_))).await;
-
-    // The computer touched: its size back at once.
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(servidor.tamanho_da(&workspace, aba), (120, 40), "o celular mudou a janela do computador parado");
+    }
     servidor.ocioso(0);
-    let levou = servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
-    assert!(levou < Duration::from_secs(2), "a janela do computador levou {levou:?} para ter o tamanho de volta");
-    eventos.ate(5, |e, _| *e == Evento::Grade(120, 40)).await;
-    eventos.ate(5, |e, _| matches!(e, Evento::Tela(_))).await;
     aberta.escreve(b"echo quatro-$((2+2))\r".to_vec());
     eventos.ate(15, |_, t| t.contains("quatro-4")).await;
 
@@ -616,8 +612,10 @@ async fn o_tamanho_da_aba_e_do_computador_so_enquanto_ele_esta_em_uso() {
     let terminal = servidor.janela(&workspace, aba, None);
     servidor.ate_o_tamanho(&workspace, aba, (120, 40)).await;
     servidor.ocioso(60);
-    servidor.ate_o_tamanho(&workspace, aba, (70, 30)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(servidor.tamanho_da(&workspace, aba), (120, 40), "o celular mudou o terminal do computador parado");
     drop(terminal);
+    servidor.ate_o_tamanho(&workspace, aba, (70, 30)).await;
 
     // Another computer's, whose use is not known here: its size, always.
     let mut ponte = servidor.keep(&["ponte", "--subir"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();

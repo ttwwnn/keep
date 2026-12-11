@@ -32,6 +32,7 @@ import { BarraDeTeclas, type Mods } from "./barra";
 import { CaixaDeComposicao, Envios, anexa as anexaArquivos, doSeletor, recebeCaminhos } from "./compor";
 import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
+import { ehRegua, mapaDaGrade, recuo } from "./reflui";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE_MIN, comModificadores, ehAviso, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
@@ -406,6 +407,7 @@ export function TelaDaAba({
       startCopyMode(naCopia, {
         copy: (texto) => copia(texto).catch(avisaPorUmTempo),
         touch: true,
+        cells: () => (reflui ? mapaDaGrade(term) : null),
         ended: () => {
           setEstadoDaCopia(null);
           term.textarea?.removeAttribute("inputmode");
@@ -494,16 +496,44 @@ export function TelaDaAba({
     // A screen of another width wraps the lines again, and nothing is written to it: read again.
     term.onResize(conferePergunta);
 
-    // While the computer in use shows the tab too, the size its window set (the core tells it, `grade`): drawn as it
-    // is, in the tab's own font, the same as when the computer does not show it, the lines whole and what does not fit
-    // a finger away, to the side and below (`ampliada`). Two fingers make the font smaller down to where the lines
-    // fit the phone's width, with nothing to the side (`menor`, below 8 px when they need it), and bigger again; the
-    // tab keeps where they left it (fonteDaAba). Until 0.3.275 the tab opened where its lines fit, and a computer's
-    // window of 96 columns read small on the phone; 0.3.269 broke its lines at the phone's width.
+    // While the computer in use shows the tab too, the size its window set (the core tells it, `grade`): in the tab's
+    // own font, the same as when the computer does not show it, its rows flowing at the phone's width, a rule cut at
+    // the side (`reflui`, reflui.ts); a program of the whole screen (vim, less) keeps its grid, the rest a finger away to
+    // the side (`ampliada`). Two fingers make the font smaller down to where the lines fit the phone's width as they are
+    // (`menor`, below 8 px when they need it), and bigger again; the tab keeps where they left it (fonteDaAba). Until
+    // 0.3.282 the lines stood whole with the rest to the side; until 0.3.275 the tab opened where its lines fit, small;
+    // 0.3.269 broke the rows themselves at the phone's width, and the program drew over them in pieces.
     let grade: [number, number] | null = null;
     // The phone's own size of the tab: what it tells, whichever one is drawn. It has it while the computer is not in use.
     let propria: [number, number] = [term.cols, term.rows];
     let ampliada = false;
+    let reflui = false;
+    /** The rows that only draw a rule or a frame, cut at the side, and how far each row's next lines go in. */
+    const marcaAsLinhas = () => {
+      const linhas = term.element?.querySelector<HTMLElement>(".xterm-rows");
+      if (!reflui || !linhas) return;
+      const b = term.buffer.active;
+      const primeira = linhas.firstElementChild as HTMLElement | null;
+      if (primeira) caixa.current?.style.setProperty("--alta", primeira.style.height);
+      for (let i = 0; i < linhas.children.length; i++) {
+        const texto = b.getLine(b.viewportY + i)?.translateToString(true) ?? "";
+        const el = linhas.children[i] as HTMLElement;
+        el.classList.toggle("regua", ehRegua(texto));
+        el.style.setProperty("--recuo", `${recuo(texto)}ch`);
+      }
+    };
+    /** The rows flow while the computer's grid is wider than the phone and holds text, not a program's whole screen. */
+    const ajustaOFluxo = () => {
+      const agora = !!grade && ampliada && term.buffer.active.type === "normal";
+      if (agora !== reflui) {
+        reflui = agora;
+        caixa.current?.classList.toggle("reflui", agora);
+        if (agora) caixa.current!.scrollLeft = 0;
+      }
+      marcaAsLinhas();
+    };
+    term.onRender(marcaAsLinhas);
+    term.buffer.onBufferChange(ajustaOFluxo);
     // Two fingers on the terminal: how far apart they started and the middle between them, the font then, and the
     // one they ask for now.
     let pinca: { distancia: number; x: number; y: number; fonte: number; pede: number } | null = null;
@@ -520,9 +550,13 @@ export function TelaDaAba({
         quadroDoCursor = 0;
         const el = caixa.current, tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
         if (!el || !tela || !grade || !seguindo || pinca || inCopyMode(naCopia)) return;
-        const alta = tela.offsetHeight / term.rows;
-        const base = (term.buffer.active.cursorY + 1) * alta;
-        if (base > el.scrollTop + el.clientHeight || base - alta < el.scrollTop) el.scrollTop = base - el.clientHeight;
+        // The cursor's row as it is drawn (taller while the rows flow), in the box's own pixels.
+        const linha = term.element?.querySelector(".xterm-rows")?.children[term.buffer.active.cursorY];
+        if (!linha) return;
+        const r = linha.getBoundingClientRect();
+        const topo = r.top - el.getBoundingClientRect().top + el.scrollTop;
+        const base = topo + r.height;
+        if (base > el.scrollTop + el.clientHeight || topo < el.scrollTop) el.scrollTop = base - el.clientHeight;
       });
     };
     term.onWriteParsed(() => {
@@ -543,6 +577,7 @@ export function TelaDaAba({
         guardaOFundo(term, rows);
         term.resize(cols, rows);
       }
+      ajustaOFluxo();
       if (!pinca) {
         seguindo = true;
         mostraOCursor();
@@ -757,6 +792,7 @@ export function TelaDaAba({
           pinca = null;
           if (!grade) ampliada = false;
           caixa.current?.classList.toggle("na-grade", grade !== null);
+          ajustaOFluxo();
           if (!grade) caixa.current!.scrollLeft = 0;
           reajusta();
           break;
@@ -1077,8 +1113,10 @@ export function TelaDaAba({
       const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
       if (!tela || term.cols === 0 || term.rows === 0) return;
       const caixaDaTela = tela.getBoundingClientRect();
-      const coluna = Math.floor(((x - caixaDaTela.left) / caixaDaTela.width) * term.cols);
-      const linhaDaTela = Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows);
+      // While the rows flow, the cell is where the text is drawn, not where the grid would have it.
+      const sob = reflui ? mapaDaGrade(term)?.at(x, y) : null;
+      const coluna = sob ? sob.col : Math.floor(((x - caixaDaTela.left) / caixaDaTela.width) * term.cols);
+      const linhaDaTela = sob ? sob.row : Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows);
       if (coluna < 0 || coluna >= term.cols || linhaDaTela < 0 || linhaDaTela >= term.rows) return;
       const buffer = term.buffer.active;
       void caminhoTocado(computador, buffer, term.cols, buffer.viewportY + linhaDaTela, coluna, pastaDaAba.current).then(

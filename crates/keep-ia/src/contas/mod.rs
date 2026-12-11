@@ -334,7 +334,10 @@ fn achado_de_login(lido: Lido, armazem: Armazem, perguntar: bool, quem: &str) ->
             email: None,
             plano: None,
             token: None,
-            aviso: Some(format!("não deu para ler o login {quem} ({por})")),
+            aviso: Some(match credencial::aviso_do_chaveiro(&por) {
+                Some(simples) => simples.to_string(),
+                None => format!("não deu para ler o login {quem} ({por})"),
+            }),
             roda: false,
         }),
         Lido::Ok(valor) => {

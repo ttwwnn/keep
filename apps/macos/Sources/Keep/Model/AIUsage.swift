@@ -187,6 +187,8 @@ struct UsageAnswer: Decodable {
     let gerenteExterno: Bool?
     let medidoEm: Date?
     let tempo1pct: Int?
+    /// When the phone last asked for the logins to be read again (its Tentar de novo).
+    let relerPedido: Date?
 
     /// The answer, or nil when what was printed is not one. Its dates are
     /// seconds since 1970, as the core writes them; the footer's own saved

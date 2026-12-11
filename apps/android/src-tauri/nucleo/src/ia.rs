@@ -36,6 +36,9 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         ("host", "aparelhos" | "revogar" | "ls" | "add" | "rm") => 10,
         // The computer's footer: the accounts' usage as last measured (never a new measure from here) and its memory.
         ("ia", "uso") if args.len() == 4 && p(2) == "--cache" && p(3) == "--json" => 15,
+        // The Tentar de novo of an account's warning: the computer's app asked to read its logins again, in its own
+        // session (the phone's SSH one sees the Chaveiro locked); still no measure from here.
+        ("ia", "uso") if args.len() == 5 && p(2) == "--cache" && p(3) == "--reler" && p(4) == "--json" => 15,
         ("restauro", "memoria") if args.len() == 2 && p(2) == "" => 10,
         // What is wrong with the computer's config.lua, as its own Lua (shut off from everything) finds it.
         ("lua", "conferir") if args.len() == 3 && p(2) == "--json" => 15,
@@ -158,11 +161,11 @@ mod tests {
             assert!(prazo(&palavras(host), true).is_none(), "{host}");
         }
         // The footer's readings, and only those: a new measure, a switch of the order, another restauro, no.
-        for leitura in ["ia uso --cache --json", "restauro memoria", "lua conferir --json"] {
+        for leitura in ["ia uso --cache --json", "ia uso --cache --reler --json", "restauro memoria", "lua conferir --json"] {
             assert!(prazo(&palavras(leitura), false).is_some(), "{leitura}");
             assert!(prazo(&palavras(leitura), true).is_none(), "{leitura}");
         }
-        for fora in ["ia uso --json", "ia uso --cache --json --medir", "restauro", "restauro adormecer", "restauro memoria --x", "lua rodar", "lua conferir /tmp/x.lua --json"] {
+        for fora in ["ia uso --json", "ia uso --cache --json --medir", "ia uso --reler --json", "ia uso --agora --json", "restauro", "restauro adormecer", "restauro memoria --x", "lua rodar", "lua conferir /tmp/x.lua --json"] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }
         // The footer's switches, each in its one shape.
