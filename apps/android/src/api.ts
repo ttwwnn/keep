@@ -42,6 +42,9 @@ export interface Aba {
   estado_texto: string;
   /** Where the turn of the Claude or Codex in it stands: trabalhando, esperando, parado or desconhecido. */
   ia: string | null;
+  /** Which AI the computer's core found in it, `claude` or `codex`: what the Mac names the program by, the process
+   *  being called after its version (`2.1.345`). Null with none. */
+  programa: string | null;
   /** The work its turn left running, as the Claude there counts it ("1 shell", "2 monitors"): at work, but not its
    *  turn. Empty from a `keep` of before it. */
   segundo_plano: string[];

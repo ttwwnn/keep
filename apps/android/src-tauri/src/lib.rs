@@ -244,6 +244,9 @@ struct AbaJs {
     estado_texto: String,
     /// Where the turn of the Claude or Codex in it stands: `trabalhando`, `esperando`, `parado` or `desconhecido`.
     ia: Option<String>,
+    /// Which AI the core found in it (`claude` or `codex`): the program, as the Mac names it, where the process is
+    /// called after its version (`2.1.345`).
+    programa: Option<String>,
     /// The work its turn left running (`1 shell`): at work, but not its turn.
     segundo_plano: Vec<String>,
     /// The Claude's permission mode while its turn runs (`plan`, `acceptEdits`, `bypass`, `auto`): its colour.
@@ -307,6 +310,7 @@ fn workspaces_js(
             nivel: dito.map(|d| d.nivel.clone()).unwrap_or_default(),
             estado_texto: dito.map(|d| d.texto.clone()).unwrap_or_default(),
             ia: a.ia.as_ref().map(|ia| ia.estado.clone()),
+            programa: a.ia.as_ref().map(|ia| ia.programa.clone()),
             segundo_plano: a.ia.as_ref().map(|ia| ia.segundo_plano.clone()).unwrap_or_default(),
             modo: a.ia.as_ref().and_then(|ia| ia.modo.clone()),
             clientes: a.clientes,
