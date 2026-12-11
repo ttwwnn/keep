@@ -801,7 +801,7 @@ async function pelaPagina() {
     // band beside the lines.
     const restoAoLado = `(() => { const t = document.querySelector(".terminal"); return t.scrollWidth - t.clientWidth >= 100 &&
       getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
-    // The same grid with text: its rows flowing at the phone's width, nothing to the side (reflui.ts, 0.3.280).
+    // The same grid with text: its rows flowing at the phone's width, nothing to the side (reflui.ts, 0.3.283).
     const fluiNaLargura = `(() => { const t = document.querySelector(".terminal.reflui"), x = document.querySelector(".xterm-screen");
       return !!t && t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth + 1 &&
         getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
@@ -821,7 +821,7 @@ async function pelaPagina() {
           `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
         // The computer's 120 columns in the tab's font, Aparência's as on any other tab: a line of 100 flows on the
         // phone's lines, all of it in sight, and a rule of 100 is cut at the side on one line, not broken in pieces
-        // (0.3.280; 0.3.276 drew the lines whole with the rest to the side, which the phone cut off; until 0.3.275 the
+        // (0.3.283; 0.3.276 drew the lines whole with the rest to the side, which the phone cut off; until 0.3.275 the
         // tab opened where the 120 fit, and read small on the phone; 0.3.269 broke the grid's rows themselves).
         const daAba = `Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).filter(([k]) =>
           k.endsWith(${JSON.stringify(`\n${WORKSPACE}\n${idGeral}`)})).map(([, f]) => f)`;

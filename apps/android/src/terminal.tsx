@@ -501,7 +501,7 @@ export function TelaDaAba({
     // the side (`reflui`, reflui.ts); a program of the whole screen (vim, less) keeps its grid, the rest a finger away to
     // the side (`ampliada`). Two fingers make the font smaller down to where the lines fit the phone's width as they are
     // (`menor`, below 8 px when they need it), and bigger again; the tab keeps where they left it (fonteDaAba). Until
-    // 0.3.279 the lines stood whole with the rest to the side; until 0.3.275 the tab opened where its lines fit, small;
+    // 0.3.282 the lines stood whole with the rest to the side; until 0.3.275 the tab opened where its lines fit, small;
     // 0.3.269 broke the rows themselves at the phone's width, and the program drew over them in pieces.
     let grade: [number, number] | null = null;
     // The phone's own size of the tab: what it tells, whichever one is drawn. It has it while the computer is not in use.

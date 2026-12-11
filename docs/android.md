@@ -177,7 +177,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   outras. Até a 0.3.275 a aba do Mac abria com a fonte em que as linhas cabiam, e uma janela de 96 colunas ficava
   miúda no celular; da 0.3.270 à 0.3.275 a letra da aba era uma na grade do Mac e outra na largura do celular; até
   a 0.3.269 a pinça mudava a letra de todas as abas; na 0.3.269 a letra ampliada quebrava as linhas do Mac na largura
-  do celular, e as réguas e molduras saíam em pedaços; da 0.3.276 à 0.3.279 as linhas do Mac ficavam inteiras, com o
+  do celular, e as réguas e molduras saíam em pedaços; da 0.3.276 à 0.3.282 as linhas do Mac ficavam inteiras, com o
   resto para o lado, e o que passava da borda do celular sumia da vista. Com o Mac parado ou em
   uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
   Com a aba escondida no Mac (outra aba na frente, a janela fechada) ou sem o Mac nela, a aba tem a largura do
@@ -688,7 +688,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    mais que só o celular via (o login global que a sessão SSH do celular lê com o Chaveiro trancado, sem dizer de quem
    é) não aparece mais, como no Mac, que o lê e o junta à conta dona (`docs/ia.md`). E o dedo que escolhe texto rola
    a tela na borda do que está à vista (acima, "Escolher como no WhatsApp").
-41. **A aba do Mac na largura do celular** (0.3.280): a aba que uma janela do Mac mostra, maior que o celular na letra
+41. **A aba do Mac na largura do celular** (0.3.283): a aba que uma janela do Mac mostra, maior que o celular na letra
    da aba, tem cada linha seguindo nas linhas do celular, legível e sem nada para o lado, no lugar do resto para o
    lado da 0.3.276, que cortava o texto na borda; as réguas e molduras ficam numa linha, cortadas, e a tela cheia de
    um programa fica na grade. A janela do Mac não muda (acima, "O tamanho da aba"). E o aviso do Chaveiro em palavras
