@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { CopyMode } from "@keep/ui/copyMode";
-import { cellAt, edgeOf } from "@keep/ui/copyModeView";
+import { cellAt, edgeOf, inSight } from "@keep/ui/copyModeView";
 
 // A screen 400 × 200 px from (10, 20), showing 80 × 20 cells from row 100 of 150: each cell 5 × 10 px.
 const caixa = { left: 10, top: 20, width: 400, height: 200 };
@@ -89,4 +89,12 @@ test("Selecionar tudo escolhe do começo do histórico ao último texto, sem mud
   expect(m.cursor).toEqual({ row: 2, col: 11 });
   expect(m.top).toBe(0);
   expect(m.selectedText()).toBe("primeira\n\núltima linha");
+});
+
+test("a barra do texto escolhido conta só a parte da tela à vista, na grade do Mac rolada para o lado e para baixo", () => {
+  // The computer's grid 1000 × 800 px, rolled 300 px right and 500 px down in a box 400 × 600 px at (0, 100).
+  const tela = { left: -300, top: -400, width: 1000, height: 800 };
+  expect(inSight(tela, { left: 0, top: 100, width: 400, height: 600 })).toEqual({ top: 500, bottom: 800, left: 300, right: 700 });
+  // Cut by nothing narrower than itself: all of it.
+  expect(inSight({ left: 4, top: 50, width: 392, height: 500 }, { left: 0, top: 0, width: 400, height: 900 })).toEqual({ top: 0, bottom: 500, left: 0, right: 392 });
 });

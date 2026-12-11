@@ -163,12 +163,17 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   por quadro, e o deslize depois de soltar manda os passos também. Até 0.3.209 o dedo andava três linhas para um
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
 - **O tamanho da aba.** A janela do Mac nunca muda. Enquanto ela mostra a aba, o celular que abre a mesma aba desenha
-  a grade do Mac inteira na largura dele, com a fonte menor até as linhas caberem (abaixo de 8 px quando precisa), sem
-  rolagem para o lado e sem faixa preta; dois dedos aumentam a letra ali, com as linhas do Mac inteiras e o resto um
-  dedo para o lado, até voltarem ao que cabe. Cada aba guarda a letra em que os dedos a deixaram, à parte na grade do
-  Mac e na largura do celular, e volta assim ao ser aberta de novo; a pinça numa aba não muda as outras (desde a
-  0.3.270; antes a pinça mudava a letra de todas, e a aba do Mac voltava ampliada; na 0.3.269 a letra ampliada
-  quebrava as linhas do Mac na largura do celular, e as réguas e molduras saíam em pedaços). Com o Mac parado ou em
+  a grade do Mac na letra da aba, a mesma de quando o Mac não a mostra (a da Aparência, até a pinça), com as linhas do
+  Mac inteiras e o que não cabe um dedo para o lado e para baixo, sem faixa preta; ao abrir e com o teclado, a tela
+  mostra a linha do cursor, onde estão o prompt e as linhas novas, e a acompanha até um dedo mover a tela. Dois dedos
+  diminuem a letra até as
+  linhas caberem na largura do celular, sem rolagem para o lado (abaixo de 8 px quando precisa), e a aumentam de novo.
+  Cada aba guarda a letra em que os dedos a deixaram e volta assim ao ser aberta de novo; a pinça numa aba não muda as
+  outras. Até a 0.3.275 a aba do Mac abria com a fonte em que as linhas cabiam, e uma janela de 96 colunas ficava
+  miúda no celular; da 0.3.270 à 0.3.275 a letra da aba era uma na grade do Mac e outra na largura do celular; até
+  a 0.3.269 a pinça mudava a letra de todas as abas; na 0.3.269 a letra ampliada quebrava as linhas do Mac na largura
+  do celular, e as réguas e molduras saíam em pedaços. Refluir a grade do Mac na largura do celular partiria as
+  réguas e molduras dos programas de tela cheia, que desenham para a largura do Mac. Com o Mac parado ou em
   uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
   Com a aba escondida no Mac (outra aba na frente, a janela fechada) ou sem o Mac nela, a aba tem a largura do
   celular; mostrada de novo no Mac, volta na hora ao tamanho dele. A janela de outro computador ligado à aba também
@@ -256,8 +261,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   xterm.js manda ele mesmo, não entram no campo.
 - **Pinça e tema.** Dois dedos no terminal mudam a fonte, de 8 a 32 px, guardada para aquela aba (acima, "O tamanho
   da aba"): a aba se refaz com mais ou menos colunas, no máximo uma vez a cada 150 ms enquanto os dedos andam, e a
-  página nunca é ampliada. A fonte da Aparência é a das abas sem pinça, e mudá-la (A−, A+, Padrão) vale para todas,
-  também as pinçadas. O tema segue o
+  página nunca é ampliada. A letra da aba vale esteja ela à vista no Mac ou não. A fonte da Aparência é a das abas
+  sem pinça, e mudá-la (A−, A+, Padrão) vale para todas, também as pinçadas. O tema segue o
   do Android, na hora, com a aba aberta: escuro, a paleta do Keep Escuro dos outros apps (a do Ghostty, com a letra
   `#fafafa`, as mensagens da pessoa, cor 8 do Claude Code, em verde-limão `#a3e635`, e a letra escurecida sobre ele);
   claro, o Keep Claro (fundo branco e a paleta do GitHub Light). Até a 0.3.266, o escuro era a paleta do xterm.js, e
@@ -451,17 +456,20 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     partir de onde parou, sem alças, com as teclas do vim no lugar da barra): o dedo parado no texto por meio segundo
     escolhe a palavra sob ele (o que fica entre espaços e `()[]{}',"`, como no clique duplo do xterm.js: um caminho ou
     um endereço inteiros, sem o ponto que fecha a frase), com uma alça em cada ponta e, sobre o trecho, uma barra com
-    Copiar e Selecionar tudo (o histórico inteiro). Movido sem soltar, o dedo estende o trecho a partir da palavra;
-    cada alça arrastada leva a sua ponta, e o dedo fica um pouco abaixo da letra, para não a esconder. Na borda de cima
-    ou de baixo (ou além dela), a tela rola uma linha a cada 80 ms enquanto o dedo fica lá, e o trecho cresce junto. Um
-    toque fora do trecho, o voltar, uma tecla da barra ou uma colagem largam o texto; a tela fica onde estava. A
-    barra de teclas continua no lugar (o Copiar dela copia o trecho; Seleção troca para as teclas do modo); o teclado
-    sai enquanto há texto escolhido e volta depois, se estava na tela (o toque longo do Chromium tira o foco do campo
-    de qualquer jeito, pela lógica de foco do mouse sobre o que está sob o dedo). O dedo que se move antes do meio
-    segundo rola o histórico, como sempre, e o toque rápido num caminho ainda abre a folha dele. O toque longo é também
-    o menu de contexto do Android, que o app recusa no terminal: até a 0.3.266, o xterm.js respondia a ele pondo o
-    campo dele sob o dedo e selecionando-o, e o teclado abria por cima do modo de cópia, com a seleção do próprio
-    Android.
+    Copiar e Selecionar tudo (o histórico inteiro); sem uma ponta do trecho à vista, a barra fica no alto do que está à
+    vista (na grade do Mac, a parte para onde a tela foi rolada). Movido sem soltar, o dedo estende o trecho a partir da
+    palavra; cada alça arrastada leva a sua ponta, e o dedo fica um pouco abaixo da letra, para não a esconder. Na borda
+    de cima ou de baixo (ou além dela), a tela rola uma linha a cada 80 ms enquanto o dedo fica lá, e o trecho cresce
+    junto. Um toque fora do trecho, o voltar, uma tecla da barra ou uma colagem largam o texto; a tela fica onde estava.
+    A barra de teclas continua no lugar (o Copiar dela copia o trecho; Seleção troca para as teclas do modo); o teclado
+    sai enquanto há texto escolhido e volta depois, se estava na tela (o toque longo do Chromium tira o foco do campo de
+    qualquer jeito, pela lógica de foco do mouse sobre o que está sob o dedo). O dedo que se move antes do meio segundo
+    rola o histórico, como sempre, e o toque rápido num caminho ainda abre a folha dele. O toque longo é também o menu
+    de contexto do Android, que o app recusa no terminal: até a 0.3.266, o xterm.js respondia a ele pondo o campo dele
+    sob o dedo e selecionando-o, e o teclado abria por cima do modo de cópia, com a seleção do próprio Android. O foco e
+    o mouse que o xterm.js relata sozinho a um programa que os pediu (o Claude Code liga os dois) não são digitação e
+    não largam o texto: até a 0.3.275, o toque longo do Chromium move o foco e o mouse, e a palavra sumia uns 150 ms
+    depois de aparecer.
 - **Arquivos da conversa.** "Arquivos da conversa", na paleta ou na folha de uma aba em que roda um Claude Code ou
   (desde a 0.3.209) um Codex: o `keep` de lá lê a transcrição da conversa (a do Codex, achada pelo nome que a linha de
   status dele dá à conversa, como os apps a acham: `keep_ia::tela::conversa_do_codex` e `keep_conversa::codex_source`) (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
@@ -656,6 +664,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    (na grade do Mac, a do que cabe até os dedos a aumentarem); ampliada, a aba do Mac mantém as linhas inteiras, com o
    resto para o lado, no lugar da quebra do item 37, que partia as réguas e molduras (acima, "O tamanho da aba" e
    "Pinça e tema").
+39. **A aba do Mac legível no celular** (0.3.276): a aba que uma janela do Mac mostra abre no celular com a letra da
+   aba, a mesma de quando o Mac não a mostra, com as linhas inteiras e o resto para o lado, no lugar da fonte em que a
+   grade do Mac inteira cabia; a pinça a leva até lá. Cada aba tem uma letra só (acima, "O tamanho da aba"). O
+   toque longo numa aba do Claude Code deixa o texto escolhido: o foco e o mouse que o xterm.js relata ao programa
+   não o largam mais; e a barra com Copiar fica na parte da grade à vista, também depois do Selecionar tudo (acima,
+   "Escolher como no WhatsApp").
 
 ## Compilar e instalar
 
@@ -739,11 +753,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
   - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40, como a janela do
     app do Mac, com o arquivo que diz se a aba está na tela (`tools/android-e2e-cliente.py`), o celular abre a mesma
-    aba e a desenha nos 120×40, que não mudam: uma linha de 100 colunas cabe numa linha só; dois dedos aumentam a
-    letra, guardada só para aquela aba, e a linha continua uma, com o resto para o lado; fechada e aberta de novo, a
-    aba volta ampliada; os dedos devolvem a letra ao que cabe, e aberta de novo ela fica no que cabe. Numa tela de
-    360 dp com a fonte do Android em 1.15, as linhas do Mac cabem inteiras, sem
-    rolagem para o lado e sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
+    aba e a desenha nos 120×40, que não mudam, na letra da Aparência: uma linha de 100 colunas fica numa linha só,
+    com o resto para o lado, e um dedo mostra o que fica abaixo; dois dedos levam a letra ao que cabe, guardada só
+    para aquela aba, e aberta de novo ela fica no que cabe; os dedos aumentam a letra de novo, a linha continua uma, e
+    aberta de novo a aba volta ampliada. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do Mac ficam
+    inteiras, com o resto para o lado e sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
     vai à largura do celular, e uma linha de 60 colunas quebra nela, inteira; mostrada de novo, os 120×40 voltam em até
     1,5 s. Sozinho, o celular dá o tamanho dele à aba, e o computador que volta a olhar retoma o seu;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo

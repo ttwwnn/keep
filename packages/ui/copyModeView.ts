@@ -401,21 +401,41 @@ function draw(view: TermView, session: Session): void {
     end.classList.toggle("flipped", x + end.offsetWidth > screen.clientWidth);
     Object.assign(end.style, { left: `${x}px`, top: `${(last.row - mode.top + 1) * height}px` });
   }
-  // The bar over the stretch, or under it with no room above, or at the screen's top with neither on it; away while a
-  // finger takes an end along.
+  // The bar over the stretch, or under it with no room above, or at the top of what is in sight with neither on it;
+  // away while a finger takes an end along.
   const bar = session.toolbar;
   bar.hidden = !first || !!session.dragging;
   if (bar.hidden) return;
   const room = 8;
+  const s = screen.getBoundingClientRect();
+  const seen = inSight(s, cutter(screen)?.getBoundingClientRect() ?? s);
+  const fits = (y: number) => y >= seen.top && y + bar.offsetHeight <= seen.bottom;
   const above = (first.row - mode.top) * height - bar.offsetHeight - room;
   const below = (last.row - mode.top + 1) * height + end.offsetHeight + room;
-  const top =
-    shown(first.row) && above >= 0
-      ? above
-      : shown(last.row) && below + bar.offsetHeight <= screen.clientHeight
-        ? below
-        : room;
-  const middle = first.row === last.row ? ((first.from + last.to + 1) / 2) * width : screen.clientWidth / 2;
-  const left = Math.max(0, Math.min(screen.clientWidth - bar.offsetWidth, middle - bar.offsetWidth / 2));
+  const top = shown(first.row) && fits(above) ? above : shown(last.row) && fits(below) ? below : seen.top + room;
+  const middle = first.row === last.row ? ((first.from + last.to + 1) / 2) * width : (seen.left + seen.right) / 2;
+  const left = Math.max(seen.left, Math.min(seen.right - bar.offsetWidth, middle - bar.offsetWidth / 2));
   Object.assign(bar.style, { left: `${left}px`, top: `${top}px` });
+}
+
+/** The part of a screen at `screen` (the window's pixels) that the nearest box cutting it shows at `clip`, in the
+ *  screen's own pixels: all of it, or a window over it (a phone showing a computer's grid at a font where it does not
+ *  fit, the rest a finger away). */
+export function inSight(
+  screen: { left: number; top: number; width: number; height: number },
+  clip: { left: number; top: number; width: number; height: number },
+) {
+  return {
+    top: Math.max(0, clip.top - screen.top),
+    bottom: Math.min(screen.height, clip.top + clip.height - screen.top),
+    left: Math.max(0, clip.left - screen.left),
+    right: Math.min(screen.width, clip.left + clip.width - screen.left),
+  };
+}
+
+/** The nearest box around the screen that cuts what goes past it, if any. */
+function cutter(screen: HTMLElement): HTMLElement | null {
+  let box = screen.parentElement;
+  while (box && !/auto|scroll|hidden|clip/.test(getComputedStyle(box).overflow)) box = box.parentElement;
+  return box;
 }

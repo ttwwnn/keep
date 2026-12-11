@@ -769,8 +769,8 @@ async function pelaPagina() {
     console.log("==> o tamanho da aba no computador");
     // The computer's window never changes. While it shows a tab (the keep client in a terminal of 120×40, as the macOS
     // app's surface runs it, with the file that says whether the tab is on the screen), the phone that opens the same
-    // tab draws the computer's grid whole on its width, with a smaller font, and the window keeps its size, used or
-    // left alone; with the tab hidden there (another tab in front), the tab has the phone's width. Until 0.3.210 the
+    // tab draws the computer's grid in the tab's font, the lines whole and the rest to the side, and the window keeps
+    // its size, used or left alone; with the tab hidden there (another tab in front), the tab has the phone's width. Until 0.3.210 the
     // daemon fitted the tab to the phone and the Mac drew a narrow column of it; in 0.3.257 to 0.3.260 a Mac left alone
     // for 15 s gave it to the phone, and in 0.3.261 to 0.3.265 the phone always had it: the window there narrowed.
     const cliente = new URL("./android-e2e-cliente.py", import.meta.url).pathname;
@@ -795,8 +795,11 @@ async function pelaPagina() {
       if (vistos.size !== 1 || !vistos.has(tamanho)) throw new Error(`a aba mudou de tamanho sem ninguém tocar: ${JSON.stringify([...vistos])}`);
     };
     const inteira = `(() => { const t = document.querySelector(".terminal"), x = document.querySelector(".xterm-screen");
-      return innerWidth < 380 && t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth &&
+      return t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth &&
         getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
+    // The computer's grid at a font bigger than where it fits: the rest to the side, no black band beside the lines.
+    const restoAoLado = `(() => { const t = document.querySelector(".terminal"); return t.scrollWidth - t.clientWidth >= 100 &&
+      getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
     const pastaDoMac = `${MARCA}.mac`;
     mkdirSync(pastaDoMac, { recursive: true });
     const mostra = (sim) => writeFileSync(join(pastaDoMac, "showing"), sim ? "1" : "0");
@@ -811,36 +814,31 @@ async function pelaPagina() {
         await tocaNoElemento(geral, "abrir no celular a aba geral que o computador mostra");
         await espera("a geral no celular, no tamanho do computador",
           `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
-        // A line of 100 columns fits in one row of the phone's screen: it draws the computer's 120.
+        // The computer's 120 columns in the tab's font, Aparência's as on any other tab: a line of 100 whole in one row,
+        // and the rest a finger away to the side and below (0.3.276; until 0.3.275 the tab opened where the 120 fit,
+        // and read small on the phone; 0.3.269 broke its rows at the phone's width, the rules in pieces).
+        const daAba = `Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).filter(([k]) =>
+          k.endsWith(${JSON.stringify(`\n${WORKSPACE}\n${idGeral}`)})).map(([, f]) => f)`;
+        const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte"), ${daAba}])`;
+        const antes = JSON.parse(await avalia(daPinca));
+        if (antes[1] !== `${antes[2]}px` || antes[3].length) throw new Error(`a aba do computador não abriu na letra da Aparência: ${JSON.stringify(antes)}`);
         await digita("printf '%0100d\\n' 0");
-        await espera("a linha de 100 colunas numa linha só do celular",
-          `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100))`);
-        // Two fingers there make the text bigger, the lines whole and the rest to the side, and it fits again when they
-        // come back, the computer's size the same throughout (`vistos`): the font kept for this tab on the computer's
-        // size, neither Aparência's (0.3.270) nor the page's, which Android zoomed until 0.3.253. Left and opened again,
-        // the tab is as it was left.
-        const daGrade = `Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).filter(([k]) => k.endsWith("\\ngrade")).map(([, f]) => f)`;
-        const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte"), ${daGrade}])`;
-        const antesDaPinca = JSON.parse(await avalia(daPinca));
-        // The fingers twice as far apart: the font twice what fits (fontePincada), within 8 and 32.
-        const pincada = Math.min(32, Math.max(8, Math.round(parseFloat(antesDaPinca[1]) * 2)));
-        await pinca(40, 80);
-        await espera(`${pincada} px na aba do computador (era ${JSON.stringify(antesDaPinca)})`,
-          `${daPinca} === ${JSON.stringify(JSON.stringify([1, `${pincada}px`, antesDaPinca[2], [pincada]]))}`)
-          .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
-        // Until 0.3.269 the rows broke again at the phone's width: the rules came in pieces.
-        const inteiraAoLado = `(() => { const t = document.querySelector(".terminal"); return [t.scrollWidth - t.clientWidth, [...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100) && l.getBoundingClientRect().height < 1.5 * parseFloat(l.style.lineHeight))]; })()`;
-        const [aoLado, inteira100] = await avalia(inteiraAoLado);
-        if (aoLado < 100 || !inteira100) throw new Error(`ampliada, a linha de 100 colunas não ficou inteira, com o resto para o lado: ${aoLado} px ao lado, inteira ${inteira100}`);
+        const inteira100 = `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100) &&
+          l.getBoundingClientRect().height < 1.5 * parseFloat(l.style.lineHeight))`;
+        await espera("a linha de 100 colunas numa linha só, com o resto para o lado", `${inteira100} && ${restoAoLado}`)
+          .catch(async (e) => { throw new Error(`${e.message}; ${await avalia(`document.querySelector(".terminal").scrollWidth - document.querySelector(".terminal").clientWidth`)} px ao lado`); });
         const fundo = `(() => { const t = document.querySelector(".terminal"); return [t.scrollTop, t.scrollHeight - t.clientHeight]; })()`;
         const [topo, sobra] = await avalia(fundo);
-        if (sobra < 100) throw new Error(`a tela do computador em ${pincada} px só passa ${sobra} px da do celular`);
+        if (sobra < 100) throw new Error(`a tela do computador em ${antes[1]} só passa ${sobra} px da do celular`);
         const t = await avalia(meio(`document.querySelector(".terminal")`));
         await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: t.x, y: t.y + 60 }] });
         for (let y = 40; y >= -60; y -= 20) await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: t.x, y: t.y + y }] });
         await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         const [depois] = await avalia(fundo);
         if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
+        // Two fingers bring it down to where the 120 fit, nothing to the side, and up again, the computer's size the
+        // same throughout (`vistos`): the font kept for this tab, the same on the phone's own size, neither Aparência's
+        // (0.3.270) nor the page's, which Android zoomed until 0.3.253. Left and opened again, the tab is as it was left.
         const reabre = async (como, fonte) => {
           await voltar();
           await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
@@ -849,12 +847,21 @@ async function pelaPagina() {
             Math.abs(parseFloat(getComputedStyle(document.querySelector(".xterm-rows")).fontSize) - ${fonte}) <= 0.15`, 30)
             .catch(async (e) => { throw new Error(`${e.message}; ficou ${await avalia(daPinca)}`); });
         };
-        await reabre("ampliada", pincada);
+        // The fingers 160 px apart to 60: under 8 px (fontePincada), below where the 120 fit.
         await pinca(80, 30);
-        // What fits, a tenth of a pixel apart at most from what fitted before; nothing kept for the tab there.
-        await espera("a tela do computador de volta ao que cabe", `(([escala, fonte, guardada, daAba]) => escala === 1 &&
-          Math.abs(parseFloat(fonte) - ${parseFloat(antesDaPinca[1])}) <= 0.15 && guardada === ${JSON.stringify(antesDaPinca[2])} && daAba.length === 0)(JSON.parse(${daPinca}))`);
-        await reabre("no que cabe", parseFloat(antesDaPinca[1]));
+        await espera("a tela do computador no que cabe", `${inteira} && (([escala, fonte, guardada, daAba]) => escala === 1 &&
+          parseFloat(fonte) < 8 && guardada === ${JSON.stringify(antes[2])} && daAba.join() === "8")(JSON.parse(${daPinca}))`)
+          .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
+        const cabe = parseFloat(JSON.parse(await avalia(daPinca))[1]);
+        await reabre("no que cabe", cabe);
+        // Two and a half times as far apart: two and a half times what fits, within 8 and 32; the phone's own width at
+        // it is under 60 columns, which the run counts on below.
+        const pincada = Math.min(32, Math.max(8, Math.round((cabe * 80) / 32)));
+        await pinca(32, 80);
+        await espera(`${pincada} px na aba do computador, com as linhas inteiras e o resto para o lado`,
+          `${daPinca} === ${JSON.stringify(JSON.stringify([1, `${pincada}px`, antes[2], [pincada]]))} && ${inteira100} && ${restoAoLado}`)
+          .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
+        await reabre("ampliada", pincada);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
@@ -876,14 +883,14 @@ async function pelaPagina() {
       try {
         await tocaNoElemento(geral, "abrir de novo a geral que o computador mostra");
         await espera("a geral no tamanho do computador", `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
-        await espera("as linhas do computador inteiras na largura do celular, sem faixa preta", inteira, 15);
+        await espera("as linhas do computador inteiras na letra da aba, o resto para o lado, sem faixa preta", `innerWidth < 380 && ${restoAoLado}`, 15);
         await soEste("120x40", 3000);
         mostra(false);
         await esperaOTamanho("a geral na largura do celular, com a aba escondida no computador", naLarguraDoCelular, 5);
         await espera("o celular desenhando na largura dele", `!!document.querySelector(".xterm-rows") && !document.querySelector(".terminal.na-grade")`, 10);
         await digita("printf '%060d\\n' 0");
         await espera("a linha de 60 colunas quebrada na largura do celular",
-          `!document.querySelector(".xterm-rows").innerText.includes("0".repeat(60)) && ${inteira}`, 10);
+          `!document.querySelector(".xterm-rows").innerText.includes("0".repeat(60)) && innerWidth < 380 && ${inteira}`, 10);
         // Measured with the keyboard up, which takes rows: the same while nobody touches anything.
         const doCelular = tamanhoDaGeral();
         await soEste(doCelular, 3000);
@@ -892,15 +899,15 @@ async function pelaPagina() {
         await esperaOTamanho("o tamanho de volta ao computador que mostra a aba", () => tamanhoDaGeral() === "120x40", 5);
         const levou = Date.now() - mostrou;
         if (levou > 1500) throw new Error(`a janela do computador levou ${levou} ms para ter o tamanho dela de volta`);
-        await espera("o celular no tamanho do computador de novo, inteiro", `!!document.querySelector(".terminal.na-grade") && ${inteira}`, 10);
+        await espera("o celular no tamanho do computador de novo, o resto para o lado", `!!document.querySelector(".terminal.na-grade") && ${restoAoLado}`, 10);
         adb("shell", "input", "keyevent", "KEYCODE_HOME");
         await dorme(1500);
         adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
-        await espera("de volta à frente, no tamanho do computador, inteiro", `!!document.querySelector(".terminal.na-grade") && ${inteira}`, 15);
+        await espera("de volta à frente, no tamanho do computador, o resto para o lado", `!!document.querySelector(".terminal.na-grade") && ${restoAoLado}`, 15);
         await soEste("120x40", 3000);
         await voltar();
         await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-        passo(`com a aba na janela do computador, o celular desenha os 120x40 dele inteiros em 360 dp com a fonte do Android em 1.15, sem faixa preta e sem mudar a janela, também com o app atrás e de novo na frente; escondida no computador, a aba vai à largura do celular (${doCelular}), e mostrada de novo volta aos 120x40 em ${levou} ms`);
+        passo(`com a aba na janela do computador, o celular desenha os 120x40 dele na letra da aba em 360 dp com a fonte do Android em 1.15, as linhas inteiras e o resto para o lado, sem faixa preta e sem mudar a janela, também com o app atrás e de novo na frente; escondida no computador, a aba vai à largura do celular (${doCelular}), e mostrada de novo volta aos 120x40 em ${levou} ms`);
       } finally {
         mostra(true);
         adb("shell", "wm", "density", "reset");
@@ -917,7 +924,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      passo("na aba que o computador mostra, dois dedos aumentam a letra com as linhas inteiras e o resto para o lado, e a devolvem ao tamanho em que cabe, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, ampliada ou no que cabe, sem mudar a fonte das outras");
+      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas inteiras e o resto para o lado; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();
@@ -1507,7 +1514,7 @@ async function pelaPagina() {
     })()`);
     await pinca(40, 70);
     await espera("a fonte nova guardada para esta aba, não para as outras", `localStorage.getItem("keep.fonte") !== "23" &&
-      Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).some(([k, f]) => k.endsWith("\\ncelular") && f === 23)`);
+      Object.values(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).includes(23)`);
     const idos = await avalia(`(window.__devolveIpc(), window.__tamanhos)`);
     const fonte = await avalia(`getComputedStyle(document.querySelector(".xterm-rows")).fontSize`);
     if (fonte !== "23px") throw new Error(`a fonte da aba é ${fonte}, não 23px`);
@@ -2490,6 +2497,11 @@ async function pelaPagina() {
     // came up over copy mode with Android's own selection (pedido de 10/12/2026, "fica abrindo o teclado, não deixa eu
     // selecionar"). Copy mode opens and stays without the keyboard; the keyboard up before is back after.
     const tecladoNaTela = () => adb("shell", "dumpsys", "input_method").includes("mInputShown=true");
+    // Made where a program asked for the mouse and the focus, as the Claude Code does (?1003, ?1006, ?1004): Chromium's
+    // long press moves both, and xterm.js reporting them took the word away about 150 ms after it came, until 0.3.275
+    // (on the Galaxy, 10/12/2026). A cat takes what goes to the program until the Ctrl-D below.
+    await digita(`printf '\\033[?1003h\\033[?1006h\\033[?1004h'; echo pega-$((1+1))-este-trecho-fim; stty -echo; cat >/dev/null; stty echo; printf '\\033[?1003l\\033[?1006l\\033[?1004l'`);
+    await espera("o mouse pedido pelo programa", `!!document.querySelector(".xterm.enable-mouse-events")`, 10);
     ({ de } = await pontosParados());
     const comTecladoAntes = tecladoNaTela();
     const pagina = await esperaTela("a página do Keep", (ns) => ns.find((n) => n.pacote === PACOTE && n.classe === "android.webkit.WebView"));
@@ -2514,7 +2526,16 @@ async function pelaPagina() {
     await espera("o texto largado pelo toque do Android", semTexto, 5);
     for (let i = 0; i < 40 && tecladoNaTela() !== comTecladoAntes; i++) await dorme(250);
     if (tecladoNaTela() !== comTecladoAntes) throw new Error(`largado o texto, o teclado não ficou como estava antes (${comTecladoAntes ? "aberto" : "fechado"})`);
-    passo(`o toque longo do próprio Android escolhe a palavra sem o teclado nem a seleção do campo; o toque dele fora a larga${comTecladoAntes ? ", e o teclado volta" : ""}`);
+    // The tap reported to the cat a press without a line's end: Enter ends that line, and the Ctrl-D then ends the cat.
+    await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+    adb("shell", "input", "keyevent", "66");
+    await dorme(500);
+    await tocaNaTecla("Ctrl");
+    await acesa("Ctrl");
+    adb("shell", "input", "text", "d");
+    await acesa("");
+    await espera("o mouse devolvido pelo programa", `!document.querySelector(".xterm.enable-mouse-events")`, 10);
+    passo(`o toque longo do próprio Android, numa aba com o mouse e o foco ligados como no Claude Code, escolhe a palavra sem o teclado nem a seleção do campo, e ela fica; o toque dele fora a larga${comTecladoAntes ? ", e o teclado volta" : ""}`);
 
     // A Claude in the other tab, as the computer sees one: a program by that name (sleep, renamed), its statusLine
     // naming its transcript, and in the transcript a file it made and handed over.

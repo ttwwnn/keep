@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PADRAO, comModificadores, fonteNaGrade, fontePincada, lidas, seta } from "./teclas";
+import { PADRAO, comModificadores, ehAviso, fonteNaGrade, fontePincada, lidas, seta } from "./teclas";
 
 describe("a barra de teclas", () => {
   it("lê os nomes em qualquer caixa e o resto como texto", () => {
@@ -63,5 +63,15 @@ describe("a barra de teclas", () => {
     expect(fonteNaGrade(13, [45, 35], [45, 200])).toBe(8);
     // xterm.js refuses a font under 1.
     expect(fonteNaGrade(13, [45, 35], [1000, 40])).toBe(1);
+  });
+});
+
+describe("os avisos do terminal", () => {
+  it("separa o foco e o mouse que o xterm.js relata do que se digita", () => {
+    // Read off the Galaxy, a long press on the Claude Code's tab: focus out and in, a move with no button.
+    for (const aviso of ["\x1b[O", "\x1b[I", "\x1b[<35;7;21M", "\x1b[<0;10;3m", "\x1b[32;10;3M"]) expect(ehAviso(aviso)).toBe(true);
+    for (const digitado of ["a", "\x1b", "\x1b[A", "\x1b[1;5C", "\x1b[200~texto\x1b[201~", "\x1b[O\x1b[I", "x\x1b[I"]) {
+      expect(ehAviso(digitado)).toBe(false);
+    }
   });
 });
