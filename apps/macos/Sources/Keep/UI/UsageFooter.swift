@@ -709,27 +709,37 @@ struct UsageFooter: View {
             }
             if let warning = monitor.accountWarning {
                 dismissable("account-warning", { monitor.dismissAccountWarning() }) {
-                    Text(warning)
-                        .font(numbers)
-                        .foregroundStyle(UsageInk.attention)
-                        .lineLimit(8)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .accessibilityLabel("Troca de conta sem pedido: \(warning)")
-                        .accessibilityIdentifier("usage-account-warning")
+                    // The words can be selected, so their name is on a group around them, never on them: on
+                    // macOS 27 selectable words that carry a name ask themselves for it, forever, and the app
+                    // dies of it as soon as an accessibility client reads them while they come or go.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(warning)
+                            .font(numbers)
+                            .foregroundStyle(UsageInk.attention)
+                            .lineLimit(8)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("usage-account-warning")
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Troca de conta sem pedido")
                 }
             }
             // What is wrong in config.lua, with the file and the line: here, never in a window (docs/lua.md).
             if let problem = config.problem {
                 dismissable("config", { config.dismiss() }) {
-                    Text(problem)
-                        .font(numbers)
-                        .foregroundStyle(UsageInk.attention)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .accessibilityLabel("Problema no config.lua: \(problem)")
-                        .accessibilityIdentifier("usage-config-problem")
+                    // Named by a group around the words, as the warning above.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(problem)
+                            .font(numbers)
+                            .foregroundStyle(UsageInk.attention)
+                            .lineLimit(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("usage-config-problem")
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Problema no config.lua")
                 }
             }
             VStack(alignment: .leading, spacing: folded ? 3 : 8) {
