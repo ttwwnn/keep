@@ -163,8 +163,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   por quadro, e o deslize depois de soltar manda os passos também. Até 0.3.209 o dedo andava três linhas para um
   passo (o xterm.js conta uma roda pequena em pixels como um terço de linha) e o programa parava com o dedo.
 - **O tamanho da aba.** A janela do Mac nunca muda. Enquanto ela mostra a aba, o celular que abre a mesma aba desenha
-  a grade do Mac na letra da aba, a mesma de quando o Mac não a mostra (a da Aparência, até a pinça), com as linhas do
-  Mac inteiras e o que não cabe um dedo para o lado e para baixo, sem faixa preta; ao abrir e com o teclado, a tela
+  a grade do Mac na letra da aba, a mesma de quando o Mac não a mostra (a da Aparência, até a pinça), com cada linha do
+  Mac seguindo nas linhas do celular como um texto, nada para o lado, sem faixa preta (`apps/android/src/reflui.ts`):
+  a palavra fica inteira, as linhas seguintes recuam até onde o texto da linha começa (até 6 letras), uma linha em
+  branco guarda a altura dela, e a régua ou moldura (só traços de caixa) fica numa linha, cortada no lado, sem se
+  partir. Só o desenho flui: o programa continua desenhando para a largura do Mac. Um programa de tela cheia (a tela
+  alternativa, como a do vim) fica na grade, com o que não cabe um dedo para o lado; o que fica abaixo, um dedo para
+  baixo. O texto escolhido, as alças e o toque num caminho acham a letra onde ela está desenhada. Ao abrir e com o teclado, a tela
   mostra a linha do cursor, onde estão o prompt e as linhas novas, e a acompanha até um dedo mover a tela. Dois dedos
   diminuem a letra até as
   linhas caberem na largura do celular, sem rolagem para o lado (abaixo de 8 px quando precisa), e a aumentam de novo.
@@ -172,8 +177,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   outras. Até a 0.3.275 a aba do Mac abria com a fonte em que as linhas cabiam, e uma janela de 96 colunas ficava
   miúda no celular; da 0.3.270 à 0.3.275 a letra da aba era uma na grade do Mac e outra na largura do celular; até
   a 0.3.269 a pinça mudava a letra de todas as abas; na 0.3.269 a letra ampliada quebrava as linhas do Mac na largura
-  do celular, e as réguas e molduras saíam em pedaços. Refluir a grade do Mac na largura do celular partiria as
-  réguas e molduras dos programas de tela cheia, que desenham para a largura do Mac. Com o Mac parado ou em
+  do celular, e as réguas e molduras saíam em pedaços; da 0.3.276 à 0.3.279 as linhas do Mac ficavam inteiras, com o
+  resto para o lado, e o que passava da borda do celular sumia da vista. Com o Mac parado ou em
   uso, tanto faz: a janela que mostra a aba fica com o tamanho dela, sem vaivém.
   Com a aba escondida no Mac (outra aba na frente, a janela fechada) ou sem o Mac nela, a aba tem a largura do
   celular; mostrada de novo no Mac, volta na hora ao tamanho dele. A janela de outro computador ligado à aba também
@@ -683,6 +688,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    mais que só o celular via (o login global que a sessão SSH do celular lê com o Chaveiro trancado, sem dizer de quem
    é) não aparece mais, como no Mac, que o lê e o junta à conta dona (`docs/ia.md`). E o dedo que escolhe texto rola
    a tela na borda do que está à vista (acima, "Escolher como no WhatsApp").
+41. **A aba do Mac na largura do celular** (0.3.280): a aba que uma janela do Mac mostra, maior que o celular na letra
+   da aba, tem cada linha seguindo nas linhas do celular, legível e sem nada para o lado, no lugar do resto para o
+   lado da 0.3.276, que cortava o texto na borda; as réguas e molduras ficam numa linha, cortadas, e a tela cheia de
+   um programa fica na grade. A janela do Mac não muda (acima, "O tamanho da aba"). A prova no Galaxy fica para
+   quando ele voltar ao cabo; a do emulador passou.
 
 ## Compilar e instalar
 
@@ -766,11 +776,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     andou, e outros depois de soltar (o deslize); a medida diz quanto o programa levou para mexer a tela;
   - o tamanho da aba no computador: com o cliente `keep` anexado à aba geral num terminal de 120×40, como a janela do
     app do Mac, com o arquivo que diz se a aba está na tela (`tools/android-e2e-cliente.py`), o celular abre a mesma
-    aba e a desenha nos 120×40, que não mudam, na letra da Aparência: uma linha de 100 colunas fica numa linha só,
-    com o resto para o lado, e um dedo mostra o que fica abaixo; dois dedos levam a letra ao que cabe, guardada só
-    para aquela aba, e aberta de novo ela fica no que cabe; os dedos aumentam a letra de novo, a linha continua uma, e
-    aberta de novo a aba volta ampliada. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do Mac ficam
-    inteiras, com o resto para o lado e sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
+    aba e a desenha nos 120×40, que não mudam, na letra da Aparência: uma linha de 100 colunas segue nas linhas do
+    celular, nada para o lado, e uma régua de 100 traços fica numa linha, cortada; a palavra segurada fica escolhida
+    sobre as linhas em que ela flui; um dedo mostra o que fica abaixo; dois dedos levam a letra ao que cabe, guardada só
+    para aquela aba, e aberta de novo ela fica no que cabe; os dedos aumentam a letra de novo, a linha flui de novo, e
+    aberta de novo a aba volta ampliada; a tela alternativa (a de um programa de tela cheia) fica na grade, com o resto
+    para o lado, e de volta ao prompt as linhas fluem. Numa tela de 360 dp com a fonte do Android em 1.15, as linhas do
+    Mac seguem nas do celular, sem faixa preta, também com o app atrás e de novo na frente. Com a aba escondida no Mac, ela
     vai à largura do celular, e uma linha de 60 colunas quebra nela, inteira; mostrada de novo, os 120×40 voltam em até
     1,5 s. Sozinho, o celular dá o tamanho dele à aba, e o computador que volta a olhar retoma o seu;
   - a barra: Alt e Ctrl tocados na barra e a letra seguinte vinda do teclado do Android, e a seta, conferidos pelo

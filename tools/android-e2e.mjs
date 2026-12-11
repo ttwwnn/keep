@@ -797,9 +797,14 @@ async function pelaPagina() {
     const inteira = `(() => { const t = document.querySelector(".terminal"), x = document.querySelector(".xterm-screen");
       return t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth &&
         getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
-    // The computer's grid at a font bigger than where it fits: the rest to the side, no black band beside the lines.
+    // The computer's grid at a font bigger than where it fits, in a full-screen program: the rest to the side, no black
+    // band beside the lines.
     const restoAoLado = `(() => { const t = document.querySelector(".terminal"); return t.scrollWidth - t.clientWidth >= 100 &&
       getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
+    // The same grid with text: its rows flowing at the phone's width, nothing to the side (reflui.ts, 0.3.280).
+    const fluiNaLargura = `(() => { const t = document.querySelector(".terminal.reflui"), x = document.querySelector(".xterm-screen");
+      return !!t && t.scrollWidth <= t.clientWidth && t.scrollLeft === 0 && x.getBoundingClientRect().right <= innerWidth + 1 &&
+        getComputedStyle(document.querySelector(".xterm-viewport")).backgroundColor === "rgba(0, 0, 0, 0)"; })()`;
     const pastaDoMac = `${MARCA}.mac`;
     mkdirSync(pastaDoMac, { recursive: true });
     const mostra = (sim) => writeFileSync(join(pastaDoMac, "showing"), sim ? "1" : "0");
@@ -814,18 +819,22 @@ async function pelaPagina() {
         await tocaNoElemento(geral, "abrir no celular a aba geral que o computador mostra");
         await espera("a geral no celular, no tamanho do computador",
           `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
-        // The computer's 120 columns in the tab's font, Aparência's as on any other tab: a line of 100 whole in one row,
-        // and the rest a finger away to the side and below (0.3.276; until 0.3.275 the tab opened where the 120 fit,
-        // and read small on the phone; 0.3.269 broke its rows at the phone's width, the rules in pieces).
+        // The computer's 120 columns in the tab's font, Aparência's as on any other tab: a line of 100 flows on the
+        // phone's lines, all of it in sight, and a rule of 100 is cut at the side on one line, not broken in pieces
+        // (0.3.280; 0.3.276 drew the lines whole with the rest to the side, which the phone cut off; until 0.3.275 the
+        // tab opened where the 120 fit, and read small on the phone; 0.3.269 broke the grid's rows themselves).
         const daAba = `Object.entries(JSON.parse(localStorage.getItem("keep.fontes-das-abas") ?? "{}")).filter(([k]) =>
           k.endsWith(${JSON.stringify(`\n${WORKSPACE}\n${idGeral}`)})).map(([, f]) => f)`;
         const daPinca = `JSON.stringify([visualViewport.scale, getComputedStyle(document.querySelector(".xterm-rows")).fontSize, localStorage.getItem("keep.fonte"), ${daAba}])`;
         const antes = JSON.parse(await avalia(daPinca));
         if (antes[1] !== `${antes[2]}px` || antes[3].length) throw new Error(`a aba do computador não abriu na letra da Aparência: ${JSON.stringify(antes)}`);
-        await digita("printf '%0100d\\n' 0");
-        const inteira100 = `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === "0".repeat(100) &&
-          l.getBoundingClientRect().height < 1.5 * parseFloat(l.style.lineHeight))`;
-        await espera("a linha de 100 colunas numa linha só, com o resto para o lado", `${inteira100} && ${restoAoLado}`)
+        await digita("printf '%0100d\\n' 0; printf '\\342\\224\\200%.0s' $(seq 100); echo");
+        const linhaDe = (texto, linhas) => `[...document.querySelectorAll(".xterm-rows > div")].some((l) => l.textContent.trim() === ${texto} &&
+          l.getBoundingClientRect().right <= innerWidth + 1 && ${linhas}(l.getBoundingClientRect().height / parseFloat(l.style.lineHeight)))`;
+        const fluida100 = linhaDe(`"0".repeat(100)`, "((n) => n >= 1.5)");
+        const regua100 = linhaDe(`"\u2500".repeat(100)`, "((n) => n < 1.5)");
+        await espera("a linha de 100 colunas nas linhas do celular e a régua de 100 cortada numa linha, nada para o lado",
+          `${fluida100} && ${regua100} && ${fluiNaLargura}`)
           .catch(async (e) => { throw new Error(`${e.message}; ${await avalia(`document.querySelector(".terminal").scrollWidth - document.querySelector(".terminal").clientWidth`)} px ao lado`); });
         const fundo = `(() => { const t = document.querySelector(".terminal"); return [t.scrollTop, t.scrollHeight - t.clientHeight]; })()`;
         const [topo, sobra] = await avalia(fundo);
@@ -848,6 +857,11 @@ async function pelaPagina() {
         const [antesDaBorda] = await avalia(fundo);
         await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: ponto.x, y: ponto.y }] });
         await espera("o texto escolhido na grade do computador", `!!document.querySelector(".copy-mode-selection")`, 5);
+        // The held word (the 100 zeros) chosen where it is drawn: a box on each line it flows on, inside its row.
+        const sobreOTexto = await avalia(`(() => { const l = ${zeros}.getBoundingClientRect(),
+          s = [...document.querySelectorAll(".copy-mode-selection")].map((d) => d.getBoundingClientRect());
+          return s.length >= 2 && s.every((r) => r.top >= l.top - 2 && r.bottom <= l.bottom + 2 && r.left >= l.left - 2 && r.right <= l.right + 2); })()`);
+        if (!sobreOTexto) throw new Error("o texto escolhido na grade do computador não ficou sobre as linhas em que ele flui");
         for (const f of [0.25, 0.5, 0.75, 1]) {
           await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: ponto.x, y: ponto.y + (ponto.borda - ponto.y) * f }] });
           await dorme(50);
@@ -889,10 +903,15 @@ async function pelaPagina() {
         // it is under 60 columns, which the run counts on below.
         const pincada = Math.min(32, Math.max(8, Math.round((cabe * 80) / 32)));
         await pinca(32, 80);
-        await espera(`${pincada} px na aba do computador, com as linhas inteiras e o resto para o lado`,
-          `${daPinca} === ${JSON.stringify(JSON.stringify([1, `${pincada}px`, antes[2], [pincada]]))} && ${inteira100} && ${restoAoLado}`)
+        await espera(`${pincada} px na aba do computador, com as linhas nas do celular`,
+          `${daPinca} === ${JSON.stringify(JSON.stringify([1, `${pincada}px`, antes[2], [pincada]]))} && ${fluida100} && ${fluiNaLargura}`)
           .catch(async (e) => { throw new Error(`${e.message}; a pinça deixou ${await avalia(daPinca)}`); });
         await reabre("ampliada", pincada);
+        // A program of the whole screen (the alternate one, as vim's) draws for the grid: it keeps it, the rest to the
+        // side; back at the prompt, the rows flow again.
+        await digita("printf '\\033[?1049h%0100d' 0; sleep 4; printf '\\033[?1049l'");
+        await espera("a tela cheia na grade do computador, o resto para o lado", `!document.querySelector(".terminal.reflui") && ${restoAoLado}`, 4);
+        await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 10);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
@@ -914,7 +933,7 @@ async function pelaPagina() {
       try {
         await tocaNoElemento(geral, "abrir de novo a geral que o computador mostra");
         await espera("a geral no tamanho do computador", `!!document.querySelector(".terminal.na-grade .xterm-rows") && !document.querySelector(".aviso")`, 30);
-        await espera("as linhas do computador inteiras na letra da aba, o resto para o lado, sem faixa preta", `innerWidth < 380 && ${restoAoLado}`, 15);
+        await espera("as linhas do computador nas do celular, na letra da aba, sem faixa preta", `innerWidth < 380 && ${fluiNaLargura}`, 15);
         await soEste("120x40", 3000);
         mostra(false);
         await esperaOTamanho("a geral na largura do celular, com a aba escondida no computador", naLarguraDoCelular, 5);
@@ -930,15 +949,15 @@ async function pelaPagina() {
         await esperaOTamanho("o tamanho de volta ao computador que mostra a aba", () => tamanhoDaGeral() === "120x40", 5);
         const levou = Date.now() - mostrou;
         if (levou > 1500) throw new Error(`a janela do computador levou ${levou} ms para ter o tamanho dela de volta`);
-        await espera("o celular no tamanho do computador de novo, o resto para o lado", `!!document.querySelector(".terminal.na-grade") && ${restoAoLado}`, 10);
+        await espera("o celular no tamanho do computador de novo, as linhas nas dele", `!!document.querySelector(".terminal.na-grade") && ${fluiNaLargura}`, 10);
         adb("shell", "input", "keyevent", "KEYCODE_HOME");
         await dorme(1500);
         adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
-        await espera("de volta à frente, no tamanho do computador, o resto para o lado", `!!document.querySelector(".terminal.na-grade") && ${restoAoLado}`, 15);
+        await espera("de volta à frente, no tamanho do computador, as linhas nas do celular", `!!document.querySelector(".terminal.na-grade") && ${fluiNaLargura}`, 15);
         await soEste("120x40", 3000);
         await voltar();
         await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-        passo(`com a aba na janela do computador, o celular desenha os 120x40 dele na letra da aba em 360 dp com a fonte do Android em 1.15, as linhas inteiras e o resto para o lado, sem faixa preta e sem mudar a janela, também com o app atrás e de novo na frente; escondida no computador, a aba vai à largura do celular (${doCelular}), e mostrada de novo volta aos 120x40 em ${levou} ms`);
+        passo(`com a aba na janela do computador, o celular desenha os 120x40 dele na letra da aba em 360 dp com a fonte do Android em 1.15, as linhas nas do celular, nada para o lado, sem faixa preta e sem mudar a janela, também com o app atrás e de novo na frente; escondida no computador, a aba vai à largura do celular (${doCelular}), e mostrada de novo volta aos 120x40 em ${levou} ms`);
       } finally {
         mostra(true);
         adb("shell", "wm", "density", "reset");
@@ -955,7 +974,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas inteiras e o resto para o lado; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
+      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas nas do celular e a régua cortada numa linha; a tela cheia de um programa fica na grade, o resto para o lado; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();

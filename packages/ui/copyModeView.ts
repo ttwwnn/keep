@@ -22,6 +22,25 @@ export interface CopyOptions {
   touch?: boolean;
   /** Told when the mode ends, however it ends. */
   ended?: () => void;
+  /** Where the cells are while the screen's rows are not a grid (a computer's lines flowing at a phone's width);
+   *  null, or without it, the grid. */
+  cells?: () => CellMap | null;
+}
+
+/** A box in the window's pixels. */
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Where a screen's cells are drawn when its rows flow rather than stand in a grid, as the app that lays them out
+ *  says: the cell under a point, and the boxes a row's cells take, one a line they flow on. Rows count from the top
+ *  of the screen, in the window's pixels. */
+export interface CellMap {
+  at(x: number, y: number): { row: number; col: number };
+  boxes(row: number, from: number, to: number): Box[];
 }
 
 interface Session {
@@ -230,9 +249,33 @@ export function placeCursor(view: TermView, clientX: number, clientY: number): v
   const session = sessions.get(view);
   const screen = session?.layer.parentElement;
   if (!session || !screen) return;
-  const { mode } = session;
-  mode.cursor = cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length);
+  session.mode.cursor = cellUnder(view, session, screen, clientX, clientY);
   draw(view, session);
+}
+
+/** The cell under a point: where the app's map says, while the rows flow, else the grid's. */
+function cellUnder(view: TermView, session: Session, screen: HTMLElement, x: number, y: number): Point {
+  const { mode } = session;
+  const rows = view.term.rows;
+  const map = session.options.cells?.();
+  if (!map) return cellAt(x, y, screen.getBoundingClientRect(), mode.columns, rows, mode.top, mode.rows.length);
+  const at = map.at(x, y);
+  const last = Math.max(mode.top, Math.min(mode.rows.length, mode.top + rows) - 1);
+  return { row: Math.max(mode.top, Math.min(last, mode.top + at.row)), col: Math.max(0, Math.min(mode.columns - 1, at.col)) };
+}
+
+/** Where a row's cells `from` to `to` are drawn, in the screen's own pixels: one box in the grid, one a line they flow
+ *  on while the app's map lays them out. */
+function boxesOf(view: TermView, session: Session, screen: HTMLElement, row: number, from: number, to: number): Box[] {
+  const map = session.options.cells?.();
+  if (map) {
+    const s = screen.getBoundingClientRect();
+    // Each measure by name: a DOMRect's are getters, which a spread leaves behind.
+    return map.boxes(row - session.mode.top, from, to).map((b) => ({ left: b.left - s.left, top: b.top - s.top, width: b.width, height: b.height }));
+  }
+  const width = screen.clientWidth / view.term.cols;
+  const height = screen.clientHeight / view.term.rows;
+  return [{ left: from * width, top: (row - session.mode.top) * height, width: (to - from + 1) * width, height }];
 }
 
 /** A finger held on the screen (a phone's): the word under it chosen (`CopyMode.wordAt`), the cursor at its end.
@@ -244,7 +287,7 @@ export function holdAt(view: TermView, clientX: number, clientY: number): () => 
   const { mode } = session;
   const { cursor, anchor, selection } = mode;
   const { heldY, word } = session;
-  const held = mode.wordAt(cellAt(clientX, clientY, screen.getBoundingClientRect(), mode.columns, view.term.rows, mode.top, mode.rows.length));
+  const held = mode.wordAt(cellUnder(view, session, screen, clientX, clientY));
   session.word = held;
   mode.anchor = { ...held.start };
   mode.cursor = { ...held.end };
@@ -273,9 +316,10 @@ export function grabHandle(view: TermView, end: "start" | "end", clientX: number
   const anchor = mode.anchor!;
   const [first, last] = earlier(mode.cursor, anchor) ? [mode.cursor, anchor] : [anchor, mode.cursor];
   [mode.anchor, mode.cursor] = end === "start" ? [last, first] : [first, last];
-  const box = screen.getBoundingClientRect();
-  const x = box.left + ((mode.cursor.col + 0.5) * box.width) / mode.columns;
-  const y = box.top + ((mode.cursor.row - mode.top + 0.5) * box.height) / view.term.rows;
+  const s = screen.getBoundingClientRect();
+  const cell = boxesOf(view, session, screen, mode.cursor.row, mode.cursor.col, mode.cursor.col)[0];
+  const x = s.left + (cell ? cell.left + cell.width / 2 : 0);
+  const y = s.top + (cell ? cell.top + cell.height / 2 : 0);
   Object.assign(session, { word: undefined, heldY: y, dragging: true });
   draw(view, session);
   return { dx: clientX - x, dy: clientY - y };
@@ -334,8 +378,7 @@ export function dragTo(view: TermView, clientX: number, clientY: number): -1 | 0
   const screen = session?.layer.parentElement;
   if (!session || !screen) return 0;
   const { mode } = session;
-  const box = screen.getBoundingClientRect();
-  const at = cellAt(clientX, clientY, box, mode.columns, view.term.rows, mode.top, mode.rows.length);
+  const at = cellUnder(view, session, screen, clientX, clientY);
   // Past a line's end, its last cell: the blanks after it are not the text.
   at.col = Math.min(at.col, Math.max(0, mode.contentLength(at.row) - 1));
   const word = session.word;
@@ -391,27 +434,23 @@ function draw(view: TermView, session: Session): void {
   indicator.textContent = mode.status;
   indicator.setAttribute("aria-label", `Modo de cópia: ${mode.status}`);
   if (!screen) return;
-  const width = screen.clientWidth / view.term.cols;
-  const height = screen.clientHeight / view.term.rows;
-  const box = (className: string, row: number, from: number, to: number) => {
-    const div = document.createElement("div");
-    div.className = className;
-    div.style.left = `${from * width}px`;
-    div.style.top = `${(row - mode.top) * height}px`;
-    div.style.width = `${(to - from + 1) * width}px`;
-    div.style.height = `${height}px`;
-    return div;
-  };
+  const box = (className: string, row: number, from: number, to: number) =>
+    boxesOf(view, session, screen, row, from, to).map((b) => {
+      const div = document.createElement("div");
+      div.className = className;
+      Object.assign(div.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+      return div;
+    });
   const shown = (row: number) => row >= mode.top && row < mode.top + mode.height;
   const spans = mode.highlighted();
   const parts = spans
     .filter((span) => shown(span.row))
-    .map((span) => box("copy-mode-selection", span.row, span.from, span.to));
+    .flatMap((span) => box("copy-mode-selection", span.row, span.from, span.to));
   // On a phone, a stretch by character shows its handles instead of the cursor.
   const ends = !!session.handles && mode.selection === "chars";
   if (shown(mode.cursor.row) && !ends) {
     const wide = mode.cell(mode.cursor.row, mode.cursor.col + 1) === "" && mode.cursor.col + 1 < mode.columns;
-    parts.push(box("copy-mode-cursor", mode.cursor.row, mode.cursor.col, mode.cursor.col + (wide ? 1 : 0)));
+    parts.push(...box("copy-mode-cursor", mode.cursor.row, mode.cursor.col, mode.cursor.col + (wide ? 1 : 0)));
   }
   layer.replaceChildren(...parts);
   if (!session.handles || !session.toolbar) return;
@@ -424,15 +463,17 @@ function draw(view: TermView, session: Session): void {
   const [start, end] = session.handles;
   start.hidden = !ends || !first || !shown(first.row);
   end.hidden = !ends || !last || !shown(last.row);
-  if (!start.hidden) {
-    const x = first.from * width;
-    start.classList.toggle("flipped", x < start.offsetWidth);
-    Object.assign(start.style, { left: `${x}px`, top: `${(first.row - mode.top + 1) * height}px` });
+  // The stretch's first cell's box and its last one's (the lines they flow on, while the rows flow).
+  const head = first && boxesOf(view, session, screen, first.row, first.from, first.from)[0];
+  const tail = last && boxesOf(view, session, screen, last.row, last.to, last.to).at(-1);
+  if (!start.hidden && head) {
+    start.classList.toggle("flipped", head.left < start.offsetWidth);
+    Object.assign(start.style, { left: `${head.left}px`, top: `${head.top + head.height}px` });
   }
-  if (!end.hidden) {
-    const x = (last.to + 1) * width;
+  if (!end.hidden && tail) {
+    const x = tail.left + tail.width;
     end.classList.toggle("flipped", x + end.offsetWidth > screen.clientWidth);
-    Object.assign(end.style, { left: `${x}px`, top: `${(last.row - mode.top + 1) * height}px` });
+    Object.assign(end.style, { left: `${x}px`, top: `${tail.top + tail.height}px` });
   }
   // The bar over the stretch, or under it with no room above, or at the top of what is in sight with neither on it;
   // away while a finger takes an end along.
@@ -443,10 +484,11 @@ function draw(view: TermView, session: Session): void {
   const s = screen.getBoundingClientRect();
   const seen = inSight(s, cutter(screen)?.getBoundingClientRect() ?? s);
   const fits = (y: number) => y >= seen.top && y + bar.offsetHeight <= seen.bottom;
-  const above = (first.row - mode.top) * height - bar.offsetHeight - room;
-  const below = (last.row - mode.top + 1) * height + end.offsetHeight + room;
+  const above = (head ? head.top : 0) - bar.offsetHeight - room;
+  const below = (tail ? tail.top + tail.height : 0) + end.offsetHeight + room;
   const top = shown(first.row) && fits(above) ? above : shown(last.row) && fits(below) ? below : seen.top + room;
-  const middle = first.row === last.row ? ((first.from + last.to + 1) / 2) * width : (seen.left + seen.right) / 2;
+  const oneLine = head && tail && first.row === last.row && head.top === tail.top;
+  const middle = oneLine ? (head.left + tail.left + tail.width) / 2 : (seen.left + seen.right) / 2;
   const left = Math.max(seen.left, Math.min(seen.right - bar.offsetWidth, middle - bar.offsetWidth / 2));
   Object.assign(bar.style, { left: `${left}px`, top: `${top}px` });
 }
