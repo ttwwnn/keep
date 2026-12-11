@@ -61,6 +61,9 @@ final class UsageMonitor: ObservableObject {
     private var inFlight = false
     /// A click that came while a question was out, owed a round of its own.
     private var clickPending = false
+    /// The last time the phone asked for the logins to be read again (`keep ia uso --cache --reler`, its Tentar de
+    /// novo), answered: one asked before this app started is not.
+    private var rereadAsked = Date()
     /// A round of the due accounts owed when the question out lands.
     private var tickPending = false
     /// Accounts found while a question was out, owed a reading as soon as it
@@ -213,6 +216,12 @@ final class UsageMonitor: ObservableObject {
     /// them by: they are worth asking about now.
     @discardableResult
     private func adopt(_ usage: UsageAnswer, askedAt: Date) -> Set<String> {
+        // The phone's Tentar de novo: read here, in this session, the only one that reads an unlocked Chaveiro (the
+        // phone's SSH session sees it locked). The file it marks is one the glance watches, so this comes in seconds.
+        if let asked = usage.relerPedido, asked > rereadAsked {
+            rereadAsked = asked
+            DispatchQueue.main.async { [weak self] in self?.measureNow() }
+        }
         if askedAt >= paceAsOf {
             paceAsOf = askedAt
             if minutesPerPercent != usage.tempo1pct { minutesPerPercent = usage.tempo1pct }
@@ -945,11 +954,18 @@ struct UsageFooter: View {
 
             if line.account.engine == .claude { paceButton(line) }
             if let note = note(line, now: now) {
+                // Whole: the Chaveiro's warning is a sentence that says what to do (pedido de 11/12/2026).
                 Text(note)
                     .font(numbers)
                     .foregroundStyle(line.atLimit ? UsageInk.critical : UsageInk.inkFaint)
-                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if line.problem != nil || line.account.warning != nil {
+                // The logins read again now, as the refresh button does; the warning goes when the reading works.
+                Button("Tentar de novo") { monitor.measureNow() }
+                    .font(numbers)
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("usage-retry-\(line.account.order)")
             }
         }
     }

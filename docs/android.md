@@ -691,8 +691,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 41. **A aba do Mac na largura do celular** (0.3.280): a aba que uma janela do Mac mostra, maior que o celular na letra
    da aba, tem cada linha seguindo nas linhas do celular, legível e sem nada para o lado, no lugar do resto para o
    lado da 0.3.276, que cortava o texto na borda; as réguas e molduras ficam numa linha, cortadas, e a tela cheia de
-   um programa fica na grade. A janela do Mac não muda (acima, "O tamanho da aba"). A prova no Galaxy fica para
-   quando ele voltar ao cabo; a do emulador passou.
+   um programa fica na grade. A janela do Mac não muda (acima, "O tamanho da aba"). E o aviso do Chaveiro em palavras
+   simples, inteiro ao abrir a conta, com **Tentar de novo**, que pede ao Mac que releia os logins na sessão dele; o
+   celular mostra o que o Mac mediu, não o Chaveiro que a sessão SSH dele vê trancado (`docs/ia.md`). A prova no
+   Galaxy fica para quando ele voltar ao cabo; a do emulador passou.
 
 ## Compilar e instalar
 

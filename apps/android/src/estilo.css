@@ -1733,6 +1733,18 @@ button.parear-outro {
   padding-bottom: 8px;
 }
 
+/* The account's warning whole, on as many lines as it takes (the Chaveiro's is a sentence). */
+.rodape .detalhes-da-conta .detalhe {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rodape .detalhes-da-conta .tentar {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 16px;
+}
+
 .rodape .conta.desligada {
   color: var(--tinta-fraca);
 }

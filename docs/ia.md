@@ -47,6 +47,16 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
 - Contas com o mesmo dono (global e fixa da mesma pessoa, ou dois apelidos do cofre) são uma conta só.
 - O global que só o Chaveiro trancado deixa ilegível (como uma sessão SSH o vê, a do app do Android) não diz de quem é:
   não entra como conta a mais. O app do Mac, que o lê, o junta à conta dona.
+- O login que só o Chaveiro deixa ilegível traz o aviso em palavras simples (`credencial::AVISO_TRANCADO`): "O cofre
+  de senhas do Mac (Chaveiro) está trancado, então o Keep não consegue ler o login desta conta. Destranque o Mac na
+  tela dele (senha de entrada) e toque em Tentar de novo." (com o `securityd` sem responder, `AVISO_SEM_RESPOSTA`).
+  Quem vale é a medição: a rodada grava esse aviso no `problem` da conta, com a leitura de antes e a idade dela, e o
+  `keep ia uso` tira o aviso que ele mesmo leu na sessão de quem pergunta (a do SSH do celular vê o Chaveiro
+  trancado com o Mac destrancado). O Mac e o celular mostram o mesmo, inteiro ao abrir a conta, com **Tentar de
+  novo**: no Mac, o Medir agora; no celular, `keep ia uso --cache --reler` marca o pedido no `uso.json`
+  (`relerPedido`), e o app do Mac, que vê o arquivo mudar, mede na hora, na sessão dele. O aviso sai sozinho na
+  primeira medição que lê o login (a rodada do Mac, a cada minuto, mede de novo a conta com problema). O Keep nunca
+  pede nem digita a senha do Chaveiro.
 
 ### GPT (Codex)
 

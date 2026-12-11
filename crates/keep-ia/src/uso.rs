@@ -74,6 +74,10 @@ struct Cache {
     contas: BTreeMap<String, Registro>,
     #[serde(default)]
     ultimo_clique: f64,
+    /// Quando o celular pediu (`keep ia uso --cache --reler`) que o Mac releia os logins: o app do Mac, que vê o
+    /// arquivo mudar, mede na hora, na sessão dele, a única em que o Chaveiro destrancado se lê.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reler_pedido: Option<f64>,
 }
 
 /// Uma linha do rodapé: a conta e o que ela disse por último. Os nomes são os
@@ -692,7 +696,11 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
         novo.pausa_ate = None;
         novo.pausa_firme = false;
         let Some(token) = conta.token.clone() else {
-            novo.problem = Some("sem credencial salva".into());
+            // O login que só o Chaveiro esconde: o aviso dele, medido aqui, com a leitura de antes e a idade dela.
+            novo.problem = Some(match conta.warning.as_deref().filter(|w| contas::credencial::e_aviso_do_chaveiro(w)) {
+                Some(w) => w.into(),
+                None => "sem credencial salva".into(),
+            });
             cache.contas.insert(chave, novo);
             continue;
         };
@@ -773,11 +781,30 @@ fn linhas_json(lista: &[Linha], agora: f64) -> Vec<Value> {
         .collect()
 }
 
-/// `keep ia uso [--agora] [--conta=<chave>] [--cache]`.
+/// O celular pede que o Mac releia os logins agora (o Tentar de novo do aviso do Chaveiro): só a marca, que o app do
+/// Mac vê no arquivo e atende medindo (`medir`); quem pede lê o Chaveiro na sessão SSH dele, onde ele parece trancado.
+fn pede_releitura() -> Option<f64> {
+    let mut c = le_cache();
+    c.reler_pedido = Some(agora());
+    grava_cache(&c);
+    c.reler_pedido
+}
+
+/// `keep ia uso [--agora] [--conta=<chave>] [--cache [--reler]]`.
 pub fn cli(a: &Args) -> i32 {
-    let lista = if a.tem("cache") { em_cache() } else { medir(a.tem("agora"), a.opcao("conta")) };
+    let reler = if a.tem("cache") && a.tem("reler") { pede_releitura() } else { le_cache().reler_pedido };
+    let mut lista = if a.tem("cache") { em_cache() } else { medir(a.tem("agora"), a.opcao("conta")) };
+    // O aviso do Chaveiro que quem pergunta leu agora é da sessão dele (a do SSH do celular o vê trancado com o Mac
+    // destrancado): vale o que o Mac mediu (`problem`), o mesmo no Mac e no celular.
+    // shortcut: um `keep ia uso` medido fora da sessão do Mac (por SSH) grava o aviso até a rodada seguinte do Mac.
+    for l in &mut lista {
+        if l.account.warning.as_deref().is_some_and(contas::credencial::e_aviso_do_chaveiro) {
+            l.account.warning = None;
+        }
+    }
     let ordem: Vec<String> = lista.iter().map(|l| l.account.order_key.clone()).collect();
     responde(json!({
+        "relerPedido": reler,
         "ok": true,
         "linhas": linhas_json(&lista, agora()),
         "ordem": ordem,
@@ -807,6 +834,14 @@ pub(crate) mod testes {
     }
 
     pub(crate) type Resposta = (u16, Vec<(&'static str, String)>, String);
+
+    #[test]
+    fn o_celular_pede_que_o_mac_releia_e_o_cache_guarda_o_pedido() {
+        let _c = casa("reler");
+        assert!(le_cache().reler_pedido.is_none());
+        let pedido = pede_releitura();
+        assert!(pedido.is_some() && le_cache().reler_pedido == pedido);
+    }
 
     /// Guarda, como a última medição desta conta, a semanal cheia.
     pub(crate) fn no_limite(conta: &Conta) {

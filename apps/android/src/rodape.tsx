@@ -289,6 +289,14 @@ export function Rodape({ computador }: { computador: string }) {
                     <div class="detalhes-da-conta">
                       {l.account.email && <span class="detalhe">{l.account.email}</span>}
                       {detalhe && <span class="detalhe">{detalhe}</span>}
+                      {(l.problem || l.account.warning) && (
+                        // The computer reads the account's login again in its own session, at once (`--reler`), and
+                        // the warning goes by itself when the reading works.
+                        <button class="tentar" disabled={fazendo}
+                          onClick={() => void faz(["ia", "uso", "--cache", "--reler", "--json"], `Não deu para pedir ao computador que leia ${nome} de novo`)}>
+                          Tentar de novo
+                        </button>
+                      )}
                       {fableBeforeTotal(l.reading?.windows ?? []).map((j) => (
                         <span key={j.label} class="janela">
                           <span class="rotulo">{j.label}</span>
