@@ -774,6 +774,13 @@ MainActor.assumeIsolated {
     // the key — hjkl in an editor would stop after one step. Ghostty turns the
     // picker off for the same reason; accents still come from dead keys.
     UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
+    // A test build (KeepDev) runs only on the daemon its suite names. Opened any other way (the "Reopen" after a
+    // crash, the Dock, `open -a`), it came up on the person's daemon with a state of its own, took no tab for the
+    // general and opened another in each workspace, closed idle ones and put the general tabs to sleep (11/12/2026).
+    if Bundle.main.bundleIdentifier != "dev.luhw.keep", ProcessInfo.processInfo.environment["KEEP_SOCKET"] == nil {
+        FileHandle.standardError.write(Data("KeepDev sem KEEP_SOCKET: não abre no Keep de verdade\n".utf8))
+        exit(78)
+    }
     let delegate = AppDelegate()
     let app = NSApplication.shared
     app.delegate = delegate

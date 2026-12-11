@@ -1208,8 +1208,9 @@ sleep 0.5
 
 say ""
 say "the Claude's global reserve pace and an account's override"
-# The editor opens on the key window; AXPress alone doesn't activate KeepDev.
-/usr/bin/open -a "$PWD/$APP" || exit 1
+# The editor opens on the key window; AXPress alone doesn't activate KeepDev. Brought up, never launched: `open -a`
+# on an app that died starts another, outside this test's daemon.
+osascript -e "tell application \"System Events\" to set frontmost of process \"$APP_NAME\" to true" >/dev/null 2>&1
 sleep 1
 ax
 check "the global default is visible" yes "$(has 'Tempo de 1% do Claude · 120 min')"
