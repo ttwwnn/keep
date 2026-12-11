@@ -9,6 +9,8 @@
 //   axpress <app name> pick <title>           choose an item of the menu that is open
 //   axpress <app name> cancel                 put the menu that is open away
 //   axpress <app name> frame <label>          "x y w h" of an element, screen points from the top left
+//   axpress <app name> under <label>          what the app says lies under the element's own centre: its
+//                                             identifier, or its role when it has none — where a click there lands
 //   axpress <app name> value <label>          accessibility value of an element
 //   axpress <app name> title <label>          its title (a button's text)
 //   axpress <app name> enabled <label>        1 if it can be pressed, 0 if not
@@ -39,7 +41,7 @@ import ApplicationServices
 let arguments = CommandLine.arguments
 let usage = """
     usage: axpress <app> menu <menu> <item> | button <title> | press <label> | open <label>
-                   | items | pick <title> | cancel | frame <label> | value <label>
+                   | items | pick <title> | cancel | frame <label> | under <label> | value <label>
                    | title <label> | enabled <label> | menuenabled <menu> <item> | default
                    | set <label> <text> | focus <label>
 
@@ -54,7 +56,7 @@ guard AXIsProcessTrusted() else {
     FileHandle.standardError.write("axpress: not trusted for accessibility\n".data(using: .utf8)!)
     exit(3)
 }
-let reads: Set<String> = ["frame", "value", "title", "enabled", "menuenabled", "default"]
+let reads: Set<String> = ["frame", "under", "value", "title", "enabled", "menuenabled", "default"]
 let timeout: Float = reads.contains(arguments[2]) ? 4.0 : 1.0
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), timeout)
 
@@ -244,6 +246,21 @@ case "frame" where arguments.count >= 4:
     if let value = attribute(target, "AXPosition") { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
     if let value = attribute(target, "AXSize") { AXValueGetValue(value as! AXValue, .cgSize, &size) }
     print("\(Int(origin.x.rounded())) \(Int(origin.y.rounded())) \(Int(size.width.rounded())) \(Int(size.height.rounded()))")
+
+case "under" where arguments.count >= 4:
+    // Asked of the app, not of the screen: a window of another app on top does not change the answer.
+    guard let target = element(labelled: arguments[3]) else { notFound() }
+    var origin = CGPoint.zero
+    var size = CGSize.zero
+    if let value = attribute(target, "AXPosition") { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
+    if let value = attribute(target, "AXSize") { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(
+        AXUIElementCreateApplication(app.processIdentifier),
+        Float(origin.x + size.width / 2), Float(origin.y + size.height / 2), &hit) == .success, let hit
+    else { notFound() }
+    let identifier = attribute(hit, "AXIdentifier") as? String ?? ""
+    print(identifier.isEmpty ? attribute(hit, "AXRole") as? String ?? "?" : identifier)
 
 case "value" where arguments.count >= 4:
     // A text, or a number: a switch or a checkbox says 1 or 0.

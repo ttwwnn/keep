@@ -461,11 +461,16 @@ private final class CenteringHost: NSView {
     /// length it is empty titlebar lying over the tab row. A press there is
     /// the row's — a tab to be chosen or carried — and it would never reach
     /// it if this view answered for the whole of itself.
+    ///
+    /// Answering nothing is not enough: AppKit's own box around this view takes every point this view turns down,
+    /// and the press dies in the titlebar — the key, the envelope and the QR of the sidebar's top row, and the start
+    /// of the tab row, never heard a click. So what lies underneath answers, by name.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         let onZoom = zoom.map { !$0.isHidden && $0.frame.contains(local) } ?? false
-        guard onZoom || childFrame.contains(local) else { return nil }
-        return super.hitTest(point)
+        if onZoom || childFrame.contains(local) { return super.hitTest(point) }
+        guard let content = window?.contentView, let frame = content.superview else { return nil }
+        return content.hitTest(frame.convert(point, from: superview))
     }
 
     /// Where the child sits. Worked out rather than read back, so that the
