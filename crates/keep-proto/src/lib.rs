@@ -12,6 +12,7 @@ pub mod ground;
 pub mod mark;
 pub mod net;
 pub mod pareamento;
+pub mod registro;
 #[cfg(windows)]
 mod pipe;
 

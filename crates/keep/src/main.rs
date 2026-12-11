@@ -146,9 +146,11 @@ fn run() -> Result<()> {
             let name = args.get(1).context("usage: keep kill <name>")?;
             ensure_daemon(&socket)?;
             let mut sock = keep_proto::net::connect(socket.as_ref())?;
-            ClientMsg::Kill { workspace: name.clone() }.write(&mut sock)?;
+            let pedido = ClientMsg::Kill { workspace: name.clone() };
+            pedido.write(&mut sock)?;
             match ServerMsg::read(&mut sock)? {
                 Some(ServerMsg::Ok) => {
+                    keep_proto::registro::pedido(socket.as_ref(), &pedido);
                     println!("killed {name}");
                     Ok(())
                 }

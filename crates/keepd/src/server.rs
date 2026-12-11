@@ -65,13 +65,7 @@ impl Server {
     /// writes beside the test's — or, on Windows, where the address is a pipe,
     /// in the app's folder, beside `keepd.log`.
     pub fn deaths_log(path: &Path) -> Option<PathBuf> {
-        #[cfg(windows)]
-        {
-            let _ = path;
-            std::env::var_os("LOCALAPPDATA").map(|dir| Path::new(&dir).join("Keep").join("abas.log"))
-        }
-        #[cfg(not(windows))]
-        Some(path.with_extension("abas.log"))
+        keep_proto::registro::log_de(path)
     }
 
     /// Where a daemon on `path` keeps the shell integration of its tabs
@@ -148,38 +142,6 @@ impl Drop for Server {
     }
 }
 
-/// Who is at the other end: the process, with its command line, and the ones above it up to launchd or init
-/// (`keep aba fechar W 1 ← zsh ← sshd-session ← sshd` is the phone; `Keep ← launchd`, the Mac app).
-fn quem(pid: Option<u32>) -> String {
-    let Some(pid) = pid else { return "?".into() };
-    let ps = |args: &[&str]| {
-        std::process::Command::new("/bin/ps").args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    let linha = ps(&["-o", "args=", "-p", &pid.to_string()]).unwrap_or_default();
-    let mut cadeia = vec![format!("pid {pid} {}", linha.trim().chars().take(160).collect::<String>())];
-    let todos = ps(&["-Ao", "pid=,ppid=,comm="]).unwrap_or_default();
-    let pais: std::collections::HashMap<u32, (u32, String)> = todos
-        .lines()
-        .filter_map(|l| {
-            let mut p = l.split_whitespace();
-            let (pid, ppid) = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
-            let comm = p.collect::<Vec<_>>().join(" ");
-            Some((pid, (ppid, comm.rsplit('/').next().unwrap_or_default().to_string())))
-        })
-        .collect();
-    let mut atual = pid;
-    for _ in 0..6 {
-        let Some((pai, _)) = pais.get(&atual) else { break };
-        let Some((_, nome)) = pais.get(pai) else { break };
-        cadeia.push(nome.clone());
-        if *pai <= 1 {
-            break;
-        }
-        atual = *pai;
-    }
-    cadeia.join(" ← ")
-}
-
 fn handle(stream: Stream, registry: Arc<Registry>) -> Result<()> {
     let mut reader = stream.try_clone().context("clone socket")?;
     let mut writer = stream;
@@ -187,16 +149,8 @@ fn handle(stream: Stream, registry: Arc<Registry>) -> Result<()> {
     let Some(first) = ClientMsg::read(&mut reader)? else { return Ok(()) };
 
     // Every close is written down with who asked for it, read while that one still waits for the answer.
-    let fecho = match &first {
-        ClientMsg::Kill { workspace } => Some(format!("{workspace}: fechou o workspace")),
-        ClientMsg::CloseTab { workspace, tab } => Some(format!("{workspace}/{tab}: fechou a aba")),
-        ClientMsg::CloseLater { workspace, tabs } => Some(format!("{workspace}/{tabs:?}: fechou (o ⇧⌘T a traz de volta)")),
-        ClientMsg::EndClosed { workspace, tabs } => Some(format!("{workspace}/{tabs:?}: encerrou as fechadas")),
-        ClientMsg::MoveTab { workspace, tab, to } => Some(format!("{workspace}/{tab}: moveu para {to}")),
-        _ => None,
-    };
-    if let Some(o_que) = fecho {
-        registry.note(format!("{o_que}; pedido por {}", quem(keep_proto::net::peer_pid(&writer))));
+    if let Some(o_que) = keep_proto::registro::o_que(&first) {
+        registry.note(format!("{o_que}; pedido por {}", keep_proto::registro::quem(keep_proto::net::peer_pid(&writer))));
     }
 
     match first {
