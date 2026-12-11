@@ -567,7 +567,7 @@ arquivos e o que o gancho entrega).
 - **Quem fechou** (11/12/2026): o keepd anota cada fechamento no log ao lado do socket (`keep-<usuário>.abas.log`, no
   `$TMPDIR`): a aba fechada, o workspace encerrado, a aba movida a outro e o shell que acabou sozinho. Para o que foi
   pedido, anota também quem pediu: o processo e a cadeia acima dele (`Keep ← launchd` é o app do Mac; `keep … ← zsh ←
-  sshd-session ← sshd`, o celular ou outro computador; `keep … ← zsh ← Keep`, uma aba). Passado de 1 MB, recomeça e
+  sshd-session ← sshd`, o celular ou outro computador; `keep … ← zsh ← … ← keepd`, uma aba). Passado de 1 MB, recomeça e
   guarda o anterior em `.abas.log.1`. Quem pede também anota (`keep_proto::registro::pedido`, "anotado por quem
   pediu"): o `keep` e o keep-ia depois de o keepd dizer que fez, e o app do Mac com a tecla ou o clique que levou ao
   fechamento ("sem tecla nem clique: o próprio app" quando foi ele sozinho). Assim vale desde a instalação, e não só
