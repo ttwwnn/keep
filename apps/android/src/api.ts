@@ -45,6 +45,9 @@ export interface Aba {
   /** The work its turn left running, as the Claude there counts it ("1 shell", "2 monitors"): at work, but not its
    *  turn. Empty from a `keep` of before it. */
   segundo_plano: string[];
+  /** The Claude's permission mode while its turn runs, as the Mac reads it off its box: `plan`, `acceptEdits`,
+   *  `bypass` or `auto`, the colour of its turn there. Null in the manual mode and from a `keep` of before it. */
+  modo: string | null;
   clientes: number;
   /** A pane over its tab, or put away as a capsule; null in the split. */
   flutua: Flutua | null;

@@ -34,27 +34,50 @@ export function abasDoWorkspace(abas: Aba[], id: number | null | undefined) {
   return { geral, outras: geral ? abas.filter((a) => a !== geral) : abas };
 }
 
-/** Like the desktop, an unfinished child keeps the header off the completed highlight. */
-export function estadoDaGeral(geral: Aba, outras: Aba[]) {
-  const at = atividade(geral);
-  if (!geral.acabou && at === "esperando") return "espera você";
-  if (!geral.acabou && (at === "trabalhando" || (at === undefined && geral.ocupada))) return "trabalhando";
-  if (!geral.acabou && at === "segundo plano") return "em segundo plano";
-  if (!geral.acabou && at !== "acabou") return;
-  const emAndamento = outras.some((a) => {
-    const estado = atividade(a);
-    return !a.acabou && (a.ocupada || estado === "trabalhando" || estado === "esperando" || estado === "segundo plano");
-  });
-  return emAndamento ? "turno encerrado" : "terminou";
+/** A tab at work, as the Mac's sidebar has it (`Session.isAtWork`, apps/macos): its turn running, or over with work
+ *  it left running; with no turn to tell, a command running in it. Waiting on the person or over, it is not. */
+export function noTrabalho(a: Aba): boolean {
+  if (a.acabou) return false;
+  const at = atividade(a);
+  return at === "trabalhando" || at === "segundo plano" || (at === undefined && a.ocupada);
 }
 
-/** The dot's classes: waiting on the person, busy, attached, idle, or ended. */
+/** A tab's colour, as the Mac paints its title and its dot on the workspace's header (`dotInk`, `titleInk`,
+ *  apps/macos/Sources/Keep/UI/WorkspaceSidebar.swift): waiting on the person, Claude Code's orange; work its turn
+ *  left running, the blue; a turn at work, the colour of the Claude's mode, else its program's mark (the Claude's
+ *  orange, the Codex's blue-green, any other program's yellow); a turn over, the grey. Null where the Mac gives none. */
+export function tinta(a: Aba): string | null {
+  if (a.acabou) return null;
+  const at = atividade(a);
+  if (at === "esperando") return "esperando";
+  if (at === "segundo plano") return "segundo-plano";
+  if (at === "trabalhando" || (at === undefined && a.ocupada)) {
+    if (a.modo) return `modo-${a.modo}`;
+    return a.comando === "claude" ? "claude" : a.comando === "codex" ? "codex" : "ocupado";
+  }
+  if (at === "acabou") return "turno-encerrado";
+  return null;
+}
+
+/** The workspace as a whole, every tab of it (pedido de 11/12/2026: the general tab alone said "turno encerrado" with
+ *  the others at work), in the Mac's order of what calls loudest: a tab waiting on the person, then one at work, then
+ *  work left running, then the general tab's turn over. With its colour, the first such tab's. */
+export function estadoDoWorkspace(geral: Aba | undefined, outras: Aba[]): { texto: string; tinta: string } | undefined {
+  const vivas = (geral ? [geral, ...outras] : outras).filter((a) => !a.acabou);
+  const esperam = vivas.filter((a) => atividade(a) === "esperando").length;
+  if (esperam > 0) return { texto: esperam > 1 ? `${esperam} esperam você` : "espera você", tinta: "esperando" };
+  const trabalha = vivas.find((a) => noTrabalho(a) && atividade(a) !== "segundo plano");
+  if (trabalha) return { texto: "trabalhando", tinta: tinta(trabalha) ?? "ocupado" };
+  if (vivas.some((a) => atividade(a) === "segundo plano")) return { texto: "em segundo plano", tinta: "segundo-plano" };
+  if (geral && (geral.acabou || atividade(geral) === "acabou")) return { texto: "terminou", tinta: "terminou" };
+  return undefined;
+}
+
+/** The dot's classes: the tab's colour as the Mac paints it; with none, attached, idle, or ended. */
 export function ponto(a: Aba): string {
   if (a.acabou) return "ponto vazio";
-  const at = atividade(a);
-  if (at === "esperando") return "ponto esperando";
-  if (at === "segundo plano") return "ponto segundo-plano";
-  if (at === "trabalhando" || (at === undefined && a.ocupada)) return "ponto ocupado";
+  const cor = tinta(a);
+  if (cor) return `ponto ${cor}`;
   if (a.clientes > 0) return "ponto anexado";
   return "ponto parado";
 }
@@ -99,6 +122,7 @@ export function abaDoAviso(id: number, nome: string): Aba {
     estado_texto: "",
     ia: null,
     segundo_plano: [],
+    modo: null,
     clientes: 0,
     flutua: null,
   };

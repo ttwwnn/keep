@@ -92,6 +92,10 @@ pub struct Ia {
     /// not its turn. Absent from a `keep` of before it.
     #[serde(default, rename = "segundoPlano")]
     pub segundo_plano: Vec<String>,
+    /// The Claude's permission mode while its turn runs, as the Mac reads it off its box (`plan`, `acceptEdits`,
+    /// `bypass` or `auto`): the colour of its turn. Absent in the manual mode and from a `keep` of before it.
+    #[serde(default)]
+    pub modo: Option<String>,
 }
 
 impl AbaVista {
@@ -614,6 +618,9 @@ mod testes {
         let ia: Ia = serde_json::from_str(r#"{"programa":"claude","estado":"trabalhando","segundoPlano":["1 shell","1 monitor"]}"#)
             .unwrap();
         assert_eq!(ia.segundo_plano, ["1 shell", "1 monitor"]);
+        assert_eq!(ia.modo, None);
+        let ia: Ia = serde_json::from_str(r#"{"programa":"claude","estado":"trabalhando","modo":"bypass"}"#).unwrap();
+        assert_eq!(ia.modo.as_deref(), Some("bypass"));
         // At work, for the notices: the workspace is not over while it runs.
         let aba = AbaVista { ia: Some(ia), ..aba(1, "idle") };
         assert!(pendente(&aba));

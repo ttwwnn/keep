@@ -755,6 +755,28 @@ async function pelaPagina() {
         clearInterval(deNovo);
       }
     }
+    // The workspace as a whole on its header, as the Mac's sidebar has it (pedido de 11/12/2026): the general tab over
+    // and another at work, the header says the work, with a dot for that tab in its colour, the same as its own dot in
+    // the list. Said again each second for the reason above.
+    {
+      const outra = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas
+        .find((a) => a.workspace === WORKSPACE && String(a.aba) !== String(idGeral) && a.painelDe == null).aba;
+      const declara = () => execFileSync(KEEP, ["estado", "outra no trabalho", "--nivel", "trabalhando", "--workspace", WORKSPACE, "--aba", String(outra)]);
+      declara();
+      const deNovo = setInterval(() => { try { declara(); } catch {} }, 1000);
+      try {
+        await espera("o workspace inteiro no cabeçalho: a geral terminou e outra aba trabalha, com o pontinho dela",
+          `${geral}?.querySelector(".estado-geral")?.innerText === "trabalhando" &&
+            ${geral}.querySelectorAll(".pontinhos .pontinho.ocupado").length === 1 &&
+            !!${workspace}.querySelector('li[data-aba="${outra}"] .ponto.ocupado')`);
+      } finally {
+        clearInterval(deNovo);
+      }
+      execFileSync(KEEP, ["estado", "--limpar", "--workspace", WORKSPACE, "--aba", String(outra)]);
+      await espera("o cabeçalho de volta ao fim da geral, sem pontinho",
+        `${geral}?.querySelector(".estado-geral")?.innerText === "terminou" && !${geral}.querySelector(".pontinho")`);
+      passo("o cabeçalho do workspace diz o workspace inteiro: a geral terminou e outra aba trabalha, com o pontinho dela na cor da lista");
+    }
     await tocaNoElemento(geral, "abrir a aba geral pelo título do workspace");
     await espera("a geral anexada", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`);
     await digita(`printf geral > ${MARCA}.geral`);

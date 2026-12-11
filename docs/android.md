@@ -275,12 +275,17 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   a página aparecer, já tem o fundo do tema.
 - **Lista viva.** A lista de um computador vem do `keep ls --json` de lá, numa execução só pela conexão SSH (o `keep`
   de lá lê a IA de cada aba pela sessão do Claude e, na falta dela, pela tela, como o app do computador), e se pede de
-  novo a cada 5 s enquanto está na tela. Os nomes são os dados no app do computador. O ponto de cada aba: laranja
-  quando ela espera você (`keep estado --nivel bloqueado`, ou o Claude ou o Codex com uma pergunta aberta), âmbar
-  trabalhando (a IA no turno, ou um comando na frente do shell), azul cheio quando o turno do Claude acabou com
-  trabalho deixado rodando (shells, monitores, agentes, que o trazem de volta ao terminar: o azul do Mac para isso),
-  verde com alguém olhando, um anel azul-acinzentado parada, vazio quando acabou; o que a aba disse vem antes da IA
-  dela, como no computador. Embaixo do nome, o que ela disse, senão o pé do turno da IA ("trabalhando", "espera você",
+  novo a cada 5 s enquanto está na tela. Os nomes são os dados no app do computador. O ponto de cada aba tem a cor
+  que o Mac dá à aba (`tinta` em `apps/android/src/estado.ts`, como o `dotInk` e o `titleInk` de
+  `WorkspaceSidebar.swift`): laranja quando ela espera você (`keep estado --nivel bloqueado`, ou o Claude ou o Codex
+  com uma pergunta aberta); no turno, a cor do modo do Claude (`ia.modo` do `keep ls --json`, lido do rodapé da caixa
+  como o Mac lê: o vermelho do bypass, o roxo do accept edits, o verde-azulado do plan, o amarelo do auto), senão a
+  marca do programa (o laranja do Claude, o verde-azulado do Codex, o âmbar de outro comando); azul cheio quando o
+  turno do Claude acabou com trabalho deixado rodando (shells, monitores, agentes, que o trazem de volta ao terminar);
+  cinza com o turno encerrado; verde com alguém olhando, um anel azul-acinzentado parada, vazio quando acabou; o que
+  a aba disse vem antes da IA dela, como no computador. O cabeçalho do workspace diz o workspace inteiro: o que chama
+  mais alto de todas as abas (alguma esperando você, senão alguma trabalhando, senão trabalho deixado rodando, senão
+  o fim da geral) e, como o Mac, um pontinho por outra aba no trabalho, na cor dela. Embaixo do nome, o que ela disse, senão o pé do turno da IA ("trabalhando", "espera você",
   "em segundo plano: 1 shell, 1 monitor", "turno encerrado"), senão a pasta. O trabalho deixado vem do `keep ls
   --json` (`ia.segundoPlano`, desde a 0.3.243): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
@@ -522,9 +527,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    Android.
 5. **Aba geral e leitura no celular** (0.3.185). O cabeçalho abre a aba principal indicada por `keep geral`,
    sem repeti-la na lista. A seta recolhe só as outras abas, sem mudar a sessão selecionada. O cabeçalho mostra
-   o estado da geral. Se ela concluiu o turno, mas outra aba ainda trabalha ou espera alguém, o cabeçalho não
-   sinaliza que o workspace terminou. Se o anfitrião não indicar uma aba geral válida, o título continua
-   recolhendo a lista e todas as abas permanecem acessíveis.
+   o estado do workspace inteiro desde a 0.3.285 (até ela, o da geral: "turno encerrado" com outras abas no
+   trabalho). Se o anfitrião não indicar uma aba geral válida, o título continua recolhendo a lista e todas as
+   abas permanecem acessíveis.
 
    No macOS o cabeçalho usa a fonte do Ghostty e os títulos comuns usam a fonte de interface do sistema.
    O Windows usa Segoe UI nos títulos comuns e Cascadia Mono como primeira opção do cabeçalho e do terminal.
@@ -695,6 +700,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    simples, inteiro ao abrir a conta, com **Tentar de novo**, que pede ao Mac que releia os logins na sessão dele; o
    celular mostra o que o Mac mediu, não o Chaveiro que a sessão SSH dele vê trancado (`docs/ia.md`). A prova no
    Galaxy fica para quando ele voltar ao cabo; a do emulador passou.
+42. **O workspace inteiro na lista** (0.3.285): o cabeçalho de cada workspace dizia só o estado da aba geral
+   ("turno encerrado" com outras abas trabalhando); agora diz o de todas, na ordem do que chama mais alto (espera
+   você, trabalhando, em segundo plano, terminou), com um pontinho por aba no trabalho, como o Mac. Cada aba, no
+   cabeçalho e na lista, tem a cor que o Mac lhe dá, com o modo do Claude que o `keep ls --json` passou a dizer
+   (`ia.modo`, lido do rodapé da caixa pela regra do Mac, `keep_ia::tela::modo_no_rodape`).
 
 ## Compilar e instalar
 
