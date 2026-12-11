@@ -19,6 +19,16 @@
   --esperando: rgb(255 120 20);
   /* A turn over with work it left running: the Mac's blue for it (apps/macos, Glass.swift). */
   --segundo-plano: rgb(122 180 232);
+  /* A turn at work, as the Mac paints its tab (WorkspaceSidebar.swift, Glass.swift): the program's mark, Claude Code's
+     orange and Codex's blue-green; with a Claude in a permission mode, that mode's colour, as its footer prints it; a
+     turn over, the grey. */
+  --claude: oklch(0.72 0.15 48);
+  --codex: oklch(0.78 0.11 200);
+  --modo-plan: rgb(72 150 140);
+  --modo-acceptEdits: rgb(175 135 255);
+  --modo-bypass: rgb(255 107 128);
+  --modo-auto: rgb(255 193 7);
+  --turno-encerrado: rgb(153 153 153);
   --erro: oklch(0.72 0.16 25);
   --aviso: oklch(0.32 0.05 85 / 0.95);
   --aviso-fim: oklch(0.3 0.02 250 / 0.95);
@@ -37,6 +47,13 @@
     --parado: oklch(0.48 0.05 250);
     --esperando: rgb(255 106 0);
     --segundo-plano: rgb(37 99 235);
+    --claude: oklch(0.5 0.15 48);
+    --codex: oklch(0.56 0.11 200);
+    --modo-plan: rgb(0 102 102);
+    --modo-acceptEdits: rgb(135 0 255);
+    --modo-bypass: rgb(171 43 63);
+    --modo-auto: rgb(150 108 30);
+    --turno-encerrado: rgb(102 102 102);
     --erro: oklch(0.48 0.19 27);
     --aviso: oklch(0.94 0.06 85 / 0.97);
     --aviso-fim: oklch(0.94 0.02 250 / 0.97);
@@ -436,20 +453,45 @@ button.perigo {
   font-size: 11px;
 }
 
-.estado-geral[data-estado="trabalhando"] {
-  color: var(--ocupado);
-}
-
-.estado-geral[data-estado="espera você"] {
-  color: var(--esperando);
-}
-
-.estado-geral[data-estado="em segundo plano"] {
-  color: var(--segundo-plano);
-}
-
-.estado-geral[data-estado="terminou"] {
+/* The workspace's state and its tabs' dots, in each tab's colour as the Mac paints it (estado.ts, tinta). */
+.estado-geral[data-tinta="terminou"] {
   color: var(--anexado);
+}
+
+.pontinhos {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-inline-end: auto;
+}
+
+.pontinho {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+:is(.estado-geral, .pontinho, .ponto) {
+  --cor: var(--ocupado);
+}
+
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="esperando"], .esperando) { --cor: var(--esperando); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="segundo-plano"], .segundo-plano) { --cor: var(--segundo-plano); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="claude"], .claude) { --cor: var(--claude); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="codex"], .codex) { --cor: var(--codex); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-plan"], .modo-plan) { --cor: var(--modo-plan); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-acceptEdits"], .modo-acceptEdits) { --cor: var(--modo-acceptEdits); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-bypass"], .modo-bypass) { --cor: var(--modo-bypass); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-auto"], .modo-auto) { --cor: var(--modo-auto); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="turno-encerrado"], .turno-encerrado) { --cor: var(--turno-encerrado); }
+
+.estado-geral[data-tinta]:not([data-tinta="terminou"]) {
+  color: var(--cor);
+}
+
+.pontinho,
+.ponto:is(.ocupado, .esperando, .segundo-plano, .claude, .codex, .modo-plan, .modo-acceptEdits, .modo-bypass, .modo-auto, .turno-encerrado) {
+  background: var(--cor);
 }
 
 .workspace .lista[hidden] {
@@ -465,18 +507,6 @@ button.perigo {
 
 .ponto.anexado {
   background: var(--anexado);
-}
-
-.ponto.ocupado {
-  background: var(--ocupado);
-}
-
-.ponto.esperando {
-  background: var(--esperando);
-}
-
-.ponto.segundo-plano {
-  background: var(--segundo-plano);
 }
 
 .ponto.parado {

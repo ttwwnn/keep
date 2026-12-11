@@ -246,6 +246,8 @@ struct AbaJs {
     ia: Option<String>,
     /// The work its turn left running (`1 shell`): at work, but not its turn.
     segundo_plano: Vec<String>,
+    /// The Claude's permission mode while its turn runs (`plan`, `acceptEdits`, `bypass`, `auto`): its colour.
+    modo: Option<String>,
     clientes: u32,
     /// A pane over its tab, or put away as a capsule; none in the split.
     flutua: Option<FlutuaJs>,
@@ -306,6 +308,7 @@ fn workspaces_js(
             estado_texto: dito.map(|d| d.texto.clone()).unwrap_or_default(),
             ia: a.ia.as_ref().map(|ia| ia.estado.clone()),
             segundo_plano: a.ia.as_ref().map(|ia| ia.segundo_plano.clone()).unwrap_or_default(),
+            modo: a.ia.as_ref().and_then(|ia| ia.modo.clone()),
             clientes: a.clientes,
             flutua: a.flutua.as_ref().map(FlutuaJs::from),
             comando: a.comando,

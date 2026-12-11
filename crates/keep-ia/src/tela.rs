@@ -315,6 +315,33 @@ pub fn segundo_plano_no_rodape(linhas: &[String]) -> Vec<String> {
     achados
 }
 
+/// O modo de permissão que o rodapé do Claude Code declara, lido como o app do Mac o lê (`ClaudeMode.declared`,
+/// apps/macos/Sources/Keep/Model/Snapshots.swift): a primeira linha com texto debaixo da última régua, a que fecha a
+/// caixa do prompt, e só quando essa caixa abre com o próprio prompt (um diálogo na frente desenha réguas suas).
+/// `plan`, `acceptEdits`, `bypass` (também o don't ask, que o Claude Code pinta igual) ou `auto`; None no modo manual,
+/// que não tem cor, ou sem a caixa à vista.
+pub fn modo_no_rodape(linhas: &[String]) -> Option<&'static str> {
+    let regua = "─".repeat(12);
+    let e_regua = |l: &String| l.trim().starts_with(regua.as_str());
+    let fecha = linhas.iter().rposition(e_regua)?;
+    let abre = linhas[..fecha].iter().rposition(e_regua)?;
+    let prompt = linhas[abre + 1..fecha].iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
+    if !(prompt.starts_with('❯') || prompt.starts_with('>')) {
+        return None;
+    }
+    let rodape = linhas[fecha + 1..].iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
+    [
+        ("⏸ plan mode on", "plan"),
+        ("⏵⏵ accept edits on", "acceptEdits"),
+        ("⏵⏵ bypass permissions on", "bypass"),
+        ("⏵⏵ don't ask on", "bypass"),
+        ("⏵⏵ auto mode on", "auto"),
+    ]
+    .into_iter()
+    .find(|(dito, _)| rodape.starts_with(dito))
+    .map(|(_, modo)| modo)
+}
+
 /// A pergunta que o `/exit` abre quando há trabalho em segundo plano:
 /// "Background work is running … ❯ 1. Exit and stop tasks / 2. Move to
 /// background and exit / 3. Stay". Os números são lidos da tela.
@@ -753,6 +780,25 @@ mod testes {
         // a sugestão esmaecida não é texto digitado
         let (linhas, limpas) = as_duas("────\r\n❯ \x1b[2mTry \"refactor\"\x1b[0m\r\n────");
         assert_eq!(situacao(&p, &linhas, &limpas).0, Estado::Livre);
+    }
+
+    #[test]
+    fn o_modo_e_o_do_rodape_da_caixa_do_prompt_como_o_mac_le() {
+        let regua = "─".repeat(20);
+        let caixa = |rodape: &str| l(&format!("● Feito.\n{regua} sessao ─\n❯ \n{regua}\n  {rodape}"));
+        assert_eq!(modo_no_rodape(&caixa("⏵⏵ bypass permissions on · 2 shells · ↓ to manage")), Some("bypass"));
+        assert_eq!(modo_no_rodape(&caixa("⏵⏵ don't ask on")), Some("bypass"));
+        assert_eq!(modo_no_rodape(&caixa("⏵⏵ accept edits on (shift+tab to cycle)")), Some("acceptEdits"));
+        assert_eq!(modo_no_rodape(&caixa("⏸ plan mode on")), Some("plan"));
+        assert_eq!(modo_no_rodape(&caixa("⏵⏵ auto mode on")), Some("auto"));
+        // O manual não tem cor; a caixa sem rodapé, também não.
+        assert_eq!(modo_no_rodape(&caixa("? for shortcuts")), None);
+        assert_eq!(modo_no_rodape(&l(&format!("{regua}\n❯ \n{regua}"))), None);
+        // As mesmas palavras na conversa não são o modo; um diálogo na frente, com réguas suas, também não.
+        let na_conversa = l(&format!("⏵⏵ bypass permissions on\n{regua}\n❯ \n{regua}\n  ? for shortcuts"));
+        assert_eq!(modo_no_rodape(&na_conversa), None);
+        let dialogo = l(&format!("{regua}\n Do you want to proceed?\n ❯ 1. Yes\n{regua}\n  ⏵⏵ bypass permissions on"));
+        assert_eq!(modo_no_rodape(&dialogo), None);
     }
 
     #[test]

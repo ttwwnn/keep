@@ -8,7 +8,7 @@ import { FocusHistory } from "@keep/ui/focusHistory";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
-import { abaDoAviso, abasDoWorkspace, atividade, comNumero, detalhe, estadoDaGeral, ponto } from "./estado";
+import { abaDoAviso, abasDoWorkspace, atividade, comNumero, detalhe, estadoDoWorkspace, noTrabalho, ponto, tinta } from "./estado";
 import { type Ordem, antesDe, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
 import { VistaDaAba } from "./vista";
@@ -1256,16 +1256,30 @@ function DoComputador({
             ? levando.destino.direcao
             : undefined;
         const atual = ativa?.workspace === w.nome && (fechado || ativa.aba.id === geral?.id);
-        const estado = geral && estadoDaGeral(geral, outras);
         // The general tab stands in the header: its panes come first under it, then each tab with its panes.
         const linhas = emArvore(w.abas, geral ? [geral.id, ...(ordem.abas[w.nome] ?? [])] : ordem.abas[w.nome])
           .filter(({ aba }) => aba !== geral);
+        // The whole workspace on its header, as the Mac's sidebar has it (pedido de 11/12/2026): what calls loudest of
+        // all its tabs, and a dot for each of the others at work, in its colour, in the list's order.
+        const estado = estadoDoWorkspace(geral, outras);
+        const noTrabalhoAqui = linhas.map(({ aba }) => aba).filter(noTrabalho);
+        const doWorkspace = (
+          <>
+            {noTrabalhoAqui.length > 0 && (
+              <span class="pontinhos" aria-hidden="true">
+                {noTrabalhoAqui.map((a) => <span key={a.id} class={`pontinho ${tinta(a) ?? "ocupado"}`} />)}
+              </span>
+            )}
+            {estado && <span class="estado-geral" data-estado={estado.texto} data-tinta={estado.tinta}>{estado.texto}</span>}
+          </>
+        );
         const seta = (
           <SidebarDisclosure class={geral ? "dobra-workspace" : "dobra-workspace sem-geral"}
             expanded={!fechado} controls={id} current={!geral && atual}
-            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${nome}` : nome}
+            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${nome}` : estado ? `${nome}, ${estado.texto}` : nome}
             onToggle={() => dobra(w.nome)}>
             {!geral && <span class="nome">{nome}</span>}
+            {!geral && doWorkspace}
           </SidebarDisclosure>
         );
         // Carried by the finger along the list; the keyboard and the screen reader move it by the sheet's "Subir na
@@ -1297,7 +1311,7 @@ function DoComputador({
                   <button class="geral-workspace" aria-current={atual ? "true" : undefined} disabled={geral.acabou}
                     onClick={() => abre(w.nome, { ...geral, titulo: nome })}>
                     <span class="nome">{nome}</span>
-                    {estado && <span class="estado-geral" data-estado={estado}>{estado}</span>}
+                    {doWorkspace}
                   </button>
                 </h2>
                 {linhas.length > 0 && seta}

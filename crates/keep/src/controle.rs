@@ -290,6 +290,19 @@ fn nivel_de(nome: &str) -> Option<u8> {
     })
 }
 
+/// A tab's AI as `keep ls --json` says it: the turn, the work the turn left running, and the Claude's permission mode
+/// while its turn runs, read off the foot of its box as the Mac reads it (`keep_ia::tela::modo_no_rodape`): the colour
+/// of a turn at work on the Mac's sidebar, and so on the phone's list (pedido de 11/12/2026). The screen is asked for
+/// the mode only then.
+fn ia_da_aba(ws: &str, aba: u32, agente: &str, pid: u32) -> (&'static str, Vec<String>, Option<&'static str>) {
+    let (estado, fundo) = estado_da_ia(ws, aba, agente, pid);
+    let modo = (agente == "claude" && estado == "trabalhando" && fundo.is_empty())
+        .then(|| keep_ia::daemon::tela_vt(ws, aba).ok())
+        .flatten()
+        .and_then(|vt| keep_ia::tela::modo_no_rodape(&keep_ia::tela::as_duas(&vt).0));
+    (estado, fundo, modo)
+}
+
 /// Where the turn of the Claude or Codex in a tab stands, and the work a turn of the Claude's left running (`1 shell`,
 /// `2 monitors`, as the foot of its box counts it): at work, but not its turn, as the Mac's sidebar paints it blue. The
 /// Claude's own session first, the screen after.
@@ -330,8 +343,11 @@ fn turno_da_sessao(status: &str, rodape: impl FnOnce() -> Vec<String>) -> Option
     }
 }
 
-/// A tab as `keep ls --json` says it; `ia`: its AI's program, the turn, and the work the turn left running.
-fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str, &[String])>) -> Value {
+/// A tab's AI, for `keep ls --json`: its program, the turn, the work the turn left running, and the Claude's mode.
+type IaDaAba<'a> = (&'a str, &'a str, &'a [String], Option<&'a str>);
+
+/// A tab as `keep ls --json` says it.
+fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<IaDaAba>) -> Value {
     json!({
         "workspace": ws,
         "aba": t.id,
@@ -353,10 +369,13 @@ fn aba_json(ws: &str, t: &TabInfo, nomes: &Nomes, ia: Option<(&str, &str, &[Stri
         "estadoDaAba": (t.state != STATE_NONE).then(|| json!({
             "nivel": nivel_nome(t.state), "texto": t.state_text, "desdeMs": t.state_since,
         })),
-        "ia": ia.map(|(programa, estado, fundo)| {
+        "ia": ia.map(|(programa, estado, fundo, modo)| {
             let mut ia = json!({ "programa": programa, "estado": estado });
             if !fundo.is_empty() {
                 ia["segundoPlano"] = json!(fundo);
+            }
+            if let Some(modo) = modo {
+                ia["modo"] = json!(modo);
             }
             ia
         }),
@@ -378,18 +397,20 @@ pub(crate) fn ls(_: &Value) -> Resposta {
             .collect(),
         exato: daemon.pid != 0,
     };
-    let ias: std::collections::HashMap<(String, u32), (&str, &str, Vec<String>)> = keep_ia::abas::agentes(&retrato)
+    let ias: std::collections::HashMap<(String, u32), (&str, &str, Vec<String>, Option<&str>)> = keep_ia::abas::agentes(&retrato)
         .into_iter()
         .map(|(ws, aba, agente, pid)| {
-            let (estado, fundo) = estado_da_ia(&ws, aba, agente, pid);
-            ((ws, aba), (agente, estado, fundo))
+            let (estado, fundo, modo) = ia_da_aba(&ws, aba, agente, pid);
+            ((ws, aba), (agente, estado, fundo, modo))
         })
         .collect();
     let abas: Vec<Value> = lista
         .iter()
         .flat_map(|w| w.tabs.iter().map(move |t| (w, t)))
         .map(|(w, t)| {
-            let ia = ias.get(&(w.name.clone(), t.id)).map(|(agente, estado, fundo)| (*agente, *estado, fundo.as_slice()));
+            let ia = ias
+                .get(&(w.name.clone(), t.id))
+                .map(|(agente, estado, fundo, modo)| (*agente, *estado, fundo.as_slice(), *modo));
             aba_json(&w.name, t, &nomes, ia)
         })
         .collect();
@@ -1387,9 +1408,19 @@ mod testes {
         let nomes = Nomes { abas: Default::default(), workspaces: Default::default() };
         let t = aba(1, "zsh", 0);
         let fundo = ["2 shells".to_string()];
-        let com = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &fundo)));
+        let com = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &fundo, None)));
         assert_eq!(com["ia"], json!({ "programa": "claude", "estado": "trabalhando", "segundoPlano": ["2 shells"] }));
-        let sem = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &[])));
+        let sem = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &[], None)));
         assert_eq!(sem["ia"], json!({ "programa": "claude", "estado": "trabalhando" }));
+    }
+
+    #[test]
+    fn o_modo_do_claude_vai_no_json_so_quando_ha() {
+        let nomes = Nomes { abas: Default::default(), workspaces: Default::default() };
+        let t = aba(1, "claude", 0);
+        let com = aba_json("w", &t, &nomes, Some(("claude", "trabalhando", &[], Some("bypass"))));
+        assert_eq!(com["ia"], json!({ "programa": "claude", "estado": "trabalhando", "modo": "bypass" }));
+        let sem = aba_json("w", &t, &nomes, Some(("claude", "parado", &[], None)));
+        assert!(sem["ia"].get("modo").is_none());
     }
 }
