@@ -698,6 +698,8 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
         let devida = forcar
             || so.is_some()
             || r.problem.is_some()
+            // O login que o Chaveiro acabou de esconder: o aviso dele já nesta rodada, não no fim do período.
+            || conta.warning.as_deref().is_some_and(contas::credencial::e_aviso_do_chaveiro)
             || r.measured_at.is_none_or(|m| agora_s - m >= PERIODO - 5.0);
         if !devida {
             continue;

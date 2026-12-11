@@ -728,9 +728,10 @@ fn o_login_global_que_so_o_chaveiro_trancado_esconde_nao_e_uma_conta_a_mais() {
         let lista = listar(true);
         let trancado = chaves(&lista);
         let aviso = lista[0].warning.clone();
-        // A medição grava o aviso simples e guarda a leitura de antes, com a idade dela.
+        // A medição grava o aviso simples e guarda a leitura de antes, com a idade dela: já na rodada seguinte, sem
+        // clique, mesmo com a leitura de agora há pouco.
         crate::uso::testes::semanal(&lista[0], 40.0);
-        let medida = crate::uso::medir(true, None);
+        let medida = crate::uso::medir(false, None);
         unsafe { std::env::remove_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA") };
         sec(&["delete-keychain", caminho]);
         assert_eq!(trancado, ["claude:bia"], "trancado, o global não vira uma conta sem dono");
