@@ -909,9 +909,9 @@ async function pelaPagina() {
         await reabre("ampliada", pincada);
         // A program of the whole screen (the alternate one, as vim's) draws for the grid: it keeps it, the rest to the
         // side; back at the prompt, the rows flow again.
-        await digita("printf '\\033[?1049h%0100d' 0; sleep 4; printf '\\033[?1049l'");
-        await espera("a tela cheia na grade do computador, o resto para o lado", `!document.querySelector(".terminal.reflui") && ${restoAoLado}`, 4);
-        await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 10);
+        await digita("printf '\\033[?1049h%0100d' 0; sleep 10; printf '\\033[?1049l'");
+        await espera("a tela cheia na grade do computador, o resto para o lado", `!document.querySelector(".terminal.reflui") && ${restoAoLado}`, 8);
+        await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 20);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();

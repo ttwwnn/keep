@@ -23,5 +23,9 @@ describe("a grade do computador nas linhas do celular", () => {
     expect(inicio).toEqual([0, 1, 2, 2, 3, 4]);
     expect([0, 1, 2, 3].map((k) => celulaDoCaractere(inicio, k))).toEqual([0, 1, 3, 4]);
     expect(celulaDoCaractere(inicio, 9)).toBe(5);
+    // A combining mark rides on its cell's characters, as xterm.js draws them (getChars).
+    const comAcento = inicios(["e\u0301", "x"]);
+    expect(comAcento).toEqual([0, 2, 3]);
+    expect([0, 1, 2].map((k) => celulaDoCaractere(comAcento, k))).toEqual([0, 0, 1]);
   });
 });
