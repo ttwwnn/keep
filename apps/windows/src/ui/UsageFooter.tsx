@@ -18,6 +18,7 @@ import {
   nearStop,
   money,
   engineTitle,
+  fableBeforeTotal,
   isUsedBy,
   jevHelp,
   jevSpendingText,
@@ -91,16 +92,6 @@ function Dismissable(props: { name: string; text: string; label?: string; onDism
       </button>
     </div>
   );
-}
-
-/** Expanded bars: Fable's weekly window before the general "7d"; the folded row keeps the core's order. */
-function fableBeforeTotal<T extends { label: string }>(w: T[]): T[] {
-  const total = w.findIndex((x) => x.label === "7d");
-  const fable = w.findIndex((x) => x.label === "Fable");
-  if (total < 0 || fable < total) return w;
-  const out = [...w];
-  [out[total], out[fable]] = [out[fable], out[total]];
-  return out;
 }
 
 /** ▲ and ▼: one place up or down. The first has nowhere up to go and the last nowhere down; each keeps the other's place. */

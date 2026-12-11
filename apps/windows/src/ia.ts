@@ -11,6 +11,7 @@ import { programOf } from "./claude";
 import {
   agoText,
   engineTitle,
+  fableBeforeTotal,
   iaName,
   level,
   momentText,
@@ -63,6 +64,7 @@ import {
 export {
   agoText,
   engineTitle,
+  fableBeforeTotal,
   iaName,
   level,
   momentText,

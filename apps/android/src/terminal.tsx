@@ -378,8 +378,10 @@ export function TelaDaAba({
     term.attachCustomKeyEventHandler((ev) => !(inCopyMode(naCopia) && copyModeKey(naCopia, ev)));
     // Opened by a held finger (segurou), as a phone chooses its own text, rather than by the palette or the bar.
     let peloToque = false;
-    // What the tab wrote while text was chosen, written once it is left: the text stays where it was chosen.
+    // What the tab wrote while text was chosen, written once it is left: the text stays where it was chosen, also when
+    // the whole screen comes again (the computer could not keep up, in the middle of a long answer: pedido de 11/12/2026).
     let retida: Uint8Array[] = [];
+    let telaRetida: Uint8Array | null = null;
     // Whether the keyboard was up as the last finger came down: Chromium's own long press takes the focus from the
     // field (its mouse focus, on what lies under the finger) before or after the hold's time.
     let tecladoNoToque = false;
@@ -411,6 +413,9 @@ export function TelaDaAba({
             term.blur();
             term.focus();
           }
+          const tela = telaRetida;
+          telaRetida = null;
+          if (tela) escreveATela(tela);
           for (const dados of retida.splice(0)) term.write(dados);
           // Left by its own keys (y, Esc): the back it put in the history goes too.
           if (!saiu) history.back();
@@ -514,7 +519,7 @@ export function TelaDaAba({
       quadroDoCursor ||= requestAnimationFrame(() => {
         quadroDoCursor = 0;
         const el = caixa.current, tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
-        if (!el || !tela || !grade || !seguindo || pinca) return;
+        if (!el || !tela || !grade || !seguindo || pinca || inCopyMode(naCopia)) return;
         const alta = tela.offsetHeight / term.rows;
         const base = (term.buffer.active.cursorY + 1) * alta;
         if (base > el.scrollTop + el.clientHeight || base - alta < el.scrollTop) el.scrollTop = base - el.clientHeight;
@@ -696,34 +701,38 @@ export function TelaDaAba({
       },
     };
 
+    // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new one: an
+    // Enter sent before the drop may not have got there. Rolled up by the person: the same line once the screen is
+    // written again. The whole screen comes again too when the computer could not keep up with this device, in the
+    // middle of a long answer.
+    const escreveATela = (dados: Uint8Array) => {
+      const b = term.buffer.active;
+      const lida = b.type === "normal" && b.viewportY < b.baseY ? b.viewportY : null;
+      term.reset();
+      vista.esquece();
+      // A line to go to, once: on the screen as soon as the history is written.
+      const ir = revela.current && revela.current.id !== jaRevelada.current ? revela.current : null;
+      if (ir) jaRevelada.current = ir.id;
+      term.write(dados, () => {
+        pintou.current = true;
+        if (ir) {
+          mostraLinha(term, ir);
+          avisaRevelou.current?.(ir.id);
+        } else if (lida !== null) {
+          term.scrollToLine(Math.min(lida, term.buffer.active.baseY));
+        }
+      });
+    };
+
     const [cols, rows] = tamanho();
     void anexa(computador, workspace, aba, cols, rows, (e) => {
       switch (e.tipo) {
         case "tela": {
           viva = true;
-          // The whole screen again: text chosen on the old one goes with it.
+          // The whole screen again: what came before it is in it.
           retida = [];
-          if (inCopyMode(naCopia)) endCopyMode(naCopia);
-          // The whole screen, history first: what was here goes, so nothing is there twice. A question on it is a new
-          // one: an Enter sent before the drop may not have got there.
-          // Rolled up by the person: the same line once the screen is written again. The whole screen comes again
-          // too when the computer could not keep up with this device, in the middle of a long answer.
-          const b = term.buffer.active;
-          const lida = b.type === "normal" && b.viewportY < b.baseY ? b.viewportY : null;
-          term.reset();
-          vista.esquece();
-          // A line to go to, once: on the screen as soon as the history is written.
-          const ir = revela.current && revela.current.id !== jaRevelada.current ? revela.current : null;
-          if (ir) jaRevelada.current = ir.id;
-          term.write(e.dados, () => {
-            pintou.current = true;
-            if (ir) {
-              mostraLinha(term, ir);
-              avisaRevelou.current?.(ir.id);
-            } else if (lida !== null) {
-              term.scrollToLine(Math.min(lida, term.buffer.active.baseY));
-            }
-          });
+          if (inCopyMode(naCopia)) telaRetida = e.dados;
+          else escreveATela(e.dados);
           setAviso(null);
           break;
         }

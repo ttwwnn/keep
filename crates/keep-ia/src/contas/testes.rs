@@ -701,3 +701,33 @@ fn sem_token_a_conta_sem_dono_so_adia_a_lista_com_o_chaveiro_trancado() {
     assert_eq!(conhecidas(), Some(lista(&["u-2", "bia@y.com", slot.as_str()])));
     assert!(desligadas(true).is_empty());
 }
+
+#[test]
+fn o_login_global_que_so_o_chaveiro_trancado_esconde_nao_e_uma_conta_a_mais() {
+    let c = casa("global-trancado");
+    perfis(&[("F", "u-2", "bia@y.com")]);
+    c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
+    c.global("F", "r");
+    assert_eq!(chaves(&listar(true)), ["claude:bia"], "aberto, o global é da bia");
+    #[cfg(target_os = "macos")]
+    {
+        // Como a sessão SSH do celular vê o Chaveiro: trancado. O Mac, com ele aberto, junta o global à bia.
+        let kc = c.raiz.join("trancado.keychain-db");
+        let caminho = kc.to_str().unwrap();
+        let sec = |args: &[&str]| {
+            std::process::Command::new("/usr/bin/security")
+                .env("HOME", &c.raiz)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        assert!(sec(&["create-keychain", "-p", "kit", caminho]) && sec(&["lock-keychain", caminho]));
+        // SAFETY: a casa (e a trava) de pé: um teste por vez mexe no ambiente.
+        unsafe { std::env::set_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA", &kc) };
+        let trancado = chaves(&listar(true));
+        unsafe { std::env::remove_var("KEEP_IA_TESTE_CHAVEIRO_TRAVA") };
+        sec(&["delete-keychain", caminho]);
+        assert_eq!(trancado, ["claude:bia"], "trancado, o global não vira uma conta sem dono");
+    }
+}

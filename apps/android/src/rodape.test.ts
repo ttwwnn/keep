@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { gigabytes, memoryOf, usageLines } from "@keep/ui/usage";
-import { idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
+import { contaDobrada, gastoDoJev, idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
 
@@ -84,4 +84,33 @@ test("cada leitura diz a idade: a RAM pela hora em que chegou, cada conta pela m
   expect(idadeDaConta(linha(agora / 1000 - 42), agora)).toBe("medido há 42 s");
   expect(idadeDaConta(linha(agora / 1000 - 11 * 60), agora)).toBe("medido há 11 min");
   expect(idadeDaConta(linha(null), agora)).toBeNull();
+});
+
+test("dobrada, cada conta é uma linha como a do Mac: o lugar e o nome do login, e as duas primeiras janelas, o Fable antes da semana (pedido de 11/12/2026)", () => {
+  const janela = (label: string, percent: number) => ({ label, title: "", percent, resetsAt: null });
+  const linha = (engine: "claude" | "codex", email: string | null, windows: ReturnType<typeof janela>[]) =>
+    ({ account: { engine, key: "k", alias: "a", aliases: [], email, plan: null, isActive: false, isPreferred: false, warning: null, orderKey: "claude:a", hasToken: true }, reading: { windows, limitReached: false }, measuredAt: null, problem: null }) as Parameters<typeof contaDobrada>[0];
+  const agora = Date.UTC(2026, 11, 11, 11, 0);
+  const dobrada = (l: Parameters<typeof contaDobrada>[0], i: number) => {
+    const { curto, janelas } = contaDobrada(l, i, agora);
+    return [curto, janelas.map((j) => j.percent)];
+  };
+  expect(dobrada(linha("claude", "ana@x.com", [janela("7d", 63), janela("Fable", 0)]), 0)).toEqual(["1 · ana", [0, 63]]);
+  expect(dobrada(linha("claude", "bia@y.com", [janela("5h", 12), janela("7d", 40), janela("Fable", 5)]), 1)).toEqual(["2 · bia", [12, 5]]);
+  // Without an address, the service's name; without a reading, no figures.
+  expect(dobrada(linha("codex", null, [janela("7d", 52)]), 2)).toEqual(["3 · GPT", [52]]);
+  expect(dobrada({ ...linha("claude", null, []), reading: null }, 3)).toEqual(["4 · Claude", []]);
+  // Measured 5 min ago: new. 20 min ago, never, or kept by a failure: old, faded with its age, as on the Mac.
+  const medida = (minutos: number | null, problem: string | null = null) => {
+    const { velha, idade } = contaDobrada({ ...linha("claude", "ana@x.com", []), measuredAt: minutos === null ? null : agora / 1000 - minutos * 60, problem }, 0, agora);
+    return [velha, idade];
+  };
+  expect(medida(5)).toEqual([false, null]);
+  expect(medida(20)).toEqual([true, "há 20 min"]);
+  expect(medida(null)).toEqual([true, null]);
+  expect(medida(1, "login vencido")).toEqual([true, "há 1 min"]);
+  // The Jev: what it spent in 30 days, as the Mac folds it.
+  const jev = { credit: null, measuredAt: null, problem: null, pending: null, spent30d: 1.49, cambio: null } as unknown as Parameters<typeof gastoDoJev>[0];
+  expect(gastoDoJev(jev)).toMatch(/1[.,]49/);
+  expect(gastoDoJev(null)).toBe("sem chave");
 });

@@ -45,6 +45,8 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
 - Cofre do kit (`~/.claude/contas/<apelido>.json`): lido, nunca escrito — dá o apelido de cada
   dono e um token para medir o consumo de conta que não tenha armazém legível.
 - Contas com o mesmo dono (global e fixa da mesma pessoa, ou dois apelidos do cofre) são uma conta só.
+- O global que só o Chaveiro trancado deixa ilegível (como uma sessão SSH o vê, a do app do Android) não diz de quem é:
+  não entra como conta a mais. O app do Mac, que o lê, o junta à conta dona.
 
 ### GPT (Codex)
 

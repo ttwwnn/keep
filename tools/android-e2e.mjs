@@ -836,6 +836,37 @@ async function pelaPagina() {
         await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         const [depois] = await avalia(fundo);
         if (depois <= topo && topo < sobra - 1) throw new Error(`o dedo não mostrou o resto da tela do computador: de ${topo} a ${depois} de ${sobra}`);
+        // Text held on the computer's grid and taken to the edge of what is in sight, which is not the grid's (it goes
+        // past the phone's screen): the grid rolls under the finger, the stretch growing with it, and stops when it is
+        // let go (pedido de 11/12/2026: held at the top of the phone's screen, the screen did not roll).
+        const zeros = `[...document.querySelectorAll(".xterm-rows > div")].find((l) => l.textContent.trim() === "0".repeat(100))`;
+        const [sobe, ponto] = await avalia(`(() => { const t = document.querySelector(".terminal"), l = ${zeros}.getBoundingClientRect(),
+          c = t.getBoundingClientRect();
+          t.scrollTop = Math.max(0, Math.min(t.scrollHeight - t.clientHeight, t.scrollTop + l.top + l.height / 2 - c.top - c.height / 2));
+          const r = ${zeros}.getBoundingClientRect(), sobe = t.scrollTop > 0;
+          return [sobe, { x: Math.max(c.left, r.left) + 20, y: r.top + r.height / 2, borda: sobe ? c.top + 2 : c.bottom - 2 }]; })()`);
+        const [antesDaBorda] = await avalia(fundo);
+        await manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: ponto.x, y: ponto.y }] });
+        await espera("o texto escolhido na grade do computador", `!!document.querySelector(".copy-mode-selection")`, 5);
+        for (const f of [0.25, 0.5, 0.75, 1]) {
+          await manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: ponto.x, y: ponto.y + (ponto.borda - ponto.y) * f }] });
+          await dorme(50);
+        }
+        await dorme(1000);
+        const [naBorda] = await avalia(fundo);
+        await manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await dorme(300);
+        const [solto] = await avalia(fundo);
+        await dorme(500);
+        const [parado] = await avalia(fundo);
+        if (sobe ? naBorda >= antesDaBorda : naBorda <= antesDaBorda) {
+          throw new Error(`o dedo na borda ${sobe ? "de cima" : "de baixo"} do que está à vista não rolou a grade do computador: ${antesDaBorda} → ${naBorda}`);
+        }
+        if (parado !== solto) throw new Error(`solto o dedo, a grade do computador seguiu rolando: ${solto} → ${parado}`);
+        if (!(await avalia(`!!document.querySelector(".copy-mode-selection")`))) throw new Error("rolada pela borda, a grade largou o texto escolhido");
+        await voltar();
+        await espera("o texto largado pelo voltar", `!document.querySelector(".copy-mode-selection")`, 5);
+        passo(`na grade do computador, o dedo que escolhe texto rola na borda ${sobe ? "de cima" : "de baixo"} do que está à vista (${antesDaBorda} → ${naBorda} px), e para quando solto`);
         // Two fingers bring it down to where the 120 fit, nothing to the side, and up again, the computer's size the
         // same throughout (`vistos`): the font kept for this tab, the same on the phone's own size, neither Aparência's
         // (0.3.270) nor the page's, which Android zoomed until 0.3.253. Left and opened again, the tab is as it was left.
