@@ -247,7 +247,17 @@ fn grava_cache(c: &Cache) {
     if let Some(dir) = caminho.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Ok(texto) = serde_json::to_vec_pretty(c) {
+    // O pedido do celular que chegou depois que quem grava leu o arquivo (uma rodada lê no começo e grava no fim,
+    // depois da rede) fica: vale o mais novo dos dois.
+    let pedido = match (c.reler_pedido, le_cache().reler_pedido) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    let Ok(mut valor) = serde_json::to_value(c) else { return };
+    if let (Some(p), Some(o)) = (pedido, valor.as_object_mut()) {
+        o.insert("relerPedido".into(), json!(p));
+    }
+    if let Ok(texto) = serde_json::to_vec_pretty(&valor) {
         let tmp = caminho.with_extension(format!("json.{}.tmp", std::process::id()));
         if std::fs::write(&tmp, texto).is_ok() {
             let _ = std::fs::rename(&tmp, &caminho);
@@ -839,8 +849,12 @@ pub(crate) mod testes {
     fn o_celular_pede_que_o_mac_releia_e_o_cache_guarda_o_pedido() {
         let _c = casa("reler");
         assert!(le_cache().reler_pedido.is_none());
+        let rodada = le_cache();
         let pedido = pede_releitura();
         assert!(pedido.is_some() && le_cache().reler_pedido == pedido);
+        // Uma rodada que leu o arquivo antes do pedido e grava depois não o apaga.
+        grava_cache(&rodada);
+        assert_eq!(le_cache().reler_pedido, pedido);
     }
 
     /// Guarda, como a última medição desta conta, a semanal cheia.
