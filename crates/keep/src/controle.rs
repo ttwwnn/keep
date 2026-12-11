@@ -103,7 +103,11 @@ fn pergunta(msg: ClientMsg) -> Result<Option<ServerMsg>, Falha> {
     s.set_read_timeout(Some(Duration::from_secs(10))).ok();
     msg.write(&mut s).map_err(|e| falha(SEM_DAEMON, "sem-keepd", format!("o Keep não respondeu ({e})")))?;
     // A daemon that does not know the question closes the connection on it.
-    Ok(ServerMsg::read(&mut s).ok().flatten())
+    let resposta = ServerMsg::read(&mut s).ok().flatten();
+    if matches!(resposta, Some(ServerMsg::Ok | ServerMsg::TabCreated { .. })) {
+        keep_proto::registro::pedido(&keep_proto::socket_path(), &msg);
+    }
+    Ok(resposta)
 }
 
 /// A request the daemon answers with `Ok`.

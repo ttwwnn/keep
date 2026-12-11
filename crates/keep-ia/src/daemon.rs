@@ -46,7 +46,12 @@ fn pergunta(msg: ClientMsg) -> Result<ServerMsg, String> {
     msg.write(&mut s).map_err(|e| e.to_string())?;
     match ServerMsg::read(&mut s) {
         Ok(Some(ServerMsg::Error(e))) => Err(e),
-        Ok(Some(r)) => Ok(r),
+        Ok(Some(r)) => {
+            if matches!(r, ServerMsg::Ok | ServerMsg::TabCreated { .. } | ServerMsg::ClosedEnded(1..)) {
+                keep_proto::registro::pedido(&socket(), &msg);
+            }
+            Ok(r)
+        }
         Ok(None) => Err("o Keep fechou sem responder".into()),
         Err(e) => Err(e.to_string()),
     }

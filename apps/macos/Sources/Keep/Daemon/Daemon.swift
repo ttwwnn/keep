@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Talks to keepd over its unix socket.
@@ -415,6 +416,7 @@ enum Daemon {
     }
 
     static func closeTab(_ tab: UInt32, in workspace: String) throws {
+        let asked = workspace
         let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
@@ -427,12 +429,14 @@ enum Daemon {
             var r = Reader(payload)
             throw Failure.protocolError(try r.string())
         }
+        noteClose("\(workspace)/\(tab): fechou a aba", in: asked)
     }
 
     /// Close tabs so that ⇧⌘T can bring them back for a while (`ClientMsg::CloseLater`): a tab's root and its
     /// panes as one, or a lone pane. False when the daemon predates holding — it hangs up on a message it does not
     /// know, and nothing was closed: the caller closes for good instead, as before.
     static func closeLater(_ tabs: [UInt32], in workspace: String) throws -> Bool {
+        let asked = workspace
         let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
@@ -445,6 +449,7 @@ enum Daemon {
             var r = Reader(payload)
             throw Failure.protocolError(try r.string())
         }
+        noteClose("\(workspace)/[\(tabs.map(String.init).joined(separator: ", "))]: fechou (o ⇧⌘T a traz de volta)", in: asked)
         return true
     }
 
@@ -584,6 +589,7 @@ enum Daemon {
             throw Failure.protocolError("uma aba não muda de computador")
         }
         let to = remote(to)?.name ?? to
+        let asked = workspace
         let (sock, workspace) = try connect(for: workspace)
         defer { close(sock) }
         var w = Writer()
@@ -595,7 +601,9 @@ enum Daemon {
         let (tag, payload) = try recv(sock)
         var r = Reader(payload)
         switch tag {
-        case tagTabCreated: return try r.u32()
+        case tagTabCreated:
+            noteClose("\(workspace)/\(tab): moveu para \(to)", in: asked)
+            return try r.u32()
         case tagError: throw Failure.protocolError(try r.string())
         default: throw Failure.protocolError("unexpected reply tag \(tag)")
         }
@@ -665,6 +673,7 @@ enum Daemon {
     }
 
     static func kill(_ name: String) throws {
+        let asked = name
         let (sock, name) = try connect(for: name)
         defer { close(sock) }
         var w = Writer()
@@ -678,6 +687,37 @@ enum Daemon {
         }
         guard tag == tagOk else {
             throw Failure.protocolError("unexpected reply tag \(tag)")
+        }
+        noteClose("\(name): fechou o workspace", in: asked)
+    }
+
+    /// A close the app asked of its own daemon, in the daemon's log beside the socket (`keep_proto::registro`), with
+    /// what the person did: the daemon from before 0.3.281 writes nothing down, and only the app knows the key or the
+    /// click (pedido de 11/12/2026: workspaces sumiam sem que se soubesse por quem).
+    private static func noteClose(_ what: String, in workspace: String) {
+        guard remote(workspace) == nil else { return }
+        let log = (socketPath as NSString).deletingPathExtension + ".abas.log"
+        let fd = open(log, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        let said = "\(what); pedido pelo app do Mac, pid \(getpid()) (\(personAction()))"
+        let line = "\(Int(Date().timeIntervalSince1970)) " + String(said.map { $0.isNewline ? " " : $0 }) + "\n"
+        _ = line.utf8CString.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count - 1) }
+    }
+
+    /// The key or click that led here; none when the app closed on its own (a timer, the daemon's list).
+    private static func personAction() -> String {
+        guard Thread.isMainThread else { return "fora da thread principal" }
+        guard let event = NSApp.currentEvent else { return "sem tecla nem clique: o próprio app" }
+        switch event.type {
+        case .keyDown:
+            let f = event.modifierFlags
+            let mods = (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "")
+                + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "")
+            return "tecla \(mods)\((event.charactersIgnoringModifiers ?? "").uppercased())"
+        case .leftMouseDown, .leftMouseUp: return "clique"
+        case .rightMouseDown, .rightMouseUp: return "clique direito"
+        default: return "evento \(event.type.rawValue), não de tecla nem clique"
         }
     }
 

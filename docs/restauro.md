@@ -568,7 +568,10 @@ arquivos e o que o gancho entrega).
   `$TMPDIR`): a aba fechada, o workspace encerrado, a aba movida a outro e o shell que acabou sozinho. Para o que foi
   pedido, anota também quem pediu: o processo e a cadeia acima dele (`Keep ← launchd` é o app do Mac; `keep … ← zsh ←
   sshd-session ← sshd`, o celular ou outro computador; `keep … ← zsh ← Keep`, uma aba). Passado de 1 MB, recomeça e
-  guarda o anterior em `.abas.log.1`. Vale para o keepd que subir depois da instalação (o próximo reinício do Mac). Teste: `cargo test -p keep-restauro --test
+  guarda o anterior em `.abas.log.1`. Quem pede também anota (`keep_proto::registro::pedido`, "anotado por quem
+  pediu"): o `keep` e o keep-ia depois de o keepd dizer que fez, e o app do Mac com a tecla ou o clique que levou ao
+  fechamento ("sem tecla nem clique: o próprio app" quando foi ele sozinho). Assim vale desde a instalação, e não só
+  com o keepd que sobe no reinício do Mac. Teste: `cargo test -p keep-restauro --test
   fechar_sozinha` (o Jev falso numa porta local).
 - **Contexto limpo** (pedido de 05/12/2026): a aba que terminou não recebe a tarefa seguinte quando o contexto dela não
   tem relação direta com essa tarefa; a aba geral a fecha (resolvida e sem pendência) e abre uma nova com o pedido
