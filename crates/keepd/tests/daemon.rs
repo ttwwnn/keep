@@ -760,3 +760,31 @@ fn the_socket_is_closed_to_everyone_but_its_owner_and_its_folder_too() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "intacto\n");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Every close goes in the daemon's log with who asked for it (pedido de 11/12/2026: workspaces sumiam sem que se
+/// soubesse por quem): the tab closed for ⇧⌘T, the workspace ended, each with the pid of the one that asked.
+#[cfg(unix)]
+#[test]
+fn every_close_is_written_down_with_who_asked_for_it() {
+    let path = start_daemon("fechos");
+    let ask = |msg: ClientMsg| {
+        let mut s = Stream::connect(&path).expect("connect");
+        msg.write(&mut s).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+        ServerMsg::read(&mut s).unwrap()
+    };
+    let nova = |ws: &str| match ask(ClientMsg::NewTab { workspace: ws.into(), cwd: None, cols: 80, rows: 24, split_of: 0, split_dir: 0 }) {
+        Some(ServerMsg::TabCreated { tab }) => tab,
+        other => panic!("{other:?}"),
+    };
+    let a = nova("Fica");
+    let _b = nova("Fica");
+    nova("Some");
+    assert_eq!(ask(ClientMsg::CloseLater { workspace: "Fica".into(), tabs: vec![a] }), Some(ServerMsg::Ok));
+    assert_eq!(ask(ClientMsg::Kill { workspace: "Some".into() }), Some(ServerMsg::Ok));
+    let log = std::fs::read_to_string(path.with_extension("abas.log")).unwrap_or_default();
+    let eu = format!("pedido por pid {} ", std::process::id());
+    let linha = |o_que: &str| log.lines().find(|l| l.contains(o_que)).unwrap_or_else(|| panic!("{o_que}: {log}")).to_string();
+    assert!(linha(&format!("Fica/[{a}]: fechou (o ⇧⌘T a traz de volta)")).contains(&eu), "{log}");
+    assert!(linha("Some: fechou o workspace").contains(&eu), "{log}");
+}

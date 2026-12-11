@@ -561,8 +561,14 @@ arquivos e o que o gancho entrega).
   cuja regra é só fechar quando a pessoa pede). O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
   rodando há 3 min, ninguém olhando, sem painéis, sem conversa hibernada nele, fora a aba geral e os workspaces de
   fora; vira "fechei a aba N, um shell sem nada rodando". Desligado o botão **Fechar abas** do rodapé, nada fecha
-  sozinho; desligado o Jev, só o shell parado. A geral que fechou
-  antes não duplica: a aba some da lista e a rodada não a vê mais. Teste: `cargo test -p keep-restauro --test
+  sozinho; desligado o Jev, só o shell parado. Nenhuma das duas fecha a última aba de um workspace (11/12/2026): o
+  workspace só some a pedido da pessoa. A geral que fechou
+  antes não duplica: a aba some da lista e a rodada não a vê mais.
+- **Quem fechou** (11/12/2026): o keepd anota cada fechamento no log ao lado do socket (`keep-<usuário>.abas.log`, no
+  `$TMPDIR`): a aba fechada, o workspace encerrado, a aba movida a outro e o shell que acabou sozinho. Para o que foi
+  pedido, anota também quem pediu: o processo e a cadeia acima dele (`Keep ← launchd` é o app do Mac; `keep … ← zsh ←
+  sshd-session ← sshd`, o celular ou outro computador; `keep … ← zsh ← Keep`, uma aba). Passado de 1 MB, recomeça e
+  guarda o anterior em `.abas.log.1`. Vale para o keepd que subir depois da instalação (o próximo reinício do Mac). Teste: `cargo test -p keep-restauro --test
   fechar_sozinha` (o Jev falso numa porta local).
 - **Contexto limpo** (pedido de 05/12/2026): a aba que terminou não recebe a tarefa seguinte quando o contexto dela não
   tem relação direta com essa tarefa; a aba geral a fecha (resolvida e sem pendência) e abre uma nova com o pedido

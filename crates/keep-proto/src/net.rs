@@ -78,6 +78,39 @@ fn peer_uid(stream: &Stream) -> std::io::Result<libc::uid_t> {
     Ok(cred.uid)
 }
 
+/// The pid of the process at the other end of a unix socket, read as it connects: keepd writes down who asked for
+/// each close (`Registry::note`), so that a workspace that vanished can be traced to the app, a `keep` in a tab or
+/// one over ssh.
+#[cfg(target_vendor = "apple")]
+pub fn peer_pid(stream: &Stream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `pid` and `len` are valid for the call, and the fd is the stream's own.
+    let r = unsafe {
+        libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&mut pid as *mut libc::pid_t).cast(), &mut len)
+    };
+    (r == 0 && pid > 0).then_some(pid as u32)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn peer_pid(stream: &Stream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `cred` and `len` are valid for the call, and the fd is the stream's own.
+    let r = unsafe {
+        libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&mut cred as *mut libc::ucred).cast(), &mut len)
+    };
+    (r == 0 && cred.pid > 0).then_some(cred.pid as u32)
+}
+
+// shortcut: on Windows the pipe's client is not asked (GetNamedPipeClientProcessId would): the log says «?».
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
+pub fn peer_pid(_stream: &Stream) -> Option<u32> {
+    None
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
