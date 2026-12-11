@@ -249,6 +249,8 @@ fn grava_cache(c: &Cache) {
     }
     // O pedido do celular que chegou depois que quem grava leu o arquivo (uma rodada lê no começo e grava no fim,
     // depois da rede) fica: vale o mais novo dos dois.
+    // shortcut: sem trava de arquivo, um pedido gravado entre esta leitura e o rename abaixo (microssegundos) se
+    // perde; a rodada seguinte do Mac (60 s) relê o login assim mesmo. Trava de arquivo se o atraso de 1 min incomodar.
     let pedido = match (c.reler_pedido, le_cache().reler_pedido) {
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
