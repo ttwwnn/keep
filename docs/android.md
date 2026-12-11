@@ -708,6 +708,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 43. **O programa da aba como o Mac o nomeia** (0.3.287): o processo do Claude Code se chama pela versão dele
    (`2.1.345`), e a aba do Claude no turno, sem modo lido, saía no âmbar de um comando qualquer; agora a cor vem da IA
    que o núcleo achou na aba (`ia.programa`), como o `Session.program` do Mac: o laranja do Claude.
+44. **O nome do workspace inteiro** (0.3.288): no Galaxy, com a letra dele, os pontinhos e o estado cortavam o nome
+   numa letra só. Como no Mac (`keptWhole`), o nome fica inteiro (até 65% do cabeçalho); quem cede o lugar são os
+   pontinhos (o que não cabe sai inteiro, nunca pela metade) e depois o fim do estado, com reticências.
 
 ## Compilar e instalar
 

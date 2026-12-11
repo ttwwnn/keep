@@ -434,8 +434,7 @@ button.perigo {
   justify-content: space-between;
 }
 
-.dobra-workspace svg,
-.estado-geral {
+.dobra-workspace svg {
   flex: none;
 }
 
@@ -443,13 +442,22 @@ button.perigo {
   transform: rotate(90deg);
 }
 
+/* The workspace's name is never cut, as on the Mac (`keptWhole`, WorkspaceSidebar.swift): where the header runs out of
+   room, the dots give it up first, then the state's last words. In 0.3.285 the dots cut a short name to one letter. */
 :is(.geral-workspace, .dobra-workspace) .nome {
+  flex: none;
+  max-width: 65%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .estado-geral {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 11px;
 }
 
@@ -460,12 +468,18 @@ button.perigo {
 
 .pontinhos {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  /* One row of whole dots: one that does not fit goes to a second row, out of sight, never cut in half. */
+  height: 8px;
+  min-width: 8px;
+  overflow: hidden;
   gap: 4px;
   margin-inline-end: auto;
 }
 
 .pontinho {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;

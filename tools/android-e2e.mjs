@@ -769,13 +769,20 @@ async function pelaPagina() {
           `${geral}?.querySelector(".estado-geral")?.innerText === "trabalhando" &&
             ${geral}.querySelectorAll(".pontinhos .pontinho.ocupado").length === 1 &&
             !!${workspace}.querySelector('li[data-aba="${outra}"] .ponto.ocupado')`);
+        // The name whole, as on the Mac (`keptWhole`): the header crowded, as a bigger font has it on a phone, the dot
+        // and the state give the room, not the name; 0.3.285 cut a short name to one letter.
+        const nomeInteiro = await avalia(`(() => { const h = ${geral}.closest("h2"), n = h.querySelector(".nome"),
+          largura = n.scrollWidth, b = getComputedStyle(n.parentElement); h.style.flex = "none";
+          h.style.width = Math.ceil(largura / 0.65 + parseFloat(b.paddingLeft) + parseFloat(b.paddingRight)) + 4 + "px";
+          const ok = n.scrollWidth <= n.clientWidth + 1; h.style.flex = h.style.width = ""; return ok; })()`);
+        if (!nomeInteiro) throw new Error("com o cabeçalho apertado, o nome do workspace saiu cortado");
       } finally {
         clearInterval(deNovo);
       }
       execFileSync(KEEP, ["estado", "--limpar", "--workspace", WORKSPACE, "--aba", String(outra)]);
       await espera("o cabeçalho de volta ao fim da geral, sem pontinho",
         `${geral}?.querySelector(".estado-geral")?.innerText === "terminou" && !${geral}.querySelector(".pontinho")`);
-      passo("o cabeçalho do workspace diz o workspace inteiro: a geral terminou e outra aba trabalha, com o pontinho dela na cor da lista");
+      passo("o cabeçalho do workspace diz o workspace inteiro: a geral terminou e outra aba trabalha, com o pontinho dela na cor da lista; apertado, o nome fica inteiro");
     }
     await tocaNoElemento(geral, "abrir a aba geral pelo título do workspace");
     await espera("a geral anexada", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`);
