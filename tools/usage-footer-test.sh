@@ -1165,10 +1165,11 @@ check "iCloud picked: its server, port and advice" "smtp.mail.me.com 587 yes" \
 "$AXPRESS" "$APP_NAME" set "Pode escrever para" "colega@example.org, @example.net"
 "$AXPRESS" "$APP_NAME" button "Guardar"
 check "without the password, Guardar says so" yes "$(until_text "Digite a senha de aplicativo" 50)"
-# Typed, as a person would (a secure field takes no value from outside): the app in front first, or the keys go
-# nowhere.
+# Clicked and typed, as a person would (a secure field takes no value from outside): the app in front first, or the
+# keys go nowhere. Clicked, not focused through accessibility: the question is a window of its own over the main one,
+# and the keyboard can stay in the main one (F6 goes between them), where a focus asked from outside left the keys.
 osascript -e "tell application \"System Events\" to set frontmost of process \"$APP_NAME\" to true" >/dev/null 2>&1
-"$AXPRESS" "$APP_NAME" focus "Senha de aplicativo"
+"$MOUSEDRAG" click $(frame "Senha de aplicativo" | awk '{ print int($1 + $3 / 2), int($2 + $4 / 2) }')
 sleep 0.3
 "$SENDKEY" "$APP_PID" text 's3nh@ de app'
 sleep 0.3
