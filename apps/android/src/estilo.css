@@ -638,6 +638,12 @@ textarea {
   height: auto !important;
 }
 
+/* xterm.js keeps its hidden input field at the cursor's cell in the grid's measures: at the end of a long row it went
+   far past the phone's side, and the box rolled sideways after it. Only its height counts for the keyboard. */
+.terminal.reflui :is(.xterm-helper-textarea, .composition-view) {
+  left: 0 !important;
+}
+
 .terminal.reflui .xterm-rows > div {
   width: auto !important;
   height: auto !important;

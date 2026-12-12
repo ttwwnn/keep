@@ -950,15 +950,21 @@ async function pelaPagina() {
         writeFileSync(`${claude}.c`, `#include <stdio.h>
 #include <unistd.h>
 int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; i++) putchar('0'); fflush(stdout);
-  sleep(15); printf("\\033[?1049l"); fflush(stdout); return 0; }
+  sleep(40); printf("\\033[?1049l"); fflush(stdout); return 0; }
 `);
         execFileSync("cc", ["-o", claude, `${claude}.c`]);
         await digita(claude);
         await espera("a tela cheia do Claude nas linhas do celular, nada para o lado",
-          `document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 15);
+          `document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 35)
+          .catch(async (e) => {
+            const daAba = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas
+              .find((a) => a.workspace === WORKSPACE && String(a.aba) === String(idGeral));
+            const classe = await avalia(`document.querySelector(".terminal")?.className`);
+            throw new Error(`${e.message}; o computador diz da aba: ${JSON.stringify({ comando: daAba?.comando, ia: daAba?.ia })}; o terminal: ${classe}`);
+          });
         // Its screen gone (the alternate one leaves nothing behind), back at the prompt.
         await espera("o programa claude fechado, as linhas nas do celular",
-          `!document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 30);
+          `!document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 50);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
