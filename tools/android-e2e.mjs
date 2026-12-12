@@ -941,6 +941,22 @@ async function pelaPagina() {
         await digita("printf '\\033[?1049h%0100d' 0; sleep 10; printf '\\033[?1049l'");
         await espera("a tela cheia na grade do computador, o resto para o lado", `!document.querySelector(".terminal.reflui") && ${restoAoLado}`, 8);
         await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 20);
+        // The Claude Code's whole screen (the alternate one, since its 2.1.346) is rows of text, not a layout: it flows
+        // as the normal screen does, nothing to the side (pedido de 11/12/2026: cut at the side on a phone). A copy of
+        // the shell called claude is a Claude to the computer's keep (keep_ia::tela::programa), and the list says so.
+        const claude = join(dirname(MARCA), "claude");
+        // A program of its own (macOS kills a copy of a system binary): the whole screen, a row of 100 zeros, 30 s, and
+        // back, with no child to be the tab's program instead.
+        writeFileSync(`${claude}.c`, `#include <stdio.h>
+#include <unistd.h>
+int main(void) { printf("\\033[?1049h"); for (int i = 0; i < 100; i++) putchar('0'); fflush(stdout);
+  sleep(30); printf("\\033[?1049l"); fflush(stdout); return 0; }
+`);
+        execFileSync("cc", ["-o", claude, `${claude}.c`]);
+        await digita(claude);
+        await espera("a tela cheia do Claude nas linhas do celular, nada para o lado",
+          `document.querySelector(".xterm-rows").innerText.includes("0".repeat(60)) && ${fluiNaLargura}`, 25);
+        await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 40);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
@@ -1003,7 +1019,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas nas do celular e a régua cortada numa linha; a tela cheia de um programa fica na grade, o resto para o lado; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
+      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas nas do celular e a régua cortada numa linha; a tela cheia de um programa fica na grade, o resto para o lado, e a do Claude flui nas linhas do celular; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();

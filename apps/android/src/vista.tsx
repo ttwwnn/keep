@@ -94,6 +94,7 @@ export function VistaDaAba(p: Props) {
       revelar={p.revelar?.aba === id ? p.revelar.linha : null}
       revelou={p.revelou}
       pasta={p.doWorkspace?.find((a) => a.id === id)?.pasta ?? ""}
+      programa={p.doWorkspace?.find((a) => a.id === id)?.programa ?? null}
     />
   );
 
