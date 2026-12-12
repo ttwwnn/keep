@@ -949,14 +949,16 @@ async function pelaPagina() {
         // back, with no child to be the tab's program instead.
         writeFileSync(`${claude}.c`, `#include <stdio.h>
 #include <unistd.h>
-int main(void) { printf("\\033[?1049h"); for (int i = 0; i < 100; i++) putchar('0'); fflush(stdout);
-  sleep(30); printf("\\033[?1049l"); fflush(stdout); return 0; }
+int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; i++) putchar('0'); fflush(stdout);
+  sleep(15); printf("\\033[?1049l"); fflush(stdout); return 0; }
 `);
         execFileSync("cc", ["-o", claude, `${claude}.c`]);
         await digita(claude);
         await espera("a tela cheia do Claude nas linhas do celular, nada para o lado",
-          `document.querySelector(".xterm-rows").innerText.includes("0".repeat(60)) && ${fluiNaLargura}`, 25);
-        await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 40);
+          `document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 15);
+        // Its screen gone (the alternate one leaves nothing behind), back at the prompt.
+        await espera("o programa claude fechado, as linhas nas do celular",
+          `!document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 30);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
