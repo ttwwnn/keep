@@ -4,7 +4,8 @@
 //! - a rodada que hiberna pela memória põe a aba na fila; o lugar para uma aba nova também, atrás dela;
 //! - a fila não a acorda antes de caber mais uma conversa, e acorda pela ordem, uma por rodada, quando couber;
 //! - uma volta só: a que a fila acordou e ninguém falou com ela desde então não volta de novo; a que falou, volta;
-//! - a hibernação das 12 h e o zzz da pessoa ficam de fora, e a que a pessoa já acordou sai da fila calada;
+//! - a hibernação das 12 h e o zzz da pessoa ficam de fora (o pedido com `--volta`, da aba geral que abre lugar, entra),
+//!   e a que a pessoa já acordou sai da fila calada;
 //! - a pressão sozinha não hiberna ninguém para abrir lugar, e o swap usado não segura a fila.
 #![cfg(unix)]
 
@@ -224,9 +225,21 @@ fn a_hibernada_pela_memoria_volta_pela_fila_quando_chega_a_vez_dela() {
     assert!(na_fila().is_empty());
 
     // ---- o zzz da pessoa e as 12 h ficam de fora
-    let r = adormecer::adormecer_agora("A", Some(a), &ninguem).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(a), &ninguem, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(na_fila().is_empty(), "o zzz não põe na fila");
+    // ---- hibernada a pedido para abrir lugar (`--volta`, a aba geral): entra na fila e volta sozinha
+    assert_eq!(adormecer::acordar("A", a).unwrap()["acordadas"], 1);
+    assert!(tela_tem("A", a, "Pronto.", 15));
+    let r = adormecer::adormecer_agora("A", Some(a), &ninguem, true).unwrap();
+    assert_eq!((r["adormecidas"].as_u64(), r["naFila"].as_u64()), (Some(1), Some(1)), "{r:#}");
+    assert_eq!(na_fila(), vec![nome(a)], "o --volta põe na fila");
+    // De volta ao zzz de antes, fora da fila: a pessoa a acorda (a fila a solta calada) e a hiberna de novo.
+    assert_eq!(adormecer::acordar("A", a).unwrap()["acordadas"], 1);
+    assert!(tela_tem("A", a, "Pronto.", 15));
+    let _ = fila::andar();
+    assert!(na_fila().is_empty());
+    assert_eq!(adormecer::adormecer_agora("A", Some(a), &ninguem, false).unwrap()["adormecidas"], 1);
     assert_eq!(adormecer::acordar("A", b).unwrap()["acordadas"], 1);
     assert!(tela_tem("A", b, "Pronto.", 15));
     envelhece(&casa, &id_b, 120);

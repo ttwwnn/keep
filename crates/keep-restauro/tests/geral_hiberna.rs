@@ -182,7 +182,7 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     assert!(tela_tem("A", g, &format!(r#""--resume", "{id_g}""#), 15), "a geral volta no Claude, na mesma conversa");
     assert!(tela_tem("A", g, "Pronto.", 15) && !tela_tem("A", g, "FALSO codex", 1));
     contas::uso("claude:dono-principal", 20.0, 24.0);
-    assert_eq!(adormecer::adormecer_agora("A", Some(g), &ninguem).unwrap()["adormecidas"], 1);
+    assert_eq!(adormecer::adormecer_agora("A", Some(g), &ninguem, false).unwrap()["adormecidas"], 1);
     assert!(dormindo(g));
 
     // ---- na mesma rodada: paradas as duas, a outra sai primeiro e a geral logo depois
@@ -222,7 +222,7 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     assert!(!dormindo(g));
 
     // ---- o zzz da pessoa vale para a geral, com a outra viva
-    let r = adormecer::adormecer_agora("A", Some(g), &ninguem).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(g), &ninguem, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(dormindo(g));
 

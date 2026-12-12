@@ -205,23 +205,23 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(adormecer::do_keepd(&k1).len(), 1);
 
     // ---- agora: o workspace pedido, sem esperar as 12 h; o que trabalha e o que está à vista ficam
-    let r = adormecer::adormecer_agora("B", None, &vistas).unwrap();
+    let r = adormecer::adormecer_agora("B", None, &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     // a aba pedida, não as outras do workspace; sem o filtro da aba a `recente` também sairia
-    let r = adormecer::adormecer_agora("A", Some(ocupada), &HashSet::new()).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(ocupada), &HashSet::new(), false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert!(situacao(&r, ocupada).contains("trabalhando"), "{r:#}");
     assert_eq!(situacao(&r, recente), "(não vista)", "{r:#}");
     // pedida pela pessoa, a recusa vai em palavras, sem o "parada há…" da rodada; aba sem Claude também diz por quê
     assert!(!situacao(&r, ocupada).contains("parada há"), "{r:#}");
-    let r = adormecer::adormecer_agora("A", Some(9999), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(9999), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert_eq!(situacao(&r, 9999), "o Keep não achou o Claude nesta aba", "{r:#}");
-    let r = adormecer::adormecer_agora("A", Some(recente), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(recente), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert_eq!(adormecer::do_keepd(&k1).len(), 2);
     // pedir de novo a aba que já dorme diz isso, não "não achei o Claude"
-    let r = adormecer::adormecer_agora("A", Some(recente), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(recente), &vistas, false).unwrap();
     assert_eq!(situacao(&r, recente), "a conversa já está hibernada", "{r:#}");
     let ia_recente = adormecer::do_keepd(&k1).into_iter().find(|a| a.aba == recente).unwrap().ia;
     // a lista que o app do Windows pergunta: as duas adormecidas, e só elas
@@ -238,13 +238,13 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert!(r["falhas"][0].as_str().unwrap().contains("ainda está saindo"), "{r:#}");
     assert!(adormecer::do_keepd(&k1).iter().any(|a| a.aba == recente), "a entrada volta: a conversa não fica sem dono");
     // e o que a aba faz depois segue valendo: dorme de verdade, sem entrada em dobro, e acorda
-    let r = adormecer::adormecer_agora("A", Some(recente), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(recente), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert_eq!(adormecer::do_keepd(&k1).iter().filter(|a| a.aba == recente).count(), 1);
     assert_eq!(adormecer::acordar("A", recente).unwrap()["acordadas"], 1);
     assert!(tela_tem("A", recente, "Pronto.", 15));
     // sem aba, as livres do workspace; o que trabalha e o que está à vista ficam
-    let r = adormecer::adormecer_agora("A", None, &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", None, &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(situacao(&r, ocupada).contains("trabalhando"), "{r:#}");
     assert_eq!(situacao(&r, vista), "à vista", "{r:#}");
@@ -279,21 +279,21 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     grava("queued");
     let seco = adormecer::adormecer(&vistas, true).unwrap();
     assert!(situacao(&seco, com_rascunho).contains("mas a conversa tem rascunho de feedback na fila"), "{seco:#}");
-    let r = adormecer::adormecer_agora("A", Some(com_rascunho), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(com_rascunho), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert!(situacao(&r, com_rascunho).starts_with("a conversa tem rascunho de feedback na fila"), "{r:#}");
     assert!(!tela_tem("A", com_rascunho, "unsent feedback draft", 1), "nem tentou sair");
     assert!(!adormecer::do_keepd(&k1).iter().any(|a| a.aba == com_rascunho));
     // Enviado (ou descartado), o rascunho sai da fila, e a conversa dorme como as outras.
     grava("submitted");
-    let r = adormecer::adormecer_agora("A", Some(com_rascunho), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(com_rascunho), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(tela_tem("A", com_rascunho, "Resume this session", 10));
 
     // ---- a pergunta do rascunho é do `/exit`: o sinal sai sem ela (o 2.1.337 só a faz no `/exit`), e o rascunho que
     // o Keep não vê fica onde estava, sem ninguém o descartar.
     let (saida, _) = abre("FALSA_RASCUNHO_NA_SAIDA=1 ");
-    let r = adormecer::adormecer_agora("A", Some(saida), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(saida), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(tela_tem("A", saida, "Resume this session", 10));
     assert!(!tela_tem("A", saida, "Esc to discard and exit", 1), "nenhuma pergunta");
@@ -307,14 +307,14 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     let (agendada, _) = abre_alta("FALSA_WORKTREE=caminho-x ", 70);
     assert!(keep_ia::trocar::digita("A", agendada, "/agendar bbbb0001 recorrente", true).unwrap());
     assert!(tela_tem("A", agendada, "Agendado.", 10));
-    let r = adormecer::adormecer_agora("A", Some(agendada), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(agendada), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert_eq!(situacao(&r, agendada), "em segundo plano: 1 tarefa agendada", "{r:#}");
     assert!(!daemon::tela("A", agendada).unwrap_or_default().contains("/exit"), "nem tentou sair");
     assert!(!adormecer::do_keepd(&k1).iter().any(|a| a.aba == agendada));
     assert!(keep_ia::trocar::digita("A", agendada, "/desagendar bbbb0001", true).unwrap());
     assert!(tela_tem("A", agendada, "Cancelado.", 10));
-    let r = adormecer::adormecer_agora("A", Some(agendada), &vistas).unwrap();
+    let r = adormecer::adormecer_agora("A", Some(agendada), &vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(tela_tem("A", agendada, "-w \"caminho-x\" -r", 10));
     let guardada = adormecer::do_keepd(&k1).into_iter().find(|a| a.aba == agendada).expect("a agendada dorme");
@@ -382,7 +382,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     };
     let dorme = |aba: u32, para: &str| {
         assert!(tela_tem("A", aba, "Pronto.", 15));
-        assert_eq!(adormecer::adormecer_agora("A", Some(aba), &HashSet::new()).unwrap()["adormecidas"], 1);
+        assert_eq!(adormecer::adormecer_agora("A", Some(aba), &HashSet::new(), false).unwrap()["adormecidas"], 1);
         let p = keep_ia::trocar::Pedido { ws: "A".into(), aba, para: para.into(), ..Default::default() };
         keep_ia::trocar::trocar(&p).unwrap();
     };
@@ -445,7 +445,7 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
             std::env::set_var("KEEP_IA_KEEP_BIN", keep);
             std::env::set_var("KEEP_IA_CODEX_BIN", codex);
         }
-        assert_eq!(adormecer::adormecer_agora("A", Some(nova), &HashSet::new()).unwrap()["adormecidas"], 1);
+        assert_eq!(adormecer::adormecer_agora("A", Some(nova), &HashSet::new(), false).unwrap()["adormecidas"], 1);
         keep_ia::trocar::trocar(&keep_ia::trocar::Pedido {
             ws: "A".into(), aba: nova, para: keep_ia::abas::SEGUIR_ORDEM.into(), ..Default::default()
         }).unwrap();

@@ -758,6 +758,16 @@ enum TabRestore {
         log(KeepCLI.run(helper, ["restauro", "manter"], within: 900, name: "keep restauro"))
     }
 
+    /// What the memory queue reads (`keep restauro memoria`): the memory free, the kernel's pressure, the swap, how
+    /// many requests wait and what holds the next back. Blocking; nil when the core did not answer.
+    static func memory() -> [String: Any]? {
+        guard let helper,
+              case .success(let output) = KeepCLI.run(helper, ["restauro", "memoria"], within: 10, name: "keep restauro"),
+              let start = output.data.firstIndex(of: UInt8(ascii: "{"))
+        else { return nil }
+        return (try? JSONSerialization.jsonObject(with: output.data[start...])) as? [String: Any]
+    }
+
     /// The conversations left alone for twelve hours out of sight leave
     /// memory, each tab kept with its shell (`keep restauro adormecer`): never
     /// one of `visible`, the tabs on screen, each as workspace and number.

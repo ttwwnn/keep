@@ -274,9 +274,16 @@ pub fn adormecer(vistas: &HashSet<(String, u32)>, seco: bool) -> Result<Value, S
 }
 
 /// O mesmo para a aba `aba` do workspace `ws` (sem `aba`, as do workspace), parada há pouco ou há muito: o
-/// que impede (trabalho, pergunta, caixa digitada) e o que está em `vistas` continuam valendo.
-pub fn adormecer_agora(ws: &str, aba: Option<u32>, vistas: &HashSet<(String, u32)>) -> Result<Value, String> {
-    rodada(vistas, false, Modo::Agora(ws, aba)).map(|(r, _)| r)
+/// que impede (trabalho, pergunta, caixa digitada) e o que está em `vistas` continuam valendo. `volta`: hibernada para
+/// abrir lugar na memória, ela entra na fila e volta sozinha quando couber (pedido de 11/12/2026: a aba geral hibernava
+/// assim, sem fila, e as abas não voltavam nem com memória sobrando).
+pub fn adormecer_agora(ws: &str, aba: Option<u32>, vistas: &HashSet<(String, u32)>, volta: bool) -> Result<Value, String> {
+    let (mut r, saiu) = rodada(vistas, false, Modo::Agora(ws, aba))?;
+    if volta && !saiu.is_empty() {
+        crate::fila::voltar(&saiu);
+        r["naFila"] = json!(saiu.len());
+    }
+    Ok(r)
 }
 
 /// Lugar na memória para `n` conversas novas (`keep nova`, a fila): com a disponível que ficaria abaixo do mínimo com
@@ -516,6 +523,10 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
             Fim::Saiu => {
                 feitas += 1;
                 saiu.insert((i.workspace.clone(), i.aba));
+                // A pedida volta pela fila se quem pediu quiser (`adormecer_agora`); as 12 h, nunca.
+                if so_do.is_some() {
+                    voltam.push((i.workspace.clone(), i.aba));
+                }
                 relato.diz(&rotulo, format!("adormecida (parada há {horas} h)"));
             }
             Fim::Seco => {

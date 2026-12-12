@@ -285,16 +285,20 @@ impl Situacao {
             "peso": self.peso,
             "aperto": self.leitura.as_ref().and_then(Leitura::aperto),
             "cabeMaisUma": self.falta(1).is_none(),
+            // O que segura a próxima da fila, nas palavras dela (o rodapé o mostra).
+            "falta": self.falta(1),
             "resumo": self.resumo(),
         })
     }
 }
 
-/// `keep restauro memoria`: a leitura, as conversas vivas, o peso de uma e se cabe mais uma.
+/// `keep restauro memoria`: a leitura, as conversas vivas, o peso de uma, se cabe mais uma e quantos pedidos esperam na
+/// fila.
 pub fn mostrar() -> Result<Value, String> {
     let lista = daemon::listar()?;
     let mut v = Situacao::de(&lista).json();
     v["versao"] = json!(crate::VERSAO);
+    v["fila"] = json!(crate::fila::listar().ok().and_then(|f| f["fila"].as_array().map(Vec::len)).unwrap_or(0));
     Ok(v)
 }
 
@@ -354,6 +358,9 @@ mod testes {
         let medida = Leitura { usado: 5222 * MB, ..leitura(8192, 1434, (0, 0), 1) };
         assert_eq!(s(15, 270, Some(medida)).resumo(), "5,1 GB / 8,0 GB em uso, 1,4 GB livres, 15 conversas vivas");
         assert_eq!(s(2, 270, None).resumo(), "memória sem leitura, 2 conversas vivas");
+        // O que segura a próxima da fila vai no JSON, para o rodapé dizer: o caso de 11/12, 1,5 GB livres em alerta.
+        assert_eq!(s(11, 270, Some(leitura(8192, 1536, (1843, 2048), 2))).json()["falta"], "pressão de memória em alerta");
+        assert_eq!(s(11, 270, Some(leitura(8192, 3277, (1843, 2048), 1))).json()["falta"], serde_json::Value::Null);
     }
 
     #[test]

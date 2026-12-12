@@ -159,7 +159,9 @@ pub fn papel(ws: &str, nome: &str) -> String {
          (`keep geral mandar`), ou resolva o que impede.\n\
          - A memória do computador é limitada: cada conversa viva pesa centenas de MB, e o Keep hiberna as paradas quando \
          ela aperta: feche (`keep geral fechar`) ou hiberne (`keep restauro adormecer --agora`) as resolvidas assim que \
-         terminarem.\n\
+         terminarem. Para abrir lugar na memória, hiberne com `keep restauro adormecer --agora \"{ws}\" --aba N --volta`: \
+         a aba entra na fila e volta sozinha, pela ordem, quando houver memória (o Keep conta aqui). Sem `--volta`, ela só \
+         volta quando alguém a mostrar ou mandar algo.\n\
          - Com a memória cheia, `keep nova` responde \"na fila: memória cheia (…)\": o pedido já está guardado e a aba \
          abre sozinha, pela ordem, quando houver memória (o Keep conta aqui). \"Na fila\" é esperar: não peça de novo nem \
          abra por outro caminho. A memória e as conversas vivas: `keep restauro memoria`; o que espera: `keep restauro fila`."
