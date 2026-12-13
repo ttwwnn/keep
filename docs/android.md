@@ -730,6 +730,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 48. **Quanto falta para reiniciar** (0.3.296, pedido de 13/12): aberta, cada janela da conta diz, ao lado da
    porcentagem, quanto falta para reiniciar ("41min", "4h10", "1d13h"), como o rodapé do Mac; antes só o leitor de tela
    o dizia.
+49. **O Responder sob o nome** (0.3.299, achado na prova do Galaxy de 13/12): o Responder do workspace que espera
+   ficava na linha do nome e o cortava nas três primeiras letras. Agora vai para uma linha própria, sob o cabeçalho, à
+   direita, e o nome fica com a largura do cabeçalho, como o item 44 pede.
 
 ## Compilar e instalar
 
