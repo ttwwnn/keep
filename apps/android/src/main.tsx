@@ -9,8 +9,8 @@ import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import { abaDoAviso, abasDoWorkspace, atividade, comNumero, detalhe, estadoDoWorkspace, noTrabalho, ponto, tinta } from "./estado";
-import { type Ordem, antesDe, emArvore, naOrdem, ordemLida, raiz, umDeCadaVez } from "./operacoes";
-import { type Arrastando, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
+import { PAINEIS_NO_APK, type Ordem, antesDe, emArvore, naOrdem, ordemLida, posta, raiz, raizesNaOrdem, umDeCadaVez } from "./operacoes";
+import { type Arrastando, type DoArrasto, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
 import { VistaDaAba } from "./vista";
 import { type Comando, abas as abasDaPaleta, comandos, pastas } from "./paleta";
 import { type Escolha, Paleta } from "./vistaDaPaleta";
@@ -1014,8 +1014,17 @@ function DoComputador({
   };
 
   // A tab or pane let go where the finger took it: the sheet's Mover, Juntar or Soltar, with the list left open. The
-  // screen follows a tab that went to another workspace.
-  const soltaAba = async (workspace: string, aba: number, destino: api.Destino) => {
+  // screen follows a tab that went to another workspace. A tab let go among its own changes place in the phone's list,
+  // as the sheet's Subir and Descer.
+  const soltaAba = async (workspace: string, aba: number, destino: DoArrasto) => {
+    if ("poe" in destino) {
+      const w = workspaces?.find((x) => x.nome === workspace);
+      if (w) {
+        const raizes = raizesNaOrdem(w.abas, w.geral, ordem.abas[workspace]);
+        guardaOrdem({ ...ordem, abas: { ...ordem.abas, [workspace]: posta(raizes, aba, destino.poe, destino.depois) } });
+      }
+      return;
+    }
     try {
       const r = await api.moveAba(computador.id, workspace, aba, destino);
       if ("para" in destino) segue({ workspace, aba }, { workspace: r.workspace, aba: r.aba });
@@ -1128,6 +1137,8 @@ function DoComputador({
           return abreFolha({ tipo: "aba", workspace: naTela.workspace, aba: naTela.aba, passo: c === "renomear" ? "nome" : "fechar" });
         case "dividir-direita":
         case "dividir-abaixo": {
+          // A keyboard's shortcut, with splitting off on the phone.
+          if (!PAINEIS_NO_APK) return;
           const r = await api.divide(computador.id, naTela.workspace, naTela.aba, c === "dividir-direita" ? "direita" : "abaixo");
           await recarrega.current();
           abre(naTela.workspace, abaDoAviso(r.aba, ""));
@@ -1238,7 +1249,7 @@ function DoComputador({
         const nome = rotuloDoWorkspace(w);
         const { geral, outras } = abasDoWorkspace(w.abas, w.geral);
         // What letting a tab or pane of this workspace go does, as the list calls the tabs and workspaces.
-        const dica = (d: api.Destino | null) =>
+        const dica = (d: DoArrasto | null) =>
           dicaDoArrasto(
             d,
             (aba) => {
@@ -1250,11 +1261,14 @@ function DoComputador({
               return x ? rotuloDoWorkspace(x) : outro;
             },
           );
-        // The side of the tab `aba` of this workspace the one carried would go to, if beside it.
-        const ladoJunto = (aba: number) =>
-          levando?.workspace === w.nome && levando.destino && "junto" in levando.destino && levando.destino.junto === aba
-            ? levando.destino.direcao
-            : undefined;
+        // The side of the tab `aba` of this workspace the one carried would go to, if beside it, or before or after it
+        // (the general tab's header, for the top).
+        const ladoJunto = (aba: number) => {
+          const d = levando?.workspace === w.nome ? levando.destino : null;
+          if (d && "junto" in d) return d.junto === aba ? d.direcao : undefined;
+          if (d && "poe" in d) return (d.poe ?? geral?.id) === aba ? (d.poe === null || d.depois ? "depois" : "antes") : undefined;
+          return undefined;
+        };
         const atual = ativa?.workspace === w.nome && (fechado || ativa.aba.id === geral?.id);
         // The general tab stands in the header: its panes come first under it, then each tab with its panes.
         const linhas = emArvore(w.abas, geral ? [geral.id, ...(ordem.abas[w.nome] ?? [])] : ordem.abas[w.nome])
@@ -1361,9 +1375,10 @@ function DoComputador({
                       onClick={() => abreFolha({ tipo: "aba", workspace: w.nome, aba: a.id })}>
                       <MaisIcon />
                     </button>
-                    {/* Carried by the finger to another workspace, beside another pane, or out of its split; the
-                        keyboard and the screen reader do the same by the sheet's Mover, Juntar and Soltar. A finger
-                        held on it before it moves is a drag about to start, not the row's long press. */}
+                    {/* Carried by the finger to another workspace, to another place among its workspace's tabs, or out
+                        of its split; the keyboard and the screen reader do the same by the sheet's Mover, Subir and
+                        Descer, and Soltar. A finger held on it before it moves is a drag about to start, not the row's
+                        long press. */}
                     {!a.acabou && (
                       <span class="alca" aria-hidden="true"
                         onContextMenu={(e) => {

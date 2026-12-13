@@ -58,6 +58,21 @@ export function emArvore(abas: Aba[], ordem: number[] = []): { aba: Aba; nivel: 
   return saida;
 }
 
+/** The tabs in the order the list shows them, the general one (in the header) apart. */
+export const raizesNaOrdem = (abas: Aba[], geral: number | null, ordem?: number[]): number[] =>
+  emArvore(abas, ordem)
+    .filter((l) => l.nivel === 0 && l.aba.id !== geral)
+    .map((l) => l.aba.id);
+
+/** `mostradas` (the tabs as the list shows them) with `chave` taken to right before `alvo`, or right after it
+ *  (`depois`); to the top for no `alvo`. */
+export function posta<K>(mostradas: K[], chave: K, alvo: K | null, depois: boolean): K[] {
+  const resto = mostradas.filter((k) => k !== chave);
+  const em = alvo === null ? -1 : resto.indexOf(alvo);
+  resto.splice(em < 0 ? 0 : em + (depois ? 1 : 0), 0, chave);
+  return resto;
+}
+
 /** `itens` in the order kept on the phone (`ordem`, by key); the ones it does not name after them, in their own. */
 export function naOrdem<T, K>(itens: T[], chave: (t: T) => K, ordem: K[]): T[] {
   const lugar = new Map(ordem.map((k, i) => [k, i]));
@@ -91,6 +106,11 @@ export function movida<K>(mostradas: K[], chave: K, passo: -1 | 1): K[] {
   return nova;
 }
 
+/** Splitting a tab and putting one beside another from the phone: the user joined two tabs by mistake trying to change
+ *  their order, and has no use for it here. The computer's panes stay as they are, shown and let out of their split
+ *  (Soltar); dragged over another tab, a tab only changes place. Desligado a pedido em 13/12; religar aqui. */
+export const PAINEIS_NO_APK = false;
+
 export type AcaoDaAba =
   | "renomear"
   | "dividir-direita"
@@ -112,7 +132,8 @@ export type AcaoDaAba =
 export function acoesDaAba(aba: Aba, doWorkspace: Aba[], raizes: number[]): AcaoDaAba[] {
   if (aba.acabou) return ["fechar"];
   const vivas = doWorkspace.filter((a) => !a.acabou);
-  const acoes: AcaoDaAba[] = ["renomear", "dividir-direita", "dividir-abaixo"];
+  const acoes: AcaoDaAba[] = ["renomear"];
+  if (PAINEIS_NO_APK) acoes.push("dividir-direita", "dividir-abaixo");
   // The files of its conversation, where a Claude Code or a Codex runs.
   if (aba.ia !== null) acoes.unshift("arquivos");
   const minha = raiz(vivas, aba.id);
@@ -124,7 +145,7 @@ export function acoesDaAba(aba: Aba, doWorkspace: Aba[], raizes: number[]): Acao
     acoes.push(aba.flutua.modo === "mostrado" ? "guardar" : "mostrar", "voltar-a-divisao");
   }
   if (aba.painel_de !== null) acoes.push("soltar");
-  if (alvosParaJuntar(aba, vivas).length > 0) acoes.push("juntar");
+  if (PAINEIS_NO_APK && alvosParaJuntar(aba, vivas).length > 0) acoes.push("juntar");
   acoes.push("mover");
   const em = raizes.indexOf(aba.id);
   if (em > 0) acoes.push("subir");

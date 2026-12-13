@@ -2,6 +2,7 @@
 // is typed. As the computer's palette lists them, without what only a computer has (windows, the menu bar).
 
 import type { Aba, Workspace } from "./api";
+import { PAINEIS_NO_APK } from "./operacoes";
 import { rotuloDaAba, rotuloDoWorkspace } from "./trabalho";
 
 export type Comando =
@@ -62,7 +63,7 @@ export function comandos(naTela: Aba | null, podeFlutuar: boolean, voltar: boole
   if (naTela) {
     ids.push("buscar-no-painel", "modo-de-copia");
     if (naTela.ia !== null) ids.push("arquivos");
-    ids.push("dividir-direita", "dividir-abaixo");
+    if (PAINEIS_NO_APK) ids.push("dividir-direita", "dividir-abaixo");
     if (naTela.flutua === null && podeFlutuar) ids.push("flutuar");
     if (naTela.flutua?.modo === "mostrado") ids.push("guardar");
     if (naTela.flutua) ids.push("voltar-a-divisao");

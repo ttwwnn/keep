@@ -373,6 +373,11 @@ button.perigo {
   background: linear-gradient(to right, transparent 50%, var(--pouso) 50%), var(--vidro);
 }
 
+/* A tab let go there goes right before this one. */
+.lista li.alvo[data-lado="antes"] > .linha-com-acoes {
+  background: linear-gradient(to top, transparent 50%, var(--pouso) 50%), var(--vidro);
+}
+
 .workspace.alvo > .cabecalho-workspace {
   border-radius: 10px;
   background: var(--vidro);
@@ -636,6 +641,12 @@ textarea {
 .terminal.reflui .xterm-screen {
   width: auto !important;
   height: auto !important;
+}
+
+/* xterm.js keeps its hidden input field at the cursor's cell in the grid's measures: at the end of a long row it went
+   far past the phone's side, and the box rolled sideways after it. Only its height counts for the keyboard. */
+.terminal.reflui :is(.xterm-helper-textarea, .composition-view) {
+  left: 0 !important;
 }
 
 .terminal.reflui .xterm-rows > div {

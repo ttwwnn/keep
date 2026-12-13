@@ -193,6 +193,8 @@ interface Props {
   revelou?: (id: number) => void;
   /** Where the tab's shell is on the computer, as its list says; empty when it does not say. */
   pasta?: string;
+  /** The AI the computer found in the tab (`ia.programa`: claude, codex), as its list says; null with none. */
+  programa?: string | null;
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
@@ -222,9 +224,15 @@ function mostraLinha(term: Terminal, ir: Revelar) {
 
 export function TelaDaAba({
   computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null, revelou, pasta = "",
+  programa = null,
 }: Props) {
   const pastaDaAba = useRef(pasta);
   pastaDaAba.current = pasta;
+  const programaDaAba = useRef(programa);
+  programaDaAba.current = programa;
+  // The rows' flow looked at again, for a program the list found after the screen came.
+  const refazOFluxo = useRef<(() => void) | null>(null);
+  useEffect(() => refazOFluxo.current?.(), [programa]);
   const caixa = useRef<HTMLDivElement>(null);
   const mostrando = useRef(visivel);
   mostrando.current = visivel;
@@ -522,9 +530,13 @@ export function TelaDaAba({
         el.style.setProperty("--recuo", `${recuo(texto)}ch`);
       }
     };
-    /** The rows flow while the computer's grid is wider than the phone and holds text, not a program's whole screen. */
+    /** The rows flow while the computer's grid is wider than the phone and holds text, not a program's whole screen.
+     *  The Claude Code's and the Codex's whole screen is text too: rows of the conversation, not a layout as vim's or
+     *  less's (since its 2.1.346 the Claude Code draws in the alternate screen, and the tab a Mac window showed stood
+     *  cut at the phone's side, pedido de 11/12/2026). */
     const ajustaOFluxo = () => {
-      const agora = !!grade && ampliada && term.buffer.active.type === "normal";
+      const deTexto = term.buffer.active.type === "normal" || programaDaAba.current === "claude" || programaDaAba.current === "codex";
+      const agora = !!grade && ampliada && deTexto;
       if (agora !== reflui) {
         reflui = agora;
         caixa.current?.classList.toggle("reflui", agora);
@@ -534,6 +546,31 @@ export function TelaDaAba({
     };
     term.onRender(marcaAsLinhas);
     term.buffer.onBufferChange(ajustaOFluxo);
+    refazOFluxo.current = ajustaOFluxo;
+    // While the rows flow, what a program that asked for the mouse is told (a tap, the finger's wheel) is of the cell
+    // under the finger as it is drawn: xterm.js counts cells from the screen's corner in the grid's measures, and the
+    // flowing rows are taller than that.
+    const naGradeDoXterm = (x: number, y: number) => {
+      const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      const sob = reflui && tela ? mapaDaGrade(term)?.at(x, y) : null;
+      if (!tela || !sob) return { x, y };
+      const r = tela.getBoundingClientRect();
+      const largura = parseFloat(tela.style.width) / term.cols || 8;
+      const altura = parseFloat(tela.style.height) / term.rows || largura * 2;
+      return { x: r.left + (sob.col + 0.5) * largura, y: r.top + (sob.row + 0.5) * altura };
+    };
+    const levaOMouse = (e: MouseEvent) => {
+      if (!reflui || !e.isTrusted || term.modes.mouseTrackingMode === "none") return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const { x, y } = naGradeDoXterm(e.clientX, e.clientY);
+      e.target?.dispatchEvent(new MouseEvent(e.type, {
+        bubbles: true, cancelable: true, clientX: x, clientY: y, button: e.button, buttons: e.buttons, detail: e.detail,
+        ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey,
+      }));
+    };
+    const EVENTOS_DO_MOUSE = ["mousedown", "mousemove", "mouseup", "click"] as const;
+    for (const t of EVENTOS_DO_MOUSE) term.element?.addEventListener(t, levaOMouse, { capture: true });
     // Two fingers on the terminal: how far apart they started and the middle between them, the font then, and the
     // one they ask for now.
     let pinca: { distancia: number; x: number; y: number; fonte: number; pede: number } | null = null;
@@ -944,9 +981,10 @@ export function TelaDaAba({
       rodaQuadro = 0;
       const passos = Math.trunc(roda / linha);
       roda -= passos * linha;
+      const { x, y } = naGradeDoXterm(rodaEm.x, rodaEm.y);
       for (let i = 0; i < Math.abs(passos); i++) {
         term.element?.dispatchEvent(
-          new WheelEvent("wheel", { deltaY: Math.sign(passos), deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: rodaEm.x, clientY: rodaEm.y, bubbles: true, cancelable: true }),
+          new WheelEvent("wheel", { deltaY: Math.sign(passos), deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: x, clientY: y, bubbles: true, cancelable: true }),
         );
       }
     };
@@ -1207,6 +1245,8 @@ export function TelaDaAba({
       el.removeEventListener("touchmove", move, { capture: true });
       el.removeEventListener("touchend", termina, { capture: true });
       el.removeEventListener("contextmenu", semMenu, { capture: true });
+      for (const t of EVENTOS_DO_MOUSE) term.element?.removeEventListener(t, levaOMouse, { capture: true });
+      refazOFluxo.current = null;
       el.removeEventListener("touchcancel", termina, { capture: true });
       aberta?.fecha();
       term.dispose();

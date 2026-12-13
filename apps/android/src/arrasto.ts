@@ -1,13 +1,18 @@
 // Moving a workspace of the list with the finger, by the handle in its header: the others open a place for it, and
 // let go, it goes there on the computer (`keep workspace mover`), in the order the Mac's sidebar and the memory's queue
 // follow. The pointer's arithmetic is the one the Windows app's sidebar moves its workspaces by (packages/ui: drag.ts,
-// reorder.ts). A tab or a pane, by the handle of its row, goes to another workspace, beside another pane of its own,
-// or out of its split (`keep aba mover`), as the Windows app's tabs and panes go where they are let go.
+// reorder.ts). A tab or a pane, by the handle of its row, goes to another workspace or out of its split (`keep aba
+// mover`), as the Windows app's tabs and panes go where they are let go; over a tab of its own workspace, a tab changes
+// place in the list (the order kept on the phone), and a pane goes beside it only with PAINEIS_NO_APK.
 
 import { autoScroll, hangGhost, trackDrag, type Ghost, type Point } from "@keep/ui/drag";
 import { pitches, slides, slotAt, type Span } from "@keep/ui/reorder";
 import type { Aba, Destino } from "./api";
-import { alvosParaJuntar } from "./operacoes";
+import { PAINEIS_NO_APK, alvosParaJuntar, raiz } from "./operacoes";
+
+/** Where a tab or a pane let go goes: on the computer (`Destino`), or a place in the phone's list, right before or
+ *  after the tab `poe` (the top for null). */
+export type DoArrasto = Destino | { poe: number | null; depois: boolean };
 
 /** The workspace being carried, and how far each one of the list slides for it, by its place when the move began. */
 export interface Arrastando {
@@ -83,30 +88,42 @@ export function arrastaWorkspace(
 }
 
 /** What is under the finger carrying a tab or a pane, in the list: the workspace whose section it is over (null out of
- *  them all), and the tab of the row it is on, or the general tab under a header that has one; on which half. */
+ *  them all), and the tab of the row it is on, or the general tab under a header that has one (`topo`); on which half,
+ *  across and down. */
 export interface Sob {
   workspace: string | null;
   aba: number | null;
   direita: boolean;
+  abaixo: boolean;
+  topo: boolean;
 }
 
 /** Where `aba` of `workspace` (`doWorkspace`, its tabs) goes, let go over `sob`: over another workspace, to it; over a
- *  tab of its own, beside it, to the right from the row's right half and below from its left half, as the sheet's
- *  Juntar; anywhere else in the list, a pane out of its split onto a tab of its own, as Soltar. Nowhere over itself or
- *  what was split off it, over a tab that ended, or out of the list. */
-export function destinoDoArrasto(workspace: string, aba: Aba, doWorkspace: Aba[], sob: Sob | null): Destino | null {
+ *  row of its own workspace, a tab right before the tab of that row from its upper half and right after it from its
+ *  lower half, or to the top from the general tab's header; anywhere else in the list, a pane out of its split onto a
+ *  tab of its own, as Soltar. With PAINEIS_NO_APK, over a tab of its own it goes beside it instead, to the right from
+ *  the row's right half and below from its left half, as the sheet's Juntar, and nowhere over itself, what was split
+ *  off it or a tab that ended. Nowhere out of the list. */
+export function destinoDoArrasto(workspace: string, aba: Aba, doWorkspace: Aba[], sob: Sob | null): DoArrasto | null {
   if (!sob) return null;
   if (sob.workspace !== null && sob.workspace !== workspace) return { para: sob.workspace };
   if (sob.workspace !== null && sob.aba !== null) {
-    if (!alvosParaJuntar(aba, doWorkspace).some((a) => a.id === sob.aba)) return null;
-    return { junto: sob.aba, direcao: sob.direita ? "direita" : "abaixo" };
+    if (PAINEIS_NO_APK) {
+      if (!alvosParaJuntar(aba, doWorkspace).some((a) => a.id === sob.aba)) return null;
+      return { junto: sob.aba, direcao: sob.direita ? "direita" : "abaixo" };
+    }
+    if (aba.painel_de !== null) return { solta: true };
+    if (sob.topo) return { poe: null, depois: false };
+    const alvo = raiz(doWorkspace, sob.aba);
+    return alvo === aba.id ? null : { poe: alvo, depois: sob.abaixo };
   }
   return aba.painel_de !== null ? { solta: true } : null;
 }
 
 /** What letting go does, said under the row carried; nothing where it does nothing. */
-export function dicaDoArrasto(destino: Destino | null, rotuloDe: (aba: number) => string, nomeDe: (workspace: string) => string): string {
+export function dicaDoArrasto(destino: DoArrasto | null, rotuloDe: (aba: number) => string, nomeDe: (workspace: string) => string): string {
   if (!destino) return "";
+  if ("poe" in destino) return destino.poe === null ? "Pôr no topo" : `Pôr ${destino.depois ? "depois" : "antes"} de ${rotuloDe(destino.poe)}`;
   if ("para" in destino) return `Mover para ${nomeDe(destino.para)}`;
   if ("solta" in destino) return "Soltar numa aba só dele";
   return `Juntar ${destino.direcao === "direita" ? "à direita de" : "abaixo de"} ${rotuloDe(destino.junto)}`;
@@ -123,6 +140,8 @@ function sobODedo(lista: HTMLElement, at: Point): Sob | null {
     workspace: secao?.dataset.workspace ?? null,
     aba: secao && linha ? Number(linha.dataset.aba ?? linha.dataset.geral) : null,
     direita: !!caixa && at.x > caixa.left + caixa.width / 2,
+    abaixo: !!caixa && at.y > caixa.top + caixa.height / 2,
+    topo: !!secao && linha?.dataset.aba === undefined && linha?.dataset.geral !== undefined,
   };
 }
 
@@ -130,7 +149,7 @@ function sobODedo(lista: HTMLElement, at: Point): Sob | null {
 export interface Levando {
   workspace: string;
   aba: number;
-  destino: Destino | null;
+  destino: DoArrasto | null;
 }
 
 /** Carry the tab or pane `aba` of `workspace` (`doWorkspace`, its tabs) by the handle of its row pressed (`evento`):
@@ -142,8 +161,8 @@ export function arrastaAba(
   aba: Aba,
   doWorkspace: Aba[],
   mostra: (l: Levando | null) => void,
-  solta: (destino: Destino) => void,
-  dica: (destino: Destino | null) => string,
+  solta: (destino: DoArrasto) => void,
+  dica: (destino: DoArrasto | null) => string,
 ): void {
   const alca = evento.currentTarget as HTMLElement;
   const linha = alca.closest<HTMLElement>(".linha-com-acoes");
@@ -155,7 +174,7 @@ export function arrastaAba(
   let dedo: Point | null = null;
   let pega: Point = { x: 0, y: 0 };
   let altura = 0;
-  let destino: Destino | null = null;
+  let destino: DoArrasto | null = null;
   const olha = (at: Point) => {
     const agora = destinoDoArrasto(workspace, aba, doWorkspace, sobODedo(lista, at));
     if (JSON.stringify(agora) === JSON.stringify(destino)) return;

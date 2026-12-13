@@ -19,6 +19,7 @@ import {
   movida,
   nomeRecusado,
   pastaDaNova,
+  raizesNaOrdem,
 } from "./operacoes";
 
 /** What the sheet was opened for. */
@@ -113,11 +114,7 @@ export function FolhaDeTrabalho({
   const aba = pedido.tipo === "aba" ? workspace?.abas.find((a) => a.id === pedido.aba) : undefined;
   const ordemDosWorkspaces = workspaces.map((w) => w.nome);
   // The tabs in the order the list shows them, the general one (in the header) apart.
-  const raizes = workspace
-    ? emArvore(workspace.abas, ordem.abas[workspace.nome])
-        .filter((l) => l.nivel === 0 && l.aba.id !== workspace.geral)
-        .map((l) => l.aba.id)
-    : [];
+  const raizes = workspace ? raizesNaOrdem(workspace.abas, workspace.geral, ordem.abas[workspace.nome]) : [];
 
   // The keyboard and the screen reader start on the sheet's first control, at each step.
   useLayoutEffect(() => {

@@ -941,6 +941,30 @@ async function pelaPagina() {
         await digita("printf '\\033[?1049h%0100d' 0; sleep 10; printf '\\033[?1049l'");
         await espera("a tela cheia na grade do computador, o resto para o lado", `!document.querySelector(".terminal.reflui") && ${restoAoLado}`, 8);
         await espera("de volta ao prompt, as linhas nas do celular", fluiNaLargura, 20);
+        // The Claude Code's whole screen (the alternate one, since its 2.1.346) is rows of text, not a layout: it flows
+        // as the normal screen does, nothing to the side (pedido de 11/12/2026: cut at the side on a phone). A copy of
+        // the shell called claude is a Claude to the computer's keep (keep_ia::tela::programa), and the list says so.
+        const claude = join(dirname(MARCA), "claude");
+        // A program of its own (macOS kills a copy of a system binary): the whole screen, a row of 100 zeros, 30 s, and
+        // back, with no child to be the tab's program instead.
+        writeFileSync(`${claude}.c`, `#include <stdio.h>
+#include <unistd.h>
+int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; i++) putchar('0'); fflush(stdout);
+  sleep(40); printf("\\033[?1049l"); fflush(stdout); return 0; }
+`);
+        execFileSync("cc", ["-o", claude, `${claude}.c`]);
+        await digita(claude);
+        await espera("a tela cheia do Claude nas linhas do celular, nada para o lado",
+          `document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 35)
+          .catch(async (e) => {
+            const daAba = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas
+              .find((a) => a.workspace === WORKSPACE && String(a.aba) === String(idGeral));
+            const classe = await avalia(`document.querySelector(".terminal")?.className`);
+            throw new Error(`${e.message}; o computador diz da aba: ${JSON.stringify({ comando: daAba?.comando, ia: daAba?.ia })}; o terminal: ${classe}`);
+          });
+        // Its screen gone (the alternate one leaves nothing behind), back at the prompt.
+        await espera("o programa claude fechado, as linhas nas do celular",
+          `!document.querySelector(".xterm-rows").innerText.includes("tela-do-claude") && ${fluiNaLargura}`, 50);
         // Longer than the phone's polling of the viewers: the computer never lost its size meanwhile.
         await dorme(4000);
         await voltar();
@@ -1003,7 +1027,7 @@ async function pelaPagina() {
       await espera("o celular no tamanho do computador que veio", `!!document.querySelector(".terminal.na-grade .xterm-rows")`, 15);
       await voltar();
       await espera("a lista depois da geral", `${geral} && !document.querySelector(".xterm-rows")`);
-      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas nas do celular e a régua cortada numa linha; a tela cheia de um programa fica na grade, o resto para o lado; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
+      passo("a aba que o computador mostra abre na letra da Aparência, como as outras, com as linhas nas do celular e a régua cortada numa linha; a tela cheia de um programa fica na grade, o resto para o lado, e a do Claude flui nas linhas do celular; dois dedos a levam ao tamanho em que cabe e a aumentam de novo, sem ampliar a página nem mudar o tamanho de lá; fechada e aberta de novo, a aba volta como ficou, sem mudar a fonte das outras");
       passo(`a janela do computador fica em 120x40 com a mesma aba aberta no celular e depois que ele sai; sozinho, o celular a deixa em ${sozinho}, e o computador que volta a olhar retoma o tamanho dele`);
     } finally {
       mac.kill();
@@ -1903,13 +1927,24 @@ async function pelaPagina() {
     const primeira = doHost().abas.find((a) => a.workspace === WORKSPACE && a.clientes > 0 && String(a.aba) !== idGeral);
     if (!primeira) throw new Error("o computador não vê o celular na aba aberta");
 
+    // Splitting and joining are off on the phone (PAINEIS_NO_APK, pedido de 13/12/2026): the sheet offers neither; the
+    // pane is made on the computer, and the phone opens it from the list, where it shows under its tab.
     await acoesDaAba();
-    await naFolha("Dividir à direita");
+    const daFolha = await espera("as ações da aba na folha",
+      `(() => { const t = [...document.querySelectorAll(".folha button")].map((b) => b.textContent.trim()); return t.includes("Renomear") && t; })()`);
+    const sobra = daFolha.filter((t) => /^Dividir|^Juntar/.test(t));
+    if (sobra.length) throw new Error(`a folha da aba ainda oferece ${JSON.stringify(sobra)}`);
+    await voltar();
+    execFileSync(KEEP, ["dividir", WORKSPACE, String(primeira.aba)]);
     const painel = await esperaNoHost("o painel novo",
       (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.painelDe === primeira.aba));
+    await voltar();
+    const linhaDoPainel = `document.querySelector(${JSON.stringify(`.workspace[data-workspace="${WORKSPACE}"] li[data-aba="${painel.aba}"] .linha`)})`;
+    await espera("o painel novo na lista", `${semFolha} && !!${linhaDoPainel}`, 30);
+    await tocaNoElemento(linhaDoPainel, "o painel novo na lista");
     await espera("o painel novo na tela", naAba, 30);
     await esperaNoHost("o celular no painel novo", comCelular(WORKSPACE, painel.aba));
-    passo(`Dividir à direita, na folha da aba, fez o painel ${painel.aba} lá e o abriu aqui`);
+    passo(`A folha da aba não oferece Dividir nem Juntar; o painel ${painel.aba}, feito no computador, abriu pela lista`);
 
     await acoesDaAba();
     await naFolha("Renomear");
@@ -2265,14 +2300,25 @@ async function pelaPagina() {
       }
     }
 
+    // Over another tab of its own workspace, a tab never joins it (pedido de 13/12/2026): let go on the half of the
+    // first's row away from it, it goes to the other side of it in the list, and the computer has no pane of it.
+    const abasNaLista = `[...${doWorkspace(terceiro)}.querySelectorAll("li[data-aba]")].map((l) => Number(l.dataset.aba))`;
     const nomeDaPrimeira = await espera("o nome da primeira aba na lista", `${linhaDa(terceiro, criada.aba)}?.querySelector(".nome")?.innerText`);
-    await leva(alcaDa(terceiro, carregada.aba), "a alça da segunda aba", pontoEm(linhaDa(terceiro, criada.aba), 0.75), `Juntar à direita de ${nomeDaPrimeira}`);
-    await esperaNoHost("a segunda aba à direita da primeira",
-      (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && a.painelDe === criada.aba && a.direcao === "direita"));
-    await espera("a segunda aba sob a primeira na lista", `${semFolha} && ${linhaDa(terceiro, carregada.aba)}?.classList.contains("painel") === true`, 20);
-    passo("Arrastada pela alça à metade direita da linha de outra aba do workspace, a aba virou painel à direita dela lá, e a lista a mostra sob ela");
+    const deInicio = await avalia(abasNaLista);
+    const vinhaDepois = deInicio.indexOf(carregada.aba) > deInicio.indexOf(criada.aba);
+    const naMetade = `(() => { const r = ${linhaDa(terceiro, criada.aba)}?.getBoundingClientRect();
+      return r ? { x: r.left + r.width * 0.75, y: r.top + r.height * ${vinhaDepois ? 0.3 : 0.7} } : null; })()`;
+    await leva(alcaDa(terceiro, carregada.aba), "a alça da segunda aba", naMetade, `Pôr ${vinhaDepois ? "antes" : "depois"} de ${nomeDaPrimeira}`);
+    await espera("a segunda aba do outro lado da primeira na lista", `${semFolha} && (() => { const o = ${abasNaLista};
+      return o.indexOf(${carregada.aba}) >= 0 && (o.indexOf(${carregada.aba}) < o.indexOf(${criada.aba})) === ${vinhaDepois}; })()`, 20);
+    if (doHost().abas.some((a) => a.workspace === terceiro && a.painelDe != null)) throw new Error("o arrasto juntou abas no computador");
+    passo("Arrastada pela alça sobre outra aba do workspace, a aba só mudou de lugar na lista; nada se juntou no computador");
 
-    // Its own workspace's header, without a general tab, is out of the rows: the pane leaves its split there.
+    // A pane made on the computer: its own workspace's header, without a general tab, is out of the rows, and it
+    // leaves its split there.
+    execFileSync(KEEP, ["aba", "mover", terceiro, String(carregada.aba), "--junto", String(criada.aba)]);
+    await esperaNoHost("a segunda aba painel da primeira", (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && a.painelDe === criada.aba));
+    await espera("a segunda aba sob a primeira na lista", `${semFolha} && ${linhaDa(terceiro, carregada.aba)}?.classList.contains("painel") === true`, 20);
     const cabecalho = `${doWorkspace(terceiro)}?.querySelector(".cabecalho-workspace:not([data-geral])")`;
     await leva(alcaDa(terceiro, carregada.aba), "a alça do painel", pontoEm(cabecalho, 0.5), "Soltar numa aba só dele");
     await esperaNoHost("o painel solto numa aba só dele", (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && !a.painelDe));

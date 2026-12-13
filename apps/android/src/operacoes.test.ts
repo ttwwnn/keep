@@ -65,14 +65,12 @@ describe("a árvore das abas", () => {
 describe("as ações", () => {
   test("uma aba sozinha não flutua: o keepd não deixa a divisão sem painel", () => {
     const sozinha = aba(1);
-    expect(acoesDaAba(sozinha, [sozinha], [1])).toEqual(["renomear", "dividir-direita", "dividir-abaixo", "mover", "fechar"]);
+    expect(acoesDaAba(sozinha, [sozinha], [1])).toEqual(["renomear", "mover", "fechar"]);
   });
 
-  test("com outro painel na divisão, flutua; um painel também sai para uma aba só dele", () => {
+  test("com outro painel na divisão, flutua; um painel também sai para uma aba só dele; dividir e juntar, desligados", () => {
     const abas = [aba(1), aba(2, 1), aba(3)];
-    expect(acoesDaAba(abas[1], abas, [1, 3])).toEqual([
-      "renomear", "dividir-direita", "dividir-abaixo", "flutuar", "soltar", "juntar", "mover", "fechar",
-    ]);
+    expect(acoesDaAba(abas[1], abas, [1, 3])).toEqual(["renomear", "flutuar", "soltar", "mover", "fechar"]);
     expect(acoesDaAba(abas[0], abas, [1, 3])).toContain("flutuar");
   });
 
