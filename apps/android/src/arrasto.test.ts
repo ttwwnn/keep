@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Aba } from "./api";
 import { antesDoLugar, destinoDoArrasto, dicaDoArrasto, xDoTexto } from "./arrasto";
 import { abaDoAviso } from "./estado";
-import { antesDe } from "./operacoes";
+import { antesDe, posta } from "./operacoes";
 
 const aba = (id: number, painel_de: number | null = null, mais: Partial<Aba> = {}): Aba => ({
   ...abaDoAviso(id, `aba ${id}`),
@@ -32,26 +32,33 @@ describe("o workspace arrastado na lista", () => {
 describe("a aba ou o painel arrastado pela alça", () => {
   // In "w": tab 1 with pane 2 split off it, and pane 3 off pane 2; tab 4 alone; tab 5 ended.
   const abas = [aba(1), aba(2, 1), aba(3, 2), aba(4), aba(5, null, { acabou: true })];
-  const em = (workspace: string | null, sobre: number | null = null, direita = false) => ({ workspace, aba: sobre, direita });
+  const em = (workspace: string | null, sobre: number | null = null, direita = false, abaixo = false, topo = false) =>
+    ({ workspace, aba: sobre, direita, abaixo, topo });
 
   test("sobre outro workspace, o cabeçalho ou uma linha dele, vai para ele", () => {
     expect(destinoDoArrasto("w", abas[0], abas, em("x"))).toEqual({ para: "x" });
     expect(destinoDoArrasto("w", abas[1], abas, em("x", 7, true))).toEqual({ para: "x" });
   });
 
-  test("sobre outra aba do próprio workspace, fica ao lado dela, do lado da linha em que o dedo está", () => {
-    expect(destinoDoArrasto("w", abas[3], abas, em("w", 1, true))).toEqual({ junto: 1, direcao: "direita" });
-    expect(destinoDoArrasto("w", abas[3], abas, em("w", 1, false))).toEqual({ junto: 1, direcao: "abaixo" });
-    expect(destinoDoArrasto("w", abas[2], abas, em("w", 4, true))).toEqual({ junto: 4, direcao: "direita" });
-    // A pane beside the tab it was split off: put again where the finger says.
-    expect(destinoDoArrasto("w", abas[1], abas, em("w", 1, false))).toEqual({ junto: 1, direcao: "abaixo" });
+  test("sobre outra aba do próprio workspace, nunca junta: só muda de lugar, antes ou depois dela pela metade da linha", () => {
+    // Pedido de 13/12/2026: two tabs joined by a drag meant to change their order.
+    expect(destinoDoArrasto("w", abas[3], abas, em("w", 1, true, false))).toEqual({ poe: 1, depois: false });
+    expect(destinoDoArrasto("w", abas[3], abas, em("w", 1, false, true))).toEqual({ poe: 1, depois: true });
+    // Over a pane's row, beside the tab it belongs to; over the general tab's header, to the top.
+    expect(destinoDoArrasto("w", abas[3], abas, em("w", 3, true, true))).toEqual({ poe: 1, depois: true });
+    expect(destinoDoArrasto("w", abas[3], abas, em("w", 9, false, false, true))).toEqual({ poe: null, depois: false });
+    // A pane over its own workspace's rows only leaves its split.
+    expect(destinoDoArrasto("w", abas[2], abas, em("w", 4, true))).toEqual({ solta: true });
+    expect(destinoDoArrasto("w", abas[1], abas, em("w", 1, false))).toEqual({ solta: true });
+    // And the list puts it there, the tab nowhere else.
+    expect(posta([1, 4, 6], 4, 1, false)).toEqual([4, 1, 6]);
+    expect(posta([1, 4, 6], 1, 6, true)).toEqual([4, 6, 1]);
+    expect(posta([1, 4, 6], 6, null, false)).toEqual([6, 1, 4]);
   });
 
-  test("sobre si, sobre o que foi dividido dele ou sobre uma aba que acabou, não vai a lugar nenhum", () => {
+  test("sobre si ou sobre o que foi dividido dele, não vai a lugar nenhum", () => {
     expect(destinoDoArrasto("w", abas[0], abas, em("w", 1, true))).toBeNull();
     expect(destinoDoArrasto("w", abas[0], abas, em("w", 2, true))).toBeNull();
-    expect(destinoDoArrasto("w", abas[1], abas, em("w", 3, false))).toBeNull();
-    expect(destinoDoArrasto("w", abas[3], abas, em("w", 5, true))).toBeNull();
   });
 
   test("no resto da lista, o painel sai da divisão para uma aba só dele, e a aba fica onde está", () => {
@@ -72,6 +79,9 @@ describe("a aba ou o painel arrastado pela alça", () => {
     expect(dicaDoArrasto({ junto: 4, direcao: "direita" }, rotulo, nome)).toBe("Juntar à direita de aba 4");
     expect(dicaDoArrasto({ junto: 4, direcao: "abaixo" }, rotulo, nome)).toBe("Juntar abaixo de aba 4");
     expect(dicaDoArrasto({ solta: true }, rotulo, nome)).toBe("Soltar numa aba só dele");
+    expect(dicaDoArrasto({ poe: 4, depois: false }, rotulo, nome)).toBe("Pôr antes de aba 4");
+    expect(dicaDoArrasto({ poe: 4, depois: true }, rotulo, nome)).toBe("Pôr depois de aba 4");
+    expect(dicaDoArrasto({ poe: null, depois: false }, rotulo, nome)).toBe("Pôr no topo");
     expect(dicaDoArrasto(null, rotulo, nome)).toBe("");
   });
 });

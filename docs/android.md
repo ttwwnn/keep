@@ -715,7 +715,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    vista no Mac ficava na grade dele, cortada na lateral do celular (a regra do vim e do less). A tela cheia do Claude
    e do Codex (`ia.programa`) é texto e flui nas linhas do celular, como a tela normal; a de outro programa segue na
    grade. Enquanto as linhas fluem, o toque e a roda que o programa recebe vão à célula sob o dedo como ela está
-   desenhada, não onde a grade a teria.
+   desenhada, não onde a grade a teria. O campo escondido em que o xterm.js recebe o teclado fica na margem esquerda:
+   na coluna do cursor, no fim de uma linha longa, ele empurrava a tela para o lado.
+46. **Sem dividir nem juntar no celular** (0.3.291, pedido de 13/12): duas abas se juntaram quando o usuário só queria
+   mudar a ordem delas. A folha, a paleta e o atalho do teclado não dividem nem juntam, e a aba arrastada sobre outra
+   do mesmo workspace só muda de lugar na lista: antes dela pela metade de cima da linha, depois pela de baixo, e para
+   o topo pelo cabeçalho da aba geral. Os painéis feitos no computador seguem à vista, e um painel arrastado nas linhas
+   do workspace sai da divisão (Soltar). Tudo atrás de `PAINEIS_NO_APK` (operacoes.ts), desligada; religar ali.
 
 ## Compilar e instalar
 

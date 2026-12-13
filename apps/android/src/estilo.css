@@ -373,6 +373,11 @@ button.perigo {
   background: linear-gradient(to right, transparent 50%, var(--pouso) 50%), var(--vidro);
 }
 
+/* A tab let go there goes right before this one. */
+.lista li.alvo[data-lado="antes"] > .linha-com-acoes {
+  background: linear-gradient(to top, transparent 50%, var(--pouso) 50%), var(--vidro);
+}
+
 .workspace.alvo > .cabecalho-workspace {
   border-radius: 10px;
   background: var(--vidro);

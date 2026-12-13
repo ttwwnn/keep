@@ -1927,13 +1927,24 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
     const primeira = doHost().abas.find((a) => a.workspace === WORKSPACE && a.clientes > 0 && String(a.aba) !== idGeral);
     if (!primeira) throw new Error("o computador não vê o celular na aba aberta");
 
+    // Splitting and joining are off on the phone (PAINEIS_NO_APK, pedido de 13/12/2026): the sheet offers neither; the
+    // pane is made on the computer, and the phone opens it from the list, where it shows under its tab.
     await acoesDaAba();
-    await naFolha("Dividir à direita");
+    const daFolha = await espera("as ações da aba na folha",
+      `(() => { const t = [...document.querySelectorAll(".folha button")].map((b) => b.textContent.trim()); return t.includes("Renomear") && t; })()`);
+    const sobra = daFolha.filter((t) => /^Dividir|^Juntar/.test(t));
+    if (sobra.length) throw new Error(`a folha da aba ainda oferece ${JSON.stringify(sobra)}`);
+    await voltar();
+    execFileSync(KEEP, ["dividir", WORKSPACE, String(primeira.aba)]);
     const painel = await esperaNoHost("o painel novo",
       (l) => l.abas.find((a) => a.workspace === WORKSPACE && a.painelDe === primeira.aba));
+    await voltar();
+    const linhaDoPainel = `document.querySelector(${JSON.stringify(`.workspace[data-workspace="${WORKSPACE}"] li[data-aba="${painel.aba}"] .linha`)})`;
+    await espera("o painel novo na lista", `${semFolha} && !!${linhaDoPainel}`, 30);
+    await tocaNoElemento(linhaDoPainel, "o painel novo na lista");
     await espera("o painel novo na tela", naAba, 30);
     await esperaNoHost("o celular no painel novo", comCelular(WORKSPACE, painel.aba));
-    passo(`Dividir à direita, na folha da aba, fez o painel ${painel.aba} lá e o abriu aqui`);
+    passo(`A folha da aba não oferece Dividir nem Juntar; o painel ${painel.aba}, feito no computador, abriu pela lista`);
 
     await acoesDaAba();
     await naFolha("Renomear");
@@ -2289,14 +2300,25 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
       }
     }
 
+    // Over another tab of its own workspace, a tab never joins it (pedido de 13/12/2026): let go on the half of the
+    // first's row away from it, it goes to the other side of it in the list, and the computer has no pane of it.
+    const abasNaLista = `[...${doWorkspace(terceiro)}.querySelectorAll("li[data-aba]")].map((l) => Number(l.dataset.aba))`;
     const nomeDaPrimeira = await espera("o nome da primeira aba na lista", `${linhaDa(terceiro, criada.aba)}?.querySelector(".nome")?.innerText`);
-    await leva(alcaDa(terceiro, carregada.aba), "a alça da segunda aba", pontoEm(linhaDa(terceiro, criada.aba), 0.75), `Juntar à direita de ${nomeDaPrimeira}`);
-    await esperaNoHost("a segunda aba à direita da primeira",
-      (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && a.painelDe === criada.aba && a.direcao === "direita"));
-    await espera("a segunda aba sob a primeira na lista", `${semFolha} && ${linhaDa(terceiro, carregada.aba)}?.classList.contains("painel") === true`, 20);
-    passo("Arrastada pela alça à metade direita da linha de outra aba do workspace, a aba virou painel à direita dela lá, e a lista a mostra sob ela");
+    const deInicio = await avalia(abasNaLista);
+    const vinhaDepois = deInicio.indexOf(carregada.aba) > deInicio.indexOf(criada.aba);
+    const naMetade = `(() => { const r = ${linhaDa(terceiro, criada.aba)}?.getBoundingClientRect();
+      return r ? { x: r.left + r.width * 0.75, y: r.top + r.height * ${vinhaDepois ? 0.3 : 0.7} } : null; })()`;
+    await leva(alcaDa(terceiro, carregada.aba), "a alça da segunda aba", naMetade, `Pôr ${vinhaDepois ? "antes" : "depois"} de ${nomeDaPrimeira}`);
+    await espera("a segunda aba do outro lado da primeira na lista", `${semFolha} && (() => { const o = ${abasNaLista};
+      return o.indexOf(${carregada.aba}) >= 0 && (o.indexOf(${carregada.aba}) < o.indexOf(${criada.aba})) === ${vinhaDepois}; })()`, 20);
+    if (doHost().abas.some((a) => a.workspace === terceiro && a.painelDe != null)) throw new Error("o arrasto juntou abas no computador");
+    passo("Arrastada pela alça sobre outra aba do workspace, a aba só mudou de lugar na lista; nada se juntou no computador");
 
-    // Its own workspace's header, without a general tab, is out of the rows: the pane leaves its split there.
+    // A pane made on the computer: its own workspace's header, without a general tab, is out of the rows, and it
+    // leaves its split there.
+    execFileSync(KEEP, ["aba", "mover", terceiro, String(carregada.aba), "--junto", String(criada.aba)]);
+    await esperaNoHost("a segunda aba painel da primeira", (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && a.painelDe === criada.aba));
+    await espera("a segunda aba sob a primeira na lista", `${semFolha} && ${linhaDa(terceiro, carregada.aba)}?.classList.contains("painel") === true`, 20);
     const cabecalho = `${doWorkspace(terceiro)}?.querySelector(".cabecalho-workspace:not([data-geral])")`;
     await leva(alcaDa(terceiro, carregada.aba), "a alça do painel", pontoEm(cabecalho, 0.5), "Soltar numa aba só dele");
     await esperaNoHost("o painel solto numa aba só dele", (l) => l.abas.find((a) => a.workspace === terceiro && a.aba === carregada.aba && !a.painelDe));
