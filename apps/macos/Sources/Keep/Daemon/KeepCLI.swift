@@ -917,3 +917,88 @@ enum TabRestore {
         }
     }
 }
+
+/// `keep ia senha aprovar`, for as long as the app runs (pedido de 13/12/2026): every `keep ia senha usar` in a tab
+/// waits for the person to allow it on a window here (`Session.askPasswordUse`) before the core hands the password to
+/// the command, and runs nothing on a no, on no answer in 2 minutes or with the app closed. The core keeps the
+/// 15-minute leave, in its memory only: it ends with the app, its input closing.
+@MainActor
+final class PasswordApproval {
+    static let shared = PasswordApproval()
+    private weak var session: Session?
+    private var input: FileHandle?
+    /// The questions up, by the core's number: each ends the question unanswered.
+    private var open: [UInt64: () -> Void] = [:]
+
+    func start(session: Session) {
+        self.session = session
+        launch()
+    }
+
+    private func launch() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: KeepCLI.bundledPath)
+        process.arguments = ["ia", "senha", "aprovar"]
+        let environment = KeepCLI.environment(ProcessInfo.processInfo.environment)
+        KeepCLI.prepare(environment)
+        process.environment = environment
+        let toCore = Pipe()
+        let fromCore = Pipe()
+        process.standardInput = toCore
+        process.standardOutput = fromCore
+        process.standardError = FileHandle.nullDevice
+        // One that fell is started again: meanwhile a tab's ask finds no one, and runs nothing.
+        process.terminationHandler = { _ in
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(5))
+                PasswordApproval.shared.launch()
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            Trace.log("ia", "senha aprovar não abriu: \(error.localizedDescription)")
+            return
+        }
+        input = toCore.fileHandleForWriting
+        let reading = fromCore.fileHandleForReading
+        Thread.detachNewThread {
+            var buffer = Data()
+            while true {
+                let chunk = reading.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let end = buffer.firstIndex(of: 0x0A) {
+                    let line = buffer[buffer.startIndex..<end]
+                    buffer.removeSubrange(buffer.startIndex...end)
+                    guard let ask = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any] else { continue }
+                    DispatchQueue.main.async { PasswordApproval.shared.handle(ask) }
+                }
+            }
+        }
+    }
+
+    private func handle(_ ask: [String: Any]) {
+        if let id = (ask["fechar"] as? NSNumber)?.uint64Value {
+            open.removeValue(forKey: id)?()
+            return
+        }
+        guard let id = (ask["id"] as? NSNumber)?.uint64Value, let name = ask["senha"] as? String,
+              let command = ask["comando"] as? String
+        else { return }
+        let tab = (ask["workspace"] as? String).flatMap { workspace in
+            (ask["aba"] as? NSNumber).map { (workspace: workspace, pane: $0.uint32Value) }
+        }
+        Trace.log("ia", "senha: uso de “\(name)” pedido")
+        let end = session?.askPasswordUse(name: name, command: command, tab: tab) { [weak self] decision in
+            self?.open[id] = nil
+            self?.answer(id, decision)
+        }
+        if let end { open[id] = end } else { answer(id, "negar") }
+    }
+
+    private func answer(_ id: UInt64, _ decision: String) {
+        Trace.log("ia", "senha: \(decision)")
+        try? input?.write(contentsOf: Data("{\"id\":\(id),\"decisao\":\"\(decision)\"}\n".utf8))
+    }
+}

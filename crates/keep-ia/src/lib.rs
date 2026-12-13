@@ -8,6 +8,7 @@
 pub mod aba;
 pub mod abas;
 pub mod ajustar_claude;
+pub mod aprovacao;
 pub mod automacao;
 pub mod caminhos;
 pub mod cli;

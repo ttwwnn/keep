@@ -331,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let poller = DaemonPoller(session: session)
         poller.start()
         self.poller = poller
+        PasswordApproval.shared.start(session: session)
         let claudeModes = ClaudeModeWatcher(session: session)
         claudeModes.start()
         self.claudeModes = claudeModes
