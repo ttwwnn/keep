@@ -478,6 +478,8 @@ pub fn rodada() -> Value {
         let prog = tela::programa(&a.info.command);
         let (linhas_tela, limpas) = trocar::tela_de(&i.workspace, i.aba);
         let (estado, _) = tela::situacao(&prog, &linhas_tela, &limpas);
+        // A espera do limite debaixo da caixa sai como o menu dele: o Esc da troca a cancela (`cancelar_limite`).
+        let estado = if tela::espera_limite(&linhas_tela) { Estado::Dialogo } else { estado };
         let limite = estado != Estado::Digitado && tela::limite_na_tela(&linhas_tela);
         let claude_aberto = prog == tela::Programa::Claude;
         let vale_em = if claude_aberto { quente::conta_vale_em(i.pid) } else { None };

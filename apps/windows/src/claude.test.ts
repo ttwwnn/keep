@@ -42,6 +42,27 @@ const mode = "⏵⏵ bypass permissions on";
 const tail = "← for agents · ↓ to manage";
 
 describe("Claude Code's turn", () => {
+  // 12/12/2026: a tab waiting out the usage limit turned orange, with the hand, though nothing asked anything.
+  it("the wait for the usage limit under the box is no question", () => {
+    const wait = (line: string) =>
+      [
+        "  ⎿  You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)",
+        "",
+        rule,
+        "❯ siga até publicar",
+        rule,
+        "  ⚠ Usage limit reached · limit resets 2:20pm",
+        `    ${line}`,
+        "",
+        `  ${mode} (shift+tab to cycle)`,
+      ].join("\n");
+    expect(readActivity(wait("Continuing automatically at 2:20pm · esc to cancel · /usage-credits to continue now"))).toBe(
+      "waitingForWorkflow",
+    );
+    expect(readActivity(wait("Automatic continue cancelled · /rate-limit-options to wait again"))).toBe("waitingForWorkflow");
+    expect(readActivity(["Do you want to proceed?", "❯ 1. Yes", "  2. No", "", "Esc to cancel"].join("\n"))).toBe("waitingForYou");
+  });
+
   for (const count of [
     "5 shells, 1 monitor",
     "1 monitor",

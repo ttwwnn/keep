@@ -363,7 +363,7 @@ pub fn vista_desviada(t: &Tela) -> Option<(&'static str, &'static [u8])> {
     if base.iter().any(|l| l.contains("Showing detailed transcript")) {
         return Some(("no modo transcrito (ctrl+o)", b"\x0f"));
     }
-    if dialogo_do_limite(&cheias[cheias.len().saturating_sub(12)..]) {
+    if keep_ia::tela::dialogo_limite(&t.linhas) {
         return Some(("no diálogo do limite de uso", b"\x1b"));
     }
     if base.iter().any(|l| l.contains("enter to return") && l.contains("space to reply")) {
@@ -377,16 +377,6 @@ pub fn vista_desviada(t: &Tela) -> Option<(&'static str, &'static [u8])> {
         }
     }
     None
-}
-
-/// O menu do limite de uso ("What do you want to do?" / "1. Stop…" / "Esc to cancel", também em minúsculas, como o
-/// Claude Code de dezembro de 2026 desenha o rodapé), os três juntos.
-fn dialogo_do_limite(ultimas: &[&String]) -> bool {
-    static PARAR: OnceLock<Regex> = OnceLock::new();
-    let parar = re(r"^\s*(?:❯\s*)?1\.\s+Stop(?: and wait for limit to reset)?\s*$", &PARAR);
-    ultimas.iter().any(|l| l.contains("What do you want to do?"))
-        && ultimas.iter().any(|l| parar.is_match(l))
-        && ultimas.last().is_some_and(|l| l.to_lowercase().contains("esc to cancel"))
 }
 
 /// A tela diz que o turno acabou, mesmo com a sessão `busy` (o Claude Code a deixa assim enquanto um workflow ou um
@@ -764,8 +754,10 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
                 keep_ia::tela::Programa::Codex
             };
             // Só a caixa da conversa, nunca o seletor de uma pergunta ou a do histórico.
+            // Nem a da espera do limite de uso, que o Claude não lê até o limite voltar.
             (vista_desviada(&t).is_none()
-                && keep_ia::tela::situacao(&prog, &t.linhas, &t.linhas).0 != keep_ia::tela::Estado::Dialogo)
+                && keep_ia::tela::situacao(&prog, &t.linhas, &t.linhas).0 != keep_ia::tela::Estado::Dialogo
+                && !keep_ia::tela::rodape_do_limite(&t.linhas))
                 .then_some(t)
         };
         if !ociosa() {

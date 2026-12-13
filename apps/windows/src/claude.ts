@@ -132,6 +132,21 @@ function isStatusLine(line: string): boolean {
 }
 
 /**
+ * Claude Code waiting out the usage limit under its box (`⚠ Usage limit reached · limit resets 2:20pm` /
+ * `Continuing automatically at 2:20pm · esc to cancel · …`, or `Automatic continue cancelled · …`): nobody's to
+ * answer, as the core reads it (`tela::rodape_do_limite`).
+ */
+export function waitsForLimit(text: string): boolean {
+  const tail = text.split("\n").map((l) => l.trim().toLowerCase()).filter((l) => l !== "").slice(-6);
+  const joined = tail.join(" ");
+  const notice = tail.some((l) => l.replace(/^[⚠\s]+/, "").startsWith("usage limit reached"));
+  return (
+    (notice && (joined.includes("continuing automatically") || joined.includes("continuing shortly"))) ||
+    tail.some((l) => l.startsWith("automatic continue cancelled"))
+  );
+}
+
+/**
  * Where Claude Code's turn stands, or `undefined` when the screen says nothing
  * that can be told apart — not Claude Code, or caught mid-redraw.
  */
@@ -142,6 +157,8 @@ export function readActivity(text: string): ClaudeActivity | undefined {
     const t = trimmed(l);
     return t.startsWith("❯") || t.startsWith(">");
   };
+  // The wait for the usage limit ends with `esc to cancel` too, and is no question (12/12/2026).
+  if (waitsForLimit(text)) return "waitingForWorkflow";
   // A dialog first: Claude Code ends most it draws with `Esc to cancel`, in lower case since December 2026.
   const tail = lines.filter((l) => l.trim() !== "").slice(-4);
   if (tail.some((l) => l.toLowerCase().includes("esc to cancel"))) return "waitingForYou";

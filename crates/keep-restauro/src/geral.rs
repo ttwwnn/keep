@@ -484,6 +484,10 @@ fn livre(c: &Conversa) -> Result<(), String> {
     if t.caixa.is_none() {
         return Err("sem caixa de entrada à vista".into());
     }
+    // A aba geral na espera do limite de uso: o aviso fica para quando ela voltar, sem tentar a cada rodada.
+    if keep_ia::tela::rodape_do_limite(&t.linhas) {
+        return Err("aguardando o limite de uso".into());
+    }
     if t.linhas[t.rodape.min(t.linhas.len())..].join("\n").contains("esc to interrupt") {
         return Err("a aba trabalha".into());
     }
@@ -647,8 +651,10 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         };
         // A aba espera a pessoa (uma pergunta, uma permissão): a pergunta vai à aba geral, que a repete à pessoa
         // (pedido de 24/11/2026: trabalhar com os workspaces recolhidos).
-        if status == "waiting" {
-            let tela = continuar::tela_da_aba(&c.ws, c.tab).map(|t| pergunta_da_tela(&t.linhas)).unwrap_or_default();
+        // Menos a espera do limite de uso, que o Claude Code pode marcar `waiting` e não pergunta nada (12/12/2026).
+        let vista = (status == "waiting").then(|| continuar::tela_da_aba(&c.ws, c.tab)).flatten();
+        if status == "waiting" && !vista.as_ref().is_some_and(|t| keep_ia::tela::rodape_do_limite(&t.linhas)) {
+            let tela = vista.map(|t| pergunta_da_tela(&t.linhas)).unwrap_or_default();
             if x.pergunta_nova(&tela) {
                 eventos.push(evento("pergunta", agora, tela));
                 x.visto_ms = agora;

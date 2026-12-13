@@ -321,6 +321,22 @@ enum ClaudeActivity: Hashable {
         return .done
     }
 
+    /// Claude Code waiting out the usage limit under its box (`⚠ Usage limit reached · limit resets 2:20pm` /
+    /// `Continuing automatically at 2:20pm · esc to cancel · /usage-credits to continue now`, or, cancelled,
+    /// `Automatic continue cancelled · /rate-limit-options to wait again`). Nobody's to answer: Claude Code goes on by
+    /// itself, or `keep continuar` does, when the limit resets, though the session may say `waiting` (12/12/2026: a
+    /// tab turned orange with no question in it). Read as the core reads it (`tela::rodape_do_limite`).
+    static func waitsForLimit(onScreen text: String) -> Bool {
+        let tail = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { !$0.isEmpty }.suffix(6)
+        let joined = tail.joined(separator: " ")
+        let notice = tail.contains {
+            $0.trimmingCharacters(in: CharacterSet(charactersIn: "⚠ ")).hasPrefix("usage limit reached")
+        }
+        return (notice && (joined.contains("continuing automatically") || joined.contains("continuing shortly")))
+            || tail.contains { $0.hasPrefix("automatic continue cancelled") }
+    }
+
     /// What the screen says, or nil when it says nothing that can be told
     /// apart — not Claude Code, or caught mid-redraw — leaving what was known
     /// before standing.
@@ -340,6 +356,9 @@ enum ClaudeActivity: Hashable {
         // lower case since December 2026 (`enter to confirm · esc to cancel`).
         // Checked before the box, because a permission shows the prompt that
         // asked for it (`❯ Crie o arquivo…`) between two rules of its own.
+        // The wait for the usage limit ends with `esc to cancel` too, and is no question: the blue of work going on
+        // without you.
+        if waitsForLimit(onScreen: text) { return .waitingForWorkflow }
         let tail = lines.reversed().lazy
             .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             .prefix(4)

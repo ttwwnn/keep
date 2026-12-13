@@ -237,6 +237,11 @@ pub fn situacao(prog: &Programa, linhas: &[String], limpas: &[String]) -> (Estad
     while *prog == Programa::Codex && acima.last().is_some_and(|l| l.starts_with("└ ")) {
         acima.pop();
     }
+    // A espera do limite debaixo da caixa ("… · esc to cancel") não é pergunta: o Claude segue sozinho, ou o `keep
+    // continuar` o segue, quando o limite volta (12/12/2026: a aba ficou laranja, com a mão, sem pergunta nenhuma).
+    if espera_limite(linhas) && !dialogo_limite(linhas) {
+        return (Estado::Ocupada, "aguardando o limite de uso".into());
+    }
     let perguntas =
         ["esc to cancel", "enter to confirm", "enter continue", "esc back", "enter to submit", "enter submit", "trust this folder"];
     let fim_junto = fim.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(" ");
@@ -499,28 +504,39 @@ pub fn conversa_do_codex(linhas: &[String]) -> Option<String> {
 /// ("2. Wait here, then continue automatically…", "3. Switch to usage
 /// credits") e o rodapé em minúsculas ("enter to confirm · esc to cancel"):
 /// com o rodapé só em maiúsculas, a troca não o fechava e a aba ficava nele.
+/// O de 12/12/2026 traz "3. Add funds…" na terceira, que o Keep nunca escolhe
+/// (só o Esc o fecha). Numa aba estreita a primeira opção e o rodapé quebram.
 pub fn dialogo_limite(linhas: &[String]) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
-    let parar = re(r"^\s*(?:❯\s*)?1\.\s+Stop(?: and wait for limit to reset)?\s*$", &R);
+    let parar = re(r"^\s*(?:❯\s*)?1\.\s+Stop(?: and wait\b.*)?$", &R);
     let com_texto: Vec<&String> = linhas.iter().filter(|l| !l.trim().is_empty()).collect();
     let fim = &com_texto[com_texto.len().saturating_sub(12)..];
-    fim.iter().any(|l| l.contains("What do you want to do?"))
-        && fim.iter().any(|l| parar.is_match(l))
-        && fim.last().is_some_and(|l| l.to_lowercase().contains("esc to cancel"))
+    let rodape = fim[fim.len().saturating_sub(2)..].iter().map(|l| l.trim()).collect::<Vec<_>>().join(" ").to_lowercase();
+    fim.iter().any(|l| l.contains("What do you want to do?")) && fim.iter().any(|l| parar.is_match(l.trim_end())) && rodape.contains("esc to cancel")
 }
 
-/// O Claude esperando o limite passar, no diálogo ou no rodapé ("⚠ Usage
-/// limit reached … continuing automatically … esc to cancel").
+/// O Claude esperando o limite passar, no diálogo ou no rodapé (`rodape_do_limite`) que o Esc cancela.
 pub fn espera_limite(linhas: &[String]) -> bool {
-    if dialogo_limite(linhas) {
-        return true;
-    }
-    let com_texto: Vec<String> = linhas.iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-    let fim = &com_texto[com_texto.len().saturating_sub(4)..];
-    let texto = fim.join(" ").to_lowercase();
-    fim.iter().any(|l| l.to_lowercase().starts_with("⚠ usage limit reached"))
-        && texto.contains("esc to cancel")
-        && texto.contains("continuing automatically")
+    dialogo_limite(linhas) || (rodape_do_limite(linhas) && ultimas_minusculas(linhas).join(" ").contains("esc to cancel"))
+}
+
+/// O rodapé do Claude esperando o limite de uso passar, debaixo da caixa: "⚠ Usage limit reached · resets 3am" e
+/// "continuing automatically · esc to cancel"; no de 12/12/2026, "⚠ Usage limit reached · limit resets 2:20pm" e
+/// "Continuing automatically at 2:20pm · esc to cancel · /usage-credits to continue now", ou, com a volta sozinha
+/// cancelada, "Automatic continue cancelled · /rate-limit-options to wait again". Ninguém tem o que responder nele.
+pub fn rodape_do_limite(linhas: &[String]) -> bool {
+    let fim = ultimas_minusculas(linhas);
+    let texto = fim.join(" ");
+    let aviso = fim.iter().any(|l| l.trim_start_matches(['⚠', ' ']).starts_with("usage limit reached"));
+    (aviso && (texto.contains("continuing automatically") || texto.contains("continuing shortly")))
+        || fim.iter().any(|l| l.starts_with("automatic continue cancelled"))
+}
+
+/// As últimas linhas com texto, aparadas e em minúsculas: o rodapé do limite, quebrado numa aba estreita, e a linha
+/// do modo embaixo dele.
+fn ultimas_minusculas(linhas: &[String]) -> Vec<String> {
+    let com_texto: Vec<String> = linhas.iter().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
+    com_texto[com_texto.len().saturating_sub(6)..].to_vec()
 }
 
 /// As últimas `n` linhas até a última com texto: numa conversa curta numa aba
@@ -541,7 +557,7 @@ pub fn limite_na_tela(linhas: &[String]) -> bool {
 /// A linha do aviso de limite da conta inteira (o de um modelo só, "You've hit your Opus limit", não é).
 fn aviso_da_conta() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(r"^\s*(?:[■⎿●⚠]\s*)?(?:You've hit your (?:usage|session|weekly) limit|Usage limit reached)\b", &R)
+    re(r"^\s*(?:[■⎿●⚠]\s*)?(?:You've hit your (?:usage|session|weekly|5-hour) limit|Usage limit reached)\b", &R)
 }
 
 /// Uma impressão das últimas linhas, para não contar a mesma tela de
@@ -928,8 +944,42 @@ mod testes {
         assert!(dialogo_limite(&hoje) && espera_limite(&hoje) && limite_na_tela(&hoje));
         let d = l("You've hit your limit\nWhat do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Upgrade\nEsc to cancel");
         assert!(dialogo_limite(&d) && espera_limite(&d) && limite_na_tela(&d));
+        // O de 12/12/2026 ("3. Add funds…", que o Keep nunca escolhe), na aba de 41 colunas e numa mais estreita, com a
+        // primeira opção e o rodapé quebrados.
+        let de_41 = l(
+            "  ⎿  You've hit your weekly limit · resets Dec 16\n     at 8pm (America/Sao_Paulo) · out of usage\n     credits\n\n              What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Wait here, then continue\n                   automatically at 8:00pm\n   3. Add funds to continue with usage\n      credits\n\n enter to confirm · esc to cancel",
+        );
+        assert!(dialogo_limite(&de_41) && espera_limite(&de_41) && limite_na_tela(&de_41));
+        let estreita = l(
+            " What do you want to do?\n ❯ 1. Stop and wait for limit\n      to reset\n   2. Wait here, then\n      continue \
+             automatically\n      at 8:00pm\n   3. Add funds to\n      continue with usage\n      credits\n enter to confirm · esc\n to cancel",
+        );
+        assert!(dialogo_limite(&estreita));
+        // O menu com outra coisa embaixo do rodapé não está à vista.
+        assert!(!dialogo_limite(&l(&format!("{}\n● depois\n❯ \n────", hoje.join("\n")))));
         let r = l("● ok\n⚠ Usage limit reached · resets 3am\ncontinuing automatically · esc to cancel");
         assert!(espera_limite(&r));
+        // O de 12/12/2026 debaixo da caixa (uma aba ficou laranja, com a mão, sem pergunta nenhuma): a espera, e não
+        // uma pergunta; com a volta sozinha cancelada, também a espera, que o Esc não tem mais o que cancelar.
+        let regua = "─".repeat(93);
+        let tela = |rodape: &str| {
+            l(&format!(
+                "  ⎿  You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)\n\n{regua}\n❯ siga até publicar e \
+                 mandar o relato\n{regua}\n  ⚠ Usage limit reached · limit resets 2:20pm\n    {rodape}\n\n  ⏵⏵ bypass \
+                 permissions on (shift+tab to cycle)"
+            ))
+        };
+        let espera = tela("Continuing automatically at 2:20pm · esc to cancel · /usage-credits to continue now");
+        assert!(rodape_do_limite(&espera) && espera_limite(&espera) && limite_na_tela(&espera));
+        assert_eq!(situacao(&Programa::Claude, &espera, &espera), (Estado::Ocupada, "aguardando o limite de uso".into()));
+        let cancelada = tela("Automatic continue cancelled · /rate-limit-options to wait again");
+        assert!(rodape_do_limite(&cancelada) && !espera_limite(&cancelada) && limite_na_tela(&cancelada));
+        assert_eq!(situacao(&Programa::Claude, &cancelada, &cancelada).0, Estado::Digitado);
+        // O aviso de 12/12/2026 da janela de 5 h, sem o rodapé, é o da conta.
+        assert!(limite_na_tela(&l("  ⎿  You've hit your 5-hour limit · resets 2:20pm (America/Sao_Paulo)\n────\n❯ \n────")));
+        // A pergunta de verdade, com o mesmo rodapé de antes dela na conversa, segue pergunta.
+        let pergunta = l(&format!("{}\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel", espera.join("\n")));
+        assert_eq!(situacao(&Programa::Claude, &pergunta, &pergunta).0, Estado::Dialogo);
         assert!(!limite_na_tela(&l("● falamos do limit da conta\n❯ ")));
     }
 
