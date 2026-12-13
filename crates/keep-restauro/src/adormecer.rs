@@ -198,14 +198,7 @@ fn titulo(aba: &daemon::Aba) -> Option<String> {
 
 /// A aba de que `tab` é painel, subindo até a solta: é o número com que o app conhece a aba inteira.
 pub(crate) fn raiz(lista: &daemon::Retrato, ws: &str, tab: u32) -> u32 {
-    let mut atual = tab;
-    for _ in 0..32 {
-        match lista.aba(ws, atual).map(|a| a.info.split_of) {
-            Some(mae) if mae != 0 => atual = mae,
-            _ => break,
-        }
-    }
-    atual
+    lista.raiz(ws, tab)
 }
 
 /// `W/N` (a aba N do workspace W) em (W, N); o workspace pode ter `/`.
@@ -646,6 +639,10 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     let e_alvo = |a: &Adormecida| a.workspace == ws && raiz(&lista, ws, a.aba) == alvo;
     if !do_keepd(&keepd).iter().any(|a| e_alvo(a)) {
         return Ok(json!({ "versao": crate::VERSAO, "acordadas": 0 }));
+    }
+    // A pausada fica hibernada até a pessoa a retomar (`keep retomar`, que a acorda).
+    if keep_ia::pausa::da_aba(&lista, ws, alvo).is_some() {
+        return Ok(json!({ "versao": crate::VERSAO, "acordadas": 0, "falhas": [format!("{ws}#{alvo}: pausada pela pessoa")] }));
     }
     // Uma de cada vez: duas chamadas para a mesma aba não sobem a conversa duas vezes.
     let pasta = crate::pasta();

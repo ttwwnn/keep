@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+/// The "Tempo de 1%" buttons, the global one and each Claude account's: the rhythm reserve they set no longer weighs
+/// (`RESERVA_DE_RITMO` in the core), so they stay off the footer. Desligado a pedido em 13/12; religar aqui.
+private let showsPace = false
+
 /// Every signed-in account's usage, for every window's footer — as the core
 /// measures it (`keep ia uso`).
 ///
@@ -743,7 +747,7 @@ struct UsageFooter: View {
                 }
             }
             VStack(alignment: .leading, spacing: folded ? 3 : 8) {
-                if monitor.lines.contains(where: { $0.account.engine == .claude }) {
+                if showsPace, monitor.lines.contains(where: { $0.account.engine == .claude }) {
                     paceButton()
                 }
                 ForEach(Array(monitor.lines.enumerated()), id: \.element.id) { index, line in
@@ -962,7 +966,7 @@ struct UsageFooter: View {
                 }
             }
 
-            if line.account.engine == .claude { paceButton(line) }
+            if showsPace, line.account.engine == .claude { paceButton(line) }
             if let note = note(line, now: now) {
                 // Whole: the Chaveiro's warning is a sentence that says what to do (pedido de 11/12/2026).
                 Text(note)
@@ -1284,7 +1288,9 @@ struct UsageFooter: View {
                 if skillsExpanded, let automation = monitor.automation {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading),
                                              count: 2), alignment: .leading, spacing: 4) {
-                        ForEach(Automation.Switch.allCases.filter { $0 != .jev && automation[$0] != nil }, id: \.self) { which in
+                        // The Fechar abas is the Keep's own, not a skill to switch (pedido de 13/12/2026): it stays off
+                        // the grid, `keep ia automacao fechar-abas` and the person's exceptions as they are.
+                        ForEach(Automation.Switch.allCases.filter { $0 != .jev && $0 != .fecharAbas && automation[$0] != nil }, id: \.self) { which in
                             if let on = automation[which] { switchButton(which, on: on) }
                         }
                     }

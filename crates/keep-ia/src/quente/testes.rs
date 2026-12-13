@@ -485,6 +485,7 @@ fn com_o_kit_quem_segue_a_ordem_sai_da_conta_no_limite_e_a_presa_fica() {
     assert_eq!((ro.escolha.as_str(), ro.conta.as_str()), (SEGUIR_ORDEM, "claude:bia"));
     assert!(ro.chrome_pendente_desde.is_some(), "a troca automática também renova a ponte");
     assert!(registro_da_pasta(&p.pasta).unwrap().1.chrome_pendente_desde.is_none());
+    crate::uso::testes::liga_a_reserva();
     // Agora a Bia entrou na reserva, sem parar no limite, e a Ana recuperou a folga.
     crate::uso::testes::semanal(contas::achar(&lista, "claude:bia").unwrap(), 90.0);
     crate::uso::testes::semanal(contas::achar(&lista, "claude:ana").unwrap(), 20.0);

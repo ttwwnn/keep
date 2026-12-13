@@ -130,3 +130,15 @@ describe("o estado de uma aba na lista", () => {
     expect(detalhe(aba({}))).toBe("/p");
   });
 });
+
+it("a aba pausada tem cor própria, não trabalha nem espera, e o workspace todo pausado diz pausado", () => {
+  const pausada = aba({ id: 2, ocupada: true, comando: "claude", ia: "esperando", nivel: "bloqueado", pausada: true });
+  expect(tinta(pausada)).toBe("pausada");
+  expect(ponto(pausada)).toBe("ponto pausada");
+  expect(noTrabalho(pausada)).toBe(false);
+  expect(atividade(pausada)).toBeUndefined();
+  expect(detalhe(pausada)).toBe("pausada por você");
+  expect(estadoDoWorkspace(undefined, [pausada])).toEqual({ texto: "pausado", tinta: "pausada" });
+  // Uma só pausada não esconde a outra que espera.
+  expect(estadoDoWorkspace(undefined, [pausada, aba({ id: 3, ia: "esperando" })])).toEqual({ texto: "espera você", tinta: "esperando" });
+});

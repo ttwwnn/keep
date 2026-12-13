@@ -31,6 +31,18 @@ impl Retrato {
     pub fn aba(&self, ws: &str, tab: u32) -> Option<&Aba> {
         self.abas.iter().find(|a| a.ws == ws && a.info.id == tab && !a.info.finished)
     }
+
+    /// A aba de que `tab` é painel, subindo pelos painéis; a própria, se é solta.
+    pub fn raiz(&self, ws: &str, tab: u32) -> u32 {
+        let mut atual = tab;
+        for _ in 0..32 {
+            match self.aba(ws, atual).map(|a| a.info.split_of) {
+                Some(mae) if mae != 0 => atual = mae,
+                _ => break,
+            }
+        }
+        atual
+    }
 }
 
 pub fn socket() -> PathBuf {

@@ -531,6 +531,47 @@ fora de vista adormece, a da frente não, mostrar a aba a acorda, e o zzz da
 aba, clicado com o mouse, a adormece sem esperar as 12 h e sem entrar nela) e,
 no Windows, o passo do zzz do roteiro do app (`apps/windows/src/e2e.ts`).
 
+# Pausar uma aba e um workspace
+
+Pedido de 12/12/2026: um botão em cada aba para parar o que ela faz na hora, como se a IA e a internet dela fossem
+desligadas, e retomar depois sem perder nada (`keep_restauro::pausa`, `keep_ia::pausa`).
+
+- **Pausar** (`keep pausar W N`; no Mac, o botão de pausa da linha da aba na barra lateral e o menu dela; no celular,
+  o botão da barra de cima da aba): se a IA da aba está num turno (o Claude pela sessão dele, o Codex pela tela), o
+  Keep aperta Esc (o pedido em voo cai limpo) e espera até 3 s o prompt; depois para pelo SIGSTOP o shell da aba, o
+  dos painéis dela e tudo o que desce deles, os pais antes dos filhos (o shell parado não vê o Claude parar e não toma
+  o terminal de volta). Parado, nada gasta nem abre turno: nem o aviso de uma tarefa em segundo plano que termina, nem
+  uma tarefa agendada, nem o "continue" do Keep. Uma troca de conta em curso na aba termina antes (até 30 s).
+- **O workspace** (`keep pausar W`; o botão de pausa do cabeçalho do workspace, o menu dele, e no celular a folha do
+  workspace e o botão da aba geral): todas as abas dele, a aba geral por último. `keep retomar W` solta só o que a
+  pausa do workspace parou: a aba pausada uma a uma segue pausada.
+- **Retomar** (`keep retomar W N`, o mesmo botão): SIGCONT, os filhos antes dos pais; a aba que hibernou durante a
+  pausa acorda; a conversa cujo turno a pausa cortou recebe, quando volta à caixa (até 2 min),
+  "continue: a pessoa tinha pausado esta aba no meio do trabalho e acabou de retomá-la; siga exatamente de onde parou.".
+- **A aba pede a própria pausa** (o Claude dela roda `keep pausar`): o comando segue num processo solto da aba (sessão
+  própria), porque o Esc mataria o comando, e a aba parada nunca o deixaria responder.
+- **Intocável**: o `keep continuar`, a troca automática de conta (`keep ia sincronizar`), as respostas automáticas à
+  confiança e à retomada, a rodada da aba geral (novidades, "[Keep] Pedem sua ação", fechar sozinha), o `keep geral
+  mandar`/`responder`, o acordar ao mostrar a aba e a fila de memória deixam a pausada como está. A memória pode
+  hibernar a pausada, que volta só no retomar. A troca de conta pedida pela pessoa e o fechar valem: o Keep solta o que
+  estava parado antes do sinal de saída, e a rodada do `keep continuar` (a cada 15 s) para de novo o Claude que a
+  troca reabriu, fora de uma troca em curso, e solta o que estava parado na aba que a pessoa fechou.
+- **Reinício**: o retrato leva a pausa; a aba volta hibernada e pausada, sem subir a conversa nem "continue", até o
+  retomar. A aba sem IA não leva a pausa (o programa dela não volta).
+- **Aparência**: no Mac, a aba pausada não tem a cor de turno nem a de espera (nunca o laranja) e não dá aviso; o botão
+  dela fica à vista, em verde-azulado; o cabeçalho mostra ▶ quando todas as abas do workspace estão pausadas. O
+  `keep ls --json` diz `"pausada": {"por": "aba"|"workspace", "desdeMs"}` e `ia.estado: "pausada"`, e o celular
+  pinta o ponto e diz "pausada por você" por ele; o workspace todo pausado diz "pausado". O `keep geral abas` diz
+  "pausada pela pessoa".
+- **Não para**: o processo que o Claude soltou da aba (`setsid`, `nohup`, um daemon como o emulador do Android) não
+  desce do shell dela. O que a pessoa parou com Ctrl+Z antes fica parado no retomar. No Windows a pausa não existe.
+- Registro em `pausadas.json` (por keepd, no formato do `adormecidas.json`) e `pausa.log`, na pasta do restauro.
+
+```
+keep pausar W [N]     pausa a aba N de W (sem N, o workspace inteiro)
+keep retomar W [N]    retoma
+```
+
 # A aba geral de cada workspace
 
 Pedido de 24/11/2026: a aba do topo de cada workspace, com o nome dele, conduz as demais. A pessoa fala com ela e
@@ -584,7 +625,7 @@ arquivos e o que o gancho entrega).
   `fechar-abas.json`, na pasta de estado da IA: `{"workspaces_fora": ["<nome no Keep ou no app>"]}`, para o workspace
   cuja regra é só fechar quando a pessoa pede). O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
   rodando há 3 min, ninguém olhando, sem painéis, sem conversa hibernada nele, fora a aba geral e os workspaces de
-  fora; vira "fechei a aba N, um shell sem nada rodando". Desligado o botão **Fechar abas** do rodapé, nada fecha
+  fora; vira "fechei a aba N, um shell sem nada rodando". Desligado o Fechar abas (`keep ia automacao fechar-abas desligar`), nada fecha
   sozinho; desligado o Jev, só o shell parado. Nenhuma das duas fecha a última aba de um workspace (11/12/2026): o
   workspace só some a pedido da pessoa. A geral que fechou
   antes não duplica: a aba some da lista e a rodada não a vê mais.

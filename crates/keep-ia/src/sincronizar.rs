@@ -406,7 +406,9 @@ pub fn rodada() -> Value {
     bloqueios.retain(|_, b| b.ate > t);
     let mut culpas = anterior.culpas.clone();
     culpas.retain(|_, em| t - *em < CULPAS_POR);
-    let ia = abas::das_abas(&r, &contas);
+    // A aba pausada pela pessoa fica onde está: nada a move de conta nem a reabre (`pausa`).
+    let pausada = crate::pausa::pausadas(&r);
+    let ia: Vec<abas::IaAba> = abas::das_abas(&r, &contas).into_iter().filter(|i| !pausada(&i.workspace, i.aba)).collect();
 
     // As abas que seguem a ordem, e o que as telas delas dizem.
     struct Seguidora {

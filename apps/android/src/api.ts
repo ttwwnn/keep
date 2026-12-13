@@ -54,6 +54,8 @@ export interface Aba {
   clientes: number;
   /** A pane over its tab, or put away as a capsule; null in the split. */
   flutua: Flutua | null;
+  /** The person paused it (`keep pausar`): nothing runs in it until resumed. Absent from a `keep` of before it. */
+  pausada?: boolean;
 }
 
 export interface Flutua {

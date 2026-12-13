@@ -512,6 +512,8 @@ fn sai(ws: &str, tab: u32, interromper: bool, sintaxe: linha::Sintaxe, na_troca:
             "A conversa tem rascunho de feedback na fila, e o Claude pergunta por ele ao sair. Envie ou descarte o rascunho pelo /feedback do Claude; nada saiu.",
         ));
     }
+    // A aba pausada sai pelo pedido da pessoa (a troca, a hibernação): parado, o Claude não ouviria o sinal nem o /exit.
+    crate::pausa::soltar(ws, tab);
     #[cfg(unix)]
     if let Some(s) = &claude {
         return sai_pelo_sinal(ws, tab, s);
@@ -789,10 +791,10 @@ fn troca_a_quente(p: &Pedido, r: &Retrato, contas: &[Conta]) -> Result<String, R
     }
 }
 
-/// Uma troca por aba de cada vez, entre todos os processos.
-pub(crate) struct TravaDaAba(std::fs::File);
+/// Uma troca por aba de cada vez, entre todos os processos (e nenhuma pausa no meio dela: `keep_restauro::pausa`).
+pub struct TravaDaAba(std::fs::File);
 
-pub(crate) fn trava_da_aba(ws: &str, tab: u32) -> Result<TravaDaAba, Recusa> {
+pub fn trava_da_aba(ws: &str, tab: u32) -> Result<TravaDaAba, Recusa> {
     use sha2::{Digest, Sha256};
     let nome: String = Sha256::digest(format!("{}|{ws}|{tab}", daemon::socket().display()).as_bytes())
         .iter()

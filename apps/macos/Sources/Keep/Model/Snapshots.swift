@@ -611,6 +611,10 @@ enum Intent {
     case sleepTab(TabID)
     /// Every tab of a workspace leaves memory now, the general one and those under it, after a yes.
     case sleepWorkspace(String)
+    /// Pause a tab (`keep pausar`): what runs there stops until resumed; pressed again on a paused tab, resume it.
+    case pauseTab(TabID)
+    /// The same for the whole workspace, the general tab last; resuming it takes back only what its pause stopped.
+    case pauseWorkspace(String)
     case split(UInt8)                 // protocol values: 1 = right, 2 = down
     /// ⌥⌘↩: take a pane out of the split to float over its tab, or put a floating one back where it was. nil is
     /// the focused pane.
@@ -902,6 +906,10 @@ struct SessionSnapshot: Hashable {
         var canSleep: Bool = false
         /// The zzz was pressed and the core has not answered: the row says so.
         var sleeping: Bool = false
+        /// The person paused it (`keep pausar`): nothing runs there until resumed. Never the colour of a wait.
+        var paused: Bool = false
+        /// Its pause or resume was pressed and the core has not answered.
+        var pausing: Bool = false
         /// Verified account for this tab's current program, used by the footer.
         var usageAccount: String? = nil
         /// The account its AI runs on now, when the core could tell — what

@@ -31,6 +31,7 @@ pub mod links;
 pub mod membro_json;
 pub mod memoria;
 pub mod nova;
+pub mod pausa;
 pub mod protocolo;
 pub mod restaurar;
 pub mod retrato;
@@ -123,6 +124,9 @@ pub struct AbaGuardada {
     /// O nome que o adormecer pôs na aba (o título da conversa), que sai quando ela acorda.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nome_posto: Option<String>,
+    /// A pessoa tinha pausado a aba (a dela, ou a de que ela é painel): volta hibernada e pausada, sem subir a conversa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pausada: Option<keep_ia::pausa::Pausada>,
 }
 
 /// De que keepd é um retrato: o pid e o nascimento (List3), e o nascimento do

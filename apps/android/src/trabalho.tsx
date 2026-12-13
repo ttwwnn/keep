@@ -299,8 +299,21 @@ export function FolhaDeTrabalho({
     );
   } else if (workspace) {
     const em = ordemDoApp ? ordemDosWorkspaces.indexOf(workspace.nome) : -1;
+    // Every tab paused: the press resumes what the workspace's pause stopped (`keep retomar W`); else it pauses them all.
+    const pausado = workspace.abas.length > 0 && workspace.abas.every((a) => a.pausada);
     corpo = (
       <ul class="acoes-da-folha">
+        <li>
+          <button disabled={fazendo}
+            onClick={() => faz(async () => {
+              const r = await api.ia(id, [pausado ? "retomar" : "pausar", workspace.nome]);
+              const falhas = Array.isArray(r.falhas) ? (r.falhas as { erro?: unknown }[]).map((f) => String(f.erro)) : [];
+              if (typeof r.erro === "string" || falhas.length > 0) throw new Error(typeof r.erro === "string" ? r.erro : falhas.join("; "));
+              return { tipo: "mudou" };
+            })}>
+            {pausado ? "Retomar o workspace" : "Pausar o workspace"}
+          </button>
+        </li>
         {acoesDoWorkspace(em, ordemDosWorkspaces.length).map((acao) => (
           <li key={acao}>
             <button

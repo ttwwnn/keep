@@ -127,7 +127,9 @@ fn a_conversa_nova_abre_numa_aba_nova_com_o_pedido_o_link_e_o_nome() {
 
     contas::claude("reserva", 90.0, 82.0);
     let (_, tab_gpt, _) = nova::abrir(&p).unwrap();
-    assert!(tela_tem("W", tab_gpt, "FALSO codex"), "o GPT assume ao atingir a reserva");
+    // A reserva de ritmo desligada a pedido em 13/12/2026 (`RESERVA_DE_RITMO`): a 90%, a conta ainda tem folga, e o GPT
+    // não passa à frente dela. Ligada, o GPT assumia aqui.
+    assert!(tela_tem("W", tab_gpt, "FALSO claude"), "a reserva desligada não manda a conversa ao GPT");
     assert!(tela_tem("W", tab, "FALSO claude"), "a conversa que já começou fica");
     let rodada = keep_ia::sincronizar::rodada();
     assert_eq!(rodada["alteradas"], serde_json::json!([]), "a conversa em curso não muda de conta: {rodada}");

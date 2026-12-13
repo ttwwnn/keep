@@ -345,9 +345,10 @@ pub fn responder_paradas() -> Vec<(String, u32)> {
     let paradas = || -> Vec<(String, u32, u32, bool)> {
         let Ok(r) = daemon::listar() else { return Vec::new() };
         let contas = crate::contas::listar(false);
+        let pausada = crate::pausa::pausadas(&r);
         crate::abas::das_abas(&r, &contas)
             .into_iter()
-            .filter(|i| i.agente == "claude")
+            .filter(|i| i.agente == "claude" && !pausada(&i.workspace, i.aba))
             .filter_map(|i| {
                 let aba = r.aba(&i.workspace, i.aba)?;
                 let no_sim = daemon::tela(&i.workspace, i.aba).ok().and_then(|t| ponteiro(&t))?;
@@ -568,9 +569,10 @@ pub fn responder_retomadas() -> Vec<(String, u32, &'static str)> {
     let paradas = || -> Vec<(String, u32)> {
         let Ok(r) = daemon::listar() else { return Vec::new() };
         let contas = crate::contas::listar(false);
+        let pausada = crate::pausa::pausadas(&r);
         crate::abas::das_abas(&r, &contas)
             .into_iter()
-            .filter(|i| i.agente == "claude")
+            .filter(|i| i.agente == "claude" && !pausada(&i.workspace, i.aba))
             .filter(|i| daemon::tela(&i.workspace, i.aba).is_ok_and(|t| na_retomada(&t)))
             .map(|i| (i.workspace, i.aba))
             .collect()

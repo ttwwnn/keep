@@ -29,6 +29,7 @@ pub mod jev;
 pub mod linha;
 pub mod login;
 pub mod modelos;
+pub mod pausa;
 pub mod processos;
 pub mod ptax;
 pub mod programas;

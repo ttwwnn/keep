@@ -807,6 +807,26 @@ enum TabRestore {
             ?? body["motivo"] as? String ?? "nada a hibernar nesta aba"
     }
 
+    /// Pause a tab (`keep pausar`), or the whole workspace without one, or take it back (`keep retomar`). Nil when
+    /// done, else the core's refusal in words.
+    static func pause(workspace: String, tab: UInt32?, resume: Bool) -> String? {
+        guard let helper else { return "o Keep não achou o ajudante do app" }
+        let args = [resume ? "retomar" : "pausar", workspace] + (tab.map { [String($0)] } ?? [])
+        let answer = KeepCLI.run(helper, args, within: 120, name: "keep \(args[0])")
+        log(answer)
+        let output: KeepCLI.Output
+        switch answer {
+        case .success(let done): output = done
+        case .failure(let problem): return "o ajudante falhou (\(problem.description))"
+        }
+        guard let start = output.data.firstIndex(of: UInt8(ascii: "{")),
+              let body = (try? JSONSerialization.jsonObject(with: output.data[start...])) as? [String: Any]
+        else { return "o ajudante respondeu algo ilegível" }
+        if let error = body["erro"] as? String { return error }
+        let failures = (body["falhas"] as? [[String: Any]] ?? []).compactMap { $0["erro"] as? String }
+        return failures.isEmpty ? nil : failures.joined(separator: "; ")
+    }
+
     /// One at a time, in the order the tabs were shown.
     private static let waking = DispatchQueue(label: "keep.restore.wake", qos: .userInitiated)
 

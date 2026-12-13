@@ -213,6 +213,12 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
 
 ### Reserva de ritmo do Claude
 
+**Desligada a pedido em 13/12/2026**: nenhuma decisão a usa (escolha de conta, troca, fila, `keep nova`, `keep ia
+uso`), como com o Tempo de 1% em zero, e o rodapé não mostra mais o **Tempo de 1%**. A conta, o `.ordem`
+(`tempo1pct=`) e o `keep ia ordem tempo-1pct` seguem como estão; religa-se na constante `RESERVA_DE_RITMO`
+(`crates/keep-ia/src/uso.rs`) e nos botões do rodapé (`showsPace` no Mac, `SHOWS_PACE` no Windows). O texto abaixo
+descreve a reserva ligada.
+
 O **Tempo de 1%** é a duração, em minutos, para gastar um ponto percentual da janela semanal do Claude.
 O padrão é **120 min**, equivalente a 0,5 ponto por hora. O Keep divide os minutos restantes até o primeiro reset
 semanal conhecido de uma conta ligada do Claude por esse tempo. O mesmo horizonte vale para todas, inclusive a
@@ -1288,7 +1294,7 @@ num turno que seguiu depois do `/quit`) conta como viva na varredura, e o subage
 
 No Mac e no Windows, **Skills** começa recolhida abaixo do **Consumo de IA**. Ao expandir, aparece uma
 grade com duas colunas iguais alinhadas à esquerda, na ordem Ponytail, PR Agent, Impeccable,
-Segurança, Engenharia e Fechar abas. Só aparecem as instaladas, da esquerda para a direita, sem truncar os nomes.
+Segurança e Engenharia. Só aparecem as instaladas, da esquerda para a direita, sem truncar os nomes.
 O cabeçalho funciona pelo teclado, anuncia se a seção está expandida ou recolhida e o app lembra a escolha
 ao reabrir. O Jev fica em **Consumo de IA**, fora de **Skills**.
 
@@ -1296,9 +1302,10 @@ Os dois grupos usam `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguran
 ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
 
 - Fechar abas (`fechar-abas`, desde 10/12/2026): o Keep fecha sozinho a aba que terminou sem pendência, quando o Jev
-  confirma pelo relatório final (`docs/restauro.md`, "A aba geral de cada workspace"). Vem ligado e sempre aparece;
-  o botão grava `ligado` em `<estado>/fechar-abas.json` sem tocar nas exceções da pessoa (`workspaces_fora`), e um
-  arquivo que não se lê não é regravado. O celular liga e desliga pelo mesmo comando.
+  confirma pelo relatório final (`docs/restauro.md`, "A aba geral de cada workspace"). Vem ligado e, por ser do
+  próprio Keep, não tem chave na tela desde 13/12/2026 (nem no Mac, nem no Windows, nem no celular): só o comando, que
+  grava `ligado` em `<estado>/fechar-abas.json` sem tocar nas exceções da pessoa (`workspaces_fora`); um arquivo que
+  não se lê não é regravado.
 
 - Jev: os ganchos da skill `jev` nada fazem enquanto existir `~/.claude/jev/desligado` (o mesmo arquivo de
   `jev auto desligar`). Desligar grava o arquivo; ligar o apaga. Instalado = existe `~/.claude/jev` ou

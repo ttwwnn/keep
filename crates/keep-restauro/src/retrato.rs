@@ -41,6 +41,7 @@ pub fn fotografar() -> Result<Retrato, String> {
     };
     let nomes = keep_ia::worktrees::abas::nomes_do_app(&amb, keepd.socket_nasceu);
     let adormecidas = crate::adormecer::do_keepd(&keepd);
+    let pausadas = keep_ia::pausa::do_daemon(&lista.daemon);
     let mut workspaces: Vec<String> = Vec::new();
     let mut abas = Vec::new();
     for a in &lista.abas {
@@ -73,6 +74,7 @@ pub fn fotografar() -> Result<Retrato, String> {
             ia,
             adormecida,
             nome_posto,
+            pausada: pausadas.iter().find(|p| p.workspace == a.ws && p.aba == lista.raiz(&a.ws, a.info.id)).cloned(),
         });
     }
     Ok(Retrato { versao: crate::VERSAO, gravado_ms: crate::agora_ms(), keepd, workspaces, abas })
@@ -151,7 +153,7 @@ mod testes {
     fn r(pid: u32, inicio: u64, n: usize) -> Retrato {
         let aba = |i: usize| AbaGuardada {
             workspace: "W".into(), aba: i as u32 + 1, cwd: "/".into(), split_of: 0, split_dir: 0, flutuante: None,
-            cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None,
+            cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None, pausada: None,
         };
         Retrato {
             versao: 1, gravado_ms: inicio, keepd: Keepd { pid, inicio_ms: inicio, socket_nasceu: None },

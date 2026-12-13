@@ -235,5 +235,12 @@ check("the nearest folder first", LinkOpener.foldersNamed(in: ["em /a", "x", "em
 check("the tab's folder still wins", recovered("a.txt", ["em " + root + "/baixados", "a.txt"], 1, root), root + "/a.txt")
 check("an empty screen names no folder", LinkOpener.foldersNamed(in: [], near: 0).joined(), "")
 check("a row off the screen names none", LinkOpener.foldersNamed(in: ["em /a"], near: 5).joined(), "")
+// 13/12/2026: the click on Claude Code's "Jev: …" line opened the Finder on ~/.local/bin (a folder of the session) at
+// its `jev`: the Mac's disk takes one for the other.
+try! FileManager.default.createDirectory(atPath: root + "/bin", withIntermediateDirectories: true)
+FileManager.default.createFile(atPath: root + "/bin/jev", contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+let jevLine = ["Jev: manteve Opus, esforço high (dificuldade 1.2 de 4, certeza 0.90)."]
+check("a word of a sentence is not a program spelled otherwise", opened { LinkOpener.openRecovered("Jev:", from: root + "/bin", screen: jevLine, near: 0) }, nil)
+check("the program spelled as it is", path("jev", root + "/bin"), root + "/bin/jev")
 _ = real
 exit(failures == 0 ? 0 : 1)

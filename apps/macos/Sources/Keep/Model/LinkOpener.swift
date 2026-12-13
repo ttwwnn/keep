@@ -32,12 +32,22 @@ enum LinkOpener {
             for base in bases {
                 let path = ((base.isEmpty ? expanded : (base as NSString).appendingPathComponent(expanded)) as NSString)
                     .standardizingPath
-                if FileManager.default.fileExists(atPath: path) {
+                if FileManager.default.fileExists(atPath: path), spelledAsIs(path) {
                     return URL(fileURLWithPath: path)
                 }
             }
         }
         return candidates.lazy.compactMap { scratchFile(named: $0) }.first
+    }
+
+    /// Whether the folder has an entry spelled as the path's last part. The Mac's disk takes `Jev` for `jev`, and a
+    /// word of a sentence is not the program of that name in some folder: the click on the "Jev: …" line of Claude
+    /// Code opened the Finder on `~/.local/bin`, a folder of the session, at its `jev` (pedido de 13/12/2026).
+    private static func spelledAsIs(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        guard name != "/" else { return true }
+        let parent = (path as NSString).deletingLastPathComponent
+        return (try? FileManager.default.contentsOfDirectory(atPath: parent))?.contains(name) ?? true
     }
 
     /// Where Claude Code keeps the files it writes for a session, one folder

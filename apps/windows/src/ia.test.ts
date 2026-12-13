@@ -616,7 +616,7 @@ describe("the footer's switches", () => {
     });
     expect(AUTOMATION_TITLES["pr-agent"]).toBe("PR Agent");
     expect(SKILL_SWITCHES.map((key) => AUTOMATION_TITLES[key])).toEqual([
-      "Ponytail", "PR Agent", "Impeccable", "Segurança", "Engenharia", "Fechar abas",
+      "Ponytail", "PR Agent", "Impeccable", "Segurança", "Engenharia",
     ]);
     expect(automationNamed("fechar-abas")).toBe("o fechamento das abas terminadas");
     expect(automationNamed("seguranca")).toBe("a Segurança");
