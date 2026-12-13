@@ -13,12 +13,15 @@
 //!                                                 em $KEEP_SENHA; a saída volta com a senha trocada por ********.
 //!                                                 Sem --nome, só quando há uma
 //! keep ia senha apagar [--nome N]                 apaga (`esquecer` também)
+//! keep ia senha aprovar                           só o app do Keep o sobe: a janela que aprova cada `usar` (`aprovacao`)
 //! ```
 //!
 //! A senha única de antes dos nomes (0.3.114, o item `Keep: senha para a IA` e `{"desde": …}` no índice) aparece como
 //! "Senha sem nome" e passa a um item com esse nome na primeira vez que se guarda, apaga ou usa uma senha.
 //!
-//! O Claude usa a senha sem vê-la: o `usar` a entrega ao comando, e o que o comando imprimir dela é mascarado.
+//! O Claude usa a senha sem vê-la: o `usar` a entrega ao comando, e o que o comando imprimir dela é mascarado. Antes,
+//! a pessoa aprova cada uso numa janela do Keep, uma vez ou por 15 min naquela aba (`aprovacao`, pedido de 13/12/2026):
+//! negado, sem resposta em 120 s ou com o app fechado, o comando não roda.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -372,13 +375,18 @@ fn mascarar(texto: &[u8], senha: &str) -> Vec<u8> {
     if senha.is_empty() { texto.into_owned() } else { texto.replace(senha, MASCARA) }.into_bytes()
 }
 
-/// Roda o comando com a senha escolhida: o código de saída dele e a saída e os erros, mascarados.
-fn usar(nome: Option<&str>, cmd: &[String]) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
+/// Roda o comando com a senha escolhida, se `aprovar` (o nome dela e o comando, como vai rodar) deixar: o código de
+/// saída dele e a saída e os erros, mascarados. A senha só sai do cofre depois da aprovação.
+fn usar(
+    nome: Option<&str>, cmd: &[String], aprovar: impl FnOnce(&str, &str) -> Result<(), String>,
+) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
     let (programa, args) =
         cmd.split_first().ok_or("uso: keep ia senha usar [--nome <nome>] -- <comando> [argumentos…]")?;
     migrar()?;
     let senhas = senhas();
-    let senha = ler(&senhas[escolher(&senhas, nome)?].nome)?;
+    let nome = &senhas[escolher(&senhas, nome)?].nome;
+    aprovar(nome, &cmd.iter().map(|a| keep_proto::aspas(a)).collect::<Vec<_>>().join(" "))?;
+    let senha = ler(nome)?;
     let mut filho = std::process::Command::new(programa)
         .args(args)
         .env("KEEP_SENHA", &senha)
@@ -411,7 +419,10 @@ pub fn aviso() -> Option<String> {
          `'{keep}' ia senha usar --nome <nome> -- <comando> [argumentos…]` roda o comando com a senha desse nome na \
          entrada padrão (como o `sudo -S` lê) e na variável KEEP_SENHA (use `sh -c '… \"$KEEP_SENHA\" …'` para pô-la \
          num argumento; no PowerShell, `$env:KEEP_SENHA`), e mascara a senha na saída ({escolha}); \
-         `'{keep}' ia senha listar` diz os nomes. Nunca a imprima, grave ou mande a lugar nenhum, nem a peça no chat."
+         `'{keep}' ia senha listar` diz os nomes. A cada uso o Keep pede a aprovação da pessoa numa janela na tela \
+         (ela permite uma vez ou por 15 min nesta aba, ou nega) e só então entrega a senha ao comando: você nunca a \
+         vê. Negado, sem resposta em 120 s ou sem a janela aparecer, o comando não roda: avise a pessoa em vez de \
+         repetir. Nunca a imprima, grave ou mande a lugar nenhum, nem a peça no chat."
     ))
 }
 
@@ -491,9 +502,10 @@ pub fn cli(args: &[String]) -> i32 {
             }
         },
         Some("apagar" | "esquecer") => apagar(opcao(&args, "--nome").as_deref()).map(|()| lista()),
+        Some("aprovar") => return crate::aprovacao::servir(),
         Some("usar") => {
             let (nome, cmd) = args_de_usar(&args);
-            return match usar(nome.as_deref(), cmd) {
+            return match usar(nome.as_deref(), cmd, crate::aprovacao::pedir) {
                 Ok((codigo, saida, erros)) => {
                     let _ = std::io::stdout().write_all(&saida);
                     let _ = std::io::stderr().write_all(&erros);
@@ -524,6 +536,181 @@ pub fn cli(args: &[String]) -> i32 {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Os testes de antes dos nomes e do cofre rodam o `usar` sem a janela; os da aprovação, abaixo, por ela.
+    fn usar(nome: Option<&str>, cmd: &[String]) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
+        super::usar(nome, cmd, |_, _| Ok(()))
+    }
+
+    /// A janela do app, de mentira: o servidor de aprovação de verdade num socket da casa, a aba de quem pede dada
+    /// pelo teste, e as perguntas ao app numa fila que o teste lê e responde como a pessoa.
+    #[cfg(target_os = "macos")]
+    struct Janela {
+        servidor: std::sync::Arc<crate::aprovacao::Servidor>,
+        perguntas: std::sync::mpsc::Receiver<Value>,
+        aba: std::sync::Arc<std::sync::Mutex<Option<crate::aprovacao::Aba>>>,
+        sock: PathBuf,
+    }
+
+    #[cfg(target_os = "macos")]
+    struct ParaFila(std::sync::mpsc::Sender<Value>);
+
+    #[cfg(target_os = "macos")]
+    impl Write for ParaFila {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            for l in String::from_utf8_lossy(b).lines() {
+                let _ = self.0.send(serde_json::from_str(l).unwrap());
+            }
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Janela {
+        fn nova(espera: std::time::Duration) -> Janela {
+            let sock = caminhos::estado().join("s.sock");
+            std::fs::create_dir_all(sock.parent().unwrap()).unwrap();
+            let escuta = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+            let aba = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let (tx, perguntas) = std::sync::mpsc::channel();
+            let de = aba.clone();
+            let servidor = std::sync::Arc::new(crate::aprovacao::Servidor::novo(
+                espera,
+                move |_| de.lock().unwrap().clone(),
+                ParaFila(tx),
+            ));
+            let atende = servidor.clone();
+            std::thread::spawn(move || atende.aceitar(escuta));
+            Janela { servidor, perguntas, aba, sock }
+        }
+
+        fn na_aba(&self, shell: Option<u32>) {
+            *self.aba.lock().unwrap() = shell.map(|s| crate::aprovacao::Aba { ws: "w1".into(), id: s % 10, shell: s });
+        }
+
+        /// O `usar` de `nome` pela janela, a pessoa respondendo `resposta` à pergunta que vier (`None`: não responde):
+        /// a pergunta que o app recebeu, se recebeu, e o que o `usar` deu.
+        #[allow(clippy::type_complexity)]
+        fn usar(
+            &self, nome: &str, cmd: &[String], resposta: Option<&str>,
+        ) -> (Option<Value>, Result<(i32, Vec<u8>, Vec<u8>), String>) {
+            let (sock, nome, cmd) = (self.sock.clone(), nome.to_string(), cmd.to_vec());
+            let pede = std::thread::spawn(move || {
+                super::usar(Some(&nome), &cmd, |n, c| {
+                    crate::aprovacao::pedir_em(&sock, n, c, std::time::Duration::from_secs(10), |_| true)
+                })
+            });
+            let pergunta = self.perguntas.recv_timeout(std::time::Duration::from_secs(1)).ok();
+            if let (Some(p), Some(r)) = (&pergunta, resposta) {
+                let linha = format!("{}\n", json!({ "id": p["id"], "decisao": r }));
+                self.servidor.respostas(std::io::Cursor::new(linha));
+            }
+            (pergunta, pede.join().unwrap())
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn comando_que_marca() -> (Vec<String>, PathBuf) {
+        let rodou = caminhos::estado().join("rodou");
+        let cmd = vec!["sh".into(), "-c".into(), format!("echo \"$KEEP_SENHA\"; touch '{}'", rodou.display())];
+        (cmd, rodou)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn registro() -> String {
+        std::fs::read_to_string(caminhos::estado().join("senha-usos.log")).unwrap_or_default()
+    }
+
+    /// Permitida na janela, roda com a senha mascarada; negada, com o app fechado ou com outro programa no lugar do
+    /// app, não roda. A pergunta mostra a aba, o nome e o comando literal, sem a senha; o registro também.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_senha_so_sai_com_a_aprovacao_da_pessoa_na_janela() {
+        let _c = crate::contas::testes::casa("senha-janela");
+        guardar("teste-1", None, "s3nh@-1").unwrap();
+        let (cmd, rodou) = comando_que_marca();
+        let j = Janela::nova(std::time::Duration::from_secs(5));
+        j.na_aba(Some(11));
+
+        let (p, r) = j.usar("teste-1", &cmd, Some("uma"));
+        let p = p.expect("a janela pergunta");
+        assert_eq!((p["workspace"].as_str(), p["aba"].as_u64(), p["senha"].as_str()), (Some("w1"), Some(1), Some("teste-1")));
+        let literal = format!("sh -c 'echo \"$KEEP_SENHA\"; touch '\\''{}'\\'''", rodou.display());
+        assert_eq!(p["comando"].as_str(), Some(literal.as_str()));
+        assert_eq!(r.unwrap().1, b"********\n");
+        assert!(rodou.exists(), "permitida, roda");
+        std::fs::remove_file(&rodou).unwrap();
+
+        let (p, r) = j.usar("teste-1", &cmd, Some("negar"));
+        assert!(p.is_some() && r.unwrap_err().contains("negou"));
+        assert!(!rodou.exists(), "negada, não roda");
+
+        let fechado = caminhos::estado().join("nenhum.sock");
+        let r = super::usar(Some("teste-1"), &cmd, |n, c| {
+            crate::aprovacao::pedir_em(&fechado, n, c, std::time::Duration::from_secs(5), |_| true)
+        });
+        assert!(r.unwrap_err().contains("não está aberto"));
+        let r = super::usar(Some("teste-1"), &cmd, |n, c| {
+            crate::aprovacao::pedir_em(&j.sock, n, c, std::time::Duration::from_secs(5), crate::aprovacao::servidor_do_app)
+        });
+        assert!(r.unwrap_err().contains("não é o app do Keep"), "este teste não é filho do Keep.app");
+        assert!(j.perguntas.try_recv().is_err() && !rodou.exists());
+
+        let log = registro();
+        assert!(log.contains("\"permitido uma vez\"") && log.contains("\"negado\"") && log.contains("teste-1"), "{log}");
+        assert!(!log.contains("s3nh@"), "{log}");
+    }
+
+    /// Sem resposta no prazo, não roda, e a janela é mandada fechar.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sem_resposta_no_prazo_nao_roda() {
+        let _c = crate::contas::testes::casa("senha-prazo");
+        guardar("teste-1", None, "s3nh@-1").unwrap();
+        let (cmd, rodou) = comando_que_marca();
+        let j = Janela::nova(std::time::Duration::from_millis(300));
+        j.na_aba(Some(11));
+        let (p, r) = j.usar("teste-1", &cmd, None);
+        let id = p.expect("a janela pergunta")["id"].clone();
+        assert!(r.unwrap_err().contains("não respondeu"));
+        assert!(!rodou.exists(), "sem resposta, não roda");
+        assert_eq!(j.perguntas.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), json!({ "fechar": id }));
+        assert!(registro().contains("\"sem resposta\""));
+    }
+
+    /// «Permitir 15 min nesta aba» vale para a mesma aba (o mesmo shell) e a mesma senha; outra aba, outra senha ou
+    /// um pedido de fora das abas pergunta de novo.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn os_15_min_valem_so_na_mesma_aba_e_na_mesma_senha() {
+        let _c = crate::contas::testes::casa("senha-15min");
+        guardar("teste-1", None, "s3nh@-1").unwrap();
+        guardar("teste-2", None, "s3nh@-2").unwrap();
+        let (cmd, _) = comando_que_marca();
+        let j = Janela::nova(std::time::Duration::from_secs(5));
+        j.na_aba(Some(11));
+        let (p, r) = j.usar("teste-1", &cmd, Some("15min"));
+        assert!(p.is_some() && r.is_ok());
+        let (p, r) = j.usar("teste-1", &cmd, None);
+        assert!(p.is_none() && r.is_ok(), "mesma aba e mesma senha: sem perguntar");
+
+        j.na_aba(Some(21));
+        let (p, r) = j.usar("teste-1", &cmd, Some("negar"));
+        assert!(p.is_some() && r.is_err(), "outra aba pergunta");
+        j.na_aba(Some(11));
+        let (p, r) = j.usar("teste-2", &cmd, Some("negar"));
+        assert!(p.is_some() && r.is_err(), "outra senha pergunta");
+        j.na_aba(None);
+        let (p, r) = j.usar("teste-1", &cmd, Some("15min"));
+        assert!(p.expect("fora das abas pergunta")["aba"].is_null() && r.is_ok());
+        let (p, _) = j.usar("teste-1", &cmd, Some("negar"));
+        assert!(p.is_some(), "fora das abas, os 15 min não ficam");
+        let log = registro();
+        assert!(log.contains("\"permitido por 15 min\"") && log.contains("\"permitido (15 min em vigor)\""), "{log}");
+    }
 
     fn nomes_guardados() -> Vec<String> {
         senhas().into_iter().map(|s| s.nome).collect()

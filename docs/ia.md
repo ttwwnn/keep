@@ -1034,6 +1034,15 @@ volta entre os dois. O campo da senha segue mascarado e a senha continua fora do
   abas): `keep ia senha usar --nome <nome> -- <comando>` roda o comando com a senha desse nome na entrada padrão (o
   `sudo -S` lê dali) e em `KEEP_SENHA`, e devolve a saída e o código dele, com a senha trocada por `********`. A saída
   só aparece no fim. Sem `--nome`, vale a única guardada; com várias, erra dizendo os nomes.
+- Cada uso pede a aprovação da pessoa numa pergunta da janela do Keep (pedido de 13/12/2026: as regras do Claude só
+  aceitam a senha de um gerenciador em que a pessoa aprova cada uso): a aba, o nome da senha e o comando como vai
+  rodar, com "Permitir uma vez", "Permitir 15 min nesta aba" e "Negar" (Return não permite; Escape nega). A senha só
+  sai do Chaveiro depois do sim. Negado, sem resposta em 120 s, com o app fechado ou com outro programa no lugar dele,
+  o comando não roda e o `usar` sai com erro. Quem pergunta é o `keep ia senha aprovar`, que o app sobe ao abrir e que
+  sai com ele: atende em `~/.claude/contas/.senha.sock`, acha a aba pelo pid de quem conecta (não pelo que o pedido
+  diz) e guarda os 15 min, por aba (o shell dela) e por senha, só na memória; o `usar` confere que quem atende é filho
+  do app do Keep de onde ele veio. Cada decisão vai, sem a senha, para `senha-usos.log` no estado do Keep. Por ora só
+  no Mac: no Windows o `usar` diz que a aprovação ainda não existe lá e não roda.
 - Os nomes valem sem diferença de maiúsculas (`--nome github` acha "GitHub"); guardar com um nome que já existe troca a
   senha dele e mantém a grafia guardada. Nome vazio, com mais de 80 letras, aspas duplas, barra invertida ou quebra de
   linha é recusado (a linha do `security -i` leva o nome entre aspas).
@@ -1046,6 +1055,7 @@ keep ia senha [listar]                         {"senhas": [{"nome": "GitHub", "d
 keep ia senha guardar --nome N [--editar V]    a senha pela entrada padrão; com --editar, V passa a N
 keep ia senha usar [--nome N] -- CMD…          CMD com a senha N na entrada e em $KEEP_SENHA; a saída mascarada
 keep ia senha apagar [--nome N]                (ou `esquecer`)
+keep ia senha aprovar                          só o app o sobe: a pergunta de cada `usar`
 ```
 
 ### E-mail para a IA

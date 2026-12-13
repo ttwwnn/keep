@@ -27,6 +27,9 @@ protocol SessionRendering: AnyObject {
     /// says what was just done, or why it is asked; `name`, what it is for when that is known (a server's), with the
     /// keyboard on the password. `then` gets what was asked, never on Cancelar.
     func askPassword(kept: [AIHelper.KeptPassword], note: String?, name: String?, then: @escaping (PasswordAnswer) -> Void)
+    /// A tab's AI asks to run `command` with the kept password `name` (`PasswordApproval`): `then` gets "uma", "15min"
+    /// (only with a `tab`) or "negar"; what is handed back ends the question unanswered.
+    func askPasswordUse(tab: String?, name: String, command: String, then: @escaping (String) -> Void) -> () -> Void
     /// The e-mail accounts the AI sends by (the envelope at the top of the window): the ones kept, each with its
     /// switch, Testar, Usar como padrão, Editar and Apagar, the last attempts, and the form of an account. `note` says
     /// what was just done; `draft`, a form to bring back as it was (one Guardar did not keep). `act` does what the
@@ -1609,6 +1612,16 @@ final class Session {
             + "linha de comando nem log."
         Trace.log("remoto", "senha: \(ask.host) pede")
         askPassword(from: window, note: note, name: ask.linked ?? ask.host, host: ask.host)
+    }
+
+    /// A tab's `keep ia senha usar` waits for the person (`PasswordApproval`): on the first window, with the tab's name
+    /// as its row shows it, the password's and the very command that will run. Nil with no window to ask on.
+    func askPasswordUse(
+        name: String, command: String, tab: (workspace: String, pane: UInt32)?, then: @escaping (String) -> Void
+    ) -> (() -> Void)? {
+        guard let renderer = windowOrder.lazy.compactMap({ self.renderer($0) }).first else { return nil }
+        let shown = tab.map { t in self.tab(holding: t.pane, in: t.workspace).map { self.tabName($0) } ?? "\(t.workspace) \(t.pane)" }
+        return renderer.askPasswordUse(tab: shown, name: name, command: command, then: then)
     }
 
     private func answered(_ answer: PasswordAnswer, from window: WindowID, host: String? = nil) {

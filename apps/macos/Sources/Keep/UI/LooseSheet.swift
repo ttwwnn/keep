@@ -86,6 +86,9 @@ final class LooseSheet: NSObject {
     static func end(_ alert: NSAlert, _ code: NSApplication.ModalResponse) {
         if let sheet = shown.first(where: { $0.alert === alert }) {
             sheet.finish(code)
+        } else if let turn = waiting.firstIndex(where: { $0.alert === alert }) {
+            // Never shown: it leaves the line, answered as asked.
+            waiting.remove(at: turn).then?(code)
         } else if let parent = alert.window.sheetParent {
             parent.endSheet(alert.window, returnCode: code)
         } else {

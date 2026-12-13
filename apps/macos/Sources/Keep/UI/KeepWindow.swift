@@ -701,6 +701,37 @@ extension MainWindowController {
         LooseSheet.begin(alert, on: window, first: first, then: answer)
     }
 
+    /// A tab's AI asks to run a command with a kept password (`keep ia senha usar`, pedido de 13/12/2026): allowed once,
+    /// for 15 minutes in that tab, or refused. Return allows nothing: the allowing buttons take a click, and Escape
+    /// refuses. The Dock icon calls the person until the app is in front.
+    func askPasswordUse(tab: String?, name: String, command: String, then: @escaping (String) -> Void) -> () -> Void {
+        let alert = NSAlert()
+        alert.messageText = "Usar a senha “\(name)”?"
+        alert.informativeText = (tab.map { "A aba “\($0)” quer rodar:" } ?? "Um programa fora das abas do Keep quer rodar:")
+            + "\n\n\(command)\n\nO Keep entrega a senha só a este comando, e a IA não a vê. Sem resposta em 2 minutos, "
+            + "fica negado."
+        alert.addButton(withTitle: "Permitir uma vez").keyEquivalent = ""
+        if tab != nil { alert.addButton(withTitle: "Permitir 15 min nesta aba") }
+        alert.addButton(withTitle: "Negar").keyEquivalent = "\u{1b}"
+        let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            switch response {
+            case .alertFirstButtonReturn: then("uma")
+            case .alertSecondButtonReturn where tab != nil: then("15min")
+            default: then("negar")
+            }
+            self?.focusActiveTerminal()
+        }
+        _ = NSApp.requestUserAttention(.criticalRequest)
+        guard let window else {
+            answer(alert.runModal())
+            return {}
+        }
+        LooseSheet.begin(alert, on: window, then: answer)
+        return { [weak alert] in
+            if let alert { LooseSheet.end(alert, .abort) }
+        }
+    }
+
     /// The e-mail accounts for the AI (pedido de 05/12/2026): the ones kept, each with its switch, the default,
     /// Testar, Editar and Apagar, and under them the last attempts; then the form of an account, filled in for the
     /// services the core knows by the address's domain. Guardar (Return) says what is missing instead of ending the
