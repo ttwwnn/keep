@@ -373,8 +373,8 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert!(tela_tem("A", nova, &format!(r#""--effort", "max", "--resume", "{id}""#), 15));
     assert_eq!(nome_no_app(nova).as_deref(), Some("Meu nome"), "o nome dado pela pessoa fica ao acordar");
 
-    // ---- presa numa conta desligada ou no limite, a conversa acorda sozinha na primeira ligada com folga (10/12/2026: o
-    // acordar falhava, e a aba ficava parada com cota noutra conta)
+    // ---- presa numa conta desligada, a conversa acorda sozinha na primeira ligada com folga (10/12/2026: o acordar
+    // falhava, e a aba ficava parada com cota noutra conta)
     contas::claude("vizinha", 20.0, 24.0);
     let liga = |conta: &str, ligada: bool| {
         for fable in [false, true] {
@@ -397,9 +397,16 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     liga("claude:principal", false);
     acorda_na(nova, "claude:vizinha", "a escolhida à mão foi desligada");
     liga("claude:principal", true);
+    // ---- no limite (99%: o serviço já recusa), a escolhida à mão espera ele voltar mesmo com a vizinha livre: só a
+    // pessoa a move (pedido de 13/12/2026)
     contas::claude("principal", 99.0, 24.0);
     dorme(nova, "claude:principal");
-    acorda_na(nova, "claude:vizinha", "a escolhida à mão está no limite (99%: o serviço já recusa)");
+    let r = adormecer::acordar("A", nova).unwrap();
+    assert_eq!(r["acordadas"], 0, "a escolhida à mão no limite não vai para a vizinha: {r:#}");
+    assert!(r["falhas"][0].as_str().unwrap().contains(keep_ia::uso::AGUARDA_CONTA), "{r:#}");
+    contas::claude("principal", 20.0, 24.0);
+    acorda_na(nova, "claude:principal", "o limite da escolhida à mão voltou");
+    contas::claude("principal", 99.0, 24.0);
 
     // ---- sem cota em nenhuma ligada (a única em 99%), a conversa espera na fila, e volta sozinha quando houver
     let na_fila = || keep_restauro::fila::listar().unwrap()["fila"].as_array().unwrap().len();
