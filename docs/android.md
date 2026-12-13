@@ -722,6 +722,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    do mesmo workspace só muda de lugar na lista: antes dela pela metade de cima da linha, depois pela de baixo, e para
    o topo pelo cabeçalho da aba geral. Os painéis feitos no computador seguem à vista, e um painel arrastado nas linhas
    do workspace sai da divisão (Soltar). Tudo atrás de `PAINEIS_NO_APK` (operacoes.ts), desligada; religar ali.
+47. **O que se digita é o que o dedo escolhe** (0.3.295, pedido de 13/12): segurado o texto, o teclado sumia e a
+   seleção era a da tela, cujo Selecionar tudo pegava tudo. O campo do teclado já guarda o que se digita (teclado.ts):
+   com texto nele, o toque longo o põe sob o dedo com tudo escolhido, e o menu é o do Android (Recortar, Copiar, Colar,
+   Selecionar tudo), com o teclado aberto. O que sai do campo sai da aba, e o Backspace de um teclado ligado ou do adb
+   sobre o escolhido o tira inteiro. Sem texto digitado, o toque longo segue no modo de cópia da tela.
 
 ## Compilar e instalar
 
