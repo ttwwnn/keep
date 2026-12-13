@@ -45,6 +45,7 @@ pub mod statusline;
 pub mod tela;
 pub mod trocar;
 pub mod uso;
+pub mod vez;
 pub mod vinculo;
 pub mod worktrees;
 

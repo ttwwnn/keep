@@ -79,6 +79,10 @@ pub struct Pedido {
     /// Sair do Claude e voltar na mesma conversa, mesmo sem mudar de conta: o processo novo larga o que o velho
     /// guardou (a trava de créditos, `sincronizar`).
     pub reabrir: bool,
+    /// A troca sem pedido (a sincronização): a escolha da aba que a decidiu. Se a pessoa escolheu outra depois, a troca
+    /// não acontece; sem ela, a troca é pedida e espera a que está em curso na aba (pedido de 13/12/2026: a troca manual
+    /// é soberana, vale sempre e nada a desfaz).
+    pub escolha_vista: Option<String>,
 }
 
 /// A recusa de uma conta desligada no rodapé (`uso::Linha::usavel`), dita a quem a escolheu (pedido de 05/12/2026:
@@ -813,6 +817,17 @@ pub fn trava_da_aba(ws: &str, tab: u32) -> Result<TravaDaAba, Recusa> {
     Ok(TravaDaAba(f))
 }
 
+/// A trava da aba para a troca pedida: a que está em curso termina antes, e a pedida vem depois dela (até 2 min).
+fn espera_a_trava(ws: &str, tab: u32) -> Result<TravaDaAba, Recusa> {
+    let ate = std::time::Instant::now() + Duration::from_secs(120);
+    loop {
+        match trava_da_aba(ws, tab) {
+            Err(r) if r.motivo == "ocupada" && std::time::Instant::now() < ate => std::thread::sleep(Duration::from_millis(300)),
+            outro => return outro,
+        }
+    }
+}
+
 impl Drop for TravaDaAba {
     fn drop(&mut self) {
         let _ = self.0.unlock();
@@ -978,8 +993,17 @@ fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String
     for chave in std::iter::once(&p.para).chain(&p.conta) {
         conferir_ligada(&contas, chave)?;
     }
-    let _trava = trava_da_aba(&p.ws, p.aba)?;
+    let _trava = match p.escolha_vista {
+        Some(_) => trava_da_aba(&p.ws, p.aba)?,
+        None => espera_a_trava(&p.ws, p.aba)?,
+    };
     let (r, a) = aba_viva(&p.ws, p.aba)?;
+    if let Some(vista) = &p.escolha_vista {
+        let agora = crate::abas::das_abas(&r, &contas).into_iter().find(|i| i.workspace == p.ws && i.aba == p.aba);
+        if agora.is_some_and(|i| &i.conta != vista) {
+            return Err(Recusa::nova("escolha-da-pessoa", "A IA desta aba foi escolhida de novo desde a rodada: vale a escolha."));
+        }
+    }
     let prog = tela::programa(&a.info.command);
     match &prog {
         Programa::Outro(nome) => {
@@ -2124,16 +2148,19 @@ mod ponta_a_ponta {
         // A janela de 5 h em 97%: os 5% da retomada não cabem, e a pergunta espera, sem tecla nenhuma.
         crate::uso::testes::medida(&ana, 97.0, 10.0);
         let sem_cota = abre(&c.raiz, "Resume this conversation?");
+        crate::vez::testes::passar_a_vez();
         assert_eq!(crate::confiar::responder_retomadas(), vec![]);
         let fica = daemon::tela("T", sem_cota).unwrap_or_default();
         assert!(fica.contains("❯ 1. Resume") && !fica.contains("Retomada"), "a pergunta espera a cota: {fica}");
         // Com a cota de volta, a rodada seguinte responde.
         crate::uso::testes::medida(&ana, 10.0, 10.0);
+        crate::vez::testes::passar_a_vez();
         assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), sem_cota, "inteira")]);
         assert!(tela_tem("T", sem_cota, "Retomada inteira"), "{}", daemon::tela("T", sem_cota).unwrap_or_default());
         // O vigia de quem sobe o Claude: a confiança na pasta e, depois dela, a retomada.
         // SAFETY: a casa (e a trava) está de pé.
         unsafe { std::env::set_var("FALSA_CONFIANCA", "1") };
+        crate::vez::testes::passar_a_vez();
         let projeto = abre(&c.raiz.join("Projetos").join("app"), "Yes, I trust this folder");
         let shell = daemon::listar().unwrap().aba("T", projeto).unwrap().info.shell_pid;
         assert_eq!(crate::confiar::cli(&[shell.to_string()]), 0);
@@ -2778,22 +2805,65 @@ mod ponta_a_ponta {
         }
     }
 
-    /// A aba presa numa conta (escolhida no menu) também sai dela quando a semanal passa do teto (0.3.111): passa a
-    /// seguir a ordem, vai para a próxima livre e a pessoa recebe o aviso do teto. Abaixo do teto ela fica.
+    /// A aba escolhida à mão fica na conta dela enquanto a conta trabalha (pedido de 13/12/2026): nem a ordem (a Bia
+    /// vem antes), nem a folga maior da Bia, nem a semanal acima do teto a tiram da Ana.
     #[test]
-    fn a_aba_presa_sai_da_conta_acima_do_teto() {
-        presa_acima_do_teto("teto-presa", false);
+    fn a_aba_escolhida_a_mao_nao_sai_pela_ordem_pela_folga_nem_pelo_teto() {
+        fixa_na_ana("escolhida-fica", false, |tab| {
+            for _ in 0..2 {
+                let r = crate::sincronizar::rodada();
+                assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+                let ia = ia_da_aba(tab);
+                assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:ana", Some("claude:ana")), "{r}");
+            }
+        });
     }
 
-    /// O mesmo numa conta só com o Fable ligado (a geral desligada), que segura a aba presa abaixo do teto: acima
-    /// dele, a aba vai para a conta com a geral ligada.
+    /// O mesmo numa conta só com o Fable ligado (a geral desligada), que segura a aba escolhida à mão.
     #[test]
-    fn a_aba_presa_numa_conta_so_com_o_fable_sai_acima_do_teto() {
-        presa_acima_do_teto("teto-presa-fable", true);
+    fn a_aba_escolhida_a_mao_numa_conta_so_com_o_fable_fica_acima_do_teto() {
+        fixa_na_ana("escolhida-fica-fable", true, |tab| {
+            let r = crate::sincronizar::rodada();
+            assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+            assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"), "{r}");
+        });
     }
 
-    fn presa_acima_do_teto(nome: &str, so_fable: bool) {
-        use std::sync::atomic::{AtomicU64, Ordering};
+    /// A troca manual vence a automática (pedido de 13/12/2026): a troca da rodada decidida antes de a pessoa escolher a
+    /// Ana não a desfaz, e a troca pedida com outra em curso na aba espera por ela em vez de ser recusada.
+    #[test]
+    fn a_troca_manual_vence_a_automatica() {
+        fixa_na_ana("manual-vence", false, |tab| {
+            let automatica = Pedido {
+                ws: "T".into(),
+                aba: tab,
+                para: SEGUIR_ORDEM.into(),
+                conta: Some("claude:bia".into()),
+                por: "sincronização da ordem de prioridade".into(),
+                escolha_vista: Some(SEGUIR_ORDEM.into()),
+                ..Default::default()
+            };
+            let e = trocar(&automatica).unwrap_err();
+            assert_eq!(e.motivo, "escolha-da-pessoa", "{}", e.detalhe);
+            let ia = ia_da_aba(tab);
+            assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:ana", Some("claude:ana")));
+            // Com outra troca em curso na aba, a pedida vem logo depois dela.
+            let em_curso = trava_da_aba("T", tab).unwrap();
+            let solta = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                drop(em_curso);
+            });
+            let pedida = Pedido { ws: "T".into(), aba: tab, para: "claude:bia".into(), por: "menu da aba".into(), ..Default::default() };
+            trocar(&pedida).unwrap();
+            solta.join().unwrap();
+            let ia = ia_da_aba(tab);
+            assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:bia", Some("claude:bia")));
+        });
+    }
+
+    /// Uma aba com a IA falsa presa à mão na Ana, que vem depois da Bia na ordem, com a semanal em 85% (acima do teto
+    /// de 80%) e a Bia em 20%; `so_fable` desliga a geral da Ana. `depois` recebe o número da aba.
+    fn fixa_na_ana(nome: &str, so_fable: bool, depois: impl FnOnce(u32)) {
         let Some(falsa) = falsa() else {
             eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
             return;
@@ -2804,7 +2874,7 @@ mod ponta_a_ponta {
         perfis(&[("G", "u-1", "ana@x.com"), ("F", "u-2", "bia@y.com")]);
         c.global("G", "r");
         let _fixa = c.fixa("k-2", Some(("F", "r")), Some(("bia", "bia@y.com", "u-2")));
-        c.ordem(&["claude:ana teto7d=80", "claude:bia"]);
+        c.ordem(&["claude:bia", "claude:ana teto7d=80"]);
         let bin = c.raiz.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::copy(&falsa, bin.join("claude")).unwrap();
@@ -2818,13 +2888,10 @@ mod ponta_a_ponta {
             std::env::set_var("SHELL", "/bin/sh");
             std::env::set_var("PS1", "$ ");
         }
-        // A semanal da Ana, que o teste muda, com a barra do Fable (a que segura a aba presa na conta só com o Fable);
-        // a Bia livre.
-        let semanal_da_ana = std::sync::Arc::new(AtomicU64::new(10));
-        let da_ana = semanal_da_ana.clone();
+        // Com a barra do Fable (a que segura a aba na conta só com o Fable).
         let reset = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
         let _uso = crate::uso::testes::servidor(move |p| {
-            let pct = if p.token == "G" { da_ana.load(Ordering::SeqCst) } else { 20 };
+            let pct = if p.token == "G" { 85 } else { 20 };
             let corpo = format!(
                 r#"{{"five_hour":{{"utilization":1}},"seven_day":{{"utilization":{pct},"resets_at":"{reset}"}},"limits":[{{"kind":"weekly_scoped","percent":5,"resets_at":"{reset}","scope":{{"model":{{"display_name":"Fable"}}}}}}]}}"#
             );
@@ -2841,26 +2908,7 @@ mod ponta_a_ponta {
         trocar(&Pedido { ws: "T".into(), aba: tab, para: "claude:ana".into(), ..Default::default() }).unwrap();
         assert!(tela_tem("T", tab, "FALSO claude"));
         assert_eq!((ia_da_aba(tab).conta.as_str(), ia_da_aba(tab).atual.as_deref()), ("claude:ana", Some("claude:ana")));
-
-        // Abaixo do teto, a aba presa fica, com a geral ligada ou só com o Fable.
-        let r = crate::sincronizar::rodada();
-        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
-        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:ana"), "{r}");
-
-        // Acima do teto, sai para a Bia e passa a seguir a ordem, com o aviso do teto.
-        semanal_da_ana.store(85, Ordering::SeqCst);
-        let _ = crate::uso::medir(false, Some("claude:ana"));
-        let r = crate::sincronizar::rodada();
-        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
-        let ia = ia_da_aba(tab);
-        assert_eq!((ia.conta.as_str(), ia.atual.as_deref()), ("claude:ordem", Some("claude:bia")), "{r}");
-        let aviso = r["aviso"].as_str().unwrap_or_default();
-        assert!(aviso.starts_with("1 aba saiu da IA·1 para a IA·2 sem pedido seu: a IA·1 passou do teto de 80% da semana"), "{r}");
-        // E fica na Bia.
-        let r = crate::sincronizar::rodada();
-        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
-        assert_eq!(ia_da_aba(tab).atual.as_deref(), Some("claude:bia"), "{r}");
-
+        depois(tab);
         // SAFETY: a casa (e a trava) está de pé.
         unsafe {
             match shell_antes {

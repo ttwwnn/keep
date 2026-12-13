@@ -310,6 +310,44 @@ pub fn parada_no_limite(d: &Value) -> Option<ParadaNoLimite> {
     })
 }
 
+/// O turno em que a conversa parou foi aberto pelo aviso de uma tarefa em segundo plano que terminou (`origin.kind`
+/// "task-notification"), e não por um pedido: a primeira fala de usuário com texto, de trás para a frente.
+pub fn turno_aberto_por_tarefa(caminho: &Path) -> bool {
+    let mut por_tarefa = false;
+    falas_de_tras(caminho, |d| {
+        if d.get("type").and_then(Value::as_str) != Some("user") {
+            return true;
+        }
+        let resultado = d
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .is_some_and(|c| c.iter().any(|i| i.get("type").and_then(Value::as_str) == Some("tool_result")));
+        if resultado {
+            return true;
+        }
+        por_tarefa = d.pointer("/origin/kind").and_then(Value::as_str) == Some("task-notification");
+        false
+    });
+    por_tarefa
+}
+
+/// O tamanho da conversa em tokens, como a última resposta do modelo o contou (a entrada, a gravada no cache e a lida
+/// dele): o que retomá-la relê.
+pub fn tokens_do_contexto(caminho: &Path) -> Option<f64> {
+    let mut tokens = None;
+    falas_de_tras(caminho, |d| {
+        let Some(u) = d.pointer("/message/usage") else { return true };
+        let n = |k: &str| u.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let soma = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
+        if soma > 0.0 {
+            tokens = Some(soma);
+            return false;
+        }
+        true
+    });
+    tokens
+}
+
 /// A última fala da conversa principal (`continued-in` também): onde a
 /// conversa parou, se parou.
 pub fn ultima_fala(caminho: &Path) -> Option<Value> {
@@ -675,6 +713,29 @@ mod testes {
         assert_eq!(parada(&t).map(|p| p.uuid), Some("u-2026-11-04T18:00:00Z".into()), "subagente e comando local não contam");
         std::fs::write(&t, format!("{texto}{}\n", serde_json::json!({"type": "assistant", "timestamp": "2026-11-04T18:05:00Z", "message": {"content": [{"type": "text", "text": "pronto"}]}}))).unwrap();
         assert!(parada(&t).is_none(), "o Claude respondeu depois");
+    }
+
+    /// O turno que parou no limite foi aberto pelo aviso de uma tarefa em segundo plano, e não por um pedido (pedido de
+    /// 12/12/2026: a espera de 55 min que acabou no limite não pede "continue"), e o tamanho da conversa que retomá-la relê.
+    #[test]
+    fn o_turno_aberto_por_tarefa_em_segundo_plano_e_o_tamanho_da_conversa() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = dir.path().join("t.jsonl");
+        let uso = serde_json::json!({"input_tokens": 3, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 250_000});
+        let pedido = serde_json::json!({"type": "user", "origin": {"kind": "human"}, "timestamp": "2026-12-12T10:00:00Z", "message": {"content": "rode os testes"}});
+        let ferramenta = serde_json::json!({"type": "assistant", "timestamp": "2026-12-12T10:00:05Z", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}], "usage": uso}});
+        let resultado = serde_json::json!({"type": "user", "timestamp": "2026-12-12T10:00:09Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}});
+        let espera = serde_json::json!({"type": "assistant", "timestamp": "2026-12-12T10:00:12Z", "message": {"content": [{"type": "text", "text": "Aguardo o aviso."}], "usage": uso}});
+        let aviso = serde_json::json!({"type": "user", "origin": {"kind": "task-notification"}, "timestamp": "2026-12-12T10:55:00Z", "message": {"content": "<task-notification>\n<status>completed</status>\n</task-notification>"}});
+        let erro = parada("five_hour", "You've hit your 5-hour limit · resets 2:20pm", "2026-12-12T10:55:02Z");
+        let grava = |linhas: &[&Value]| std::fs::write(&t, linhas.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        grava(&[&pedido, &ferramenta, &resultado, &espera, &aviso, &erro]);
+        assert!(turno_aberto_por_tarefa(&t), "o aviso abriu o turno que parou");
+        assert_eq!(tokens_do_contexto(&t), Some(251_003.0), "a parada não conta: a última resposta com uso");
+        grava(&[&pedido, &ferramenta, &resultado, &erro]);
+        assert!(!turno_aberto_por_tarefa(&t), "o pedido abriu o turno, e o resultado da ferramenta não muda isso");
+        grava(&[&aviso, &espera, &pedido, &erro]);
+        assert!(!turno_aberto_por_tarefa(&t), "o pedido veio depois do aviso");
     }
 
     #[test]

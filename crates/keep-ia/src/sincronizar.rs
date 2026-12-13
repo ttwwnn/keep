@@ -453,17 +453,14 @@ pub fn rodada() -> Value {
             })
     };
     let travadas: Vec<abas::IaAba> = ia.iter().filter(|i| travada(i)).cloned().collect();
-    // E as presas numa conta desligada por inteiro (`usavel`) ou numa do Claude acima do teto da semanal, que passam a
-    // seguir a ordem: o teto guarda o fim da semana para quem divide a conta também da aba escolhida à mão. Desligada
+    // E as presas numa conta desligada por inteiro (`usavel`), que passam a seguir a ordem. A escolha da pessoa é
+    // soberana (pedido de 13/12/2026): nem a ordem, nem a folga maior de outra, nem o teto da semanal a tiram da conta
+    // que ainda trabalha; só o limite de uso dela ou a pessoa, desligando-a ou escolhendo outra. Desligada
     // por inteiro é a regra única das chavinhas (`uso::Linha::usavel`), com a medição desta rodada: a geral e, numa do
     // Claude com a barra do Fable, a do Fable. Com uma das duas ligada a aba presa fica, qualquer que seja o modelo da
     // conversa: a conta foi escolha da pessoa, e o modelo é que acompanha a conta (o Jev troca na mensagem seguinte).
     let usavel = |c: &Conta| linhas.iter().find(|l| l.account.key == c.key).map_or_else(|| uso::usavel(c, None), |l| l.usavel(None));
-    let acima_do_teto = |c: &Conta| {
-        c.engine == contas::Motor::Claude && linhas.iter().find(|l| l.account.key == c.key).is_some_and(|l| l.acima_do_teto(t))
-    };
-    let presa_desligada =
-        |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| !usavel(c) || acima_do_teto(c));
+    let presa_desligada = |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| !usavel(c));
     // E as fixadas numa conta do Claude que ainda serve: a tela e o transcrito de cada uma dizem se a conta dela parou
     // no limite, e a fixação numa conta esgotada não vale (pedido de 10/12/2026); enquanto ela serve, a aba fica.
     let fixada = |i: &abas::IaAba| {
@@ -608,8 +605,9 @@ pub fn rodada() -> Value {
         let esgotada = atual.is_some_and(|c| {
             !usavel(c) || bloqueios.contains_key(&c.key) || linhas.iter().any(|l| l.account.key == c.key && uso::no_limite(l, t))
         });
-        // A fixada fica na conta dela até ela parar no limite ou esgotar.
-        if s.fixa && !s.limite && !s.limite_da_atual && !esgotada {
+        // A fixada fica na conta dela até ela parar no limite ou esgotar. A frase de um limite na tela não basta: a da
+        // conta de antes segue à vista depois que a pessoa troca à mão a aba parada nele.
+        if s.fixa && !s.limite_da_atual && !esgotada {
             continue;
         }
         // Ao entrar na reserva, a aba que ainda pode trabalhar termina onde está.
@@ -698,6 +696,7 @@ pub fn rodada() -> Value {
             parar_fundo,
             interromper: false,
             por: "sincronização da ordem de prioridade".into(),
+            escolha_vista: Some(i.conta.clone()),
             ..Default::default()
         };
         match trocar::trocar(&p) {
@@ -718,12 +717,8 @@ pub fn rodada() -> Value {
                 alteradas.push(json!({ "ws": i.workspace, "aba": i.aba, "feito": feito }));
                 if let Some(de) = atual {
                     // O teto só quando foi ele: a chavinha desligada foi pedido da pessoa, sem aviso. A aba presa
-                    // só sai pela chavinha com a conta desligada por inteiro; fora disso, quem a tirou foi o teto.
-                    let pelo_teto = if i.conta == SEGUIR_ORDEM {
-                        uso::usavel(de, Some(s.fable)) && reservada(de, s.fable)
-                    } else {
-                        usavel(de) && acima_do_teto(de)
-                    };
+                    // nunca sai pelo teto.
+                    let pelo_teto = i.conta == SEGUIR_ORDEM && uso::usavel(de, Some(s.fable)) && reservada(de, s.fable);
                     let teto = de.weekly_cap.filter(|_| pelo_teto);
                     let (rotulo_de, rotulo_para) = (trocar::rotulo_em(&contas, &de.order_key), trocar::rotulo_em(&contas, &alvo.order_key));
                     if let Some((motivo, desfazer)) = sem_pedido(&rotulo_de, &rotulo_para, teto, atual_livre && abaixo, mudanca.as_ref()) {

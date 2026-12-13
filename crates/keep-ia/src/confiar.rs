@@ -535,7 +535,17 @@ pub fn responder_retomada(ws: &str, aba: u32) -> Option<&'static str> {
     let i = abas.iter().find(|i| i.workspace == ws && i.aba == aba);
     let cota = i.and_then(|i| cota_da_aba(i, &contas, custo_da_retomada(&q.texto)));
     let janela = janela_de_contexto(shell, i.and_then(|i| i.conversa.as_deref()));
-    let alvo = alvo(&q.opcoes, cota, retomar_inteira(tokens_da_retomada(&q.texto), janela, cota == Some(true)))?;
+    let tokens = tokens_da_retomada(&q.texto);
+    let alvo = alvo(&q.opcoes, cota, retomar_inteira(tokens, janela, cota == Some(true)))?;
+    // Uma retomada por vez, e só com folga na janela de 5 h da conta, somadas as que a medição ainda não viu
+    // (`crate::vez`): a pergunta fica para a próxima rodada. O custo que ela diz ensina o da conta.
+    let conta = i.and_then(|i| i.atual.as_deref()).and_then(|k| crate::contas::achar(&contas, k));
+    let dito = custo_da_retomada(&q.texto).filter(|(janela, _)| *janela == "5h").map(|(_, p)| p);
+    if let (Some(p), Some(c), Some(t)) = (dito, conta, tokens) {
+        crate::vez::aprender(c, t, p);
+    }
+    let pontos = dito.unwrap_or_else(|| crate::vez::custo(conta, tokens.unwrap_or(0.0)));
+    crate::vez::tomar(conta, ws, aba, pontos).ok()?;
     // A opção escolhida é a do ponteiro ou a logo abaixo dela: uma seta, no máximo, conferida.
     match q.opcoes.iter().position(|o| *o == alvo)? {
         0 => {}
