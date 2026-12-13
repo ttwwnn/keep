@@ -467,6 +467,23 @@ button.perigo {
   text-overflow: ellipsis;
 }
 
+/* A waiting workspace's Responder on a row of its own under the header: beside the name it took the room the name
+   needs whole (the Galaxy, 13/12: a three-word name came out as its first three letters). */
+.cabecalho-workspace:has(> .responder) {
+  flex-wrap: wrap;
+}
+
+.cabecalho-workspace:has(> .responder)::after {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+
+.cabecalho-workspace > .responder {
+  order: 2;
+  margin: 0 8px 8px auto;
+}
+
 .estado-geral {
   flex: 0 1 auto;
   min-width: 0;

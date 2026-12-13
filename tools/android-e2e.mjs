@@ -751,6 +751,17 @@ async function pelaPagina() {
       try {
         await espera(`a geral marcada como ${rotulo}`,
           `${geral}?.querySelector(".estado-geral")?.innerText === ${JSON.stringify(rotulo)}`);
+        // Waiting, its Responder goes on a row of its own under the header, so the name keeps the header's width
+        // (the Galaxy, 13/12: beside the Responder a three-word name was cut to three letters).
+        if (nivel === "bloqueado") {
+          await espera("o Responder do workspace que espera", `!!${workspace}?.querySelector(".cabecalho-workspace > .responder")`);
+          const lugar = await avalia(`(() => { const c = ${workspace}.querySelector(".cabecalho-workspace"),
+            h = c.querySelector("h2").getBoundingClientRect(), r = c.querySelector(":scope > .responder").getBoundingClientRect();
+            return { abaixo: r.top >= h.bottom - 1, largura: Math.round(h.width), cabecalho: Math.round(c.getBoundingClientRect().width) }; })()`);
+          if (!lugar.abaixo || lugar.largura < lugar.cabecalho - 3 * 48) {
+            throw new Error(`o Responder do workspace dividiu a linha com o nome: ${JSON.stringify(lugar)}`);
+          }
+        }
       } finally {
         clearInterval(deNovo);
       }
