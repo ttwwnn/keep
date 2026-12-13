@@ -296,6 +296,18 @@ detalhes»), em `confiar::retomar_inteira`:
   rodada seguinte responde quando a conta tiver folga, ou depois que a troca a
   quente levar a aba para uma que tenha. Sem medição recente, o "Resume", para a
   aba não ficar parada. Nunca o "Start a new conversation", que perde a conversa.
+- Uma retomada por vez em todo o Mac (`keep_ia::vez`, pedido de 12/12/2026: dez
+  conversas grandes retomadas juntas esvaziaram a janela de 5 h de uma conta Pro
+  em dez minutos). O "Resume", o "continue" do `keep continuar` e o aviso do
+  trabalho em segundo plano parado tomam a vez: a próxima espera 2 min, e só vem
+  se o custo dela couber na janela de 5 h da conta, somadas as retomadas que a
+  medição ainda não viu. O custo é o que a pergunta disse (que ensina o da conta,
+  em pontos por mil tokens) ou o tamanho da conversa (a última resposta no
+  transcrito) vezes esse preço. A fila de retorno não acorda outra conversa
+  enquanto a vez está tomada: as demais ficam hibernadas.
+- A parada no limite de um turno que só o aviso de uma tarefa em segundo plano
+  abriu (`origin.kind` "task-notification") não recebe "continue": não há pedido
+  pendente.
 
 - Quem diz que parou é o transcrito (última fala da conversa principal, depois
   da abertura do processo); a sessão estacionada em segundo plano conta pela

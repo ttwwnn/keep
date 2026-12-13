@@ -382,23 +382,28 @@ pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino,
     let mede = |c: &Conta, serve: &dyn Fn(&keep_ia::uso::Linha) -> bool| {
         keep_ia::uso::em_cache_de(std::slice::from_ref(c)).first().is_some_and(serve)
     };
-    let tem_cota = |c: &Conta, fable: bool| {
-        mede(c, &|l| if geral && c.engine == Motor::Claude { l.claude_com_cota(agora, fable) } else { l.disponivel_para(agora, fable) })
-    };
     let fable = ia.parametros.iter().enumerate().filter_map(|(i, arg)| {
         arg.strip_prefix("--model=").or_else(|| (arg == "--model").then(|| ia.parametros.get(i + 1).map(String::as_str)).flatten())
     }).any(|m| keep_ia::modelos::familia(m) == Some("fable"));
     let escolhida = ia.para.as_deref().filter(|p| *p != SEGUIR_ORDEM)
         .and_then(|chave| contas::achar(contas, chave))
         .filter(|c| c.roda && keep_ia::uso::usavel(c, None));
-    // Uma conta já fixada pela pessoa ignora o ritmo, mas não o limite da conta. Pedir a ordem ao dormir desfaz o vínculo.
+    // A conta escolhida pela pessoa é soberana (pedido de 13/12/2026): fica enquanto trabalha, e só o limite de uso dela
+    // a tira, nunca o ritmo, o teto da semanal ou a folga maior de outra. Pedir a ordem ao dormir desfaz o vínculo. Na
+    // escolhida à mão o modelo acompanha a conta: basta a cota de um deles.
+    let trabalha = |c: &Conta| {
+        mede(c, &|l| match c.engine {
+            Motor::Claude if geral => l.claude_com_cota(agora, false) || l.claude_com_cota(agora, true),
+            Motor::Claude => l.trabalha(agora, false) || l.trabalha(agora, true),
+            _ => l.disponivel_para(agora, false),
+        })
+    };
     let presa = (ia.para.is_none() && ia.agente == "claude" && ia.conta != SEGUIR_ORDEM)
         .then(|| contas::achar(contas, &ia.conta))
         .flatten()
-        .filter(|c| c.engine == Motor::Claude && c.roda && tem_cota(c, fable));
+        .filter(|c| c.engine == Motor::Claude && c.roda && trabalha(c));
     let mut pela_ordem = false;
-    // Na escolhida à mão o modelo acompanha a conta: basta a cota de um deles.
-    let conta = if let Some(c) = escolhida.filter(|c| ia.agente == "codex" || tem_cota(c, false) || tem_cota(c, true)).or(presa) {
+    let conta = if let Some(c) = escolhida.filter(|c| ia.agente == "codex" || trabalha(c)).or(presa) {
         Some(c.clone())
     } else if ia.agente == "codex" {
         let c = contas::achar(contas, &ia.conta).or_else(|| contas::achar(contas, "gpt:principal"));

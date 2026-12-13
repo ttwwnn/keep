@@ -176,6 +176,12 @@ impl Linha {
         self.folga_na_janela(agora, fable, NO_FIM)
     }
 
+    /// A conta escolhida à mão ainda trabalha para uma conversa no Fable (`fable`) ou fora dele: só o limite dela a
+    /// tira, e não o teto da semanal nem a reserva (pedido de 13/12/2026: a escolha da pessoa é soberana).
+    pub fn trabalha(&self, agora: f64, fable: bool) -> bool {
+        self.folga_na_janela(agora, fable, NO_FIM) != Folga::Cheia
+    }
+
     /// Se gastar mais `pontos` da janela `janela` ("5h", "7d") deixa a conta antes do fim dela (`NO_FIM`), pela última
     /// medição: a janela que já recomeçou, ou que a medição não traz, está vazia.
     pub fn cabe(&self, janela: &str, pontos: f64, agora: f64) -> bool {
@@ -916,11 +922,16 @@ pub(crate) mod testes {
 
     /// A medição da conta agora: a janela de 5 h e a semanal, com o gasto de cada uma.
     pub(crate) fn medida(conta: &Conta, cinco: f64, semanal: f64) {
+        medida_de_ha(conta, cinco, semanal, 0.0);
+    }
+
+    /// O mesmo, medido há `ha` segundos.
+    pub(crate) fn medida_de_ha(conta: &Conta, cinco: f64, semanal: f64, ha: f64) {
         let mut c = le_cache();
         let janela = |label: &str, percent: f64, daqui: f64| Janela { label: label.into(), title: String::new(), percent, resets_at: Some(agora() + daqui) };
         let windows = vec![janela("5h", cinco, 3600.0), janela("7d", semanal, 86_400.0)];
         let reading = Leitura { windows, limit_reached: cinco >= 100.0 || semanal >= 100.0 };
-        c.contas.insert(id(conta), Registro { reading: Some(reading), measured_at: Some(agora()), ..Default::default() });
+        c.contas.insert(id(conta), Registro { reading: Some(reading), measured_at: Some(agora() - ha), ..Default::default() });
         grava_cache(&c);
     }
 

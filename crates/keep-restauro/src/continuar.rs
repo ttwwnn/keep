@@ -163,6 +163,9 @@ fn avisar_fundo_parado(c: &Conversa, seco: bool) -> Option<String> {
     if seco {
         return Some("avisaria do trabalho em segundo plano parado".into());
     }
+    if let Err(porque) = transcrito(&c.sid).ok_or_else(|| "sem transcrito".to_string()).and_then(|t| tomar_a_vez(c, &t)) {
+        return Some(format!("o aviso do trabalho em segundo plano parado espera a vez de retomar ({porque})"));
+    }
     match digitar(&c.ws, c.tab, &aviso_do_fundo(fundo.trim()), false, 0.0) {
         Ok(()) => {
             let _ = std::fs::remove_file(&arq);
@@ -171,6 +174,15 @@ fn avisar_fundo_parado(c: &Conversa, seco: bool) -> Option<String> {
         }
         Err(e) => Some(format!("não avisei do trabalho em segundo plano parado: {e}")),
     }
+}
+
+/// A vez de a conversa `c` retomar (`keep_ia::vez`): o que digitar nela faz o Claude reler a conversa inteira na conta
+/// em que ela roda agora, e só uma retoma por vez, com folga na janela de 5 h da conta (pedido de 12/12/2026).
+fn tomar_a_vez(c: &Conversa, transcrito: &Path) -> Result<(), String> {
+    let contas = keep_ia::contas::listar(false);
+    let conta = keep_ia::abas::conta_do_processo(c.pid, "claude", &contas).1.and_then(|k| keep_ia::contas::achar(&contas, &k).cloned());
+    let pontos = keep_ia::vez::custo(conta.as_ref(), keep_ia::sessoes::tokens_do_contexto(transcrito).unwrap_or(0.0));
+    keep_ia::vez::tomar(conta.as_ref(), &c.ws, c.tab, pontos)
 }
 
 impl Tipo {
@@ -910,6 +922,14 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
             vistas.push(json!({ "aba": c.rotulo, "situacao": "parada há pouco: dou tempo" }));
             continue;
         }
+        // A parada no limite de um turno que só o aviso de uma tarefa em segundo plano abriu não tem pedido pendente: o
+        // "continue" releria a conversa à toa (pedido de 12/12/2026: uma espera de 55 min que acabou no limite).
+        if erro.tipo == Tipo::Limite && keep_ia::sessoes::turno_aberto_por_tarefa(&caminho) {
+            let texto = "parada no limite num turno que só uma tarefa em segundo plano abriu, sem pedido pendente: não retomo";
+            aviso(r, "tarefa", texto.to_string());
+            vistas.push(json!({ "aba": c.rotulo, "situacao": texto }));
+            continue;
+        }
         let fixa = c.fixa.clone();
         // A porta do limite é de cada conversa (o processo e a parada dele); a do login, de cada armazém; a da rede, uma.
         let chave = (erro.tipo, match erro.tipo {
@@ -991,6 +1011,12 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
         }
         if seco || status {
             vistas.push(json!({ "aba": c.rotulo, "situacao": format!("mandaria continuar ({motivo})") }));
+            continue;
+        }
+        // Na queda da rede, não: as conversas pararam juntas há pouco, e o cache delas ainda vale.
+        if let Err(porque) = if erro.tipo == Tipo::Rede { Ok(()) } else { tomar_a_vez(c, &caminho) } {
+            aviso(r, "vez", format!("parada; espero a vez de retomar ({porque})"));
+            vistas.push(json!({ "aba": c.rotulo, "situacao": format!("espera a vez de retomar ({porque})") }));
             continue;
         }
         // o estado vai ao disco ANTES de digitar: sem ele, a espera e o teto não valeriam

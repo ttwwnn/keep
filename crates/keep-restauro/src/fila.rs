@@ -546,6 +546,12 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
             aguardam_conta.push(primeiro);
             continue;
         }
+        // Uma conversa volta por vez (pedido de 12/12/2026): a que retomou há pouco ainda relê a conversa na conta, e a
+        // próxima fica hibernada até a vez dela (`keep_ia::vez`).
+        if let Some(porque) = matches!(primeiro.item, Item::Acordar { .. }).then(keep_ia::vez::ocupada).flatten() {
+            espera = Some(porque);
+            break;
+        }
         // Medir, a cada vez; hibernar paradas para a fila andar, no máximo uma vez por minuto.
         let falta = match cabe(a, 1, false) {
             Err(_) if agora.saturating_sub(a.aliviou_ms) >= ENTRE_ALIVIOS_MS => {
