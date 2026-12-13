@@ -403,8 +403,10 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   A retomada automática do Claude segue a [reserva de ritmo](ia.md#reserva-de-ritmo-do-claude), inclusive depois de
   um reinício. Sem Claude com folga, o GPT ligado e com folga pode retomar pelo contexto local; sem ele, a reserva
   cede e vale a primeira conta ligada do Claude disponível. A conta escolhida à mão enquanto a
-  aba espera vale ao acordar, se estiver ligada e com cota; senão a conversa volta sozinha pela ordem (pedido de
-  10/12/2026: enquanto houver cota numa conta ligada, nada fica parado). Sem nenhuma conta ligada com cota, a conversa
+  aba espera, ou a em que ela estava presa, vale ao acordar se estiver ligada; no limite, a conversa espera ele voltar
+  (`AGUARDA_CONTA`), sem ir sozinha para outra (pedido de 13/12/2026: a escolha manual é soberana). Desligada, ou sem
+  escolha, a conversa volta sozinha pela ordem (pedido de 10/12/2026: enquanto houver cota numa conta ligada, nada
+  fica parado). Sem nenhuma conta ligada com cota, a conversa
   continua guardada, marcada em `adormecidas.json` (`espera_conta`), e a fila de memória (abaixo, "A memória do
   computador") a recolhe e a acorda quando houver; a restaurada depois de um reinício, também.
 - **Reinício**: o retrato leva a aba adormecida com a conversa (`adormecida`)
@@ -535,7 +537,7 @@ para abrir lugar; o swap não segura a fila).
 Testes: `cargo build -p keep-ia --examples && cargo test -p keep-restauro
 --test adormecer` (daemon do teste, IA falsa em quatro abas: só a parada,
 livre e fora de vista adormece; o retrato a leva; acordar a retoma; o reinício
-a mantém adormecida; a presa numa conta desligada ou no limite acorda na primeira ligada com cota, e a sem nenhuma
+a mantém adormecida; a presa numa conta desligada acorda na primeira ligada com cota, a presa numa conta no limite espera ele voltar, e a sem nenhuma
 volta pela fila quando há; a parada com o menu que engole o Enter sai pelo sinal; com rascunho de feedback na fila
 ou tarefa agendada ela fica, sem nada digitado; a worktree da dica curta volta ao acordar) e
 `tools/adormecer-test.sh` (o KeepDev de verdade: a aba

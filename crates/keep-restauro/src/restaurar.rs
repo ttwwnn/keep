@@ -375,8 +375,9 @@ pub(crate) struct Destino {
     parametros: Vec<String>,
 }
 
-/// Em que conta a conversa `ia` volta agora. A dela (a escolhida à mão enquanto dormia, ou a em que estava) a recebe
-/// ligada e com cota; fora disso a conversa segue a ordem sozinha, e não espera a pessoa (pedido de 10/12/2026).
+/// Em que conta a conversa `ia` volta agora. A escolhida à mão (enquanto dormia, ou a em que estava presa) a recebe
+/// ligada, e no limite dela a conversa espera ele voltar (`AGUARDA_CONTA`), sem ir sozinha para outra (pedido de
+/// 13/12/2026); desligada, ou sem escolha, a conversa segue a ordem sozinha (pedido de 10/12/2026).
 pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino, String> {
     let agora = crate::agora_ms() as f64 / 1000.0;
     let mede = |c: &Conta, serve: &dyn Fn(&keep_ia::uso::Linha) -> bool| {
@@ -388,9 +389,9 @@ pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino,
     let escolhida = ia.para.as_deref().filter(|p| *p != SEGUIR_ORDEM)
         .and_then(|chave| contas::achar(contas, chave))
         .filter(|c| c.roda && keep_ia::uso::usavel(c, None));
-    // A conta escolhida pela pessoa é soberana (pedido de 13/12/2026): fica enquanto trabalha, e só o limite de uso dela
-    // a tira, nunca o ritmo, o teto da semanal ou a folga maior de outra. Pedir a ordem ao dormir desfaz o vínculo. Na
-    // escolhida à mão o modelo acompanha a conta: basta a cota de um deles.
+    // A conta escolhida pela pessoa é soberana (pedido de 13/12/2026): nem o limite, o ritmo, o teto da semanal ou a folga
+    // maior de outra a tiram. Pedir a ordem ao dormir desfaz o vínculo. Na escolhida à mão o modelo acompanha a conta:
+    // basta a cota de um deles.
     let trabalha = |c: &Conta| {
         mede(c, &|l| match c.engine {
             Motor::Claude if geral => l.claude_com_cota(agora, false) || l.claude_com_cota(agora, true),
@@ -401,9 +402,12 @@ pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino,
     let presa = (ia.para.is_none() && ia.agente == "claude" && ia.conta != SEGUIR_ORDEM)
         .then(|| contas::achar(contas, &ia.conta))
         .flatten()
-        .filter(|c| c.engine == Motor::Claude && c.roda && trabalha(c));
+        .filter(|c| c.engine == Motor::Claude && c.roda && keep_ia::uso::usavel(c, None));
     let mut pela_ordem = false;
-    let conta = if let Some(c) = escolhida.filter(|c| ia.agente == "codex" || trabalha(c)).or(presa) {
+    let conta = if let Some(c) = escolhida.or(presa) {
+        if ia.agente != "codex" && !trabalha(c) {
+            return Err(keep_ia::uso::AGUARDA_CONTA.into());
+        }
         Some(c.clone())
     } else if ia.agente == "codex" {
         let c = contas::achar(contas, &ia.conta).or_else(|| contas::achar(contas, "gpt:principal"));

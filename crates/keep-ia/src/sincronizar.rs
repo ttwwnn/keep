@@ -425,8 +425,10 @@ pub fn rodada() -> Value {
         armazem_proprio: bool,
         /// A conversa está no Fable: vale a chavinha do Fable de cada conta, e não a geral.
         fable: bool,
-        /// Fixada numa conta ligada e abaixo do teto: fica nela até a conta parar no limite ou esgotar.
+        /// Fixada pela pessoa numa conta ligada: fica nela, também no limite.
         fixa: bool,
+        /// A tela mostra o menu do limite.
+        menu_do_limite: bool,
     }
     let mut seguidoras = Vec::new();
     // As que estão numa conta sem Remote Control, num Claude que subiu podendo abri-lo.
@@ -461,8 +463,8 @@ pub fn rodada() -> Value {
     // conversa: a conta foi escolha da pessoa, e o modelo é que acompanha a conta (o Jev troca na mensagem seguinte).
     let usavel = |c: &Conta| linhas.iter().find(|l| l.account.key == c.key).map_or_else(|| uso::usavel(c, None), |l| l.usavel(None));
     let presa_desligada = |i: &abas::IaAba| contas::achar(&contas, &i.conta).is_some_and(|c| !usavel(c));
-    // E as fixadas numa conta do Claude que ainda serve: a tela e o transcrito de cada uma dizem se a conta dela parou
-    // no limite, e a fixação numa conta esgotada não vale (pedido de 10/12/2026); enquanto ela serve, a aba fica.
+    // E as fixadas numa conta do Claude: a tela e o transcrito de cada uma dizem se a conta dela parou no limite (que a
+    // marca esgotada para as que seguem a ordem); a aba fica nela mesmo assim (pedido de 13/12/2026).
     let fixada = |i: &abas::IaAba| {
         i.conta != SEGUIR_ORDEM && contas::achar(&contas, &i.conta).is_some_and(|c| c.engine == contas::Motor::Claude)
     };
@@ -563,7 +565,8 @@ pub fn rodada() -> Value {
         let ociosa = a.info.last_active != 0
             && crate::contas::donos::agora_ms().saturating_sub(a.info.last_active) >= OCIOSA_MS;
         let armazem_proprio = vale_em.is_some();
-        seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio, fable, fixa });
+        let menu_do_limite = tela::dialogo_limite(&linhas_tela);
+        seguidoras.push(Seguidora { ia: i, estado, limite, limite_da_atual, ociosa, claude_aberto, armazem_proprio, fable, fixa, menu_do_limite });
     }
 
     // A folga de cada conta para uma conversa no Fable (`fable`) ou fora dele, cada uma pela sua chavinha da conta:
@@ -605,9 +608,16 @@ pub fn rodada() -> Value {
         let esgotada = atual.is_some_and(|c| {
             !usavel(c) || bloqueios.contains_key(&c.key) || linhas.iter().any(|l| l.account.key == c.key && uso::no_limite(l, t))
         });
-        // A fixada fica na conta dela até ela parar no limite ou esgotar. A frase de um limite na tela não basta: a da
-        // conta de antes segue à vista depois que a pessoa troca à mão a aba parada nele.
-        if s.fixa && !s.limite_da_atual && !esgotada {
+        // A fixada pela pessoa nunca sai sozinha da conta dela, nem no limite (pedido de 13/12/2026): espera ele voltar,
+        // e só a pessoa a move (escolhendo outra, ou desligando a conta no rodapé, e aí ela já não é `fixa`).
+        if s.fixa {
+            // A espera do limite nela não fica como pergunta: o menu do limite fecha pelo Esc, como a troca o fechava
+            // (nunca pelos créditos de uso), e o Claude ou o `keep continuar` seguem quando o limite voltar.
+            if s.menu_do_limite {
+                if let Ok(_trava) = trocar::trava_da_aba(&i.workspace, i.aba) {
+                    let _ = trocar::tecla(&i.workspace, i.aba, b"\x1b");
+                }
+            }
             continue;
         }
         // Ao entrar na reserva, a aba que ainda pode trabalhar termina onde está.

@@ -121,9 +121,9 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   (`model.id`); a sincronização leva a aba que segue a ordem, no Fable, para a primeira conta livre com o Fable
   ligado, e as outras para a primeira com a geral ligada. A aba presa numa conta (escolhida no menu) só sai dela com
   a conta desligada por inteiro: a geral e a do Fable desligadas, ou a geral desligada numa conta sem barra do Fable
-  (`sincronizar::presa_sai`); acima do teto da semanal (abaixo); ou esgotada, pela leitura (a de 5 h ou a semanal no
-  fim, `uso::no_limite`) ou pelo limite na tela ou no transcrito dela (pedido de 10/12/2026: «fixação numa conta
-  desligada ou esgotada não vale»). Saindo, passa a seguir a ordem. Com uma das duas ligada ela fica, qualquer que seja o modelo da conversa: a conta foi
+  (`sincronizar::presa_sai`), e passa a seguir a ordem. Nem o teto da semanal, nem a conta esgotada ou no limite a
+  tiram (pedido de 13/12/2026, no lugar do de 10/12/2026: a escolha manual é soberana): ela espera o limite voltar,
+  com o menu do limite fechado pelo Esc, e só a pessoa a move. Com uma das duas ligada ela fica, qualquer que seja o modelo da conversa: a conta foi
   escolha da pessoa, e o modelo é que acompanha a conta, trocado pelo Jev na mensagem seguinte (`keep ia modelos
   --aba`); antes (0.3.102 e 0.3.103) a aba posta à mão numa conta só com o Fable voltava sozinha para outra enquanto
   a conversa estava no Opus. O núcleo diz `fableOff` na conta. A conta sem barra do Fable (o serviço não a mede) não
@@ -192,10 +192,9 @@ Uma conta do Claude é um **armazém de credenciais** do Claude Code:
   núcleo dá o teto em `weeklyCap` (`null` sem teto); o rodapé e o menu dizem "reservada: passou do
   teto de 80% da semana". Reordenar ou acrescentar conta regrava o teto junto. Linha sem teto vale
   como antes.
-- O teto vale também para a aba presa (0.3.111, pedido: o fim da semana de quem divide a conta ficava com as abas
-  escolhidas à mão, que gastavam até os 100%): acima dele, a aba presa numa conta do Claude sai como sai da conta
-  desligada por inteiro, passa a seguir a ordem e o rodapé e a aba geral recebem o aviso "passou do teto"
-  (`sincronizar::rodada`, `uso::Linha::acima_do_teto`). O teto é da semanal, uma só para todos os modelos: vale com
+- O teto não tira a aba presa (pedido de 13/12/2026, no lugar do de 0.3.111): ela fica na conta escolhida à mão. A que
+  segue a ordem sai acima dele, e o rodapé e a aba geral recebem o aviso "passou do teto" (`sincronizar::rodada`,
+  `uso::Linha::acima_do_teto`). O teto é da semanal, uma só para todos os modelos: vale com
   a conversa no Fable ou fora dele, com as chavinhas como estiverem. Para onde ela vai (`sincronizar::destino`): a
   primeira conta com folga para o modelo da conversa; e a conversa no Fable sem nenhuma vai à primeira com folga fora
   dele, e o Jev troca o modelo na mensagem seguinte (antes ela ficava na conta acima do teto quando só essa tinha o

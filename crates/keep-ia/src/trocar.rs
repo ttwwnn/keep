@@ -2279,11 +2279,11 @@ mod ponta_a_ponta {
     }
 
     /// 10/12/2026: cinco abas ficaram no menu do limite ("What do you want to do? … 3. Switch to usage credits"), que o
-    /// Claude Code passou a desenhar com o rodapé em minúsculas: a troca não o fechava e dizia "pergunta aberta". E a aba
-    /// fixada numa conta esgotada não seguia a ordem. Agora a fixada sai da conta esgotada, o menu fecha pelo Esc (nunca
-    /// pelo 3, que ligaria os créditos de uso) e a conversa volta na conta com folga.
+    /// Claude Code passou a desenhar com o rodapé em minúsculas, dizendo "pergunta aberta". A aba fixada à mão nunca sai
+    /// sozinha da conta dela, nem esgotada (pedido de 13/12/2026): fica nela, com a Bia livre, e o menu fecha pelo Esc
+    /// (nunca pelo 3, que ligaria os créditos de uso), para a espera do limite não ficar como pergunta.
     #[test]
-    fn a_aba_fixada_numa_conta_esgotada_sai_pelo_menu_do_limite_sem_os_creditos() {
+    fn a_aba_fixada_numa_conta_esgotada_fica_nela_e_o_menu_do_limite_fecha_sem_os_creditos() {
         let Some(e) = esgotada("menu-do-limite") else { return };
         let tab = e.tab;
         // Fixada na Ana, como pelo menu da aba; a conversa nasce dela.
@@ -2303,13 +2303,13 @@ mod ponta_a_ponta {
         e.esgota_a_ana();
         assert!(digita("T", tab, "/menu-limite", true).unwrap());
         assert!(tela_tem("T", tab, "enter to confirm · esc to cancel"), "{}", e.tela());
-        let r = crate::sincronizar::rodada();
-        assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(1), "{r}");
-        assert_eq!(r["alteradas"][0]["feito"], "retomou a conversa na IA·2 (seguindo a ordem)", "{r}");
-        let ia = ia_da_aba(tab);
-        assert_eq!((ia.conta.as_str(), ia.atual.as_deref(), ia.conversa.as_deref()), ("claude:ordem", Some("claude:bia"), Some(id.as_str())));
-        assert!(digita("T", tab, "dois", true).unwrap());
-        assert!(tela_tem("T", tab, "Feito: dois, conta=F"), "{}", e.tela());
+        for _ in 0..2 {
+            let r = crate::sincronizar::rodada();
+            assert_eq!(r["alteradas"].as_array().map(Vec::len), Some(0), "{r}");
+            let ia = ia_da_aba(tab);
+            assert_eq!((ia.conta.as_str(), ia.atual.as_deref(), ia.conversa.as_deref()), ("claude:ana", Some("claude:ana"), Some(id.as_str())));
+        }
+        assert!(tela_tem("T", tab, "Parado até o limite recomeçar."), "{}", e.tela());
         // O menu fechou pelo Esc: os créditos de uso, nunca.
         let transcrito = crate::sessoes::transcrito_claude(&id).expect("o transcrito");
         assert!(!std::fs::read_to_string(transcrito).unwrap().contains("usage_credits"));
