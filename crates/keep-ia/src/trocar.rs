@@ -1056,14 +1056,14 @@ fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String
             Recusa::nova("erro", "Não deu para guardar o texto digitado na caixa da aba; ela ficou como estava.")
         })?);
     }
-    if est == Estado::Dialogo && p.cancelar_limite && tela::espera_limite(&linhas) {
+    if p.cancelar_limite && tela::espera_limite(&linhas) {
         for _ in 0..2 {
             tecla(&p.ws, p.aba, b"\x1b")?;
             let _ = daemon::espera(Duration::from_secs(3), Duration::from_millis(200), || {
                 (situacao(&a, &prog, None).0 == Estado::Livre).then_some(())
             });
             (est, detalhe) = situacao(&a, &prog, None);
-            if !(est == Estado::Dialogo && tela::espera_limite(&tela_de(&p.ws, p.aba).0)) {
+            if !tela::espera_limite(&tela_de(&p.ws, p.aba).0) {
                 break;
             }
         }
@@ -1381,9 +1381,10 @@ fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String
         ));
     }
     // A pergunta de confiança na pasta (a casa, que o Claude Code nunca grava como confiável): o app só a responde
-    // numa aba desenhada, e a da sincronização pode estar fora da tela (pedido de 09/12/2026).
+    // numa aba desenhada, e a da sincronização pode estar fora da tela (pedido de 09/12/2026). E a de como retomar a
+    // conversa grande, que vem ao subir (com a trava desta troca).
     if let (Motor::Claude, Some(v)) = (destino.motor(), vinc) {
-        crate::confiar::cli(&[v.shell.to_string()]);
+        crate::confiar::responder_uma(v.shell, None, true);
     }
     if let (false, Some(id)) = (parado.is_empty(), ident.as_deref()) {
         let arq = fundo_parado(id);
@@ -2075,6 +2076,76 @@ mod ponta_a_ponta {
             std::env::remove_var("PS1");
             std::env::remove_var("FALSA_RETOMADA");
             std::env::remove_var("KEEP_STATUS_DIR");
+        }
+    }
+
+    /// A pergunta de 12/12/2026 ("Resume this conversation?", sem resumo; uma aba ficou nela até a aba geral responder):
+    /// a rodada confirma o "Resume" quando a conta tem cota para reler a conversa, com o que a pergunta diz que isso
+    /// gasta da janela de 5 h; sem essa cota, a pergunta espera como estava, e a conversa nunca recomeça. O vigia que a
+    /// troca, a restauração e o acordar chamam ao subir o Claude responde ela também, depois da confiança na pasta.
+    #[test]
+    fn a_pergunta_nova_da_retomada_retoma_a_conversa_e_nunca_recomeca() {
+        let Some(falsa) = falsa() else {
+            eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
+            return;
+        };
+        let c = casa("retomada-nova");
+        perfis(&[("G", "u-1", "ana@x.com")]);
+        c.global("G", "r");
+        let bin = c.raiz.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::copy(&falsa, bin.join("claude")).unwrap();
+        let sock = daemon(&c.raiz);
+        let shell_antes = std::env::var_os("SHELL");
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            std::env::set_var("KEEP_SOCKET", &sock);
+            std::env::set_var("SHELL", "/bin/sh");
+            std::env::set_var("PS1", "$ ");
+            std::env::set_var("FALSA_RETOMADA", "nova");
+        }
+        let lista = contas::listar(true);
+        let ana = contas::achar(&lista, "claude:ana").expect("a Ana").clone();
+        crate::uso::testes::medida(&ana, 10.0, 10.0);
+        let abre = |pasta: &Path, espera: &str| {
+            std::fs::create_dir_all(pasta).unwrap();
+            let tab = daemon::nova_aba("T", Some(&pasta.to_string_lossy()), 160, 40).unwrap();
+            assert!(tela_tem("T", tab, "$"), "o prompt do shell");
+            let linha = format!("{} --resume 00000000-0000-4000-8000-00000000000{tab}", bin.join("claude").display());
+            assert!(digita("T", tab, &linha, true).unwrap());
+            assert!(tela_tem("T", tab, espera), "{}", daemon::tela("T", tab).unwrap_or_default());
+            tab
+        };
+        let com_cota = abre(&c.raiz, "Resume this conversation?");
+        assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), com_cota, "inteira")]);
+        assert!(tela_tem("T", com_cota, "Retomada inteira"), "{}", daemon::tela("T", com_cota).unwrap_or_default());
+        // A janela de 5 h em 97%: os 5% da retomada não cabem, e a pergunta espera, sem tecla nenhuma.
+        crate::uso::testes::medida(&ana, 97.0, 10.0);
+        let sem_cota = abre(&c.raiz, "Resume this conversation?");
+        assert_eq!(crate::confiar::responder_retomadas(), vec![]);
+        let fica = daemon::tela("T", sem_cota).unwrap_or_default();
+        assert!(fica.contains("❯ 1. Resume") && !fica.contains("Retomada"), "a pergunta espera a cota: {fica}");
+        // Com a cota de volta, a rodada seguinte responde.
+        crate::uso::testes::medida(&ana, 10.0, 10.0);
+        assert_eq!(crate::confiar::responder_retomadas(), vec![("T".to_string(), sem_cota, "inteira")]);
+        assert!(tela_tem("T", sem_cota, "Retomada inteira"), "{}", daemon::tela("T", sem_cota).unwrap_or_default());
+        // O vigia de quem sobe o Claude: a confiança na pasta e, depois dela, a retomada.
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe { std::env::set_var("FALSA_CONFIANCA", "1") };
+        let projeto = abre(&c.raiz.join("Projetos").join("app"), "Yes, I trust this folder");
+        let shell = daemon::listar().unwrap().aba("T", projeto).unwrap().info.shell_pid;
+        assert_eq!(crate::confiar::cli(&[shell.to_string()]), 0);
+        assert!(tela_tem("T", projeto, "Retomada inteira"), "{}", daemon::tela("T", projeto).unwrap_or_default());
+
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe {
+            match shell_antes {
+                Some(s) => std::env::set_var("SHELL", s),
+                None => std::env::remove_var("SHELL"),
+            }
+            std::env::remove_var("PS1");
+            std::env::remove_var("FALSA_RETOMADA");
+            std::env::remove_var("FALSA_CONFIANCA");
         }
     }
 

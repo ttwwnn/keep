@@ -464,8 +464,10 @@ final class ClaudeModeWatcher {
                     trusting[id] = pointer
                 }
                 let activity = ClaudeActivity.read(onScreen: screen)
-                if let turn = ClaudeActivity.turn(
-                    session: pids[id].flatMap(ClaudeSessionTurn.status(pid:)), screen: activity) {
+                // The wait for the usage limit is nobody's to answer, whatever the session says.
+                let session = ClaudeActivity.waitsForLimit(onScreen: screen)
+                    ? nil : pids[id].flatMap(ClaudeSessionTurn.status(pid:))
+                if let turn = ClaudeActivity.turn(session: session, screen: activity) {
                     activities[id] = turn
                 }
                 if let file = shells[id].flatMap(ClaudeStatusReader.read(shellPid:)) {

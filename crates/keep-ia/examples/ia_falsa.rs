@@ -15,7 +15,10 @@
 //!
 //! Com `FALSA_RETOMADA=1`, o retomado pergunta depois como retomar a conversa grande, como o Claude Code de dezembro
 //! de 2026 ("Resume from summary" recomendada, com o ponteiro nela; "Resume full session as-is"; "Don't ask again"):
-//! a seta para baixo desce, o Enter confirma, e a tela diz "● Retomada pelo resumo." ou "● Retomada inteira.".
+//! a seta para baixo desce, o Enter confirma, e a tela diz "● Retomada pelo resumo." ou "● Retomada inteira.". Com
+//! `FALSA_RETOMADA=nova`, a pergunta de 12/12/2026 ("Resume this conversation?": "1. Resume", "2. Start a new
+//! conversation", "esc to resume"): o Enter na primeira diz "● Retomada inteira.", e o Enter na segunda,
+//! "● Retomada numa conversa nova." (o que o Keep nunca escolhe).
 //!
 //! O Claude falso relê o armazém de login a cada pedido, como o de verdade
 //! (que guarda o que leu por 30 s), e diz o token de acesso que achou
@@ -309,22 +312,36 @@ mod falsa {
         }
     }
 
-    /// A pergunta de como retomar a conversa grande (`FALSA_RETOMADA`), com o rodapé em minúsculas: o que o Enter
-    /// escolheu.
-    fn retoma(out: &mut std::io::Stdout) -> &'static str {
+    /// A pergunta de como retomar a conversa grande (`FALSA_RETOMADA`), com o rodapé em minúsculas, a de 10/12/2026 ou
+    /// a `nova`, de 12/12/2026: o que o Enter escolheu.
+    fn retoma(out: &mut std::io::Stdout, nova: bool) -> &'static str {
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let opcoes = ["1. Resume from summary (instant, recommended)", "2. Resume full session as-is", "3. Don't ask again"];
+        let (opcoes, escolhas): (&[&str], &[&'static str]) = if nova {
+            (&["1. Resume", "2. Start a new conversation"], &["inteira", "numa conversa nova"])
+        } else {
+            (
+                &["1. Resume from summary (instant, recommended)", "2. Resume full session as-is", "3. Don't ask again"],
+                &["pelo resumo", "inteira", "sem perguntar de novo"],
+            )
+        };
         let desenha = |out: &mut std::io::Stdout, n: usize| {
             let linhas: String = opcoes
                 .iter()
                 .enumerate()
                 .map(|(i, o)| format!("  {}{o}\r\n", if i == n { "❯ " } else { "  " }))
                 .collect();
-            let _ = write!(
-                out,
-                "\x1b[2J\x1b[H{}\r\n  This session is 2h 19m old and 360.2k tokens.\r\n  Resuming the full session uses a lot of your usage limits. Resuming from a summary uses\r\n  less.\r\n\r\n{linhas}\r\n  enter to confirm · esc to cancel\r\n",
-                "─".repeat(40)
-            );
+            let (cima, rodape) = if nova {
+                (
+                    "  Resume this conversation?\r\n\r\n  This conversation has been inactive for 9h 45m and is 293.6k tokens long.\r\n  Resuming it will use about 5% of your 5-hour usage limit.",
+                    "esc to resume",
+                )
+            } else {
+                (
+                    "  This session is 2h 19m old and 360.2k tokens.\r\n  Resuming the full session uses a lot of your usage limits. Resuming from a summary uses\r\n  less.",
+                    "esc to cancel",
+                )
+            };
+            let _ = write!(out, "\x1b[2J\x1b[H{}\r\n{cima}\r\n\r\n{linhas}\r\n  enter to confirm · {rodape}\r\n", "─".repeat(40));
             let _ = out.flush();
         };
         let mut n = 0;
@@ -335,11 +352,11 @@ mod falsa {
             seq.push(byte[0]);
             match seq.as_slice() {
                 [0x1b] | [0x1b, b'['] => continue,
-                [0x1b, b'[', b'B'] => n = (n + 1).min(2),
+                [0x1b, b'[', b'B'] => n = (n + 1).min(opcoes.len() - 1),
                 [0x1b, b'[', b'A'] => n = n.saturating_sub(1),
                 [b'\r'] | [b'\n'] => {
                     let _ = write!(out, "\x1b[2J\x1b[H");
-                    return ["pelo resumo", "inteira", "sem perguntar de novo"][n];
+                    return escolhas[n];
                 }
                 _ => {}
             }
@@ -450,8 +467,8 @@ mod falsa {
             let _ = std::fs::remove_file(&sessao);
             return;
         }
-        if !codex && retomada.is_some() && var("FALSA_RETOMADA") == "1" {
-            let como = retoma(&mut out);
+        if !codex && retomada.is_some() && matches!(var("FALSA_RETOMADA").as_str(), "1" | "nova") {
+            let como = retoma(&mut out, var("FALSA_RETOMADA") == "nova");
             let _ = write!(out, "● Retomada {como}.\r\n");
         }
         let com_dono = !codex && var("FALSA_DONO") == "1";

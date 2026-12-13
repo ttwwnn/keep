@@ -310,6 +310,11 @@ fn estado_da_ia(ws: &str, aba: u32, agente: &str, pid: u32) -> (&'static str, Ve
     let tela = || keep_ia::daemon::tela_vt(ws, aba).ok().map(|vt| keep_ia::tela::as_duas(&vt));
     if agente == "claude" {
         if let Some(s) = keep_ia::sessoes::sessao_claude(pid) {
+            // A espera do limite de uso, que o Claude Code pode marcar `waiting`, não espera a pessoa: o Claude segue
+            // sozinho, ou pelo `keep continuar`, quando o limite volta.
+            if s.status == "waiting" && tela().is_some_and(|(linhas, _)| keep_ia::tela::rodape_do_limite(&linhas)) {
+                return ("trabalhando", Vec::new());
+            }
             let rodape = || tela().map(|(linhas, _)| keep_ia::tela::segundo_plano_no_rodape(&linhas)).unwrap_or_default();
             if let Some(turno) = turno_da_sessao(&s.status, rodape) {
                 return turno;
@@ -320,7 +325,7 @@ fn estado_da_ia(ws: &str, aba: u32, agente: &str, pid: u32) -> (&'static str, Ve
     let programa = keep_ia::tela::programa(agente);
     match keep_ia::tela::situacao(&programa, &linhas, &limpas) {
         (keep_ia::tela::Estado::Dialogo, _) => ("esperando", Vec::new()),
-        (keep_ia::tela::Estado::Ocupada, d) if d == "trabalhando" => ("trabalhando", Vec::new()),
+        (keep_ia::tela::Estado::Ocupada, d) if d == "trabalhando" || d == "aguardando o limite de uso" => ("trabalhando", Vec::new()),
         (keep_ia::tela::Estado::Ocupada, _) => ("desconhecido", Vec::new()),
         _ if programa == keep_ia::tela::Programa::Claude => match keep_ia::tela::segundo_plano_no_rodape(&linhas) {
             fundo if fundo.is_empty() => ("parado", fundo),

@@ -157,6 +157,18 @@ impl Linha {
         self.folga_na_janela(agora, fable, NO_FIM)
     }
 
+    /// Se gastar mais `pontos` da janela `janela` ("5h", "7d") deixa a conta antes do fim dela (`NO_FIM`), pela última
+    /// medição: a janela que já recomeçou, ou que a medição não traz, está vazia.
+    pub fn cabe(&self, janela: &str, pontos: f64, agora: f64) -> bool {
+        let gasto = self
+            .reading
+            .iter()
+            .flat_map(|l| &l.windows)
+            .find(|j| j.label == janela && j.resets_at.is_none_or(|r| r > agora))
+            .map_or(0.0, |j| j.percent);
+        gasto + pontos < NO_FIM
+    }
+
     /// A aba geral pode usar até o fim da cota do Claude, sem teto do Keep nem margem de 1%.
     /// Sem leitura conclusiva, não se presume que a cota acabou.
     pub fn claude_com_cota(&self, agora: f64, fable: bool) -> bool {
@@ -875,6 +887,16 @@ pub(crate) mod testes {
         grava_cache(&c);
     }
 
+    /// A medição da conta agora: a janela de 5 h e a semanal, com o gasto de cada uma.
+    pub(crate) fn medida(conta: &Conta, cinco: f64, semanal: f64) {
+        let mut c = le_cache();
+        let janela = |label: &str, percent: f64, daqui: f64| Janela { label: label.into(), title: String::new(), percent, resets_at: Some(agora() + daqui) };
+        let windows = vec![janela("5h", cinco, 3600.0), janela("7d", semanal, 86_400.0)];
+        let reading = Leitura { windows, limit_reached: cinco >= 100.0 || semanal >= 100.0 };
+        c.contas.insert(id(conta), Registro { reading: Some(reading), measured_at: Some(agora()), ..Default::default() });
+        grava_cache(&c);
+    }
+
     /// Os endpoints de consumo nesta máquina: `responde` decide por pedido, e
     /// a lista guarda todos.
     pub(crate) fn servidor(responde: impl Fn(&Pedido) -> Resposta + Send + 'static) -> Arc<Mutex<Vec<Pedido>>> {
@@ -1253,6 +1275,21 @@ pub(crate) mod testes {
         let mut desligada = com(&[("7d", 10.0)], None);
         desligada.account.off = true;
         assert_eq!(desligada.folga_para(t, false), Folga::Cheia);
+    }
+
+    /// O que reler a conversa inteira gasta ("about 5% of your 5-hour usage limit") cabe na janela dita, antes do fim.
+    #[test]
+    fn o_custo_cabe_so_antes_do_fim_da_janela() {
+        let t = 1_900_000_000.0;
+        let mut l = crate::abas::testes::linha(Motor::Claude, "claude:x", &[]);
+        let janela = |rotulo: &str, pct: f64, recomeca: f64| Janela { label: rotulo.into(), title: String::new(), percent: pct, resets_at: Some(recomeca) };
+        l.reading.as_mut().unwrap().windows = vec![janela("5h", 90.0, t + 3600.0), janela("7d", 40.0, t + 86_400.0)];
+        assert!(l.cabe("5h", 5.0, t) && l.cabe("7d", 50.0, t));
+        assert!(!l.cabe("5h", 9.0, t), "90 + 9 chega ao fim (99)");
+        assert!(!l.cabe("7d", 60.0, t));
+        // A janela que já recomeçou está vazia; a que a medição não traz, também.
+        assert!(l.cabe("5h", 50.0, t + 7200.0));
+        assert!(l.cabe("Fable", 50.0, t));
     }
 
     #[test]

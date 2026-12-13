@@ -17,7 +17,9 @@
 //! Ali a pergunta fica para a pessoa. O app do Mac e o do Windows, que também
 //! respondem, perguntam o mesmo ao núcleo (`keep ia pode-confiar`). A aba que
 //! ficou na pergunta sem ninguém para responder, o `keep continuar` responde
-//! (`responder_paradas`).
+//! (`responder_paradas`). A pergunta de como retomar a conversa grande, que o
+//! Claude retomado faz ao subir ou ao receber a mensagem depois de muito tempo
+//! parado, é respondida aqui também (`responder_retomada`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -248,7 +250,7 @@ fn pasta_da_aba(ws: &str, tab: u32) -> Option<PathBuf> {
 pub fn cli(args: &[String]) -> i32 {
     let Some(shell) = args.first().and_then(|s| s.parse::<u32>().ok()) else { return 2 };
     let dada = args.iter().find_map(|a| a.strip_prefix("--pasta-dada=")).map(PathBuf::from);
-    responder_uma(shell, dada.as_deref());
+    responder_uma(shell, dada.as_deref(), false);
     0
 }
 
@@ -263,8 +265,9 @@ fn ocupada(shell: u32) -> bool {
 }
 
 /// Responde a pergunta na aba do shell, um de cada vez: duas setas passariam do ponto, e o Enter cairia no "No, exit".
-/// `true`: respondeu sim.
-fn responder_uma(shell: u32, dada: Option<&Path>) -> bool {
+/// E a de como retomar a conversa grande, se ela vem ao subir (`responder`); `com_trava`: quem chama já tem a trava da
+/// troca da aba (a troca). `true`: respondeu sim à confiança.
+pub(crate) fn responder_uma(shell: u32, dada: Option<&Path>, com_trava: bool) -> bool {
     let m = marca(shell);
     if let Some(dir) = m.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -276,25 +279,38 @@ fn responder_uma(shell: u32, dada: Option<&Path>) -> bool {
     if std::fs::OpenOptions::new().write(true).create_new(true).open(&m).is_err() {
         return false;
     }
-    let respondeu = responder(shell, dada);
+    let respondeu = responder(shell, dada, com_trava);
     let _ = std::fs::remove_file(&m);
     respondeu
 }
 
-fn responder(shell: u32, dada: Option<&Path>) -> bool {
+fn responder(shell: u32, dada: Option<&Path>, com_trava: bool) -> bool {
     let Some((ws, tab)) = aba_do_shell(shell) else { return false };
     let fim = Instant::now() + Duration::from_secs(40);
     let mut ultimo: Option<Instant> = None;
     let mut pasta_conferida = false;
+    let mut confiou = false;
     while Instant::now() < fim {
         std::thread::sleep(Duration::from_millis(400));
-        let Ok(tela) = daemon::tela(&ws, tab) else { return false };
+        let Ok(tela) = daemon::tela(&ws, tab) else { return confiou };
         match ponteiro(&tela) {
             None => {
                 if na_conversa(&tela) {
-                    return false;
+                    return confiou;
+                }
+                // A pergunta de como retomar a conversa grande, que o Claude retomado faz ao subir, também depois desta
+                // (pedido de 12/12/2026: a troca, a restauração e o acordar a respondem): com a trava da troca da aba,
+                // como na rodada (`responder_retomadas`). Uma vez só: a que espera cota fica para a rodada.
+                if na_retomada(&tela) {
+                    let trava = if com_trava { None } else { trocar::trava_da_aba(&ws, tab).ok() };
+                    if com_trava || trava.is_some() {
+                        let _ = responder_retomada(&ws, tab);
+                    }
+                    return confiou;
                 }
             }
+            // O Enter no sim já foi: a pergunta ainda à vista não leva outro.
+            Some(_) if confiou => {}
             Some(sim) => {
                 // Com a pergunta na tela, a pasta é a do Claude que pergunta (a de quem digitou `claude` pode ser
                 // outra: o `confinar` sobe na pasta presa). Sem pasta vista, ou com o que ele executa ao abrir, a
@@ -314,13 +330,11 @@ fn responder(shell: u32, dada: Option<&Path>) -> bool {
                     return false;
                 }
                 ultimo = Some(Instant::now());
-                if sim {
-                    return true;
-                }
+                confiou = sim;
             }
         }
     }
-    false
+    confiou
 }
 
 /// As abas paradas na pergunta sem ninguém para responder: a do `keep nova`, que só digita a linha; a do `keep ia
@@ -349,46 +363,106 @@ pub fn responder_paradas() -> Vec<(String, u32)> {
     }
     std::thread::sleep(Duration::from_millis(1500));
     let depois = paradas();
-    antes.into_iter().filter(|a| depois.contains(a) && responder_uma(a.2, None)).map(|(ws, aba, ..)| (ws, aba)).collect()
+    antes.into_iter().filter(|a| depois.contains(a) && responder_uma(a.2, None, false)).map(|(ws, aba, ..)| (ws, aba)).collect()
 }
 
-/// A pergunta do Claude Code de dezembro de 2026 ao retomar uma conversa grande ("This session is 2h 19m old and
-/// 360.2k tokens. Resuming the full session uses a lot of your usage limits…": "1. Resume from summary (instant,
-/// recommended)", "2. Resume full session as-is", "3. Don't ask again"), no pé da tela, com o ponteiro na recomendada.
-pub fn na_retomada_pelo_resumo(tela: &str) -> bool {
-    ponteiro_da_retomada(tela).is_some_and(|p| p.contains("Resume from summary"))
+/// Uma opção da pergunta de como retomar a conversa grande.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opcao {
+    /// "Resume from summary (instant, recommended)", da pergunta de 10/12/2026.
+    Resumo,
+    /// A conversa inteira: "Resume full session as-is" (10/12/2026) ou "Resume" (12/12/2026).
+    Inteira,
+    /// O que perde a conversa ou a pergunta ("Start a new conversation", "Don't ask again"), ou outra: nunca.
+    Outra,
 }
 
-/// A linha do ponteiro, com a pergunta da retomada no pé da tela.
-fn ponteiro_da_retomada(tela: &str) -> Option<&str> {
+/// A pergunta do Claude Code ao retomar uma conversa grande, no pé da tela. Duas versões: a de 10/12/2026 ("This
+/// session is 2h 19m old and 360.2k tokens. Resuming the full session uses a lot of your usage limits…": "1. Resume
+/// from summary (instant, recommended)", "2. Resume full session as-is", "3. Don't ask again") e a de 12/12/2026
+/// ("Resume this conversation? This conversation has been inactive for 9h 45m and is 293.6k tokens long. Resuming it
+/// will use about 5% of your 5-hour usage limit.": "1. Resume", "2. Start a new conversation", e "esc to resume" no
+/// rodapé), que o Keep não reconhecia (uma aba ficou nela em 12/12/2026, depois de mudar de conta).
+#[derive(Debug)]
+struct Retomada {
+    opcoes: Vec<Opcao>,
+    /// A opção do ponteiro.
+    ponteiro: usize,
+    /// As linhas da pergunta numa só: a aba estreita quebra as frases.
+    texto: String,
+}
+
+/// A pergunta da retomada no pé da tela, pelo que a define e não por uma frase: o rodapé dela ("enter to confirm",
+/// também quebrado em duas linhas) no pé da tela, um ponteiro só, e as opções numeradas (também quebradas), com uma
+/// que retoma a conversa inteira ("Resume…") e a que a retoma pelo resumo ou a que recomeça ("Start a new
+/// conversation"). O bloco é o de depois da última régua: a mesma pergunta impressa numa conversa fica acima da caixa.
+fn retomada(tela: &str) -> Option<Retomada> {
+    static OPCAO: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let opcao = OPCAO.get_or_init(|| regex::Regex::new(r"^(❯\s*)?(\d+)\.\s+(.+)$").expect("regex válida"));
     let linhas: Vec<&str> = tela.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let regua = "─".repeat(12);
     let inicio = linhas.iter().rposition(|l| l.starts_with(&regua)).map_or(0, |i| i + 1);
-    let bloco = &linhas[inicio..];
-    let ponteiros: Vec<&&str> = bloco.iter().filter(|l| l.starts_with('❯')).collect();
-    match ponteiros.as_slice() {
-        [p] if bloco.len() <= 12
-            && bloco.last().is_some_and(|l| l.to_lowercase().contains("enter to confirm"))
-            && bloco.iter().any(|l| l.contains("Resuming the full session"))
-            && bloco.iter().any(|l| l.contains("Resume full session as-is")) =>
-        {
-            Some(p)
-        }
-        _ => None,
+    // Sem régua, as últimas linhas: numa aba estreita a pergunta passa de 12.
+    let bloco = &linhas[inicio.max(linhas.len().saturating_sub(20))..];
+    let rodape = bloco.iter().rposition(|l| l.to_lowercase().contains("enter to confirm"))?;
+    if rodape + 2 < bloco.len() || bloco.iter().filter(|l| l.starts_with('❯')).count() != 1 {
+        return None;
     }
+    let mut opcoes: Vec<(bool, String)> = Vec::new();
+    for l in &bloco[..rodape] {
+        match opcao.captures(l) {
+            Some(c) if c[2].parse::<usize>() == Ok(opcoes.len() + 1) => opcoes.push((c.get(1).is_some(), c[3].to_string())),
+            // A opção quebrada segue na linha de baixo.
+            _ => {
+                if let Some(o) = opcoes.last_mut() {
+                    o.1 = format!("{} {l}", o.1);
+                }
+            }
+        }
+    }
+    let classe = |t: &str| {
+        let t = t.to_lowercase();
+        if !t.starts_with("resume") {
+            Opcao::Outra
+        } else if t.contains("summary") {
+            Opcao::Resumo
+        } else {
+            Opcao::Inteira
+        }
+    };
+    let classes: Vec<Opcao> = opcoes.iter().map(|o| classe(&o.1)).collect();
+    let recomeca = opcoes.iter().any(|o| o.1.to_lowercase().contains("new conversation"));
+    let e = classes.contains(&Opcao::Inteira) && (classes.contains(&Opcao::Resumo) || recomeca);
+    let ponteiro = opcoes.iter().position(|o| o.0)?;
+    e.then(|| Retomada { opcoes: classes, ponteiro, texto: bloco.join(" ") })
 }
 
-/// Os tokens que a pergunta da retomada diz ("This session is 2h 19m old and 360.2k tokens.").
-fn tokens_da_retomada(tela: &str) -> Option<f64> {
+/// A pergunta da retomada (`retomada`) com o ponteiro na primeira opção, onde ela abre: ninguém o moveu.
+pub fn na_retomada(tela: &str) -> bool {
+    retomada(tela).is_some_and(|q| q.ponteiro == 0)
+}
+
+/// Os tokens que a pergunta da retomada diz ("This session is 2h 19m old and 360.2k tokens.", "…and is 293.6k tokens
+/// long.").
+fn tokens_da_retomada(texto: &str) -> Option<f64> {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let r = R.get_or_init(|| regex::Regex::new(r"(?i)\b(\d+(?:\.\d+)?)\s*([km]?)\s+tokens\b").expect("regex válida"));
-    let c = r.captures_iter(tela).last()?;
+    let c = r.captures_iter(texto).last()?;
     let n: f64 = c[1].parse().ok()?;
     Some(n * match c[2].to_ascii_lowercase().as_str() {
         "k" => 1e3,
         "m" => 1e6,
         _ => 1.0,
     })
+}
+
+/// O quanto de uma janela da conta reler a conversa inteira gasta, pelo que a pergunta diz ("Resuming it will use
+/// about 5% of your 5-hour usage limit."): a janela ("5h", "7d") e os pontos.
+fn custo_da_retomada(texto: &str) -> Option<(&'static str, f64)> {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let r = R.get_or_init(|| regex::Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*%\s+of\s+your\s+(5-hour|weekly)").expect("regex válida"));
+    let c = r.captures(texto)?;
+    Some((if c[2].eq_ignore_ascii_case("weekly") { "7d" } else { "5h" }, c[1].parse().ok()?))
 }
 
 /// A janela de contexto do modelo que a última statusLine da aba de shell `shell` disse, se é da `conversa` que se
@@ -412,53 +486,84 @@ pub fn retomar_inteira(tokens: Option<f64>, janela: f64, com_cota: bool) -> bool
     com_cota && tokens.is_some_and(|t| t <= janela * 0.8)
 }
 
-/// A conta em que a aba roda tem cota para reler a conversa inteira (`retomar_inteira`).
-fn com_cota(i: &crate::abas::IaAba, contas: &[crate::contas::Conta]) -> bool {
-    let Some(atual) = i.atual.as_deref() else { return false };
+/// Se a conta em que a aba roda tem cota para reler a conversa inteira, com o `custo` que a pergunta diz
+/// (`custo_da_retomada`): `Some(true)` com folga pela medição, fora da reserva do ritmo e com o custo cabendo na
+/// janela dele; `Some(false)` sem isso; `None` sem saber (a conta da aba não se sabe, ou a medição é velha).
+fn cota_da_aba(i: &crate::abas::IaAba, contas: &[crate::contas::Conta], custo: Option<(&str, f64)>) -> Option<bool> {
+    let atual = i.atual.as_deref()?;
     let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     let fable = crate::abas::no_fable(i.pid);
-    crate::uso::em_cache_de(contas)
-        .iter()
-        .find(|l| l.account.e(atual))
-        .is_some_and(|l| l.folga_para(agora, fable) == crate::uso::Folga::Tem && !l.reservada_para(agora, fable))
+    let l = crate::uso::em_cache_de(contas).into_iter().find(|l| l.account.e(atual))?;
+    if l.reservada_para(agora, fable) {
+        return Some(false);
+    }
+    match l.folga_para(agora, fable) {
+        crate::uso::Folga::Cheia => Some(false),
+        crate::uso::Folga::Desconhecida => None,
+        crate::uso::Folga::Tem => Some(custo.is_none_or(|(janela, pontos)| l.cabe(janela, pontos, agora))),
+    }
 }
 
-/// Responde a pergunta de como retomar a conversa grande na aba `ws`#`aba`, se ela está nela com o ponteiro no
-/// resumo (quem chama tem a trava da troca da aba, `trocar::trava_da_aba`): inteira quando `retomar_inteira` diz (a seta para baixo, o ponteiro conferido, e o Enter), senão pelo resumo
-/// (o Enter). Devolve como respondeu.
+/// A opção a escolher (`responder_retomada`): na pergunta sem resumo, a inteira, salvo com a conta sabida sem `cota`
+/// (`None`: a pergunta espera); na com resumo, a inteira quando `inteira` (`retomar_inteira`), senão o resumo. Nunca
+/// a que recomeça nem a que deixa de perguntar.
+fn alvo(opcoes: &[Opcao], cota: Option<bool>, inteira: bool) -> Option<Opcao> {
+    match (opcoes.contains(&Opcao::Resumo), cota) {
+        (false, Some(false)) => None,
+        (false, _) => Some(Opcao::Inteira),
+        (true, _) if inteira => Some(Opcao::Inteira),
+        (true, _) => Some(Opcao::Resumo),
+    }
+}
+
+/// Responde a pergunta de como retomar a conversa grande na aba `ws`#`aba`, se ela está nela com o ponteiro na
+/// primeira opção, onde ela abre (quem chama tem a trava da troca da aba, `trocar::trava_da_aba`). Na de 10/12/2026,
+/// inteira quando `retomar_inteira` diz (a seta para baixo, o ponteiro conferido, e o Enter), senão pelo resumo (o
+/// Enter). Na de 12/12/2026, que não tem resumo, o "Resume" (o Enter) quando a conta da aba tem cota para reler a
+/// conversa, com o que a pergunta diz que isso gasta da janela de 5 h; sabida sem essa cota, a pergunta espera a conta
+/// ter folga ou a troca a quente levar a aba para uma que tenha (`sincronizar`), sem tecla nenhuma; sem medição, o
+/// "Resume", para a aba não ficar parada (o limite, se vier, segue o caminho de sempre). O Enter só confirma uma opção
+/// que retoma a conversa: nunca o "Start a new conversation", que a perde, nem o "Don't ask again". Devolve como
+/// respondeu.
 pub fn responder_retomada(ws: &str, aba: u32) -> Option<&'static str> {
-    let tela = daemon::tela(ws, aba).ok().filter(|t| na_retomada_pelo_resumo(t))?;
+    let q = daemon::tela(ws, aba).ok().and_then(|t| retomada(&t)).filter(|q| q.ponteiro == 0)?;
     let r = daemon::listar().ok()?;
     let contas = crate::contas::listar(false);
     let shell = r.aba(ws, aba)?.info.shell_pid;
     let abas = crate::abas::das_abas(&r, &contas);
     let i = abas.iter().find(|i| i.workspace == ws && i.aba == aba);
-    let cota = i.is_some_and(|i| com_cota(i, &contas));
-    let inteira = retomar_inteira(tokens_da_retomada(&tela), janela_de_contexto(shell, i.and_then(|i| i.conversa.as_deref())), cota);
-    if inteira {
-        trocar::tecla(ws, aba, b"\x1b[B").ok()?;
-        let _ = daemon::espera(Duration::from_secs(2), Duration::from_millis(100), || {
-            let t = daemon::tela(ws, aba).ok()?;
-            ponteiro_da_retomada(&t).filter(|p| p.contains("Resume full session")).map(|_| ())
-        });
+    let cota = i.and_then(|i| cota_da_aba(i, &contas, custo_da_retomada(&q.texto)));
+    let janela = janela_de_contexto(shell, i.and_then(|i| i.conversa.as_deref()));
+    let alvo = alvo(&q.opcoes, cota, retomar_inteira(tokens_da_retomada(&q.texto), janela, cota == Some(true)))?;
+    // A opção escolhida é a do ponteiro ou a logo abaixo dela: uma seta, no máximo, conferida.
+    match q.opcoes.iter().position(|o| *o == alvo)? {
+        0 => {}
+        1 => {
+            trocar::tecla(ws, aba, b"\x1b[B").ok()?;
+            let _ = daemon::espera(Duration::from_secs(2), Duration::from_millis(100), || {
+                retomada(&daemon::tela(ws, aba).ok()?).filter(|q| q.ponteiro == 1).map(|_| ())
+            });
+        }
+        _ => return None,
     }
     // O Enter confirma onde o ponteiro está: na inteira (a seta pegou, também depois da espera) ou no resumo (a seta não
     // pegou). A pergunta não fica com o ponteiro que o próprio Keep moveu. A seta que não pegou em 2 s ainda pode pegar
     // antes do Enter, e aí não se sabe ao certo qual ele confirmou.
-    let como = match ponteiro_da_retomada(&daemon::tela(ws, aba).ok()?) {
-        Some(p) if p.contains("Resume full session") => "inteira",
-        Some(p) if p.contains("Resume from summary") && inteira => "pelo resumo (ou inteira, se a seta pegou depois)",
-        Some(p) if p.contains("Resume from summary") => "pelo resumo",
-        _ => return None,
+    let agora = retomada(&daemon::tela(ws, aba).ok()?)?;
+    let como = match agora.opcoes.get(agora.ponteiro)? {
+        Opcao::Inteira => "inteira",
+        Opcao::Resumo if alvo == Opcao::Inteira => "pelo resumo (ou inteira, se a seta pegou depois)",
+        Opcao::Resumo => "pelo resumo",
+        Opcao::Outra => return None,
     };
     trocar::tecla(ws, aba, b"\r").ok()?;
     Some(como)
 }
 
 /// As abas do Claude paradas na pergunta de como retomar a conversa grande, que nenhuma troca nem reabertura do Keep
-/// responde (uma aba ficou nela em 10/12/2026, depois de mudar de conta), respondidas por `responder_retomada` (pedido
-/// de 10/12/2026: nada fica parado). Só as que seguem iguais depois de uma olhada: quem está na aba e mexe no ponteiro
-/// decide. Devolve as respondidas, e como.
+/// respondeu (uma aba ficou nela em 10/12/2026 e outra em 12/12/2026, depois de mudar de conta), respondidas por
+/// `responder_retomada` (pedido de 10/12/2026: nada fica parado). Só as que seguem iguais depois de uma olhada: quem
+/// está na aba e mexe no ponteiro decide. Devolve as respondidas, e como.
 pub fn responder_retomadas() -> Vec<(String, u32, &'static str)> {
     let paradas = || -> Vec<(String, u32)> {
         let Ok(r) = daemon::listar() else { return Vec::new() };
@@ -466,7 +571,7 @@ pub fn responder_retomadas() -> Vec<(String, u32, &'static str)> {
         crate::abas::das_abas(&r, &contas)
             .into_iter()
             .filter(|i| i.agente == "claude")
-            .filter(|i| daemon::tela(&i.workspace, i.aba).is_ok_and(|t| na_retomada_pelo_resumo(&t)))
+            .filter(|i| daemon::tela(&i.workspace, i.aba).is_ok_and(|t| na_retomada(&t)))
             .map(|i| (i.workspace, i.aba))
             .collect()
     };
@@ -492,22 +597,117 @@ pub fn responder_retomadas() -> Vec<(String, u32, &'static str)> {
 mod testes {
     use super::*;
 
-    #[test]
-    fn a_pergunta_da_retomada_pelo_resumo() {
+    /// A pergunta de 10/12/2026, numa aba.
+    fn pergunta_antiga() -> String {
         let regua = "─".repeat(40);
-        // A de uma aba, em 10/12/2026.
-        let pergunta = format!(
+        format!(
             "  ⎿  Feedback cancelled\n{regua}\n  This session is 2h 19m old and 360.2k tokens.\n  Resuming the full session uses a \
              lot of your usage limits. Resuming from a summary uses\n  less.\n  ❯ 1. Resume from summary (instant, \
              recommended)\n    2. Resume full session as-is\n    3. Don't ask again\n  enter to confirm · esc to cancel\n"
-        );
-        assert!(na_retomada_pelo_resumo(&pergunta));
+        )
+    }
+
+    /// A pergunta de 12/12/2026 na aba de 41 colunas em que ela parou, com as frases quebradas como o Claude Code as
+    /// quebra.
+    fn pergunta_nova_41() -> String {
+        let regua = "─".repeat(41);
+        format!(
+            "● Pronto.\n{regua}\n  Resume this conversation?\n\n  This conversation has been inactive for\n  9h 45m and is \
+             293.6k tokens long.\n  Resuming it will use about 5% of your\n  5-hour usage limit.\n\n  ❯ 1. Resume\n    2. Start a \
+             new conversation\n\n  enter to confirm · esc to resume\n"
+        )
+    }
+
+    #[test]
+    fn a_pergunta_da_retomada_pelo_resumo() {
+        let pergunta = pergunta_antiga();
+        assert!(na_retomada(&pergunta));
+        let q = retomada(&pergunta).unwrap();
+        assert_eq!(q.opcoes, [Opcao::Resumo, Opcao::Inteira, Opcao::Outra], "o \"Don't ask again\" nunca é escolha");
+        assert_eq!(tokens_da_retomada(&q.texto), Some(360_200.0));
+        assert_eq!(custo_da_retomada(&q.texto), None);
         // O ponteiro em outra opção: quem o moveu decide.
         let outra = pergunta.replace("  ❯ 1. Resume from summary", "    1. Resume from summary").replace("    2. Resume full", "  ❯ 2. Resume full");
-        assert!(!na_retomada_pelo_resumo(&outra));
+        assert!(!na_retomada(&outra));
+        assert_eq!(retomada(&outra).map(|q| q.ponteiro), Some(1));
         // A mesma pergunta mostrada dentro de uma conversa, com a caixa embaixo.
+        let regua = "─".repeat(40);
         let na_conversa = format!("{pergunta}{regua}\n❯ \n{regua}\n  ⏵⏵ bypass permissions on\n");
-        assert!(!na_retomada_pelo_resumo(&na_conversa));
+        assert!(retomada(&na_conversa).is_none());
+    }
+
+    /// A pergunta de 12/12/2026 (uma aba ficou nela até a aba geral responder): reconhecida na aba estreita, com as
+    /// frases e o rodapé quebrados, sem régua, sob o que o shell mostrava, e por mais que mude a redação em volta das
+    /// opções.
+    #[test]
+    fn a_pergunta_nova_da_retomada_em_qualquer_largura() {
+        let estreita = pergunta_nova_41();
+        assert!(na_retomada(&estreita), "41 colunas");
+        let q = retomada(&estreita).unwrap();
+        assert_eq!(q.opcoes, [Opcao::Inteira, Opcao::Outra], "o \"Start a new conversation\" nunca é escolha");
+        assert_eq!(tokens_da_retomada(&q.texto), Some(293_600.0));
+        assert_eq!(custo_da_retomada(&q.texto), Some(("5h", 5.0)));
+        // Mais estreita: a opção e o rodapé também quebram.
+        let regua = "─".repeat(28);
+        let apertada = format!(
+            "{regua}\n  Resume this conversation?\n  This conversation has been\n  inactive for 9h 45m and is\n  293.6k tokens \
+             long.\n  Resuming it will use about\n  5% of your 5-hour usage\n  limit.\n  ❯ 1. Resume\n    2. Start a new\n       \
+             conversation\n  enter to confirm · esc to\n  resume\n"
+        );
+        assert_eq!(retomada(&apertada).map(|q| (q.opcoes, q.ponteiro)), Some((vec![Opcao::Inteira, Opcao::Outra], 0)));
+        // A tela como a aba geral a leu (larga, sem régua), sob o que o shell mostrava.
+        let larga = "  Resume this conversation?\n  This conversation has been inactive for 9h 45m and is 293.6k tokens long.\n  \
+                     Resuming it will use about 5% of your 5-hour usage limit.\n  ❯ 1. Resume\n    2. Start a new conversation\n  \
+                     enter to confirm · esc to resume\n";
+        assert!(na_retomada(&format!("{SHELL_ANTES}{larga}")));
+        // Outra redação em volta das opções, e a frase da mensagem guardada.
+        let outra = larga
+            .replace("Resume this conversation?", "Pick up where you left off?")
+            .replace("  ❯ 1. Resume\n", "  Your unsent message will still be there after you answer.\n  ❯ 1. Resume\n");
+        assert!(na_retomada(&outra));
+        // O ponteiro no recomeço: quem o moveu decide, e o Keep não confirma.
+        let no_recomeco = estreita.replace("  ❯ 1. Resume", "    1. Resume").replace("    2. Start", "  ❯ 2. Start");
+        assert!(!na_retomada(&no_recomeco));
+        assert_eq!(retomada(&no_recomeco).map(|q| q.opcoes[q.ponteiro]), Some(Opcao::Outra));
+    }
+
+    /// O que não é a pergunta, mesmo com as palavras dela.
+    #[test]
+    fn as_palavras_da_retomada_fora_da_pergunta_nao_sao_ela() {
+        let regua = "─".repeat(41);
+        let pergunta = pergunta_nova_41();
+        // Na conversa, com a caixa embaixo.
+        assert!(retomada(&format!("{pergunta}{regua}\n❯ \n{regua}\n  ⏵⏵ bypass permissions on\n")).is_none());
+        // O rodapé dela tem de ser o pé da tela.
+        assert!(retomada(&format!("{pergunta}  uma linha\n  e outra\n  e mais outra\n")).is_none());
+        // Uma permissão que mostra as linhas dela num arquivo: dois ponteiros, ou o ponteiro numa opção que não é dela.
+        let permissao = |arquivo: &str| {
+            format!(
+                "{regua}\n Create file notas.txt\n  Resume this conversation?\n{arquivo}\n Do you want to create notas.txt?\n \
+                 ❯ 1. Yes\n   2. No\n Enter to confirm · Esc to cancel\n"
+            )
+        };
+        assert!(retomada(&permissao("  ❯ 1. Resume\n    2. Start a new conversation")).is_none());
+        assert!(retomada(&permissao("  1. Resume\n  2. Start a new conversation")).is_none());
+        // Uma lista com "Resume" sem a opção do resumo nem a que recomeça: outra pergunta.
+        let outra = format!("{regua}\n  What now?\n  ❯ 1. Resume\n    2. Cancel\n  enter to confirm · esc to cancel\n");
+        assert!(retomada(&outra).is_none());
+    }
+
+    /// A política (pedidos de 10/12 e 12/12/2026): na pergunta nova, o "Resume" com cota ou sem saber dela, e a espera
+    /// com a conta sabida sem cota; na antiga, a inteira quando cabe e a conta tem cota, senão o resumo. Nunca a opção
+    /// que recomeça nem a que deixa de perguntar.
+    #[test]
+    fn a_escolha_da_retomada() {
+        let nova = [Opcao::Inteira, Opcao::Outra];
+        assert_eq!(alvo(&nova, Some(true), false), Some(Opcao::Inteira));
+        assert_eq!(alvo(&nova, None, false), Some(Opcao::Inteira), "sem medição, a aba não fica parada");
+        assert_eq!(alvo(&nova, Some(false), true), None, "sem cota, espera: nunca recomeça");
+        let antiga = [Opcao::Resumo, Opcao::Inteira, Opcao::Outra];
+        assert_eq!(alvo(&antiga, Some(true), true), Some(Opcao::Inteira));
+        assert_eq!(alvo(&antiga, Some(true), false), Some(Opcao::Resumo));
+        assert_eq!(alvo(&antiga, Some(false), false), Some(Opcao::Resumo));
+        assert_eq!(custo_da_retomada("Resuming it will use about 12.5% of your weekly usage limit."), Some(("7d", 12.5)));
     }
 
     const PERGUNTA: &str = " Quick safety check: Is this a project you created or one you trust?\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n";

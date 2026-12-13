@@ -253,10 +253,20 @@ ninguém para responder, onde o núcleo abona a pasta (docs/ia.md, `pode-confiar
 e responde a pergunta de como retomar uma conversa grande, que o Claude Code de
 dezembro de 2026 faz ao retomar ("This session is 2h 19m old and 360.2k tokens":
 "Resume from summary (instant, recommended)" / "Resume full session as-is" /
-"Don't ask again"; uma aba ficou nela depois de mudar de conta em 10/12/2026):
-só com o ponteiro na recomendada e a tela igual depois de uma olhada
-(`confiar::responder_retomadas`); quem mexeu no ponteiro decide. A troca de conta
-que devolve um rascunho à caixa responde a mesma pergunta na hora.
+"Don't ask again"; uma aba ficou nela depois de mudar de conta em 10/12/2026),
+e a versão de 12/12/2026 ("Resume this conversation? This conversation has been
+inactive for 9h 45m and is 293.6k tokens long. Resuming it will use about 5% of
+your 5-hour usage limit.": "1. Resume" / "2. Start a new conversation", "esc to
+resume"; outra aba ficou nela depois de mudar de conta): só com o ponteiro na
+primeira opção, onde ela abre, e a tela igual depois de uma olhada
+(`confiar::responder_retomadas`); quem mexeu no ponteiro decide. As duas são
+reconhecidas pelo que as define, não por uma frase (`confiar::retomada`): o
+rodapé "enter to confirm" no pé da tela, um ponteiro só e as opções numeradas,
+com uma "Resume…" e a do resumo ou a que recomeça, também na aba estreita, com
+as frases, as opções e o rodapé quebrados. A troca de conta que devolve um
+rascunho à caixa responde a mesma pergunta na hora, e o vigia de quem sobe o
+Claude (`keep ia confiar`: a troca, a restauração, o acordar) a responde quando
+ela vem ao subir, também depois da confiança na pasta.
 
 Retomar pelo resumo: a decisão de 10/12/2026 («retomar pelo resumo perde
 detalhes»), em `confiar::retomar_inteira`:
@@ -278,6 +288,14 @@ detalhes»), em `confiar::retomar_inteira`:
   depende; a releitura sem o cache custa uma vez, e as falas seguintes voltam a
   usar o cache. Com cota e espaço na janela, o detalhe vale mais.
 - Nunca o "Don't ask again", que deixaria todas as retomadas sem a pergunta.
+- Na versão de 12/12/2026 não há resumo: o "Resume" (o Enter) quando a conta da
+  aba tem cota para reler a conversa, com o que a pergunta diz que isso gasta
+  ("about 5% of your 5-hour usage limit", que tem de caber antes do fim da
+  janela, `uso::Linha::cabe`). A conta sabida sem essa cota (cheia, na reserva,
+  ou sem espaço para o gasto dito) deixa a pergunta esperar, sem tecla: a
+  rodada seguinte responde quando a conta tiver folga, ou depois que a troca a
+  quente levar a aba para uma que tenha. Sem medição recente, o "Resume", para a
+  aba não ficar parada. Nunca o "Start a new conversation", que perde a conversa.
 
 - Quem diz que parou é o transcrito (última fala da conversa principal, depois
   da abertura do processo); a sessão estacionada em segundo plano conta pela
