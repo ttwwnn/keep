@@ -923,12 +923,27 @@ export function TelaDaAba({
         else setEstadoDaCopia(copyModeStatus(naCopia));
       }, BORDA_MS);
     };
+    // What is being typed (the field holds it, teclado.ts) chosen whole, in the field put under the finger as xterm.js
+    // puts it for a right click: Android's own selection of it, with its menu (Recortar, Copiar, Colar, Selecionar
+    // tudo), over the keyboard that stays; what goes from the field goes from the tab.
+    const digitando = () => !!term.textarea?.value && !inCopyMode(naCopia);
+    const escolheODigitado = (x: number, y: number) => {
+      const campo = term.textarea;
+      const tela = term.element?.querySelector(".xterm-screen")?.getBoundingClientRect();
+      if (!campo || !tela) return;
+      Object.assign(campo.style, { left: `${x - tela.left - 10}px`, top: `${y - tela.top - 10}px`, width: "20px", height: "20px", zIndex: "1000" });
+      campo.focus();
+      campo.select();
+    };
     // The hold's time up with the finger still there: copy mode, choosing from under it. On a busy page (a slow phone,
     // a software GPU) a touch's events come late, and a move or the release made well before the time may come after
     // the timer: until an event made after the time comes, the hold can still be undone.
     const segurou = (x: number, y: number) => {
       segura = 0;
       if (!dedo || dedo.rolando || pinca) return;
+      // Over text being typed, the finger chooses it, not the screen's (pedido de 13/12/2026: the keyboard went, and
+      // Selecionar tudo took the whole screen).
+      if (digitando()) return escolheODigitado(x, y);
       const abriu = !inCopyMode(naCopia);
       const { viewportY, baseY } = term.buffer.active;
       if (abriu) abreACopia(true);
@@ -1211,10 +1226,13 @@ export function TelaDaAba({
     el.addEventListener("touchend", termina, { capture: true });
     el.addEventListener("touchcancel", termina, { capture: true });
     // A long press is also Android's context menu, which xterm.js answers by putting its field under the finger and
-    // selecting it: the keyboard came up, and Android's own selection of the field over copy mode's (segurou).
+    // selecting it with the screen's word put in it: the keyboard came up, and Android's own selection of the field over
+    // copy mode's (segurou). With text being typed, the menu is Android's, over that text (Chromium's long press may take
+    // the focus before it comes: chosen again here).
     const semMenu = (e: Event) => {
-      e.preventDefault();
       e.stopPropagation();
+      if (digitando() && e instanceof MouseEvent) escolheODigitado(e.clientX, e.clientY);
+      else e.preventDefault();
     };
     el.addEventListener("contextmenu", semMenu, { capture: true });
     if (mostrando.current && comFoco.current) term.focus();

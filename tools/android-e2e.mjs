@@ -2662,6 +2662,42 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
     await espera("o mouse devolvido pelo programa", `!document.querySelector(".xterm.enable-mouse-events")`, 10);
     passo(`o toque longo do próprio Android, numa aba com o mouse e o foco ligados como no Claude Code, escolhe a palavra sem o teclado nem a seleção do campo, e ela fica; o toque dele fora a larga${comTecladoAntes ? ", e o teclado volta" : ""}`);
 
+    // Text being typed, held by Android's own long press: what is being typed is what the finger chose (pedido de
+    // 13/12/2026, «o teclado some… seleciona tudo o que está na tela»). Android's selection of the field that holds
+    // it, the keyboard up and no copy mode; Backspace takes the chosen text from the tab, the keyboard still up.
+    // Short, for one row of the phone's; by the keyboard's way (insertText, as Gboard's commitText), which fills the
+    // field: adb's text goes as a plugged keyboard's keys, which the field never holds.
+    const digitado = "echo apaga-isto";
+    const linhaDoDigitado = `[...document.querySelectorAll(".xterm-rows > div")].findLast((l) => l.textContent.includes("apaga-isto"))`;
+    const noAparelho = async (p) => {
+      const pg = await esperaTela("a página do Keep", (ns) => ns.find((n) => n.pacote === PACOTE && n.classe === "android.webkit.WebView"));
+      const [r, w, h] = await avalia(`[devicePixelRatio, innerWidth, innerHeight]`);
+      return [Math.round(pg.x + (p.x - w / 2) * r), Math.round(pg.y + (p.y - h / 2) * r)].map(String);
+    };
+    adb("shell", "input", "tap", ...(await noAparelho(await avalia(meio(`document.querySelector(".xterm-rows").lastElementChild`)))));
+    for (let i = 0; i < 20 && !tecladoNaTela(); i++) await dorme(250);
+    if (!tecladoNaTela()) throw new Error("tocado o terminal, o teclado não veio");
+    await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+    await manda("Input.insertText", { text: digitado });
+    await espera("o texto digitado na aba e no campo",
+      `document.querySelector(".xterm-helper-textarea").value === ${JSON.stringify(digitado)} && !!${linhaDoDigitado}`, 10);
+    const sobreODigitado = await avalia(`(() => { const b = ${linhaDoDigitado}.getBoundingClientRect(); return { x: b.left + 120, y: b.top + b.height / 2 }; })()`);
+    const noDigitado = await noAparelho(sobreODigitado);
+    adb("shell", "input", "swipe", ...noDigitado, ...noDigitado, "1000");
+    await dorme(2000);
+    const escolhido = JSON.parse(await avalia(`JSON.stringify((() => { const t = document.querySelector(".xterm-helper-textarea");
+      return { valor: t.value, de: t.selectionStart, ate: t.selectionEnd, foco: document.activeElement === t, modo: t.getAttribute("inputmode"),
+        copia: !!document.querySelector(".copy-mode-selection") }; })())`));
+    const menu = await esperaTela("o menu do Android sobre o texto escolhido",
+      (ns) => ns.find((n) => n.pacote === PACOTE && /^(Cut|Copy|Recortar|Cortar|Copiar)$/i.test(n.texto ?? "")), 5).catch(() => null);
+    if (!tecladoNaTela() || escolhido.copia || !escolhido.foco || escolhido.de !== 0 || escolhido.ate !== digitado.length || escolhido.valor !== digitado || !menu) {
+      throw new Error(`segurado o texto digitado, não foi ele o escolhido com o menu do Android e o teclado: ${JSON.stringify({ teclado: tecladoNaTela(), menu: !!menu, ...escolhido })}`);
+    }
+    adb("shell", "input", "keyevent", "67");
+    await espera("o texto digitado apagado da aba e do campo", `!${linhaDoDigitado} && document.querySelector(".xterm-helper-textarea").value === ""`, 10);
+    if (!tecladoNaTela()) throw new Error("apagado o texto digitado, o teclado fechou");
+    passo("segurado o texto que se digita, é ele o escolhido, no campo do teclado com o menu do Android, sem o modo de cópia e com o teclado aberto; o Backspace o tira da aba inteiro");
+
     // A Claude in the other tab, as the computer sees one: a program by that name (sleep, renamed), its statusLine
     // naming its transcript, and in the transcript a file it made and handed over.
     const daConversa = dirname(MARCA);

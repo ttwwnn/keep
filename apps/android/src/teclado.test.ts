@@ -166,6 +166,26 @@ describe("o teclado do Android no terminal", () => {
     expect(t.campo.value).toBe("");
   });
 
+  it("escolhido o que se digita, o Backspace de um teclado o tira da aba inteiro, e o xterm.js não manda o dele", () => {
+    const t = montado();
+    t.poe("echo apagar-isto");
+    // A long press chose all of it in the field (terminal.tsx).
+    Object.assign(t.campo, { selectionStart: 0, selectionEnd: t.campo.value.length });
+    t.evento("keydown", 8);
+    expect(t.linha()).toBe("");
+    expect(t.campo.value).toBe("");
+    expect(t.doXterm).not.toContain("keydown8");
+    // Over a part, only that part.
+    t.poe("echo oi mundo");
+    Object.assign(t.campo, { selectionStart: 5, selectionEnd: 8 });
+    t.evento("keydown", 46);
+    expect(t.linha()).toBe("echo mundo");
+    // Nothing chosen, the key is xterm.js's.
+    Object.assign(t.campo, { selectionStart: 10, selectionEnd: 10 });
+    t.evento("keydown", 8);
+    expect(t.doXterm.at(-1)).toBe("keydown8");
+  });
+
   it("logo após o Enter, a sugestão vale só para a mensagem nova", () => {
     const t = montado();
     t.poe("primeira mensagem");
