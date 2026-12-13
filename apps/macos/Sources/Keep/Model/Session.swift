@@ -201,6 +201,11 @@ final class Session {
     private var asleep: Set<TabID> = []
     /// Tabs whose zzz was pressed, until the core answers.
     private var sleepingNow: Set<TabID> = []
+    /// The tabs the person paused (`pausadas.json`, written by `keep pausar`): roots, whose panes go with them.
+    private let pausedTabs = SleepingTabs(file: "pausadas.json")
+    private var paused: Set<TabID> = []
+    /// Tabs whose pause or resume was pressed, until the core answers.
+    private var pausingNow: Set<TabID> = []
     /// Moved on each time an intent changes the daemon and lists it again. A
     /// poll that set out before that carries a listing from before it, and
     /// applying it would put back what was just closed, or take away from a
@@ -457,6 +462,10 @@ final class Session {
         }
         if let now = generalTabs.refresh() {
             general = now
+            changed = true
+        }
+        if let now = pausedTabs.refresh() {
+            paused = now
             changed = true
         }
         let helper = AIHelper.path != nil
@@ -1016,6 +1025,50 @@ final class Session {
                         let said = refusal.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
                         self.renderer(window)?.present(
                             error: "Não deu para hibernar a aba “\(title)”: \(said).")
+                    }
+                }
+            }
+
+        case .pauseTab(let id):
+            guard !pausingNow.contains(id) else { return }
+            let resume = paused.contains(id)
+            pausingNow.insert(id)
+            publish()
+            let title = tabName(id)
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let refusal = TabRestore.pause(workspace: id.workspace, tab: id.root, resume: resume)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.pausingNow.remove(id)
+                    if let now = self.pausedTabs.refresh() { self.paused = now }
+                    self.publish()
+                    if let refusal {
+                        let said = refusal.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+                        self.renderer(window)?.present(
+                            error: "Não deu para \(resume ? "retomar" : "pausar") a aba “\(title)”: \(said).")
+                    }
+                }
+            }
+
+        case .pauseWorkspace(let name):
+            let ids = Set(workspaces.first { $0.name == name }?.tabs.map(\.id) ?? [])
+            guard !ids.isEmpty, pausingNow.isDisjoint(with: ids) else { return }
+            // All paused: the press resumes what the workspace's pause stopped; otherwise it pauses them all.
+            let resume = ids.isSubset(of: paused)
+            let label = nameStore.workspace(name) ?? name
+            pausingNow.formUnion(ids)
+            publish()
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let refusal = TabRestore.pause(workspace: name, tab: nil, resume: resume)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.pausingNow.subtract(ids)
+                    if let now = self.pausedTabs.refresh() { self.paused = now }
+                    self.publish()
+                    if let refusal {
+                        let said = refusal.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+                        self.renderer(window)?.present(
+                            error: "Não deu para \(resume ? "retomar" : "pausar") o workspace “\(label)”: \(said).")
                     }
                 }
             }
@@ -2459,7 +2512,8 @@ final class Session {
         let running = Set(claudeTabs())
         next = next.filter { running.contains($0.key) }
         let runningAI = Set(aiTabs().map { $0.0 })
-        nextActivities = nextActivities.filter { runningAI.contains($0.key) }
+        // A paused tab tells no turn (and so no notice): what its frozen screen shows is from before the pause.
+        nextActivities = nextActivities.filter { runningAI.contains($0.key) && !paused.contains($0.key) }
         guard next != claudeModes || nextActivities != claudeActivities else { return }
         // When each tab began waiting on you, kept for as long as it waits:
         // the moment is what the badge breathes from, and a poll that finds
@@ -2562,6 +2616,8 @@ final class Session {
     /// The turn as the rows draw it: an ended one nobody has entered since is `.doneUnseen`.
     /// What the tab said about itself (`keep estado`) comes first: it is said on purpose.
     private func shownActivity(_ id: TabID) -> ClaudeActivity? {
+        // Paused, it is not at work nor waiting on anyone: no colour of a turn, and never the wait's.
+        if paused.contains(id) { return nil }
         if let activity = said(id)?.activity { return activity }
         let activity = claudeActivities[id]
         return activity == .done && unseenDone.contains(id) ? .doneUnseen : activity
@@ -2786,6 +2842,8 @@ final class Session {
                         general: general.contains(tab.id),
                         canSleep: aiProgram(of: tab) == "claude",
                         sleeping: sleepingNow.contains(tab.id),
+                        paused: paused.contains(tab.id),
+                        pausing: pausingNow.contains(tab.id),
                         usageAccount: aiAccounts.confirmedAccount(
                             workspace: tab.id.workspace, tab: tab.id.root,
                             program: AIProgramKind(command: aiProgram(of: tab))),

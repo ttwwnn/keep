@@ -56,6 +56,15 @@ pub struct AbaVista {
     /// A pane floating over its tab, or put away as a capsule; none in the split.
     #[serde(default)]
     pub flutua: Option<Flutua>,
+    /// The person paused it (`keep pausar`): nothing runs in it, and nothing it shows is news.
+    #[serde(default)]
+    pub pausada: Option<Pausada>,
+}
+
+/// A pause, as `keep ls --json` tells it: by the tab's own button (`aba`) or by its workspace's (`workspace`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Pausada {
+    pub por: String,
 }
 
 /// A pane over its tab (`keep ls --json`, `flutua`): shown or put away, and where, in ten-thousandths of the tab.
@@ -397,7 +406,7 @@ impl Vigia {
             let dita = a.estado_da_aba.as_ref();
             let turno = turno_de(a);
             let antes = self.esperas.get(&c).copied();
-            let espera = if a.acabou() {
+            let espera = if a.acabou() || a.pausada.is_some() {
                 None
             } else if let Some(d) = dita.filter(|d| d.nivel == "bloqueado") {
                 Some(Espera::Declarada(d.desde_ms))
@@ -478,6 +487,7 @@ mod testes {
             estado_da_aba: None,
             ia: None,
             flutua: None,
+            pausada: None,
         }
     }
 

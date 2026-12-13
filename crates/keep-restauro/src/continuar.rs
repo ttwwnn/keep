@@ -652,9 +652,15 @@ pub fn conversas(lista: &daemon::Retrato) -> (Vec<Conversa>, Vec<(String, String
         .filter_map(|v| Some((v.get("jobId")?.as_str()?.to_string(), v)))
         .collect();
     let (mut validas, mut ignoradas) = (Vec::new(), Vec::new());
+    let pausada = keep_ia::pausa::pausadas(lista);
     for ia in keep_ia::abas::das_abas(lista, &contas) {
         let rotulo = format!("{}#{}", ia.workspace, ia.aba);
         if ia.agente != "claude" {
+            continue;
+        }
+        // Intocável até a pessoa retomar: nem "continue", nem aviso, nem mensagem da aba geral.
+        if pausada(&ia.workspace, ia.aba) {
+            ignoradas.push((rotulo, "pausada pela pessoa".into()));
             continue;
         }
         if ia.vinculo != "exato" {
@@ -1042,6 +1048,10 @@ pub fn rodada(seco: bool, status: bool) -> Result<Value, String> {
 
 pub fn cli(args: &[String]) -> i32 {
     let tem = |o: &str| args.iter().any(|a| a == o);
+    // A aba pausada que a pessoa fechou solta o que estava parado, e a que voltou a ter algo andando para de novo.
+    if !tem("--seco") && !tem("--status") {
+        let _ = crate::pausa::manter();
+    }
     let resposta = rodada(tem("--seco"), tem("--status"));
     // A aba geral de cada workspace anda com esta rodada, que os dois apps já pedem a cada 15 s (`geral`). O que ela
     // faz vai ao `geral.log`; um erro dela não muda a resposta desta.

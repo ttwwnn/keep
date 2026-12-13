@@ -291,6 +291,10 @@ function Heading(props: { text: string; index: number; used: boolean }) {
   );
 }
 
+/** The "Tempo de 1%" buttons: the rhythm reserve they set no longer weighs (`RESERVA_DE_RITMO` in the core), so they
+ *  stay off the footer. Desligado a pedido em 13/12; religar aqui. */
+const SHOWS_PACE = false;
+
 export function PaceButton(props: { line?: UsageLine; index?: number }) {
   const global = minutesPerPercent.value;
   if (global === null) return null;
@@ -350,7 +354,7 @@ function Block(props: { line: UsageLine; index: number; count: number; nowMs: nu
           ))}
         </div>
       )}
-      {line.account.engine === "claude" && <PaceButton line={line} index={index} />}
+      {SHOWS_PACE && line.account.engine === "claude" && <PaceButton line={line} index={index} />}
       {note && <div class={`usage-note ${line.reading?.limitReached || line.noLimite ? "critical" : ""}`}>{note}</div>}
     </div>
   );
@@ -633,7 +637,7 @@ export function UsageFooter() {
         />
       )}
       <div class={`usage-lines ${folded ? "folded" : ""}`}>
-        {lines.some((line) => line.account.engine === "claude") && <PaceButton />}
+        {SHOWS_PACE && lines.some((line) => line.account.engine === "claude") && <PaceButton />}
         {lines.map((line, i) =>
           folded ? (
             <Compact key={lineId(line)} line={line} index={i} count={lines.length} />

@@ -22,6 +22,25 @@ use crate::contas::{self, Conta, Motor, Token};
 use crate::{caminhos, programas, rede};
 
 const PERIODO: f64 = 300.0;
+/// A reserva de ritmo do Claude (docs/ia.md, `contas::tempo_1pct`) na escolha de conta, na troca, na fila, no
+/// `keep nova` e no `keep ia uso`: desligada, nenhuma conta fica na reserva, como com o tempo de 1% em zero. O
+/// `.ordem`, o `keep ia ordem tempo-1pct` e a conta dela seguem como estão.
+/// Desligado a pedido em 13/12; religar aqui.
+const RESERVA_DE_RITMO: bool = false;
+
+#[cfg(test)]
+thread_local! {
+    /// Os testes da conta da reserva a ligam só no seu fio (`testes::liga_a_reserva`), para quando ela voltar.
+    static RESERVA_NO_TESTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reserva_ligada() -> bool {
+    #[cfg(test)]
+    if RESERVA_NO_TESTE.with(std::cell::Cell::get) {
+        return true;
+    }
+    RESERVA_DE_RITMO
+}
 const ENTRE_CLIQUES: f64 = 15.0;
 /// Quanto o "Medir agora" espera a rodada de outro processo terminar: o app do Mac dá 60 s à resposta inteira.
 const ESPERA_DO_CLIQUE: Duration = Duration::from_secs(30);
@@ -199,6 +218,14 @@ impl Linha {
 
     /// A reserva é só para novas escolhas: nunca confundi-la com o limite de uma aba em curso.
     pub(crate) fn folga_de_ritmo(&self, agora: f64, minutos: Option<f64>, tempo_global: u32) -> Folga {
+        if !reserva_ligada() {
+            return Folga::Tem;
+        }
+        self.ritmo(agora, minutos, tempo_global)
+    }
+
+    /// A conta da reserva de ritmo, ligada ou não (`RESERVA_DE_RITMO`).
+    fn ritmo(&self, agora: f64, minutos: Option<f64>, tempo_global: u32) -> Folga {
         let tempo = self.account.minutes_per_percent.unwrap_or(tempo_global);
         if self.account.engine != Motor::Claude || tempo == 0 {
             return Folga::Tem;
@@ -1294,6 +1321,7 @@ pub(crate) mod testes {
 
     #[test]
     fn a_reserva_usa_o_primeiro_reset_semanal_inclusive_da_propria_conta() {
+        liga_a_reserva();
         let t = 1_900_000_000.0;
         let linha = |motor: Motor, apelido: &str, pct: f64, horas: f64| {
             let mut l = crate::abas::testes::linha(motor, apelido, &[("7d", t + horas * 3600.0), ("5h", t + 1800.0)]);
@@ -1360,8 +1388,32 @@ pub(crate) mod testes {
         assert_eq!(destino_geral(&fila).as_deref(), Some("gpt:principal"), "a chavinha continua valendo para a geral");
     }
 
+    /// A reserva de ritmo desligada a pedido em 13/12 (`RESERVA_DE_RITMO`): os testes da conta dela a ligam no seu fio.
+    pub(crate) fn liga_a_reserva() {
+        RESERVA_NO_TESTE.with(|c| c.set(true));
+    }
+
+    #[test]
+    fn a_reserva_desligada_nao_pesa_na_escolha() {
+        // 13/12/2026: o cenário de 09/12 (Tempo de 1% em 200 min, a IA·2 em 70%, 30 pontos contra 33 de reserva) sem a
+        // reserva: a IA·2 tem folga, e a outra mais abaixo na fila já não passa à frente dela.
+        let t = 1_900_000_000.0;
+        let linha = |apelido: &str, pct: f64, horas: f64| {
+            let mut l = crate::abas::testes::linha(Motor::Claude, apelido, &[("7d", t + horas * 3600.0)]);
+            l.account.order_key = Motor::Claude.chave(apelido);
+            l.measured_at = Some(t - 60.0);
+            l.reading.as_mut().unwrap().windows[0].percent = pct;
+            l
+        };
+        let fila = vec![linha("primeira", 99.0, 111.0), linha("assinaturas", 70.0, 116.0), linha("folgada", 10.0, 116.0)];
+        assert_eq!(fila[1].folga_de_ritmo(t, minutos_ate_reset(&fila, t), 200), Folga::Tem);
+        let destino = destino_ao_subir(&fila, t, 200, false, false, false, |_| true).map(|c| c.order_key.clone());
+        assert_eq!(destino.as_deref(), Some("claude:assinaturas"));
+    }
+
     #[test]
     fn a_reserva_cede_quando_so_ela_separa_a_conversa_de_uma_conta_ligada() {
+        liga_a_reserva();
         // 09/12/2026, Tempo de 1% em 200 min: a IA·1 em 99%, a IA·2 ligada em 70% (30 pontos contra a reserva de 33), a
         // IA·3 e o GPT desligados. A fila, o `keep nova` e o acordar paravam "aguardando a escolha de uma conta".
         let t = 1_900_000_000.0;
@@ -1390,6 +1442,7 @@ pub(crate) mod testes {
 
     #[test]
     fn com_cota_numa_ligada_a_conversa_nao_espera() {
+        liga_a_reserva();
         // 10/12/2026: a conversa no Fable sem conta com ele, e o GPT ligado sem leitura recente, esperavam conta.
         let t = 1_900_000_000.0;
         let linha = |motor: Motor, apelido: &str, pct: f64| {

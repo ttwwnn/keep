@@ -364,7 +364,10 @@ export const AUTOMATION_TITLES: Record<AutomationSwitch, string> = {
   "fechar-abas": "Fechar abas",
 };
 
-export const SKILL_SWITCHES = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[]).filter((key) => key !== "jev");
+/** The skills' switches on the footer. The Fechar abas is the Keep's own, not a skill (pedido de 13/12/2026): no
+ *  switch on the screen; `keep ia automacao fechar-abas` and the person's exceptions stay as they are. */
+export const SKILL_SWITCHES = (Object.keys(AUTOMATION_TITLES) as AutomationSwitch[])
+  .filter((key) => key !== "jev" && key !== "fechar-abas");
 
 /** How a sentence names each switch: "o Jev", "a Segurança". */
 export function automationNamed(which: AutomationSwitch): string {

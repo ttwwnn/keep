@@ -497,9 +497,12 @@ fn livre(c: &Conversa) -> Result<(), String> {
     Ok(())
 }
 
-fn conversa_na(ws: &str, aba: u32) -> Option<Conversa> {
-    let lista = daemon::listar().ok()?;
-    continuar::conversas(&lista).0.into_iter().find(|c| c.ws == ws && c.tab == aba)
+fn conversa_na(ws: &str, aba: u32) -> Result<Conversa, String> {
+    let lista = daemon::listar()?;
+    if keep_ia::pausa::da_aba(&lista, ws, aba).is_some() {
+        return Err(format!("a aba {aba} de {ws} está pausada pela pessoa: nada entra nela até ela a retomar"));
+    }
+    continuar::conversas(&lista).0.into_iter().find(|c| c.ws == ws && c.tab == aba).ok_or_else(|| format!("a aba {aba} de {ws} não tem conversa do Claude aberta"))
 }
 
 /// Uma rodada. `seco`: diz o que faria, sem abrir, digitar nem acordar.
@@ -914,7 +917,7 @@ pub fn listar() -> Result<Value, String> {
     Ok(json!({ "versao": crate::VERSAO, "abas": abas }))
 }
 
-fn geral_de(ws: &str) -> Option<u32> {
+pub(crate) fn geral_de(ws: &str) -> Option<u32> {
     let lista = daemon::listar().ok()?;
     let keepd = crate::retrato::keepd_da_lista(&lista, &Ambiente::do_sistema());
     let a: Arquivo = crate::ler(&arquivo())?;
@@ -928,12 +931,15 @@ pub fn abas(ws: &str) -> Result<Value, String> {
         return Err(format!("workspace {ws:?} não existe no Keep"));
     }
     let geral = geral_de(ws);
+    let pausada = keep_ia::pausa::pausadas(&v.lista);
     let lista: Vec<Value> = v
         .abas(ws)
         .iter()
         .map(|a| {
             let viva = v.vivas.get(&(ws.to_string(), a.aba));
             let (programa, situacao) = match viva {
+                Some((_, agente, _)) if pausada(ws, a.aba) => (agente.clone(), "pausada pela pessoa"),
+                None if pausada(ws, a.aba) => ("shell".into(), "pausada pela pessoa"),
                 Some((_, agente, pid)) => {
                     let s = keep_ia::sessoes::sessao_claude(*pid).map(|s| s.status).unwrap_or_default();
                     let situacao = match s.as_str() {
@@ -966,7 +972,7 @@ pub fn mandar(ws: &str, aba: u32, texto: &str) -> Result<Value, String> {
     if texto.is_empty() {
         return Err("texto vazio".into());
     }
-    let c = conversa_na(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não tem conversa do Claude aberta"))?;
+    let c = conversa_na(ws, aba)?;
     livre(&c).map_err(|e| format!("não digito na aba {aba}: {e}"))?;
     continuar::digitar(ws, aba, &texto, false, 0.0)?;
     Ok(json!({ "versao": crate::VERSAO, "ok": true, "workspace": ws, "aba": aba }))
@@ -975,7 +981,7 @@ pub fn mandar(ws: &str, aba: u32, texto: &str) -> Result<Value, String> {
 /// Responde a pergunta em que a aba espera a pessoa: `opcao` aperta o número da opção (e o Enter, se o diálogo não
 /// fechou com ele); `texto` digita e aperta Enter (o texto livre, depois de escolher a opção de digitar).
 pub fn responder(ws: &str, aba: u32, opcao: Option<u32>, texto: Option<&str>) -> Result<Value, String> {
-    let c = conversa_na(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não tem conversa do Claude aberta"))?;
+    let c = conversa_na(ws, aba)?;
     let esperando = || keep_ia::sessoes::sessao_claude(c.pid).is_some_and(|s| s.status == "waiting");
     if !esperando() {
         return Err(format!("a aba {aba} não espera resposta"));

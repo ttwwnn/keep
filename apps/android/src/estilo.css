@@ -19,6 +19,7 @@
   --esperando: rgb(255 120 20);
   /* A turn over with work it left running: the Mac's blue for it (apps/macos, Glass.swift). */
   --segundo-plano: rgb(122 180 232);
+  --pausada: rgb(94 196 190);
   /* A turn at work, as the Mac paints its tab (WorkspaceSidebar.swift, Glass.swift): the program's mark, Claude Code's
      orange and Codex's blue-green; with a Claude in a permission mode, that mode's colour, as its footer prints it; a
      turn over, the grey. */
@@ -47,6 +48,7 @@
     --parado: oklch(0.48 0.05 250);
     --esperando: rgb(255 106 0);
     --segundo-plano: rgb(37 99 235);
+    --pausada: rgb(13 128 122);
     --claude: oklch(0.5 0.15 48);
     --codex: oklch(0.56 0.11 200);
     --modo-plan: rgb(0 102 102);
@@ -264,6 +266,14 @@ button.perigo {
 
 .barra .mais {
   margin-inline-start: auto;
+}
+
+.barra .pausa {
+  font-size: 18px;
+}
+
+.barra .pausa.pausada {
+  color: var(--pausada);
 }
 
 .barra .mais + .painel-abas,
@@ -503,13 +513,14 @@ button.perigo {
 :is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-bypass"], .modo-bypass) { --cor: var(--modo-bypass); }
 :is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-auto"], .modo-auto) { --cor: var(--modo-auto); }
 :is(.estado-geral, .pontinho, .ponto):is([data-tinta="turno-encerrado"], .turno-encerrado) { --cor: var(--turno-encerrado); }
+:is(.estado-geral, .pontinho, .ponto):is([data-tinta="pausada"], .pausada) { --cor: var(--pausada); }
 
 .estado-geral[data-tinta]:not([data-tinta="terminou"]) {
   color: var(--cor);
 }
 
 .pontinho,
-.ponto:is(.ocupado, .esperando, .segundo-plano, .claude, .codex, .modo-plan, .modo-acceptEdits, .modo-bypass, .modo-auto, .turno-encerrado) {
+.ponto:is(.ocupado, .esperando, .segundo-plano, .claude, .codex, .modo-plan, .modo-acceptEdits, .modo-bypass, .modo-auto, .turno-encerrado, .pausada) {
   background: var(--cor);
 }
 

@@ -42,6 +42,30 @@ pub fn vivo(pid: u32) -> bool {
     pid != 0 && um(pid).is_some()
 }
 
+/// O processo está parado por um sinal (SIGSTOP, SIGTSTP): o estado `T` do `ps`. No Windows, nunca.
+pub fn parado(pid: u32) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let mut i: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let tamanho = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        let n = unsafe { libc::proc_pidinfo(pid as i32, libc::PROC_PIDTBSDINFO, 0, (&mut i as *mut libc::proc_bsdinfo).cast(), tamanho) };
+        n == tamanho && i.pbi_status == libc::SSTOP
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // O terceiro campo do /proc/<pid>/stat, depois do nome entre parênteses (que pode ter espaços).
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| s.rsplit_once(')').map(|(_, r)| r.trim_start().starts_with(['T', 't'])))
+            .unwrap_or(false)
+    }
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Quando o processo nasceu, em ms unix, perguntado só a ele (no Windows,
 /// sem tirar a lista inteira). Com o pid, é o que identifica um processo: o
 /// Windows dá logo a um processo novo o pid de um que acabou.

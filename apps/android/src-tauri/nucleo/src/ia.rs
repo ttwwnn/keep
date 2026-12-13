@@ -48,13 +48,17 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         // A tab's AI: which account each tab runs on, a tab moved to another (asked first on the phone), and a
         // conversation put to sleep or woken, under the computer's own rules.
         ("ia", "abas" | "trocar") | ("restauro", "adormecer" | "adormecidas" | "acordar") if da_aba(args) => 60,
+        // A tab paused or resumed (`keep pausar W N`), or the whole workspace without the number, as the computer's
+        // sidebar asks it; the waits are the computer's (a turn cut by the Esc, an account switch under way).
+        ("pausar" | "retomar", _) if pausa(args) => 120,
         _ => return None,
     };
     Some(Duration::from_secs(segundos))
 }
 
-/// The skills the footer turns on and off, by the core's names (`keep ia automacao`).
-const AUTOMACOES: [&str; 7] = ["jev", "ponytail", "pr-agent", "impeccable", "seguranca", "engenharia", "fechar-abas"];
+/// The skills the footer turns on and off, by the core's names (`keep ia automacao`). Not the Fechar abas, the Keep's
+/// own (pedido de 13/12/2026): no switch for it on the screen.
+const AUTOMACOES: [&str; 6] = ["jev", "ponytail", "pr-agent", "impeccable", "seguranca", "engenharia"];
 
 /// An account's key in the order: `claude:` or `gpt:` and a name without spaces, slashes or colons.
 fn chave_de_conta(k: &str) -> bool {
@@ -70,6 +74,16 @@ fn do_rodape(args: &[String]) -> bool {
         ["ia", "ordem", "mover", k, "cima" | "baixo", "--por=setas", "--json"] => chave_de_conta(k),
         ["ia", "automacao", "--json"] | ["ia", "jev", "--cache", "--json"] => true,
         ["ia", "automacao", nome, "ligar" | "desligar", "--json"] => AUTOMACOES.contains(nome),
+        _ => false,
+    }
+}
+
+/// `pausar`/`retomar` with a workspace and maybe a tab's number, and nothing else: the core's own options stay its own.
+fn pausa(args: &[String]) -> bool {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        [_, w] => nome_de_workspace(w),
+        [_, w, n] => nome_de_workspace(w) && numero(n),
         _ => false,
     }
 }
@@ -175,7 +189,7 @@ mod tests {
             "ia ordem mover claude:conta baixo --por=setas --json",
             "ia automacao --json",
             "ia automacao pr-agent desligar --json",
-            "ia automacao fechar-abas ligar --json",
+            "ia automacao engenharia ligar --json",
             "ia jev --cache --json",
         ] {
             assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
@@ -189,8 +203,13 @@ mod tests {
             "restauro adormecer --agora meu --aba 3",
             "restauro adormecidas",
             "restauro acordar --workspace meu --aba 3",
+            "pausar meu 3",
+            "retomar meu",
         ] {
             assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
+        }
+        for fora in ["ia automacao fechar-abas ligar --json", "pausar meu 3 --destacada", "retomar meu 3 --continuar", "pausar -x", "retomar meu x", "pausar"] {
+            assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }
         for fora in [
             "ia trocar --ws=meu --aba=3 --para=claude:conta",

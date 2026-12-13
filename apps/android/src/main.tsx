@@ -837,6 +837,29 @@ function DoComputador({
     setFolha(p);
   };
   const [lembrete, setLembrete] = useState<Lembrete | null>(null);
+  const [pausando, setPausando] = useState(false);
+  // The tab paused or resumed (`keep pausar`) as the computer's sidebar asks it; the general tab's button is its
+  // workspace's: it pauses all of them, and resumes what the workspace's pause stopped and itself.
+  const pausa = async (workspace: string, aba: number, geral: boolean, retomar: boolean) => {
+    setPausando(true);
+    const pede = (args: string[]) => api.ia(computador.id, args).then((r) => {
+      const falha = typeof r.erro === "string" ? r.erro
+        : Array.isArray(r.falhas) ? (r.falhas as { erro?: unknown }[]).map((f) => String(f.erro)).join("; ") : "";
+      if (falha) throw new Error(falha);
+    });
+    try {
+      if (!geral) await pede([retomar ? "retomar" : "pausar", workspace, String(aba)]);
+      else if (!retomar) await pede(["pausar", workspace]);
+      else {
+        await pede(["retomar", workspace]);
+        await pede(["retomar", workspace, String(aba)]);
+      }
+    } catch (e) {
+      setLembrete(novoLembrete(`Não deu para ${retomar ? "retomar" : "pausar"}: ${e instanceof Error ? e.message : String(e)}`, false));
+    } finally {
+      setPausando(false);
+    }
+  };
   // The palette, over everything: its list, or the search in all tabs; back closes it.
   const [paleta, setPaleta] = useState<"tudo" | "busca" | null>(null);
   const abrePaleta = (modo: "tudo" | "busca"): void => {
@@ -1436,6 +1459,15 @@ function DoComputador({
           titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : comNumero(viva.id, rotulo(viva), false)) : "Keep"}
           sub={ativa ? `${doAtivo ? rotuloDoWorkspace(doAtivo) : ativa.workspace} · ${computador.nome}` : undefined}>
           {ativa && botaoDaPaleta}
+          {ativa && viva && (
+            <button class={viva.pausada ? "mais pausa pausada" : "mais pausa"} disabled={pausando} aria-pressed={!!viva.pausada}
+              aria-label={viva.id === doAtivo?.geral
+                ? (viva.pausada ? "Retomar o workspace" : "Pausar o workspace")
+                : (viva.pausada ? "Retomar esta aba" : "Pausar esta aba")}
+              onClick={() => void pausa(ativa.workspace, viva.id, viva.id === doAtivo?.geral, !!viva.pausada)}>
+              {viva.pausada ? "▶" : "Ⅱ"}
+            </button>
+          )}
           {ativa && (
             <button class="mais acoes-da-aba" aria-label="Ações desta aba" aria-haspopup="dialog"
               onClick={() => abreFolha({ tipo: "aba", workspace: ativa.workspace, aba: ativa.aba.id })}>

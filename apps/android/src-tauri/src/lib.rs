@@ -254,6 +254,8 @@ struct AbaJs {
     clientes: u32,
     /// A pane over its tab, or put away as a capsule; none in the split.
     flutua: Option<FlutuaJs>,
+    /// The person paused it (`keep pausar`): nothing runs in it until resumed.
+    pausada: bool,
 }
 
 #[derive(Serialize)]
@@ -315,6 +317,7 @@ fn workspaces_js(
             modo: a.ia.as_ref().and_then(|ia| ia.modo.clone()),
             clientes: a.clientes,
             flutua: a.flutua.as_ref().map(FlutuaJs::from),
+            pausada: a.pausada.is_some(),
             comando: a.comando,
             pasta: a.pasta,
         };

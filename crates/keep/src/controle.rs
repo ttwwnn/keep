@@ -402,10 +402,14 @@ pub(crate) fn ls(_: &Value) -> Resposta {
             .collect(),
         exato: daemon.pid != 0,
     };
+    // Pausada pela pessoa (`keep pausar`): o turno dela não anda, e a tela parada não diz nada de novo.
+    let pausas = keep_ia::pausa::do_daemon(&daemon);
+    let pausa = |ws: &str, aba: u32| pausas.iter().find(|p| p.workspace == ws && p.aba == retrato.raiz(ws, aba));
     let ias: std::collections::HashMap<(String, u32), (&str, &str, Vec<String>, Option<&str>)> = keep_ia::abas::agentes(&retrato)
         .into_iter()
         .map(|(ws, aba, agente, pid)| {
-            let (estado, fundo, modo) = ia_da_aba(&ws, aba, agente, pid);
+            let (estado, fundo, modo) =
+                if pausa(&ws, aba).is_some() { ("pausada", Vec::new(), None) } else { ia_da_aba(&ws, aba, agente, pid) };
             ((ws, aba), (agente, estado, fundo, modo))
         })
         .collect();
@@ -416,7 +420,11 @@ pub(crate) fn ls(_: &Value) -> Resposta {
             let ia = ias
                 .get(&(w.name.clone(), t.id))
                 .map(|(agente, estado, fundo, modo)| (*agente, *estado, fundo.as_slice(), *modo));
-            aba_json(&w.name, t, &nomes, ia)
+            let mut v = aba_json(&w.name, t, &nomes, ia);
+            if let Some(p) = pausa(&w.name, t.id) {
+                v["pausada"] = json!({ "por": p.por, "desdeMs": p.desde_ms });
+            }
+            v
         })
         .collect();
     Ok((
@@ -518,6 +526,7 @@ fn o_que_o_vigia_le(linha: &Value) -> Value {
             "codigoDeSaida": a["codigoDeSaida"],
             "estadoDaAba": a["estadoDaAba"].get("nivel").map(|_| json!([a["estadoDaAba"]["nivel"], a["estadoDaAba"]["desdeMs"]])),
             "ia": a["ia"].get("programa").map(|_| json!([a["ia"]["programa"], a["ia"]["estado"]])),
+            "pausada": a["pausada"],
         })
     };
     let abas: Vec<Value> = linha["abas"].as_array().map(|abas| abas.iter().map(aba).collect()).unwrap_or_default();

@@ -529,6 +529,13 @@ fn andar_com(a: &mut Arquivo, barra: &Barra) -> Value {
                 continue;
             }
         }
+        // A pausada espera a pessoa a retomar, sem tomar a vez das outras.
+        if let Item::Acordar { workspace, aba, .. } = &primeiro.item {
+            if daemon::listar().is_ok_and(|r| keep_ia::pausa::da_aba(&r, workspace, *aba).is_some()) {
+                aguardam_conta.push(primeiro);
+                continue;
+            }
+        }
         let sem_conta = match &primeiro.item {
             Item::Nova { pedido } => nova::destino(pedido).is_err_and(|e| e == keep_ia::uso::AGUARDA_CONTA),
             Item::Acordar { workspace, aba, keepd, .. } => adormecer::sem_conta(keepd, workspace, *aba),

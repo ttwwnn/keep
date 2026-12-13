@@ -417,9 +417,9 @@ struct WorkspaceSidebar: View {
                     attentionBadge(count: row.needsYou, since: row.needsYouSince)
                 }
                 Spacer(minLength: 8)
-                // The zzz's, the ×'s, the lock's and the +'s room, kept here so
+                // The pause's, the zzz's, the ×'s, the lock's and the +'s room, kept here so
                 // the fold stays at the far end.
-                Color.clear.frame(width: 14 + 8 + 14 + 8 + 14 + 8 + 14, height: 1)
+                Color.clear.frame(width: 14 + 8 + 14 + 8 + 14 + 8 + 14 + 8 + 14, height: 1)
                 disclosure(row)
             }
             // The workspace's name is never cut: the sidebar keeps the room for the whole header.
@@ -468,7 +468,14 @@ struct WorkspaceSidebar: View {
         // and the gap between them.
         .overlay(alignment: .trailing) {
             HStack(spacing: 8) {
-                // The general tab's own zzz and ×, which are the workspace's: it and every tab under it, after a yes.
+                // The general tab's own pause, zzz and ×, which are the workspace's: it and every tab under it.
+                let allPaused = !row.tabRows.isEmpty && row.tabRows.allSatisfy(\.paused)
+                headerButton(
+                    symbol: allPaused ? "play.fill" : "pause.fill", busy: row.tabRows.contains(where: \.pausing),
+                    onBadge: headerOnBadge(row),
+                    help: allPaused ? "Retomar o workspace: volta o que a pausa dele parou; as abas pausadas uma a uma seguem pausadas"
+                        : "Pausar o workspace: todas as abas param na hora (a aba geral por último), sem gastar nada, até você retomar",
+                    id: "pause-workspace-\(row.name)") { dispatch(.pauseWorkspace(row.name)) }
                 headerButton(
                     symbol: "zzz", busy: generalTab(of: row)?.sleeping == true, onBadge: headerOnBadge(row),
                     help: "Hibernar o workspace: a aba geral e as abas dele saem da memória",
@@ -514,6 +521,9 @@ struct WorkspaceSidebar: View {
         .contextMenu {
             Button("New Tab") { dispatch(.newTab(in: row.name)) }
             Button("Rename Workspace…") { beginRename(.workspace(row.name)) }
+            Button(row.tabRows.allSatisfy(\.paused) && !row.tabRows.isEmpty ? "Retomar o Workspace" : "Pausar o Workspace") {
+                dispatch(.pauseWorkspace(row.name))
+            }
             Divider()
             // The AI of this workspace held to one folder of the computer.
             // Chosen here, kept by the app, held by the shell when the AI
@@ -794,7 +804,8 @@ struct WorkspaceSidebar: View {
         // button hands its clicks to whichever of the two SwiftUI prefers.
         .overlay(alignment: .trailing) {
             HStack(spacing: 4) {
-                if tab.canSleep && !tab.asleep {
+                pauseButton(tab, visible: tab.paused || tab.pausing || (hoveredHere && dragged == nil), onBadge: onBadge)
+                if tab.canSleep && !tab.asleep && !tab.paused {
                     // Not while a turn is under way or the tab waits on you: the core would refuse.
                     sleepButton(
                         tab,
@@ -846,6 +857,7 @@ struct WorkspaceSidebar: View {
         }
         .contextMenu {
             Button("Rename Tab…") { beginRename(.tab(tab.id)) }
+            Button(tab.paused ? "Retomar a Aba" : "Pausar a Aba") { dispatch(.pauseTab(tab.id)) }
             Divider()
             Button("Close Tab", role: .destructive) { dispatch(.closeTab(tab.id)) }
         }
@@ -985,6 +997,40 @@ struct WorkspaceSidebar: View {
         .disabled(tab.sleeping)
         .help(tab.sleeping ? "Hibernando a conversa…" : "Hibernar agora a conversa desta aba: volta ao abrir a aba")
         .accessibilityIdentifier("sleep-\(tab.id)")
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
+        .animation(.easeOut(duration: 0.12), value: visible)
+    }
+
+    /// The row's pause, beside the zzz: everything that runs in the tab stops (`keep pausar`), as if its AI and its
+    /// network were switched off, until pressed again. A paused row keeps it in sight, in a colour of its own.
+    private func pauseButton(
+        _ tab: SessionSnapshot.SidebarTab, visible: Bool, onBadge: Bool = false
+    ) -> some View {
+        Button {
+            lastClicked = nil
+            dispatch(.pauseTab(tab.id))
+        } label: {
+            ZStack {
+                if tab.pausing {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: tab.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(tab.paused ? AnyShapeStyle(Color.teal)
+                            : onBadge ? AnyShapeStyle(RestingInk(Palette.attentionInk)) : AnyShapeStyle(Palette.inkResting))
+                }
+            }
+            .frame(width: 16, height: 16)
+            .background(Circle().fill(tab.paused ? Color.teal.opacity(0.18) : Palette.wash(0.08)))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(tab.pausing)
+        .help(tab.pausing ? "…" : tab.paused
+            ? "Pausada por você: nada roda nem gasta nela. Clique para retomar de onde parou"
+            : "Pausar esta aba: o que roda nela para na hora, sem gastar nada, até você retomar")
+        .accessibilityIdentifier("pause-\(tab.id)")
         .opacity(visible ? 1 : 0)
         .allowsHitTesting(visible)
         .animation(.easeOut(duration: 0.12), value: visible)

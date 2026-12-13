@@ -267,9 +267,21 @@ fn retoma_conversas(origem: &Retrato, reg: &mut Registro, falhas: &mut Vec<Strin
         }
         reg.ias.push(ia.conversa.clone());
         grava_registro(reg);
-        if a.adormecida {
-            // Saiu da memória antes do reinício: segue assim até a aba ser mostrada.
+        if a.adormecida || a.pausada.is_some() {
+            // Saiu da memória antes do reinício: segue assim até a aba ser mostrada. A pausada, sem acordar a conversa
+            // nem mandar "continue", até a pessoa a retomar.
             crate::adormecer::registrar(&reg.keepd, &c.workspace, c.aba, ia.clone(), a.nome_posto.clone(), false);
+            if let Some(p) = a.pausada.as_ref().filter(|_| a.split_of == 0) {
+                let d = keep_proto::DaemonInfo { pid: reg.keepd.pid, started_ms: reg.keepd.inicio_ms };
+                let nova = keep_ia::pausa::Pausada {
+                    workspace: c.workspace.clone(),
+                    aba: c.aba,
+                    cortadas: if p.cortadas.contains(&a.aba) { vec![c.aba] } else { Vec::new() },
+                    congelados: Vec::new(),
+                    ..p.clone()
+                };
+                keep_ia::pausa::mudar(&d, |abas| abas.push(nova));
+            }
             continue;
         }
         let geral = crate::geral::e_geral(&origem.keepd, &c.workspace, c.origem, &ia.conversa);
@@ -559,7 +571,7 @@ mod testes {
     fn aba(ws: &str, n: u32, mae: u32) -> AbaGuardada {
         AbaGuardada {
             workspace: ws.into(), aba: n, cwd: "/".into(), split_of: mae, split_dir: if mae != 0 { 1 } else { 0 },
-            flutuante: None, cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None,
+            flutuante: None, cols: 80, rows: 24, nome: None, ia: None, adormecida: false, nome_posto: None, pausada: None,
         }
     }
 

@@ -338,6 +338,7 @@ mod testes {
                 parametros: vec!["--effort".into(), "max".into()],
             }),
             adormecida: false,
+            pausada: None,
             nome_posto: None,
         }
     }
