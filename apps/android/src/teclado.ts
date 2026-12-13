@@ -36,6 +36,18 @@ export function espelhaOTeclado(term: Terminal): () => void {
   }
   let antes = "";
   caixa.addEventListener("beforeinput", () => (antes = campo.value), true);
+  // Backspace or Delete of a keyboard plugged in (or adb's) over the text chosen in the field by a long press
+  // (terminal.tsx): the chosen text goes, from the tab too, not one letter. Gboard's own goes by the field, as above.
+  caixa.addEventListener("keydown", (e) => {
+    const tecla = (e as KeyboardEvent).keyCode;
+    if ((tecla !== 8 && tecla !== 46) || campo.selectionStart === campo.selectionEnd) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const depois = campo.value.slice(0, campo.selectionStart) + campo.value.slice(campo.selectionEnd);
+    const { apaga, poe } = mudanca(campo.value, depois);
+    campo.value = antes = depois;
+    term.input("\x7f".repeat(apaga) + poe);
+  }, true);
   caixa.addEventListener("input", (e) => {
     e.stopPropagation();
     const { apaga, poe } = mudanca(antes, campo.value);
