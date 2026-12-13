@@ -2665,8 +2665,10 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
     // Text being typed, held by Android's own long press: what is being typed is what the finger chose (pedido de
     // 13/12/2026, «o teclado some… seleciona tudo o que está na tela»). Android's selection of the field that holds
     // it, the keyboard up and no copy mode; Backspace takes the chosen text from the tab, the keyboard still up.
-    const digitado = "echo digitado-a-apagar";
-    const linhaDoDigitado = `[...document.querySelectorAll(".xterm-rows > div")].findLast((l) => l.textContent.includes("digitado-a-apagar"))`;
+    // Short, for one row of the phone's; by the keyboard's way (insertText, as Gboard's commitText), which fills the
+    // field: adb's text goes as a plugged keyboard's keys, which the field never holds.
+    const digitado = "echo apaga-isto";
+    const linhaDoDigitado = `[...document.querySelectorAll(".xterm-rows > div")].findLast((l) => l.textContent.includes("apaga-isto"))`;
     const noAparelho = async (p) => {
       const pg = await esperaTela("a página do Keep", (ns) => ns.find((n) => n.pacote === PACOTE && n.classe === "android.webkit.WebView"));
       const [r, w, h] = await avalia(`[devicePixelRatio, innerWidth, innerHeight]`);
@@ -2675,7 +2677,8 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
     adb("shell", "input", "tap", ...(await noAparelho(await avalia(meio(`document.querySelector(".xterm-rows").lastElementChild`)))));
     for (let i = 0; i < 20 && !tecladoNaTela(); i++) await dorme(250);
     if (!tecladoNaTela()) throw new Error("tocado o terminal, o teclado não veio");
-    adb("shell", "input", "text", digitado.replace(" ", "%s"));
+    await avalia(`document.querySelector(".xterm-helper-textarea").focus()`);
+    await manda("Input.insertText", { text: digitado });
     await espera("o texto digitado na aba e no campo",
       `document.querySelector(".xterm-helper-textarea").value === ${JSON.stringify(digitado)} && !!${linhaDoDigitado}`, 10);
     const sobreODigitado = await avalia(`(() => { const b = ${linhaDoDigitado}.getBoundingClientRect(); return { x: b.left + 120, y: b.top + b.height / 2 }; })()`);
