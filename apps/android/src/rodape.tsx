@@ -302,6 +302,8 @@ export function Rodape({ computador }: { computador: string }) {
                           <span class="rotulo">{j.label}</span>
                           <Barra pct={j.percent} rotulo={`${nome} ${rotuloDaJanela(j.label, j.percent, j.resetsAt, agora)}`} />
                           <span class={`pct ${level(j.percent)}`}>{percentText(j.percent)}</span>
+                          {/* How long until it starts over, beside the figure as on the Mac's footer (pedido de 13/12/2026). */}
+                          <span class="volta" aria-hidden="true">{untilText(j.resetsAt, agora) ?? ""}</span>
                         </span>
                       ))}
                       {l.account.engine === "claude" && (

@@ -727,6 +727,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    com texto nele, o toque longo o põe sob o dedo com tudo escolhido, e o menu é o do Android (Recortar, Copiar, Colar,
    Selecionar tudo), com o teclado aberto. O que sai do campo sai da aba, e o Backspace de um teclado ligado ou do adb
    sobre o escolhido o tira inteiro. Sem texto digitado, o toque longo segue no modo de cópia da tela.
+48. **Quanto falta para reiniciar** (0.3.296, pedido de 13/12): aberta, cada janela da conta diz, ao lado da
+   porcentagem, quanto falta para reiniciar ("41min", "4h10", "1d13h"), como o rodapé do Mac; antes só o leitor de tela
+   o dizia.
 
 ## Compilar e instalar
 

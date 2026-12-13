@@ -1866,6 +1866,13 @@ button.parear-outro {
   font-variant-numeric: tabular-nums;
 }
 
+.rodape .janela .volta {
+  min-width: 3.5em;
+  text-align: end;
+  color: var(--tinta-fraca);
+  font-variant-numeric: tabular-nums;
+}
+
 .rodape .aperto {
   flex-basis: 100%;
 }
