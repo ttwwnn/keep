@@ -747,6 +747,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 51. **O Fable na linha dele** (0.3.302, pedido de 14/12): aberta a conta, o interruptor do Fable fica no fim da linha
    de consumo do Fable, como no Mac, e as outras linhas guardam o lugar dele para as barras terem um comprimento. A
    conta sem a linha do Fable não mostra o interruptor.
+52. **O nome da conta inteiro** (0.3.305, pedido de 14/12): na conta dobrada do rodapé, a idade de uma leitura velha
+   («há 39 min») ficava ao lado dos números e tomava o lugar do nome, que saía «1 ·…». Agora ela vai numa linha
+   pequena sob o nome, que fica com o espaço inteiro. O Mac não tinha o defeito: a barra lateral nunca fica mais
+   estreita que a linha da conta (`keptWhole`).
 
 ## Compilar e instalar
 

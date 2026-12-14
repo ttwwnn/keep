@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { gigabytes, memoryOf, usageLines } from "@keep/ui/usage";
-import { contaDobrada, gastoDoJev, idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
+import { NomeDaConta, contaDobrada, gastoDoJev, idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
 
@@ -113,4 +113,13 @@ test("dobrada, cada conta é uma linha como a do Mac: o lugar e o nome do login,
   const jev = { credit: null, measuredAt: null, problem: null, pending: null, spent30d: 1.49, cambio: null } as unknown as Parameters<typeof gastoDoJev>[0];
   expect(gastoDoJev(jev)).toMatch(/1[.,]49/);
   expect(gastoDoJev(null)).toBe("sem chave");
+});
+
+test("a idade de uma leitura velha fica numa linha pequena sob o nome da conta, que sai inteiro", () => {
+  // Beside the figures, "há 39 min" took the name's room and the phone showed "1 ·…" (14/12).
+  const nome = NomeDaConta({ curto: "1 · ana", idade: "há 39 min" }) as { props: { class: string; children: { props: { class?: string; children: string } }[] } };
+  expect(nome.props.class).toBe("nome");
+  expect(nome.props.children.map((f) => [f.props.class ?? null, f.props.children])).toEqual([[null, "1 · ana"], ["idade", "há 39 min"]]);
+  const nova = NomeDaConta({ curto: "1 · ana", idade: null }) as { props: { children: unknown[] } };
+  expect(nova.props.children.filter(Boolean)).toHaveLength(1);
 });

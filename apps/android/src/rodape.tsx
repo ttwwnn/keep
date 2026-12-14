@@ -104,6 +104,15 @@ export function contaDobrada(l: UsageLine, i: number, agora: number) {
   };
 }
 
+/** An account's name, whole, with an old reading's age in a small line under it: beside the figures, the age took
+ *  the name's room, and the phone showed "1 ·…" (pedido de 14/12/2026). */
+export const NomeDaConta = ({ curto, idade }: { curto: string; idade: string | null }) => (
+  <span class="nome">
+    <span>{curto}</span>
+    {idade && <span class="idade" aria-hidden="true">{idade}</span>}
+  </span>
+);
+
 /** The Jev folded: what it spent in 30 days ("R$ 1,49"), as the computer's footer shows it. */
 export const gastoDoJev = (jev: JevLine | null) =>
   !jev ? "sem chave" : jev.spent30d === null ? "—" : money(jev.spent30d, jev.cambio);
@@ -267,7 +276,7 @@ export function Rodape({ computador }: { computador: string }) {
               return (
                 <li key={`${l.account.engine}:${l.account.key}`} class={nota === "desligada" ? "conta desligada" : "conta"}>
                   <div class="linha-da-conta">
-                    <span class="nome">{curto}</span>
+                    <NomeDaConta curto={curto} idade={idade} />
                     <span class={velha ? "numeros velha" : "numeros"}
                       aria-label={`${nome} ${janelas.map((j) => percentText(j.percent)).join(" · ")}${idade ? `, medido ${idade}` : ""}`}>
                       {janelas.length === 0
@@ -279,7 +288,6 @@ export function Rodape({ computador }: { computador: string }) {
                             </span>
                           ))}
                     </span>
-                    {idade && <span class="idade" aria-hidden="true">{idade}</span>}
                     <Chave rotulo={`${nome} ligada`} ligado={ligada(l)} desabilitado={fazendo}
                       alterna={() => void faz(pedeLigar(chave, !ligada(l)), `Não deu para ${ligada(l) ? "desligar" : "ligar"} ${nome}`)} />
                     {seta(-1)}
