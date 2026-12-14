@@ -17,6 +17,11 @@
 //! pedido sai da lista ao ser respondido ou ao vencer, e a mesma decisão de novo, ou para um pedido que já saiu, não
 //! vale. A resposta do celular fecha a janela do Mac; a do Mac tira o pedido da lista, e o celular, a notificação.
 //!
+//! O mesmo servidor, filho do app e com as permissões dele, lê o arquivo que o macOS não deixa o SSH ler (Downloads,
+//! Documentos e Mesa), para o celular baixá-lo (`keep ia arquivo`, docs/android.md, "Arquivos da conversa"): faz uma
+//! cópia só do usuário na pasta temporária, que quem pediu lê e apaga. Só para quem veio pelo SSH, que tem entre os
+//! ancestrais o `sshd-session` do root: a IA presa à pasta do workspace também chega a este socket.
+//!
 //! ```text
 //! pedido (keep ia senha usar → socket)     {"senha": "<nome>", "comando": "<o literal que vai rodar>"}
 //! resposta (socket → keep ia senha usar)    {"decisao": "permitido" | "negado" | "sem-resposta"}
@@ -24,6 +29,7 @@
 //! decisão do celular (keep ia senha decidir → socket)
 //!                                           {"decidir": "<id>", "decisao": "uma" | "15min" | "negar", "assinatura": "<DER, base64>"}
 //!                                           → {"ok": true} | {"ok": false, "erro": "…"}
+//! cópia (keep ia arquivo, pelo SSH → socket) {"copiar": "<caminho>", "limite": <bytes>} → {"copia": "<caminho>"} | {"erro": "…"}
 //! pergunta (aprovar → app, saída padrão)    {"id": "<id>", "workspace": "W" | null, "aba": 3 | null, "senha": …, "comando": …}
 //!                                           {"fechar": "<id>"}: a espera acabou, ou o celular respondeu; a janela sai
 //! resposta (app → aprovar, entrada padrão)  {"id": "<id>", "decisao": "uma" | "15min" | "negar"}
@@ -118,6 +124,119 @@ pub fn pedidos() -> Vec<Value> {
     Vec::new()
 }
 
+/// `keep ia arquivo <caminho> <limite>`, que o celular roda pelo SSH quando o macOS não deixa o SSH ler o arquivo: a
+/// cópia que o app do Keep faz dele sai inteira na saída padrão e é apagada; o motivo de não sair, na de erro.
+pub fn arquivo(args: &[String]) -> i32 {
+    let (Some(caminho), Some(limite)) = (args.first(), args.get(1).and_then(|l| l.parse::<u64>().ok())) else {
+        eprintln!("uso: keep ia arquivo <caminho> <limite em bytes>");
+        return 2;
+    };
+    #[cfg(unix)]
+    {
+        let pedido = json!({ "copiar": caminho, "limite": limite });
+        let copia = match conversa(&socket(), &pedido, Duration::from_secs(120), servidor_do_app) {
+            Ok(v) => match v["copia"].as_str() {
+                Some(c) => PathBuf::from(c),
+                None => {
+                    eprintln!("{}", v["erro"].as_str().unwrap_or("o app do Keep não copiou o arquivo"));
+                    return 1;
+                }
+            },
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        };
+        let saiu = std::fs::File::open(&copia).and_then(|mut f| std::io::copy(&mut f, &mut std::io::stdout().lock()));
+        let _ = std::fs::remove_file(&copia);
+        match saiu {
+            Ok(_) => 0,
+            Err(e) => {
+                eprintln!("a cópia do app do Keep não saiu ({e})");
+                1
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (caminho, limite);
+        eprintln!("keep ia arquivo: só no Mac");
+        1
+    }
+}
+
+/// A cópia, só do usuário e em `destino`, do arquivo `caminho` de uma das `pastas`, de até `limite` bytes: o caminho
+/// dela. Um atalho que leve para fora delas não vale.
+#[cfg(unix)]
+fn copia(caminho: &std::path::Path, limite: u64, pastas: &[PathBuf], destino: &std::path::Path) -> Result<PathBuf, String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let nome = caminho.display();
+    let real = caminho.canonicalize().map_err(|e| format!("o app do Keep não achou {nome} ({e})"))?;
+    if !pastas.iter().filter_map(|p| p.canonicalize().ok()).any(|p| real.starts_with(p)) {
+        return Err(format!("o app do Keep só lê pelo SSH os Downloads, os Documentos e a Mesa, não {nome}"));
+    }
+    // Antes de abrir: abrir um FIFO espera quem escreva nele.
+    let meta = std::fs::metadata(&real).map_err(|e| format!("o app do Keep não leu {nome} ({e})"))?;
+    if !meta.is_file() {
+        return Err(format!("não é um arquivo: {nome}"));
+    }
+    let grande = || format!("o arquivo passa de {} MB, o limite", limite >> 20);
+    if meta.len() > limite {
+        return Err(grande());
+    }
+    let mut origem = std::fs::File::open(&real).map_err(|e| format!("o app do Keep não leu {nome} ({e})"))?;
+    // shortcut: a cópia de quem caiu no meio da leitura fica na pasta temporária, que o macOS limpa; apagá-la aqui se
+    // isso acumular.
+    let alvo = destino.join(format!("keep-copia.{}", novo_id()));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&alvo)
+        .map_err(|e| format!("o app do Keep não fez a cópia ({e})"))?;
+    match std::io::copy(&mut (&mut origem).take(limite + 1), &mut f) {
+        Ok(n) if n <= limite => Ok(alvo),
+        feito => {
+            let _ = std::fs::remove_file(&alvo);
+            Err(feito.map_or_else(|e| format!("o app do Keep não leu {nome} ({e})"), |_| grande()))
+        }
+    }
+}
+
+/// As pastas que o macOS não deixa o SSH ler e o app lê por ele.
+#[cfg(unix)]
+fn pastas_protegidas() -> Vec<PathBuf> {
+    let casa = caminhos::casa();
+    ["Downloads", "Documents", "Desktop"].iter().map(|p| casa.join(p)).collect()
+}
+
+/// Quem pede veio por uma sessão do SSH: entre os ancestrais, o `sshd-session` do sistema (o `sshd` nos macOS antigos)
+/// rodando como root. Um sshd que um usuário sobe é dele, não do root.
+#[cfg(unix)]
+fn veio_do_ssh(pid: u32) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let mut p = pid;
+        for _ in 0..128 {
+            let sshd = executavel(p).is_some_and(|e| e.as_os_str() == "/usr/libexec/sshd-session" || e.as_os_str() == "/usr/sbin/sshd");
+            if sshd && crate::processos::dono(p) == Some(0) {
+                return true;
+            }
+            match crate::processos::pai(p) {
+                Some(x) if x != 0 && x != p => p = x,
+                _ => return false,
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// `keep ia senha decidir <id> <uma|15min|negar> <assinatura>`: a decisão tomada no celular, assinada pela chave dele,
 /// entregue ao app; Err diz por que não valeu.
 pub fn decidir(id: &str, decisao: &str, assinatura: &str) -> Result<(), String> {
@@ -140,7 +259,7 @@ pub(crate) fn conversa(
     endereco: &std::path::Path, pedido: &Value, espera: Duration, do_app: impl Fn(u32) -> bool,
 ) -> Result<Value, String> {
     let mut s = keep_proto::net::connect(endereco)
-        .map_err(|_| "o app do Keep não está aberto no Mac para receber a decisão".to_string())?;
+        .map_err(|_| "o app do Keep não está aberto no Mac".to_string())?;
     if !keep_proto::net::peer_pid(&s).is_some_and(do_app) {
         return Err("quem atendeu não é o app do Keep".into());
     }
@@ -367,6 +486,16 @@ impl Servidor {
             let (decisao, como, origem) = self.decidir(aba.as_ref(), nome, comando);
             registrar(aba.as_ref(), nome, comando, como, origem);
             json!({ "decisao": decisao })
+        } else if let (Some(caminho), Some(limite)) = (pedido["copiar"].as_str(), pedido["limite"].as_u64()) {
+            let feita = if quem.is_some_and(veio_do_ssh) {
+                copia(std::path::Path::new(caminho), limite, &pastas_protegidas(), &std::env::temp_dir())
+            } else {
+                Err("só quem vem pelo SSH pede ao app do Keep a cópia de um arquivo".into())
+            };
+            match feita {
+                Ok(c) => json!({ "copia": c }),
+                Err(e) => json!({ "erro": e }),
+            }
         } else {
             return;
         };
@@ -526,5 +655,36 @@ pub fn servir() -> i32 {
     {
         eprintln!("keep ia senha aprovar: só no Mac");
         1
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testes {
+    /// O arquivo de uma pasta que o macOS não deixa o SSH ler (aqui, uma que faz o papel dos Downloads) sai inteiro numa
+    /// cópia só do usuário; o de fora dessas pastas, mesmo por um atalho de dentro delas, e o que passa do limite, não.
+    #[test]
+    fn a_copia_so_sai_das_pastas_protegidas() {
+        use std::os::unix::fs::PermissionsExt;
+        let raiz = std::env::temp_dir().join(format!("keep-copia-teste-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&raiz);
+        let (downloads, fora, destino) = (raiz.join("Downloads"), raiz.join("fora"), raiz.join("tmp"));
+        for p in [&downloads, &fora, &destino] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::write(downloads.join("nota.pdf"), b"%PDF-1.4 teste").unwrap();
+        std::fs::write(fora.join("outro"), b"x").unwrap();
+        std::os::unix::fs::symlink(fora.join("outro"), downloads.join("atalho")).unwrap();
+        let pastas = vec![downloads.clone()];
+
+        let c = super::copia(&downloads.join("nota.pdf"), 1 << 20, &pastas, &destino).unwrap();
+        assert!(c.starts_with(&destino));
+        assert_eq!(std::fs::read(&c).unwrap(), b"%PDF-1.4 teste");
+        assert_eq!(std::fs::metadata(&c).unwrap().permissions().mode() & 0o777, 0o600);
+
+        assert!(super::copia(&fora.join("outro"), 1 << 20, &pastas, &destino).is_err());
+        assert!(super::copia(&downloads.join("atalho"), 1 << 20, &pastas, &destino).is_err());
+        assert!(super::copia(&downloads.join("nota.pdf"), 3, &pastas, &destino).is_err());
+        assert_eq!(std::fs::read_dir(&destino).unwrap().count(), 1, "só a primeira cópia ficou");
+        let _ = std::fs::remove_dir_all(&raiz);
     }
 }

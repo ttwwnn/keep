@@ -29,11 +29,13 @@ const PARADO: Duration = Duration::from_secs(60);
 const PASTA: &str = r#"a=${KEEP_ANEXOS:-$HOME/.cache/keep/anexos}
 (umask 077; mkdir -p "$a") && chmod 700 "$a" && printf "%s\n" "$a""#;
 
-/// Read there for `baixa_arquivo`: a file (not a folder, not a device) no bigger than the limit, as it is.
-const LE: &str = r#"f=$1; m=$2
+/// Read there for `baixa_arquivo`: a file (not a folder, not a device) no bigger than the limit, as it is. One the Mac
+/// keeps from SSH (Downloads, Documents, Desktop) comes through the Keep app there, which may read it (`keep ia arquivo`,
+/// the Keep at `$3`); when that cannot either, the computer (named `$4`) refused it.
+const LE: &str = r#"f=$1; m=$2; k=$3; c=$4
 [ -f "$f" ] || { echo "não é um arquivo: $f" >&2; exit 3; }
-n=$(wc -c < "$f" | tr -d " ") || exit 1
-[ "$n" -le "$m" ] || { echo "o arquivo passa de $((m / 1048576)) MB, o limite" >&2; exit 4; }
+n=$(wc -c 2>/dev/null < "$f") || { [ "$(uname)" = Darwin ] && PATH="$HOME/.local/bin:$PATH" "$k" ia arquivo "$f" "$m" && exit 0; echo "$c recusou a leitura de $f (permissão)" >&2; exit 5; }
+[ $n -le "$m" ] || { echo "o arquivo passa de $((m / 1048576)) MB, o limite" >&2; exit 4; }
 exec cat -- "$f""#;
 
 /// The name a file goes by there: the last part of what it was called, its letters, digits, `.`, `_` and `-` (anything
@@ -97,7 +99,8 @@ impl Conexao {
     /// at all: what `LE` reads there, up to the limit.
     pub async fn baixa_arquivo(&self, caminho: &str, destino: &Path) -> Result<u64, Erro> {
         let nome = self.computador().nome.clone();
-        let linha = script(LE, &[caminho, &LIMITE.to_string()]);
+        let keep = self.computador().keep.clone().unwrap_or_else(|| "keep".into());
+        let linha = script(LE, &[caminho, &LIMITE.to_string(), &keep, &nome]);
         let sessao = self.sessao().await?;
         // shortcut: one deadline for the whole file, not one that waits on each byte as sending does; enough for
         // a photo or a document over a phone's network, not for 100 MB on a slow one.
@@ -370,6 +373,26 @@ mod tests {
         assert_eq!(std::str::from_utf8(&h[148..154]).unwrap(), format!("{soma:06o}"));
         assert_eq!(fim_do_tar(5).len(), 507 + 1024);
         assert_eq!(fim_do_tar(512).len(), 1024);
+    }
+
+    /// A file the computer will not read (as the Mac keeps Downloads from SSH), with the Keep app there not reading it
+    /// either: the Mac refused it, said so, and nothing about its size.
+    #[test]
+    fn a_leitura_negada_diz_que_o_mac_recusou() {
+        use std::os::unix::fs::PermissionsExt;
+        let arquivo = std::env::temp_dir().join(format!("keep-and-negado-{}.pdf", std::process::id()));
+        std::fs::write(&arquivo, b"%PDF").unwrap();
+        std::fs::set_permissions(&arquivo, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let caminho = arquivo.to_str().unwrap();
+        let feito = std::process::Command::new("sh")
+            .args(["-c", &script(LE, &[caminho, &LIMITE.to_string(), "false", "o Mac"])])
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_file(&arquivo);
+        let dito = String::from_utf8_lossy(&feito.stderr);
+        assert_eq!(feito.status.code(), Some(5), "{dito}");
+        assert!(feito.stdout.is_empty());
+        assert_eq!(dito.trim(), format!("o Mac recusou a leitura de {caminho} (permissão)"));
     }
 
     /// The stream, unpacked by the computer's own tar, gives the file back as it was.

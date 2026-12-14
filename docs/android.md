@@ -620,6 +620,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    anexa com um toque (Anexar o recebido). E um arquivo da conversa (a folha Arquivos da conversa) vem ao celular para
    abrir no app que a pessoa escolher, ou para compartilhar: o celular o lê lá por um script fixo, com o caminho entre
    aspas e o mesmo limite de 100 MB do envio.
+   Os Downloads, os Documentos e a Mesa do Mac o macOS não deixa o SSH ler; o script então pede o arquivo ao app do
+   Keep, que lê essas pastas (`keep ia arquivo`: o servidor que o app mantém, o de `keep ia senha aprovar`, copia o
+   arquivo na pasta temporária só para quem veio pelo SSH, e a cópia sai e é apagada). Com o app fechado, ou outra
+   pasta que o Mac não deixa ler, a mensagem diz que o Mac recusou a leitura (permissão), sem falar de tamanho
+   (0.3.311). O Acesso Total ao Disco do sshd fica como a pessoa o deixou.
 12. **Folhas, parte 4** (0.3.196): **Parear outro aparelho**, na folha Aparelhos e servidores, como a folha "Parear o
    celular" do Mac. O computador gera o código de uso único (`keep host parear --pela-janela`, pelo sshd e pelos
    endereços que este celular usa, sem permissão de encaminhar portas), e o celular o mostra em QR e em texto, com a
