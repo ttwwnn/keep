@@ -1,21 +1,29 @@
 package br.ttwwnn.keep
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.KeyProtection
 import android.util.Base64
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.app.NotificationCompat
@@ -34,6 +42,7 @@ import app.tauri.annotation.Permission
 import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import com.journeyapps.barcodescanner.ScanContract
@@ -46,6 +55,7 @@ import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.SecureRandom
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
@@ -54,6 +64,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 @InvokeArg
 class DadosArgs {
@@ -141,12 +152,33 @@ class CaminhoArgs {
     lateinit var caminho: String
 }
 
+@InvokeArg
+class QualArgs {
+    lateinit var qual: String
+}
+
+@InvokeArg
+class PrivadosArgs {
+    var privados: Array<String> = emptyArray()
+}
+
+@InvokeArg
+class ChaveDoControleArgs {
+    lateinit var chave: String
+    /** The computer it was given to: its id in the app's list, and its name. */
+    lateinit var computador: String
+    lateinit var nome: String
+}
+
 @TauriPlugin(
     permissions = [
         Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "avisos"),
         // The QR reader's library asks for the camera in the manifest, so the system's camera app takes a photo for
         // this one only once the person allowed it.
         Permission(strings = [Manifest.permission.CAMERA], alias = "camera"),
+        // The Wi-Fi's name, which Android tells only with the precise location: the control opens only on the
+        // person's private ones (ControleServico.kt).
+        Permission(strings = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION], alias = "localizacao"),
     ]
 )
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
@@ -576,6 +608,7 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
 
     @PermissionCallback
     fun avisosRespondidos(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= 30) ControleServico.reavaliaJa()
         invoke.resolve(JSObject().put("permitido", getPermissionState("avisos") == PermissionState.GRANTED))
     }
 
@@ -824,6 +857,169 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             pendente = null
             if (activity.intent?.action == Avisos.ABRE) activity.intent = Intent(activity, MainActivity::class.java)
             invoke.resolve(JSObject().put("aba", aba))
+        }
+    }
+
+    // ------------------------------------------------------------------------------------ the control by a computer
+
+    private fun preferenciasDoControle() = activity.getSharedPreferences(PREFERENCIAS, Context.MODE_PRIVATE)
+
+    private fun localizacaoPermitida() =
+        ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Whether the person turned the control's service on in Android's settings (bound or about to be). */
+    private fun controleNosAjustes(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        if (ControleServico.atual != null) return true
+        val nosso = ComponentName(activity, ControleServico::class.java)
+        val ligados = Settings.Secure.getString(activity.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        return ligados.split(':').any { ComponentName.unflattenFromString(it) == nosso } ||
+            activity.getSystemService(AccessibilityManager::class.java)
+                .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { it.resolveInfo.serviceInfo.let { s -> s.packageName == nosso.packageName && s.name == nosso.className } }
+    }
+
+    /** The control (ControleServico.kt) as the app's screen shows it: whether Android has it on, whether the channel
+     *  is open and why not, the computer it answers, the person's private Wi-Fi networks and the one the phone is on,
+     *  and what it needs of the person (the precise location, the location on, the notifications, Tailscale). */
+    @Command
+    fun controle(invoke: Invoke) {
+        val contexto = activity.applicationContext
+        val disponivel = Build.VERSION.SDK_INT >= 30
+        val e = if (disponivel) ControleServico.estado else null
+        // Closed while the person is on this screen: maybe for what was just allowed in Android's settings.
+        if (disponivel && e?.aberto == false) ControleServico.reavaliaJa()
+        val prefs = preferenciasDoControle()
+        val localizacaoLigada = Build.VERSION.SDK_INT < 28 ||
+            contexto.getSystemService(LocationManager::class.java).isLocationEnabled
+        wifisAgora(contexto) { wifis ->
+            invoke.resolve(JSObject().apply {
+                put("disponivel", disponivel)
+                put("ligado", controleNosAjustes())
+                put("aberto", e?.aberto == true)
+                put("motivo", e?.motivo)
+                put("endereco", e?.endereco)
+                put("rede", e?.rede)
+                put("chave", chaveDoControle() != null)
+                put("computador", prefs.getString("computadorId", null))
+                put("nomeDoComputador", prefs.getString("computador", null))
+                put("privados", JSArray(privadosDoControle(contexto).sorted()))
+                put("emWifi", wifis.isNotEmpty())
+                put("wifi", wifis.firstOrNull())
+                put("localizacao", localizacaoPermitida())
+                put("localizacaoLigada", localizacaoLigada)
+                put("avisos", avisosDoControle(contexto))
+                put("tailscale", enderecoDaTailscale(contexto)?.hostAddress)
+            })
+        }
+    }
+
+    /** Android's permission to the precise location, for the Wi-Fi's name: whether it is given. */
+    @Command
+    fun pedeLocalizacao(invoke: Invoke) {
+        if (localizacaoPermitida()) {
+            invoke.resolve(JSObject().put("permitido", true))
+        } else {
+            requestPermissionForAlias("localizacao", invoke, "localizacaoRespondida")
+        }
+    }
+
+    @PermissionCallback
+    fun localizacaoRespondida(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= 30) ControleServico.reavaliaJa()
+        invoke.resolve(JSObject().put("permitido", localizacaoPermitida()))
+    }
+
+    /** A page of Android's settings the control needs: its service's (the person turns it on there, and Android says
+     *  what it allows), the location's, or this app's (the permissions, and the restricted settings of an app not
+     *  installed from a store). */
+    @Command
+    fun abreAjustes(invoke: Invoke) {
+        val qual = invoke.parseArgs(QualArgs::class.java).qual
+        activity.runOnUiThread {
+            try {
+                when (qual) {
+                    "acessibilidade" -> {
+                        if (Build.VERSION.SDK_INT < 30) return@runOnUiThread invoke.reject("o controle precisa do Android 11")
+                        val nosso = ComponentName(activity, ControleServico::class.java).flattenToString()
+                        try {
+                            activity.startActivity(
+                                Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, nosso)
+                            )
+                        } catch (e: ActivityNotFoundException) {
+                            activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    }
+                    "localizacao" -> activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    "app" -> activity.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+                    )
+                    else -> return@runOnUiThread invoke.reject("“$qual” não é um ajuste do controle")
+                }
+                invoke.resolve()
+            } catch (e: ActivityNotFoundException) {
+                invoke.reject("os ajustes do Android não abriram")
+            }
+        }
+    }
+
+    /** The control off, as its notification's "Desligar" does: whether it was on. */
+    @Command
+    fun desligaControle(invoke: Invoke) {
+        val estava = Build.VERSION.SDK_INT >= 30 && ControleServico.desliga()
+        invoke.resolve(JSObject().put("desligado", estava))
+    }
+
+    /** The person's private Wi-Fi networks, where the channel may open, in the place of the ones before. */
+    @Command
+    fun privadosDoControle(invoke: Invoke) {
+        val dados = invoke.parseArgs(PrivadosArgs::class.java).privados
+        val nomes = dados.toSet()
+        if (nomes.size > 50 || nomes.any { it.isEmpty() || it.toByteArray(Charsets.UTF_8).size > 32 }) {
+            return invoke.reject("um nome de Wi-Fi veio errado")
+        }
+        preferenciasDoControle().edit().putStringSet("privados", nomes).apply()
+        if (Build.VERSION.SDK_INT >= 30) ControleServico.reavaliaJa()
+        invoke.resolve()
+    }
+
+    /** A new key for the control, with what the computer needs to reach this phone: its Tailscale address, the port
+     *  and a name. Not kept here until the computer kept it (`guardaChaveDoControle`). */
+    @Command
+    fun novaChaveDoControle(invoke: Invoke) {
+        val contexto = activity.applicationContext
+        // A debug build without Tailscale (the emulator): the loopback, which only adb's forwarding reaches.
+        val endereco = enderecoDaTailscale(contexto)?.hostAddress ?: if (BuildConfig.DEBUG) "127.0.0.1" else null
+        if (endereco == null) return invoke.reject("a Tailscale deste celular está desligada: ligue-a e tente de novo")
+        val chave = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        invoke.resolve(JSObject().apply {
+            put("chave", Base64.encodeToString(chave, Base64.NO_WRAP))
+            put("endereco", endereco)
+            put("porta", Controle.PORTA)
+            put("nome", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
+        })
+        chave.fill(0)
+    }
+
+    /** The key the computer kept, into the Keystore in the place of the last (whose computer loses the control), and
+     *  never out of it again. */
+    @Command
+    fun guardaChaveDoControle(invoke: Invoke) {
+        try {
+            val a = invoke.parseArgs(ChaveDoControleArgs::class.java)
+            val bytes = Base64.decode(a.chave, Base64.NO_WRAP)
+            if (bytes.size != 32) return invoke.reject("a chave do controle veio errada")
+            keystore().setEntry(
+                APELIDO_DO_CONTROLE,
+                KeyStore.SecretKeyEntry(SecretKeySpec(bytes, "HmacSHA256")),
+                KeyProtection.Builder(KeyProperties.PURPOSE_SIGN).build(),
+            )
+            bytes.fill(0)
+            preferenciasDoControle().edit().putString("computadorId", a.computador).putString("computador", a.nome).apply()
+            if (Build.VERSION.SDK_INT >= 30) ControleServico.reavaliaJa()
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject("o aparelho não guardou a chave do controle (${e.javaClass.simpleName})")
         }
     }
 

@@ -735,6 +735,51 @@ async fn pede_avisos(app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::pede_avisos(&app)).await.map_err(|e| e.to_string())?
 }
 
+/// The control of this phone by a paired computer (docs/android.md, "Controle pelo computador"), as Android has it
+/// now (ControleServico.kt): passed to the page as the plugin says it.
+#[tauri::command]
+async fn controle(app: AppHandle) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::controle(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// Android's permission to the precise location, for the Wi-Fi's name: whether it is given.
+#[tauri::command]
+async fn pede_localizacao(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::pede_localizacao(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// A page of Android's settings the control needs: `acessibilidade`, `localizacao` or `app`.
+#[tauri::command]
+async fn abre_ajustes(qual: String, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::abre_ajustes(&app, &qual)).await.map_err(|e| e.to_string())?
+}
+
+/// The control off, as its notification's "Desligar" does: whether it was on.
+#[tauri::command]
+async fn desliga_controle(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::desliga_controle(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// The person's private Wi-Fi networks, where the control may open, in the place of the ones before.
+#[tauri::command]
+async fn privados_do_controle(privados: Vec<String>, app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::privados_do_controle(&app, &privados)).await.map_err(|e| e.to_string())?
+}
+
+/// The control given to the computer `id`: a new key made on this phone, kept there first (`keep celular guardar`,
+/// over the paired SSH), and only then here, in the place of the last: the computer that had it loses the control.
+#[tauri::command]
+async fn liga_controle(id: String, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
+    let conexao = estado.conexao(&id)?;
+    let a = app.clone();
+    let nova = tauri::async_runtime::spawn_blocking(move || aparelho::nova_chave_do_controle(&a)).await.map_err(|e| e.to_string())??;
+    conexao.guarda_controle(&nova.nome, &nova.endereco, nova.porta, &nova.chave).await.map_err(|e| e.to_string())?;
+    let nome = conexao.computador().nome.clone();
+    tauri::async_runtime::spawn_blocking(move || aparelho::guarda_chave_do_controle(&app, &nova.chave, &id, &nome))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// The tab on the screen, or none: while the app is in front, news of it is no news.
 #[tauri::command]
 fn vendo(id: Option<String>, workspace: Option<String>, aba: Option<u32>, estado: State<'_, Estado>) {
@@ -975,6 +1020,12 @@ pub fn run() {
             abre_link,
             envia_arquivo,
             pede_avisos,
+            controle,
+            pede_localizacao,
+            abre_ajustes,
+            desliga_controle,
+            privados_do_controle,
+            liga_controle,
             vigia,
             vendo,
             abertura,

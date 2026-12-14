@@ -32,6 +32,7 @@ import { FONTE_PADRAO, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDos
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDaAba, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
 import { carrega, guarda } from "./preferencias";
+import { PainelDoControle } from "./controle";
 import "./estilo.css";
 
 type Tela =
@@ -41,7 +42,8 @@ type Tela =
   | { qual: "computador"; computador: Computador }
   | { qual: "aba"; computador: Computador; workspace: string; aba: Aba; gaveta?: true }
   | { qual: "teclas" }
-  | { qual: "aparencia" };
+  | { qual: "aparencia" }
+  | { qual: "controle" };
 
 // The phone's network changed (Wi-Fi to mobile data, or back): the open tabs reconnect at once, rather than when
 // the old connection's keepalive gives up.
@@ -231,10 +233,20 @@ function App() {
           parear={() => vai({ qual: "parear" })}
           teclas={() => vai({ qual: "teclas" })}
           aparencia={() => vai({ qual: "aparencia" })}
+          controle={() => vai({ qual: "controle" })}
         />
       );
     case "teclas":
       return <Teclas volta={volta} />;
+    case "controle":
+      return (
+        <div class="tela">
+          <Barra volta={volta} titulo="Controle pelo computador" />
+          <main>
+            <PainelDoControle />
+          </main>
+        </div>
+      );
     case "aparencia":
       return <Aparencia volta={volta} />;
     case "parear":
@@ -306,11 +318,12 @@ function Barra({ volta, titulo, sub, children }: {
   );
 }
 
-function Inicio({ abre, parear, teclas, aparencia }: {
+function Inicio({ abre, parear, teclas, aparencia, controle }: {
   abre: (c: Computador) => void;
   parear: () => void;
   teclas: () => void;
   aparencia: () => void;
+  controle: () => void;
 }) {
   const [lista, setLista] = useState<Computador[] | null>(null);
   useEffect(() => {
@@ -343,6 +356,7 @@ function Inicio({ abre, parear, teclas, aparencia }: {
         </button>
         <button onClick={teclas}>Teclas da barra</button>
         <button onClick={aparencia}>Aparência</button>
+        <button onClick={controle}>Controle pelo computador</button>
         <Avisos />
       </main>
     </div>

@@ -6,6 +6,7 @@ mod api;
 mod attach;
 #[cfg(target_os = "macos")]
 mod cede;
+mod celular;
 mod controle;
 #[cfg(windows)]
 mod console;
@@ -158,6 +159,9 @@ fn run() -> Result<()> {
                 _ => anyhow::bail!("unexpected reply"),
             }
         }
+        // The phone that turned its control on for this computer: its screen, a touch, text, an app (docs/android.md,
+        // "Controle pelo computador").
+        Some("celular") => std::process::exit(celular::cli(&args[1..])),
         // The AI accounts, usage and per-tab AI, and the worktrees a tab's
         // conversation left: see docs/ia.md. Answered in JSON, for the apps.
         Some("ia") => std::process::exit(keep_ia::cli::ia(&args[1..])),
@@ -569,6 +573,14 @@ ANOTHER COMPUTER (through ssh; docs/remoto.md)
                                    localhost port of the URL forwarded first,
                                    a file copied over); outside one: opened
                                    here. Only http, https and files
+
+A PHONE (docs/android.md, Controle pelo computador)
+  keep celular tela|captura|tocar|segurar|deslizar|digitar|tecla|abrir|estado
+                       the phone that turned the control on for this computer
+                       (in Keep's app there): its screen as text or a PNG, a
+                       touch, a swipe, text, a key, an app; only through
+                       Tailscale, each request proved with that phone's key
+                       (keep celular --help). Exit 4: the phone does not answer
 
 CONFIG (docs/lua.md)
   keep lua conferir [FILE] [--json]

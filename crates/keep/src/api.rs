@@ -209,8 +209,22 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                         "type": "boolean",
                         "description": "A ordem de `workspaces` é a da barra lateral do app do Mac, que `workspace.mover` muda; false: a do keepd (ou a do app do Windows, que não se muda daqui).",
                     },
+                    "senhas": {
+                        "type": "array",
+                        "description": "Os usos de senha guardada que esperam a aprovação da pessoa no app do Mac, para o celular pareado responder também; vazio com o app fechado.",
+                        "items": objeto(
+                            json!({
+                                "id": texto("O pedido: aleatório, de um uso."),
+                                "workspace": ou_nada("string", "O workspace da aba que pediu; null para um programa fora das abas."),
+                                "aba": ou_nada("integer", "A aba que pediu; null para um programa fora das abas."),
+                                "senha": texto("O nome da senha guardada."),
+                                "comando": texto("O comando que roda com ela."),
+                            }),
+                            &["id", "workspace", "aba", "senha", "comando"],
+                        ),
+                    },
                 }),
-                &["ok", "daemon", "abas", "workspaces", "ordemDoApp"],
+                &["ok", "daemon", "abas", "workspaces", "ordemDoApp", "senhas"],
             ),
             pedido: json!({}),
             resposta: json!({
@@ -223,6 +237,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
                 }],
                 "workspaces": [{ "workspace": "keep", "nome": "Keep" }],
                 "ordemDoApp": true,
+                "senhas": [],
             }),
             notas: &["A linha de comando sem `--json` (`keep ls`) é a lista para gente, e sobe o daemon."],
             faz: controle::ls,

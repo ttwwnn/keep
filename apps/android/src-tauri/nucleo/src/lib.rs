@@ -9,6 +9,7 @@
 
 pub mod assinatura;
 mod conexao;
+mod controle;
 mod envio;
 mod ia;
 mod parear_outro;

@@ -357,3 +357,70 @@ struct Permitido {
 pub fn pede_avisos(app: &AppHandle) -> Result<bool, String> {
     chama::<Permitido>(app, "pedeAvisos", ()).map(|p| p.permitido)
 }
+
+// ------------------------------------------------------------------------------------ the control by a computer
+
+/// The control by a computer (ControleServico.kt), as the plugin tells it to the page: passed as it is.
+pub fn controle(app: &AppHandle) -> Result<serde_json::Value, String> {
+    chama::<serde_json::Value>(app, "controle", ())
+}
+
+/// Android's permission to the precise location, for the Wi-Fi's name: whether it is given.
+pub fn pede_localizacao(app: &AppHandle) -> Result<bool, String> {
+    chama::<Permitido>(app, "pedeLocalizacao", ()).map(|p| p.permitido)
+}
+
+#[derive(Serialize)]
+struct Qual<'a> {
+    qual: &'a str,
+}
+
+/// A page of Android's settings the control needs: `acessibilidade`, `localizacao` or `app`.
+pub fn abre_ajustes(app: &AppHandle, qual: &str) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "abreAjustes", Qual { qual }).map(|_| ())
+}
+
+#[derive(Deserialize)]
+struct Desligado {
+    desligado: bool,
+}
+
+/// The control off: whether it was on.
+pub fn desliga_controle(app: &AppHandle) -> Result<bool, String> {
+    chama::<Desligado>(app, "desligaControle", ()).map(|d| d.desligado)
+}
+
+#[derive(Serialize)]
+struct Privados<'a> {
+    privados: &'a [String],
+}
+
+/// The person's private Wi-Fi networks, in the place of the ones before.
+pub fn privados_do_controle(app: &AppHandle, privados: &[String]) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "privadosDoControle", Privados { privados }).map(|_| ())
+}
+
+/// A new key for the control and what the computer needs to reach this phone, not yet kept on it.
+#[derive(Deserialize)]
+pub struct ChaveNova {
+    pub chave: String,
+    pub endereco: String,
+    pub porta: u16,
+    pub nome: String,
+}
+
+pub fn nova_chave_do_controle(app: &AppHandle) -> Result<ChaveNova, String> {
+    chama::<ChaveNova>(app, "novaChaveDoControle", ())
+}
+
+#[derive(Serialize)]
+struct ChaveGuardada<'a> {
+    chave: &'a str,
+    computador: &'a str,
+    nome: &'a str,
+}
+
+/// The key the computer `computador` (its id; `nome`, its name) kept, into the Keystore in the place of the last.
+pub fn guarda_chave_do_controle(app: &AppHandle, chave: &str, computador: &str, nome: &str) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "guardaChaveDoControle", ChaveGuardada { chave, computador, nome }).map(|_| ())
+}

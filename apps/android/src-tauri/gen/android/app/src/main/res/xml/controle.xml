@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The control by a computer (ControleServico.kt), with the least it needs: the windows' content (the screen as text),
+     gestures (a touch, a swipe) and screenshots. No key events, no touch exploration, no fingerprint, no magnification;
+     and the events it does not read, as few as Android allows. Not a tool for people with disabilities: said so. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/controle_descricao"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:notificationTimeout="1000"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:canTakeScreenshot="true"
+    android:isAccessibilityTool="false"
+    android:settingsActivity="br.ttwwnn.keep.MainActivity" />
