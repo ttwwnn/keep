@@ -1288,6 +1288,36 @@ async fn as_senhas_e_o_email_da_ia_de_la() {
     assert!(conexao.pergunta(&pede("ia senha guardar --nome=x --json"), None).await.is_err());
 }
 
+/// The control of this phone given to the computer (`keep celular guardar` there): its name, Tailscale address, port and
+/// key kept in a file only the owner reads, the next one in the place of the last; an address outside Tailscale
+/// refused, in the core's words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_controle_do_celular_fica_no_computador() {
+    let servidor = Servidor::novo("controle");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave);
+    let arquivo = servidor.dir.join("config/keep/celular.json");
+    let lido = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&arquivo).unwrap()).unwrap();
+
+    let segredo = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+    conexao.guarda_controle("Celular de teste", "100.101.102.103", 27185, segredo).await.expect("guardar");
+    let v = lido();
+    assert_eq!(v["aparelho"], json!({ "nome": "Celular de teste", "endereco": "100.101.102.103", "porta": 27185, "chave": segredo }));
+    let modo = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&arquivo).unwrap().permissions());
+    assert_eq!(modo & 0o777, 0o600, "a chave é só do dono");
+
+    let outro = "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=";
+    conexao.guarda_controle("Celular de teste", "100.101.102.104", 27185, outro).await.expect("guardar de novo");
+    assert_eq!(lido()["aparelho"]["chave"], outro, "a chave nova no lugar da velha");
+
+    match conexao.guarda_controle("Celular de teste", "10.0.0.7", 27185, segredo).await {
+        Err(Erro::Outro(e)) => assert!(e.contains("Tailscale"), "{e}"),
+        outro => panic!("{outro:?}"),
+    }
+    assert_eq!(lido()["aparelho"]["chave"], outro, "a recusa não mexe no que estava guardado");
+}
+
 /// The sheet of the computer's devices and servers (`keep host` there, on the test's authorized_keys and hosts.json):
 /// this device listed, under the fingerprint of its own key; another device let go, and only it, this one still
 /// getting in; a server named and taken off, and a refusal said in the core's words.

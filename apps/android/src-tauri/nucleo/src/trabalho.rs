@@ -81,7 +81,7 @@ pub fn trecho_utf16(texto: &str, inicio: u32, tamanho: u32) -> (u32, u32) {
 
 impl Conexao {
     /// The version of the `keep` there: asked once a connection, as it does not change under one.
-    async fn versao_la(&self) -> Result<(u32, u32, u32), Erro> {
+    pub(crate) async fn versao_la(&self) -> Result<(u32, u32, u32), Erro> {
         let c = self.computador();
         let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &["--version"]);
         let sessao = self.sessao().await?;

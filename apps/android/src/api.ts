@@ -251,6 +251,47 @@ export const pedeAvisos = () => invoke<boolean>("pede_avisos");
 /** The notifications of the tabs on or off: on, a foreground service keeps the app watching out of sight. */
 export const vigia = (liga: boolean) => invoke<void>("vigia", { liga });
 
+/** The control of this phone by a paired computer (ControleServico.kt), as Android has it now. */
+export interface Controle {
+  /** Android 11 or later: the control exists. */
+  disponivel: boolean;
+  /** Turned on by the person in Android's accessibility settings. */
+  ligado: boolean;
+  /** Listening now, at the Tailscale address. */
+  aberto: boolean;
+  /** Why it is closed. */
+  motivo?: string;
+  endereco?: string;
+  /** The network it is open on, in words. */
+  rede?: string;
+  /** This phone has a key, which the computer `computador` has too. */
+  chave: boolean;
+  computador?: string;
+  nomeDoComputador?: string;
+  /** The person's private Wi-Fi networks, where it may open. */
+  privados: string[];
+  emWifi: boolean;
+  /** The name of the Wi-Fi the phone is on, when Android tells it. */
+  wifi?: string;
+  /** The precise location allowed, and the phone's location on: Android tells the Wi-Fi's name only so. */
+  localizacao: boolean;
+  localizacaoLigada: boolean;
+  /** The app's notifications allowed: without its notification, it does not open. */
+  avisos: boolean;
+  /** This phone's Tailscale address, while Tailscale is on. */
+  tailscale?: string;
+}
+export const controle = () => invoke<Controle>("controle");
+/** Android's permission to the precise location, for the Wi-Fi's name: whether it is given. */
+export const pedeLocalizacao = () => invoke<boolean>("pede_localizacao");
+/** A page of Android's settings: the control's service, the location, or this app's. */
+export const abreAjustes = (qual: "acessibilidade" | "localizacao" | "app") => invoke<void>("abre_ajustes", { qual });
+/** The control off: whether it was on. */
+export const desligaControle = () => invoke<boolean>("desliga_controle");
+export const privadosDoControle = (privados: string[]) => invoke<void>("privados_do_controle", { privados });
+/** A new key, kept by the computer `id` first and then by this phone: the computer that had one loses the control. */
+export const ligaControle = (id: string) => invoke<void>("liga_controle", { id });
+
 /** The tab on the screen, or none: while the app is in front, news of it is no news. */
 export const vendo = (v: { id: string; workspace: string; aba: number } | null) => invoke<void>("vendo", v ?? {});
 

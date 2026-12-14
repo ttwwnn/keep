@@ -573,7 +573,7 @@ fn sem_keep(host: &str) -> String {
 // ------------------------------------------------------------------------------------------------ named hosts
 
 /// Where the named hosts are kept: `$XDG_CONFIG_HOME/keep/hosts.json`, or `~/.config/keep/hosts.json`.
-fn arquivo_hosts() -> Option<PathBuf> {
+pub(crate) fn arquivo_hosts() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)

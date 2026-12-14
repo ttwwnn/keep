@@ -82,7 +82,14 @@ de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo m
 ## Segurança
 
 - **Nenhuma porta nova e nenhum segredo do Keep.** O app entra pelo sshd que já existe (no Mac, o Login Remoto), e o
-  keepd de lá só atende o usuário que o SSH autenticou (`peer_is_owner`), como para o cliente `keep`.
+  keepd de lá só atende o usuário que o SSH autenticou (`peer_is_owner`), como para o cliente `keep`. A exceção é o
+  controle pelo computador, que só a pessoa liga (abaixo).
+- **O controle pelo computador só abre pela Tailscale.** Ligado pela pessoa na Acessibilidade do Android, o celular
+  escuta uma porta só no endereço dele da Tailscale (100.64.0.0/10), nunca na rede local, e só nos dados móveis ou
+  num Wi-Fi que ela marcou como privado no app; num Wi-Fi fora da lista, ou de nome que o Android não disse, fica
+  fechado. Cada pedido traz a prova HMAC-SHA256 de uma chave de 32 bytes que nasceu no celular, foi ao computador pela
+  conexão SSH já pareada e ficou no Keystore (`keep-controle`, só para assinar) e, no computador, num arquivo só do
+  dono. Uma notificação fixa avisa enquanto ele está aberto, com "Desligar"; sem notificações, ele não abre.
 - **A chave do celular nasce e fica no Keystore.** ECDSA P-256 gerada no Android Keystore (no StrongBox quando o
   aparelho tem), nunca exportada (o app só pede a ele que assine) e nunca em log. O backup do Android fica desligado
   para o app inteiro (`allowBackup=false` e regras de extração sem nada).
@@ -375,6 +382,33 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   aparelho sobre o pedido inteiro (`keep ia senha decidir`, docs/ia.md); vale a primeira, daqui ou do Mac, e a outra
   some (a janela do Mac fecha; a notificação e a folha saem quando o pedido sai da lista). Sem resposta em 2 minutos,
   fica negado. A senha nunca vem ao celular: só o pedido e a decisão viajam.
+- **Controle pelo computador** (0.3.306). O computador pareado que a pessoa escolher lê a tela do celular, a captura,
+  toca, desliza, digita e abre apps, como uma pessoa faria, pela Tailscale e sem a depuração do Android: o Claude do
+  Mac usa o celular pelo `keep celular`.
+  - **Ligar.** Na tela inicial, "Controle pelo computador": a chave do controle mostra o que falta e, a cada toque, faz
+    o passo seguinte. O computador escolhido recebe uma chave nova (`keep celular guardar`, pela conexão SSH, de um
+    Keep 0.3.306 ou mais novo; o que tinha a anterior perde o controle); o Android pede as notificações e a
+    localização precisa ("Durante o uso do app": ele só diz o nome do Wi-Fi assim, e o serviço de Acessibilidade ligado
+    conta como uso); por último a pessoa liga "Keep: controle pelo computador" na Acessibilidade, onde o Android diz o
+    que ele permite. Num app instalado fora de uma loja, o Android 13 e os seguintes podem chamar isso de
+    configuração restrita: nos ajustes do Keep, ⋮ e "Permitir configurações restritas". Os Wi-Fi privados se marcam
+    na mesma tela ("Marcar … como privado"), e se tiram dela.
+  - **No computador.** `keep celular tela` (a tela em texto: cada janela, e nela cada coisa com nome ou que um toque
+    aciona, com o tipo, o estado e o ponto para tocar), `keep celular captura [ARQUIVO.png]`, `tocar X Y`,
+    `segurar X Y [MS]`, `deslizar X1 Y1 X2 Y2 [MS]`, `digitar [--trocar] TEXTO` (no campo com o foco), `tecla
+    voltar|inicio|recentes|notificacoes|ajustes|enter`, `abrir APP` (pelo nome do lançador ou pelo pacote) e
+    `estado`. Saída 4: o celular não respondeu (controle desligado, Wi-Fi fora da lista, Tailscale desligada).
+  - **O canal.** Uma conexão TCP por pedido, uma linha JSON em cada sentido: o celular manda um desafio aleatório,
+    o computador o pedido com `HMAC-SHA256(chave, "keep-controle/1\n" + desafio + "\n" + pedido)`, e o celular
+    responde. Prova errada espera 1 s. Só endereços da Tailscale são atendidos (no APK de depuração, também o do
+    próprio aparelho, que só o `adb forward` alcança, para o emulador).
+  - **O mínimo.** O serviço lê o conteúdo das janelas, faz gestos e capturas, e mais nada: sem teclas físicas, sem
+    exploração por toque, sem digital. Não lê nada sozinho, não grava nada (nem pedido, nem tela, nem texto) e se
+    declara `isAccessibilityTool="false"`. Com o celular travado, só lê: o PIN nunca é digitado de lá. O app sai por
+    APK no GitHub, fora da Google Play, e o serviço é o mesmo de qualquer APK.
+  - **Desligar.** A chave da tela, o "Desligar" da notificação ou a própria Acessibilidade do Android: o canal fecha
+    na hora e o serviço sai da Acessibilidade até a pessoa ligá-lo de novo lá. A chave fica no Keystore e vale de
+    novo quando a pessoa religar; "Mandar uma chave nova" troca a do computador.
 - **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
   você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta
@@ -817,6 +851,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta; e a escolha de
   longe, pela lista, com a tela lida e as teclas mandadas pelo computador, cada uma esperada antes da seguinte, e sem
   Enter depois de uma tecla que ele não aceitou).
+- `tools/android-e2e-controle.sh`: o controle pelo computador no emulador, com o APK de depuração (o canal no
+  loopback do emulador, alcançado pelo `adb forward`): pareado com um computador de teste, a chave mandada pelo app e
+  guardada lá só para o dono; o serviço ligado e fechado no Wi-Fi fora da lista, sem aviso; aberto no Wi-Fi marcado
+  privado, com o aviso; o `keep celular` lendo a tela, capturando, apertando início, abrindo o Keep pelo nome e
+  tocando (e um toque fora da tela recusado); um pedido com outra chave recusado; aberto nos dados móveis; fechado com
+  o Wi-Fi tirado da lista; e desligado pelo app, fora da Acessibilidade, sem aviso e sem resposta. As regras puras têm
+  teste de JVM (`ControleTest`, com o vetor da prova comum ao `keep celular`) e a tela, de vitest.
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - as teclas da barra e o texto maior, mudados logo antes de o processo acabar (morto na hora, como acaba quando o app
     sai dos recentes, só que antes: assim o `localStorage` sozinho perde a mudança sempre), lidos de novo no app aberto
