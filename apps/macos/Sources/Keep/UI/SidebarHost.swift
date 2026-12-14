@@ -242,6 +242,7 @@ final class SidebarHost: NSViewController {
     private let key = PasswordKey()
     private let mail = PasswordKey.mail()
     private let pairing = PasswordKey.pairing()
+    private let microphone = PasswordKey.microphone()
     private var observers: [NSObjectProtocol] = []
     private let hosting: NSHostingController<WorkspaceSidebar>
     private let model = SidebarRows()
@@ -310,6 +311,8 @@ final class SidebarHost: NSViewController {
         container.addSubview(mail)
         pairing.isHidden = true
         container.addSubview(pairing)
+        microphone.isHidden = true
+        container.addSubview(microphone)
         view = container
         // Whether the menu bar is out of sight changes with full screen, the
         // screen, the space and the system's setting: ask again at each.
@@ -401,7 +404,7 @@ final class SidebarHost: NSViewController {
         let row = topRow(rowHeight: fullScreen ? Self.batteryRow : bar, showsBattery: menuBarHidden)
         if battery.isHidden != (row.battery == nil) { battery.isHidden = row.battery == nil }
         if let frame = row.battery, battery.frame != frame { battery.frame = frame }
-        for (index, control) in [key, mail, pairing].enumerated() {
+        for (index, control) in [key, mail, pairing, microphone].enumerated() {
             if control.isHidden != (row.key == nil) { control.isHidden = row.key == nil }
             if let frame = row.key?.offsetBy(dx: CGFloat(index) * PasswordKey.step, dy: 0),
                control.frame != frame { control.frame = frame }

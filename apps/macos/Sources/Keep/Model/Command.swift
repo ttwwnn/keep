@@ -38,6 +38,8 @@ enum Command: Hashable, CaseIterable {
     case reopenClosedTab
     /// Pick files (or folders) and type their paths where the cursor is, escaped for the shell.
     case insertPath
+    /// Voice dictation: what the person says, typed where the cursor is (`Dictation`).
+    case dictation
     case removeWorkspace
     case killWorkspace
     case toggleNotifications
@@ -58,7 +60,8 @@ enum Command: Hashable, CaseIterable {
         case .toggleSidebar, .toggleVerticalTabs, .splitRight, .splitDown, .toggleFloat, .minimizeFloat, .copyMode,
              .closePane, .newWindow, .focusBack, .focusForward, .toggleNotifications:
             return "window"
-        case .newTab, .newWorkspace, .closeTab, .reopenClosedTab, .insertPath, .removeWorkspace, .killWorkspace:
+        case .newTab, .newWorkspace, .closeTab, .reopenClosedTab, .insertPath, .dictation, .removeWorkspace,
+             .killWorkspace:
             return "workspace"
         case .chooseTheme, .chooseFont, .cursorEffect, .fontBigger, .fontSmaller, .fontReset,
              .clearTheme:
@@ -84,6 +87,7 @@ enum Command: Hashable, CaseIterable {
         case .closeTab: return "Close this tab"
         case .reopenClosedTab: return "Reopen the closed tab"
         case .insertPath: return "Insert a path…"
+        case .dictation: return "Dictation: type what you say (ditado por voz)"
         case .toggleNotifications: return "Turn notifications on or off"
         case .removeWorkspace: return "Remove this workspace from the window"
         case .killWorkspace: return "Kill this workspace"
@@ -115,6 +119,7 @@ enum Command: Hashable, CaseIterable {
         case .closeTab: return "xmark"
         case .reopenClosedTab: return "arrow.uturn.left.square"
         case .insertPath: return "doc.badge.plus"
+        case .dictation: return "mic"
         case .toggleNotifications: return "bell"
         case .removeWorkspace: return "eye.slash"
         case .killWorkspace: return "bolt.slash"

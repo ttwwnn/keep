@@ -838,6 +838,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             activeSurface?.toggleCopyMode(nil)
         case .insertPath:
             activeSurface?.insertPath(nil)
+        case .dictation:
+            activeSurface?.toggleDictation(nil)
         case .focusBack:
             send(.focusBack)
         case .focusForward:

@@ -301,13 +301,14 @@ final class BatteryIndicator: NSView {
 /// of "E-mail" (pedido de 05/12/2026), the sheet of the accounts the AI sends mail by (`Session.askEmail`). Always
 /// there, with the battery and the time or where they would be (`SidebarHost`, and `TabStripView` while the sidebar is
 /// shut). Made of what the sidebar toggle and the zoom beside it are made of — a well at rest that deepens under the
-/// pointer, a glyph that brightens — and no colour: they carry no state.
+/// pointer, a glyph that brightens — and no colour: they carry no state. The last, the microphone of voice dictation
+/// (pedido de 14/12/2026), does: red and beating while it listens.
 @MainActor
 final class PasswordKey: NSView {
     /// The toggle's circle across.
     static let side: CGFloat = 26
     static let step = side + 6
-    static let clusterWidth = side + 2 * step
+    static let clusterWidth = side + 3 * step
     var onPress: (() -> Void)?
     private let symbol: String
     private let label: String
@@ -337,6 +338,39 @@ final class PasswordKey: NSView {
             symbol: "qrcode", label: "Parear o celular", tip: "Parear o celular", identifier: "pair-cellphone")
         control.button.refusesFirstResponder = false
         return control
+    }
+
+    /// The microphone of voice dictation (`Dictation`), for the tab with the keyboard.
+    static func microphone() -> PasswordKey {
+        let control = PasswordKey(
+            symbol: "mic", label: "Ditado por voz",
+            tip: "Ditar: o que você fala é digitado na aba, sem enviar (⇧⌘Espaço)", identifier: "dictation")
+        control.onPress = { NSApp.sendAction(#selector(TerminalSurfaceView.toggleDictation(_:)), to: nil, from: nil) }
+        control.observers.append(NotificationCenter.default.addObserver(
+            forName: Dictation.didChange, object: nil, queue: .main
+        ) { [weak control] _ in
+            MainActor.assumeIsolated { control?.listening = Dictation.shared.isOn }
+        })
+        control.listening = Dictation.shared.isOn
+        return control
+    }
+
+    /// Dictation on: the glyph filled, red and beating, so nobody is listened to without knowing it.
+    private var listening = false {
+        didSet {
+            guard listening != oldValue else { return }
+            retint()
+            button.wantsLayer = true
+            button.layer?.removeAnimation(forKey: "listening")
+            guard listening, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            let beat = CABasicAnimation(keyPath: "opacity")
+            beat.fromValue = 1
+            beat.toValue = 0.35
+            beat.duration = 0.8
+            beat.autoreverses = true
+            beat.repeatCount = .infinity
+            button.layer?.add(beat, forKey: "listening")
+        }
     }
 
     init(symbol: String, label: String, tip: String, identifier: String) {
@@ -374,9 +408,11 @@ final class PasswordKey: NSView {
 
     private func retint() {
         let palette = TabStripView.Palette.current
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+        let said = listening ? "\(label): ouvindo" : label
+        button.image = NSImage(systemSymbolName: listening ? symbol + ".fill" : symbol, accessibilityDescription: said)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13 * GhosttyApp.shared.iconScale, weight: .regular))
-        button.contentTintColor = hovered ? palette.text : palette.dimText
+        button.setAccessibilityLabel(said)
+        button.contentTintColor = listening ? .systemRed : hovered ? palette.text : palette.dimText
         ground.set(
             cornerRadius: Self.side / 2,
             tint: hovered ? palette.glassTint : nil,

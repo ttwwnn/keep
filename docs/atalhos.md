@@ -78,6 +78,7 @@ o do Windows e o `keep lua conferir`) rodam esses casos nos testes.
 | `focusBack` | ⌥⌘[ | Ctrl+Alt+[ |
 | `focusForward` | ⌥⌘] | Ctrl+Alt+] |
 | `insertPath` | ⌃⌘I | Ctrl+Shift+Alt+I |
+| `dictation` | ⇧⌘Space | (não há) |
 | `settings` | (não há) | Ctrl+, |
 | `toggleNotifications` | — | — |
 | `fullscreen` | (não há) | F11 |
@@ -98,3 +99,15 @@ o do Windows e o `keep lua conferir`) rodam esses casos nos testes.
 
 A janela rápida do Windows (`quickWindow`) não entra: o atalho dela é global, escolhido nas Configurações, e o sistema
 o recusa quando outro programa já o tem.
+
+## Ditado por voz (`dictation`, só no Mac)
+
+- Liga e desliga pelo microfone no topo da janela (à direita do QR), por ⇧⌘Espaço ou pela paleta. O que a pessoa fala,
+  em português do Brasil, aparece digitado na aba em foco enquanto ela fala: o palpite do reconhecedor troca o
+  anterior, a frase terminada fica, e o que já estava escrito antes nunca é apagado. Nunca aperta Enter (quebra de linha
+  ditada vira espaço): a pessoa revisa e envia. Só o texto vai à aba; o áudio não é gravado nem enviado ao chat.
+- Reconhecido neste Mac (framework Speech, `requiresOnDeviceRecognition`). Sem o idioma instalado (Ajustes do Sistema ›
+  Teclado › Ditado), o app pergunta, a cada vez, se pode usar os servidores da Apple; sem o sim, não liga.
+- O macOS pede Microfone e Reconhecimento de Fala no primeiro uso; negados, o app diz onde liberar.
+- Enquanto ouve, o microfone fica vermelho e pulsando. Desliga sozinho com qualquer tecla na aba, quando a aba perde o
+  teclado e depois de 60 s de silêncio. A lógica do texto é provada por `tools/dictation-test.sh --sabotage`.

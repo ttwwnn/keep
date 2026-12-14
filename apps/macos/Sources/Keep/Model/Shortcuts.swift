@@ -175,6 +175,7 @@ struct Shortcuts: Equatable {
         .focusBack: "alt+cmd+[",
         .focusForward: "alt+cmd+]",
         .insertPath: "ctrl+cmd+i",
+        .dictation: "shift+cmd+space",
         .newTab: "cmd+t",
         .newWorkspace: "cmd+n",
         .closeTab: "",
