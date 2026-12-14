@@ -297,21 +297,24 @@ export function Rodape({ computador }: { computador: string }) {
                           Tentar de novo
                         </button>
                       )}
-                      {fableBeforeTotal(l.reading?.windows ?? []).map((j) => (
+                      {fableBeforeTotal(l.reading?.windows ?? []).map((j, _, todas) => (
                         <span key={j.label} class="janela">
                           <span class="rotulo">{j.label}</span>
                           <Barra pct={j.percent} rotulo={`${nome} ${rotuloDaJanela(j.label, j.percent, j.resetsAt, agora)}`} />
                           <span class={`pct ${level(j.percent)}`}>{percentText(j.percent)}</span>
                           {/* How long until it starts over, beside the figure as on the Mac's footer (pedido de 13/12/2026). */}
                           <span class="volta" aria-hidden="true">{untilText(j.resetsAt, agora) ?? ""}</span>
+                          {/* A Claude account's Fable switch beside its Fable row, as on the Mac (pedido de 14/12/2026): no
+                              Fable row, no switch; the other rows keep its place, so the bars stay one length. */}
+                          {l.account.engine === "claude" && todas.some((x) => x.label === "Fable") &&
+                            (j.label === "Fable" ? (
+                              <Chave rotulo={`Fable da conta ${nome}`} ligado={!l.account.fableOff} desabilitado={fazendo}
+                                alterna={() => void faz(pedeLigar(chave, !!l.account.fableOff, true), `Não deu para mudar o Fable de ${nome}`)} />
+                            ) : (
+                              <span class="chave-vazia" aria-hidden="true" />
+                            ))}
                         </span>
                       ))}
-                      {l.account.engine === "claude" && (
-                        <div class="grade-de-chaves">
-                          <Chave nome="Fable" rotulo={`Fable da conta ${nome}`} ligado={!l.account.fableOff} desabilitado={fazendo}
-                            alterna={() => void faz(pedeLigar(chave, !!l.account.fableOff, true), `Não deu para mudar o Fable de ${nome}`)} />
-                        </div>
-                      )}
                     </div>
                   )}
                 </li>
