@@ -785,6 +785,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    («há 39 min») ficava ao lado dos números e tomava o lugar do nome, que saía «1 ·…». Agora ela vai numa linha
    pequena sob o nome, que fica com o espaço inteiro. O Mac não tinha o defeito: a barra lateral nunca fica mais
    estreita que a linha da conta (`keptWhole`).
+53. **O nome da conta inteiro também no Galaxy** (0.3.308, prova de 14/12): sem a idade, o nome ainda encolhia
+   primeiro, e o Galaxy cortava no meio o nome da conta 1. Agora o nome fica com a largura dele; onde não cabe ao lado
+   dos números, os números, o interruptor e as setas descem juntos para uma segunda linha, à direita. Só um nome mais
+   largo que a linha inteira é cortado.
 
 ## Compilar e instalar
 

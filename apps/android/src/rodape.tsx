@@ -277,6 +277,7 @@ export function Rodape({ computador }: { computador: string }) {
                 <li key={`${l.account.engine}:${l.account.key}`} class={nota === "desligada" ? "conta desligada" : "conta"}>
                   <div class="linha-da-conta">
                     <NomeDaConta curto={curto} idade={idade} />
+                    <span class="controles">
                     <span class={velha ? "numeros velha" : "numeros"}
                       aria-label={`${nome} ${janelas.map((j) => percentText(j.percent)).join(" · ")}${idade ? `, medido ${idade}` : ""}`}>
                       {janelas.length === 0
@@ -292,6 +293,7 @@ export function Rodape({ computador }: { computador: string }) {
                       alterna={() => void faz(pedeLigar(chave, !ligada(l)), `Não deu para ${ligada(l) ? "desligar" : "ligar"} ${nome}`)} />
                     {seta(-1)}
                     {seta(1)}
+                    </span>
                   </div>
                   {aberto && (
                     <div class="detalhes-da-conta">

@@ -1763,15 +1763,21 @@ button.parear-outro {
   font-weight: 600;
 }
 
+/* An account's name is never cut where the row has room for it (as the workspace's name, `keptWhole` on the Mac): it
+   takes its own width, and where it does not fit beside the figures, they go with the switch and the arrows
+   (.controles) to a second line, at the right. Up to 0.3.306 the name shrank first, and the Galaxy cut account 1's
+   name midway. Only a name wider than the whole row is cut. */
 .rodape .linha-da-conta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
 
 .rodape .linha-da-conta .nome {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -1780,6 +1786,13 @@ button.parear-outro {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rodape .linha-da-conta .controles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .rodape .numeros {
