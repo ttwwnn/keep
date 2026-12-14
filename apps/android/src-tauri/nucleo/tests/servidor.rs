@@ -836,11 +836,11 @@ async fn o_vigia_le_as_abas_de_la() {
     assert_eq!(gerais.get(&workspace), Some(&aba));
     assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(40), None).is_empty());
     assert!(servidor
-        .keep(&["estado", "workspace pronto", "--nivel", "concluido", "--workspace", &workspace, "--aba", &aba_texto])
+        .keep(&["estado", "entregue em /tmp/relatorio.pdf", "--nivel", "concluido", "--workspace", &workspace, "--aba", &aba_texto])
         .output().unwrap().status.success());
     let abas = conexao.abas().await.expect("a lista após a conclusão da aba geral");
     let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(55), None);
-    assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::WorkspaceConcluido)]);
+    assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::Entregou)]);
 }
 
 /// The notices without asking (docs/android.md, "Avisos"): `keep ls --json --seguir` there says where things stand at

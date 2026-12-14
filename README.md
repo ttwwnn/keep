@@ -263,9 +263,10 @@ cola na aba e aperta Enter. **Anexar arquivo**, na caixa, manda uma foto ou um a
 
 A lista de um computador mostra, e atualiza sozinha, o que cada aba faz: laranja quando espera você (uma pergunta do
 Claude ou do Codex, ou `keep estado --nivel bloqueado`), âmbar trabalhando, e embaixo do nome o que ela disse ou o pé
-do turno. **Avisos das abas**, na tela inicial, liga as notificações com o app fora da tela: "Espera você.",
-"Terminou o turno.", "O comando terminou." (depois de 30 s ou mais) e "Concluído.", com o nome da aba e nunca o que
-ela escreve; tocar abre a aba. Ligados, um aviso fixo mostra que o Keep acompanha as abas, e o celular gasta mais
+do turno. **Avisos das abas**, na tela inicial, liga as notificações com o app fora da tela, só quando a pessoa tem de
+agir ou recebe o que pediu: "Espera você." (da aba geral, que responde as perguntas das outras, ou de um workspace sem
+ela) e "Entregou o que você pediu." (`keep estado "<link ou caminho>" --nivel concluido`), com o nome da aba e nunca
+o que ela escreve; tocar abre a aba. Ligados, um aviso fixo mostra que o Keep acompanha as abas, e o celular gasta mais
 bateria; tirar o app dos recentes os desliga até ele abrir de novo.
 
 Uma pergunta do Claude ou do Codex no pé da aba (uma permissão, a confiança na pasta) mostra as opções dela como
