@@ -99,6 +99,10 @@ async function ligaOsAvisos(tocaNaChave) {
 /** With the app out of sight, the tab says it waits on the person (as a Claude's question would be read); the
  *  notification comes with the tab's name and what happened, never what the tab said, and tapped, opens the tab. */
 async function oAvisoAbreAAba(abriu) {
+  // The general tab answers the other tabs' waits, and only a workspace without one tells the phone of them (vigia.rs).
+  const geral = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas
+    .find((a) => a.workspace === WORKSPACE && a.nome === "Geral de teste");
+  if (geral) execFileSync(KEEP, ["aba", "fechar", WORKSPACE, String(geral.aba)]);
   // The first look of the watching is only a baseline: what is so when it starts is no news.
   await dorme(5000);
   // Out of sight by the back on the first screen, as a person leaves an app: it goes behind (MainActivity), and its

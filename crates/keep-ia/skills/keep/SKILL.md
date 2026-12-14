@@ -32,7 +32,8 @@ W é o workspace e A a aba ou painel (o número de `keep ls --json`, ou o nome).
 - `keep aba nova W [--pasta P] [--nome N]`, `keep aba renomear W A NOME`, `keep aba mover W A --para W2`
   (ou `--junto B [--abaixo]`, ou `--solta`), `keep aba fechar W A`.
 - `keep estado "texto" --nivel trabalhando|bloqueado|concluido|parado`, `keep estado --limpar`: o estado da sua aba
-  (o de outra, só se o usuário pedir: `--workspace W --aba A`).
+  (o de outra, só se o usuário pedir: `--workspace W --aba A`). O link ou o arquivo que o usuário pediu, entregue:
+  `keep estado "<link ou caminho>" --nivel concluido`, o único fim que avisa o celular dele.
 - `keep api listar`, `keep api descrever <método>`, `keep api chamar <método> '<json>'`: o mesmo em JSON, com o
   esquema de entrada e de saída de cada método.
 

@@ -310,13 +310,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   15 s (`keep ls --json` e `keep geral`), com o processador acordado enquanto responde; a cada 40 perguntas o app tenta
   o `--seguir` de novo. O `--seguir` que acaba com um código depois de dizer algo (um erro lá) é refeito como a conexão
   que caiu. Cada computador no seu passo: um fora do alcance, cujos endereços levam segundos cada, não atrasa os
-  outros, e o que mudou enquanto ele estava fora é novidade quando volta. Só dois gatilhos enviam avisos de abas:
+  outros, e o que mudou enquanto ele estava fora é novidade quando volta. O celular só toca quando a pessoa tem de
+  agir ou recebe o que pediu; o resto vai à aba geral do workspace, lá. Só dois gatilhos enviam avisos de abas:
   - **Espera você.** Pergunta ou autorização do Claude ou do Codex, ou pendência declarada com
-    `keep estado --nivel bloqueado`, quando só a pessoa pode dar a resposta, permissão ou ação.
-  - **O workspace terminou.** A aba geral confirma `keep estado --nivel concluido`, e nenhuma outra aba do
-    workspace trabalha ou espera ação. O anfitrião inclui essa instrução no contexto da conversa da aba geral.
+    `keep estado --nivel bloqueado`, na aba geral do workspace (o que ela não resolveu e mandou à pessoa) ou numa
+    aba de workspace sem aba geral. A pergunta de outra aba vai à aba geral, que responde, e não ao celular.
+  - **Entregou o que você pediu.** Uma aba confirma `keep estado "<link ou caminho>" --nivel concluido`, com um
+    link (`https://…`) ou um arquivo (`/…`, `~/…`, `C:\…`) no texto, ao fim do turno. O anfitrião inclui essa
+    instrução no contexto da conversa da aba geral; o fim sem link nem arquivo («Workspace concluído») não avisa.
 
-  Turno ou comando encerrado em aba comum, progresso, erro rotineiro e troca de estado sem ação não geram aviso.
+  Turno ou comando encerrado, progresso, erro rotineiro e troca de estado sem ação não geram aviso.
   Ociosidade da aba geral sozinha não é confirmação de sucesso. A notificação fixa do serviço não é aviso de aba.
   A primeira olhada não avisa nada. A mesma novidade da mesma aba não se repete em 20 s, e a aba na tela,
   com o app na frente, não avisa. Uma
@@ -794,6 +797,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    computador recusava o canal além do seu `MaxSessions` (10, se não mudado) e a resposta caía com «sem conexão
    (Failed to open channel (ConnectFailed))». Recusado, nada rodou lá: o núcleo pede o canal de novo por cerca de 2 s
    (`abre_canal`), enquanto os outros acabam.
+55. **O celular só toca quando a pessoa tem de agir ou recebe o que pediu** (0.3.310, pedido de 14/12): a pergunta ou
+   a pendência de uma aba comum vai à aba geral, que responde, e não avisa mais o celular; só a da aba geral (ou a de
+   um workspace sem ela) avisa. «O workspace terminou.» deu lugar a «Entregou o que você pediu.»: só o fim que traz
+   um link ou um arquivo no texto do `keep estado --nivel concluido` avisa. As senhas seguem avisando.
 
 ## Compilar e instalar
 

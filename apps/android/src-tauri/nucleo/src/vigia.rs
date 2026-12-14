@@ -1,5 +1,6 @@
-//! What the tabs of a computer are doing, as `keep ls --json` there tells it. On Android only a request for the
-//! person or the confirmed completion of a workspace's general tab is notification-worthy.
+//! What the tabs of a computer are doing, as `keep ls --json` there tells it. On Android only what the person alone
+//! can answer (the general tab waiting on them, or any tab of a workspace with no general tab to answer it) and the
+//! link or file a tab delivers are notification-worthy: the rest goes to the workspace's general tab, there.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -341,10 +342,11 @@ fn le_lista_e_gerais(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Ol
 /// What happened in a tab: never what it says, only what kind of thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Novidade {
-    /// A Claude or Codex question, permission or dialog waits on the person, or the tab said it is blocked.
+    /// A Claude or Codex question, permission or dialog waits on the person, or the tab said it is blocked: in the
+    /// general tab, or in a workspace with none (the general tab answers the others' there).
     EsperaVoce,
-    /// The workspace's general tab confirmed completion and no other tab is at work or waiting.
-    WorkspaceConcluido,
+    /// The tab said it is done with a link or a file in what it said (`keep estado "<link>" --nivel concluido`).
+    Entregou,
 }
 
 impl Novidade {
@@ -352,7 +354,7 @@ impl Novidade {
     pub fn texto(self) -> &'static str {
         match self {
             Novidade::EsperaVoce => "Espera você.",
-            Novidade::WorkspaceConcluido => "O workspace terminou.",
+            Novidade::Entregou => "Entregou o que você pediu.",
         }
     }
 }
@@ -380,8 +382,8 @@ type Chave = (String, u32);
 pub struct Vigia {
     leu: bool,
     esperas: HashMap<Chave, Espera>,
-    /// The last confirmed completion of each observed general tab. Idle alone is not a successful finish.
-    concluidas: HashMap<Chave, Option<u64>>,
+    /// The last delivery confirmed by each observed tab. Idle alone is not a successful finish.
+    entregas: HashMap<Chave, Option<u64>>,
     /// The last news told of each tab, and when.
     contadas: HashMap<Chave, (Novidade, Instant)>,
     /// The uses of a password waiting there at the last look, by id.
@@ -412,12 +414,9 @@ impl Vigia {
     ) -> Vec<Aviso> {
         let chave = |a: &AbaVista| (a.workspace.clone(), a.aba);
         let e_geral = |a: &AbaVista| a.painel_de.is_none() && gerais.get(&a.workspace) == Some(&a.aba);
-        let em_andamento: HashSet<&str> = abas.iter()
-            .filter(|a| !e_geral(a) && pendente(a))
-            .map(|a| a.workspace.as_str())
-            .collect();
+        let com_geral: HashSet<&str> = abas.iter().filter(|a| e_geral(a)).map(|a| a.workspace.as_str()).collect();
         let mut esperas = HashMap::new();
-        let mut concluidas = HashMap::new();
+        let mut entregas = HashMap::new();
         let mut avisos = Vec::new();
         self.contadas.retain(|c, _| abas.iter().any(|a| a.workspace == c.0 && a.aba == c.1));
         for a in abas {
@@ -439,22 +438,19 @@ impl Vigia {
             let mut noticia = None;
             if let Some(espera) = espera {
                 esperas.insert(c.clone(), espera);
-                if self.leu && antes != Some(espera) {
+                if self.leu && antes != Some(espera) && (e_geral(a) || !com_geral.contains(a.workspace.as_str())) {
                     noticia = Some(Novidade::EsperaVoce);
                 }
             }
-            if e_geral(a) {
-                let ja_concluida = self.concluidas.get(&c);
-                let confirmou = dita.filter(|d| d.nivel == "concluido")
-                    .filter(|_| espera.is_none() && turno != Some("trabalhando"))
-                    .filter(|_| !a.acabou() || a.codigo_de_saida.is_none_or(|codigo| codigo == 0))
-                    .filter(|_| !em_andamento.contains(a.workspace.as_str()))
-                    .map(|d| d.desde_ms);
-                if confirmou.is_some() && ja_concluida.is_some_and(|antes| *antes != confirmou) {
-                    noticia = Some(Novidade::WorkspaceConcluido);
-                }
-                concluidas.insert(c.clone(), confirmou.or(ja_concluida.copied().flatten()));
+            let ja_entregue = self.entregas.get(&c);
+            let entregou = dita.filter(|d| d.nivel == "concluido" && entrega(&d.texto))
+                .filter(|_| espera.is_none() && turno != Some("trabalhando"))
+                .filter(|_| !a.acabou() || a.codigo_de_saida.is_none_or(|codigo| codigo == 0))
+                .map(|d| d.desde_ms);
+            if entregou.is_some() && ja_entregue.is_some_and(|antes| *antes != entregou) {
+                noticia = Some(Novidade::Entregou);
             }
+            entregas.insert(c.clone(), entregou.or(ja_entregue.copied().flatten()));
             let Some(novidade) = noticia else { continue };
             if vendo == Some((c.0.as_str(), c.1)) {
                 continue;
@@ -465,12 +461,11 @@ impl Vigia {
                 }
             }
             self.contadas.insert(c.clone(), (novidade, agora));
-            let nome = if novidade == Novidade::WorkspaceConcluido { a.workspace.clone() } else { a.rotulo() };
-            avisos.push(Aviso { nome, workspace: c.0, aba: c.1, novidade });
+            avisos.push(Aviso { nome: a.rotulo(), workspace: c.0, aba: c.1, novidade });
         }
         self.leu = true;
         self.esperas = esperas;
-        self.concluidas = concluidas;
+        self.entregas = entregas;
         avisos
     }
 }
@@ -481,9 +476,11 @@ fn turno_de(a: &AbaVista) -> Option<&str> {
         .map(|ia| ia.estado.as_str())
 }
 
-fn pendente(a: &AbaVista) -> bool {
-    !a.acabou() && (a.ocupada() || matches!(turno_de(a), Some("trabalhando" | "esperando"))
-        || a.estado_da_aba.as_ref().is_some_and(|d| matches!(d.nivel.as_str(), "trabalhando" | "bloqueado")))
+/// A link or a file in what a tab said: `https://…`, `/caminho`, `~/caminho` or `C:\caminho`.
+fn entrega(texto: &str) -> bool {
+    texto.split_whitespace()
+        .map(|p| p.trim_start_matches(['«', '"', '\'', '(', '`', '<']))
+        .any(|p| p.contains("://") || (p.starts_with('/') && p.len() > 1) || p.starts_with("~/") || p.get(1..3) == Some(":\\"))
 }
 
 #[cfg(test)]
@@ -515,7 +512,11 @@ mod testes {
     }
 
     fn disse(id: u32, nivel: &str, desde_ms: u64) -> AbaVista {
-        AbaVista { estado_da_aba: Some(Dito { nivel: nivel.into(), texto: "x".into(), desde_ms }), ..aba(id, "idle") }
+        disse_com(id, nivel, "x", desde_ms)
+    }
+
+    fn disse_com(id: u32, nivel: &str, texto: &str, desde_ms: u64) -> AbaVista {
+        AbaVista { estado_da_aba: Some(Dito { nivel: nivel.into(), texto: texto.into(), desde_ms }), ..aba(id, "idle") }
     }
 
     fn em(base: Instant, segundos: u64) -> Instant {
@@ -577,42 +578,70 @@ mod testes {
     }
 
     #[test]
-    fn a_geral_so_avisa_quando_as_outras_terminaram() {
+    fn so_a_geral_ou_o_workspace_sem_geral_avisam_que_esperam_voce() {
         let t = Instant::now();
         let mut v = Vigia::default();
         let gerais = HashMap::from([("w".to_string(), 7)]);
-        v.olha(&[aba(1, "running"), com_ia(7, "trabalhando")], &gerais, t, None);
-        let geral = disse(7, "concluido", 100);
-        assert!(v.olha(&[aba(1, "running"), geral.clone()], &gerais, em(t, 15), None).is_empty());
-        assert_eq!(novidades(v.olha(&[com_ia(1, "esperando"), geral.clone()], &gerais, em(t, 30), None)),
-            [(1, Novidade::EsperaVoce)]);
-        let outro = AbaVista { workspace: "outro".into(), ..aba(7, "running") };
-        assert_eq!(v.olha(&[aba(1, "idle"), geral.clone(), outro], &gerais, em(t, 45), None), [Aviso {
-            workspace: "w".into(), aba: 7, nome: "w".into(), novidade: Novidade::WorkspaceConcluido,
-        }]);
-        assert!(v.olha(&[aba(1, "running"), geral.clone()], &gerais, em(t, 60), None).is_empty());
-        assert!(v.olha(&[aba(1, "idle"), geral], &gerais, em(t, 90), None).is_empty());
+        let outro = |id, estado: &str| AbaVista { workspace: "outro".into(), ..com_ia(id, estado) };
+        v.olha(&[com_ia(1, "trabalhando"), com_ia(7, "trabalhando"), outro(2, "trabalhando")], &gerais, t, None);
+        // The general tab answers the others' questions and blocks: only its own, and those of a workspace with none,
+        // reach the phone.
+        let avisos = v.olha(&[com_ia(1, "esperando"), com_ia(7, "esperando"), outro(2, "esperando")], &gerais, em(t, 15), None);
+        assert_eq!(novidades(avisos), [(7, Novidade::EsperaVoce), (2, Novidade::EsperaVoce)]);
+        assert!(v.olha(&[disse(1, "bloqueado", 50), com_ia(7, "esperando"), outro(2, "esperando")], &gerais, em(t, 30), None)
+            .is_empty());
+        // The general tab gone, no one there answers the others.
+        assert_eq!(novidades(v.olha(&[disse(1, "bloqueado", 60)], &gerais, em(t, 45), None)), [(1, Novidade::EsperaVoce)]);
     }
 
     #[test]
-    fn geral_ociosa_sem_confirmacao_ou_que_saiu_com_erro_nao_avisa() {
+    fn o_fim_so_avisa_quando_entrega_um_link_ou_um_arquivo() {
+        let t = Instant::now();
+        let mut v = Vigia::default();
+        let gerais = HashMap::from([("w".to_string(), 7)]);
+        v.olha(&[com_ia(1, "trabalhando"), com_ia(7, "trabalhando")], &gerais, t, None);
+        // A tab's end and the general tab's plain completion are news for the general tab, not for the phone.
+        let geral = disse_com(7, "concluido", "Workspace concluído", 100);
+        assert!(v.olha(&[com_ia(1, "parado"), geral.clone()], &gerais, em(t, 15), None).is_empty());
+        // Said mid-turn, the delivery waits for the turn's end, where the link is.
+        let no_turno = AbaVista { ia: com_ia(1, "trabalhando").ia, ..disse_com(1, "concluido", "«/tmp/relatorio.pdf»", 200) };
+        assert!(v.olha(&[no_turno, geral.clone()], &gerais, em(t, 30), None).is_empty());
+        let entregue = disse_com(1, "concluido", "«/tmp/relatorio.pdf»", 200);
+        assert_eq!(v.olha(&[entregue.clone(), geral.clone()], &gerais, em(t, 45), None), [Aviso {
+            workspace: "w".into(), aba: 1, nome: "nome 1".into(), novidade: Novidade::Entregou,
+        }]);
+        assert!(v.olha(&[entregue.clone(), geral], &gerais, em(t, 60), None).is_empty());
+        let link = disse_com(7, "concluido", "https://example.com/pr/1", 300);
+        assert_eq!(novidades(v.olha(&[entregue, link], &gerais, em(t, 75), None)), [(7, Novidade::Entregou)]);
+    }
+
+    #[test]
+    fn o_que_e_link_ou_arquivo() {
+        for sim in ["https://example.com/a", "em «/tmp/a.pdf»", "~/Downloads/b.apk", "C:\\Users\\a\\b.txt", "(file:///x)"] {
+            assert!(entrega(sim), "{sim}");
+        }
+        for nao in ["Workspace concluído", "PR #3: 1/2 abas", "e / ou", "x"] {
+            assert!(!entrega(nao), "{nao}");
+        }
+    }
+
+    #[test]
+    fn geral_ociosa_ou_que_saiu_com_erro_nao_entrega() {
         let t = Instant::now();
         let mut v = Vigia::default();
         let gerais = HashMap::from([("w".to_string(), 7)]);
         assert!(v.olha(&[com_ia(7, "trabalhando")], &gerais, t, None).is_empty());
         assert!(v.olha(&[com_ia(7, "parado")], &gerais, em(t, 15), None).is_empty());
-        let saiu = AbaVista { estado: "exited".into(), codigo_de_saida: Some(1), ..disse(7, "concluido", 100) };
+        let saiu = AbaVista { estado: "exited".into(), codigo_de_saida: Some(1), ..disse_com(7, "concluido", "/tmp/a", 100) };
         assert!(v.olha(&[saiu], &gerais, em(t, 30), None).is_empty());
-        let painel = AbaVista { painel_de: Some(1), ..disse(7, "concluido", 101) };
-        assert!(v.olha(&[painel], &gerais, em(t, 45), None).is_empty());
     }
 
     #[test]
     fn nao_repete_ao_ligar_os_avisos_nem_avisa_da_aba_na_tela() {
         let t = Instant::now();
         let mut v = Vigia::default();
-        let gerais = HashMap::from([("w".to_string(), 7)]);
-        let fim = disse(7, "concluido", 90);
+        let gerais = HashMap::from([("w".to_string(), 1)]);
+        let fim = disse_com(7, "concluido", "/tmp/a.pdf", 90);
         assert!(v.olha(&[com_ia(1, "esperando"), fim.clone()], &gerais, t, None).is_empty());
         assert!(v.olha(&[com_ia(1, "trabalhando"), fim.clone()], &gerais, em(t, 20), None).is_empty());
         assert!(v.olha(&[com_ia(1, "esperando"), fim.clone()], &gerais, em(t, 35), Some(("w", 1))).is_empty());
@@ -650,9 +679,6 @@ mod testes {
         assert_eq!(ia.modo, None);
         let ia: Ia = serde_json::from_str(r#"{"programa":"claude","estado":"trabalhando","modo":"bypass"}"#).unwrap();
         assert_eq!(ia.modo.as_deref(), Some("bypass"));
-        // At work, for the notices: the workspace is not over while it runs.
-        let aba = AbaVista { ia: Some(ia), ..aba(1, "idle") };
-        assert!(pendente(&aba));
     }
 
     #[test]
