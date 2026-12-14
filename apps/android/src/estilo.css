@@ -1772,6 +1772,11 @@ button.parear-outro {
 .rodape .linha-da-conta .nome {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rodape .linha-da-conta .nome > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1782,14 +1787,14 @@ button.parear-outro {
   font-variant-numeric: tabular-nums;
 }
 
-/* A reading older than 15 min, or one a failure kept: faded, its age beside it, as on the computer. */
+/* A reading older than 15 min, or one a failure kept: faded, its age in a small line under the name (NomeDaConta). */
 .rodape .numeros.velha {
   opacity: 0.55;
 }
 
 .rodape .linha-da-conta .idade {
-  flex: none;
-  white-space: nowrap;
+  font-size: 0.8em;
+  line-height: 1.2;
   color: var(--tinta-calma);
 }
 
