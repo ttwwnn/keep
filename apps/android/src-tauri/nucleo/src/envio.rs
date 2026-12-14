@@ -203,6 +203,23 @@ pub(crate) struct Feito {
     pub codigo: Option<u32>,
 }
 
+/// A session channel of `sessao`. The sshd there refuses one past its `MaxSessions` (10 unless set) while that many are
+/// open, as when a page back from the background asks for everything at once: refused, nothing ran there, so it is
+/// asked for again as they end, for about 2 s. On the Galaxy (14/12/2026) the answer tapped on a password's
+/// notification was lost so: "Failed to open channel (ConnectFailed)".
+pub(crate) async fn abre_canal(sessao: &Handle<Cliente>) -> Result<russh::Channel<russh::client::Msg>, Erro> {
+    let mut espera = Duration::from_millis(150);
+    loop {
+        match sessao.channel_open_session().await {
+            Err(russh::Error::ChannelOpenFailure(_)) if espera <= Duration::from_millis(1200) => {
+                tokio::time::sleep(espera).await;
+                espera *= 2;
+            }
+            aberto => return aberto.map_err(|e| Erro::SemRede(e.to_string())),
+        }
+    }
+}
+
 /// `linha` run on a channel of its own of `sessao`, `entrada` on its input. Every word from there moves `andamento`.
 pub(crate) async fn executa(
     sessao: &Handle<Cliente>,
@@ -211,7 +228,7 @@ pub(crate) async fn executa(
     andamento: Option<&Andamento>,
     limite: usize,
 ) -> Result<Feito, Erro> {
-    let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+    let canal = abre_canal(sessao).await?;
     canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
     let (mut leitor, escritor) = canal.split();
     // The input goes while what comes from there is read. A script that ends before it takes all of it (a full

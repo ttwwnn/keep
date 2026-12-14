@@ -789,6 +789,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    primeiro, e o Galaxy cortava no meio o nome da conta 1. Agora o nome fica com a largura dele; onde não cabe ao lado
    dos números, os números, o interruptor e as setas descem juntos para uma segunda linha, à direita. Só um nome mais
    largo que a linha inteira é cortado.
+54. **A resposta da notificação de senha não se perde na volta do segundo plano** (0.3.309, prova no Galaxy de 14/12):
+   tocado o «Negar» da notificação com o app em segundo plano, a página voltava pedindo tudo de uma vez, o sshd do
+   computador recusava o canal além do seu `MaxSessions` (10, se não mudado) e a resposta caía com «sem conexão
+   (Failed to open channel (ConnectFailed))». Recusado, nada rodou lá: o núcleo pede o canal de novo por cerca de 2 s
+   (`abre_canal`), enquanto os outros acabam.
 
 ## Compilar e instalar
 
