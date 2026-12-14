@@ -665,6 +665,12 @@ pub fn pai(pid: u32) -> Option<u32> {
     extra::pai(pid)
 }
 
+/// O dono (uid efetivo) de um processo, de qualquer usuário.
+#[cfg(target_os = "macos")]
+pub fn dono(pid: u32) -> Option<u32> {
+    extra::dono(pid)
+}
+
 /// Os arquivos que o processo tem abertos. No Windows, nenhum: lá não há
 /// como saber sem ser administrador.
 pub fn arquivos_abertos(pid: u32) -> Vec<PathBuf> {
@@ -790,6 +796,8 @@ mod extra {
     const KINFO_TAMANHO: usize = 648;
     const KINFO_PID: usize = 40;
     const KINFO_PPID: usize = 560;
+    /// `kp_eproc.e_ucred.cr_uid`: o dono efetivo.
+    const KINFO_UID: usize = 420;
     const KINFO_TDEV: usize = 572;
     const KINFO_TPGID: usize = 576;
 
@@ -812,6 +820,10 @@ mod extra {
     pub fn pai(pid: u32) -> Option<u32> {
         let p = i32_em(&kinfo(pid)?, KINFO_PPID);
         (p >= 0).then_some(p as u32)
+    }
+
+    pub fn dono(pid: u32) -> Option<u32> {
+        Some(i32_em(&kinfo(pid)?, KINFO_UID) as u32)
     }
 
     pub fn arquivos_abertos(pid: u32) -> Vec<PathBuf> {
