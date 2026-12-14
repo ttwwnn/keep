@@ -416,6 +416,11 @@ struct Interna {
 }
 
 impl Conexao {
+    /// This device's key, for what is signed besides logging in (`decide_senha`).
+    pub(crate) fn assinador(&self) -> Arc<dyn Assinador> {
+        Arc::clone(&self.0.assinador)
+    }
+
     pub fn nova(computador: Computador, assinador: Arc<dyn Assinador>) -> Conexao {
         Conexao(Arc::new(Interna {
             computador,

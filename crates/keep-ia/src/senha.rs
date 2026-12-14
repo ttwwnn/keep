@@ -503,6 +503,13 @@ pub fn cli(args: &[String]) -> i32 {
         },
         Some("apagar" | "esquecer") => apagar(opcao(&args, "--nome").as_deref()).map(|()| lista()),
         Some("aprovar") => return crate::aprovacao::servir(),
+        // A decisão do celular pareado sobre um pedido (pelo SSH dele): só vale assinada pela chave do aparelho.
+        Some("decidir") => match (args.get(1), args.get(2), args.get(3)) {
+            (Some(id), Some(decisao), Some(assinatura)) => {
+                crate::aprovacao::decidir(id, decisao, assinatura).map(|()| json!({ "versao": crate::VERSAO, "ok": true }))
+            }
+            _ => Err("uso: keep ia senha decidir <pedido> <uma|15min|negar> <assinatura>".into()),
+        },
         Some("usar") => {
             let (nome, cmd) = args_de_usar(&args);
             return match usar(nome.as_deref(), cmd, crate::aprovacao::pedir) {
@@ -550,6 +557,49 @@ mod testes {
         perguntas: std::sync::mpsc::Receiver<Value>,
         aba: std::sync::Arc<std::sync::Mutex<Option<crate::aprovacao::Aba>>>,
         sock: PathBuf,
+        /// O aparelho pareado com este Mac (a linha dele no `authorized_keys` do servidor).
+        celular: Celular,
+    }
+
+    /// Um celular de mentira: uma chave P-256 só na memória, como a do Keystore, e a linha que o pareamento gravaria.
+    #[cfg(target_os = "macos")]
+    struct Celular {
+        chave: security_framework::key::SecKey,
+        linha: String,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Celular {
+        fn novo(nome: &str) -> Celular {
+            use base64::Engine;
+            use security_framework::key::{GenerateKeyOptions, KeyType, SecKey};
+            let mut opcoes = GenerateKeyOptions::default();
+            opcoes.set_key_type(KeyType::ec_sec_prime_random()).set_size_in_bits(256);
+            let chave = SecKey::new(&opcoes).unwrap();
+            let ponto = chave.public_key().unwrap().external_representation().unwrap().to_vec();
+            let mut blob = Vec::new();
+            for campo in [b"ecdsa-sha2-nistp256".as_slice(), b"nistp256", &ponto] {
+                blob.extend_from_slice(&(campo.len() as u32).to_be_bytes());
+                blob.extend_from_slice(campo);
+            }
+            let b64 = base64::engine::general_purpose::STANDARD.encode(blob);
+            Celular { chave, linha: format!("restrict ecdsa-sha2-nistp256 {b64} keep-aparelho:{nome}") }
+        }
+
+        /// A assinatura de `decisao` sobre o pedido como a lista o deu, em base64, como o app do Android a manda.
+        fn assina(&self, pedido: &Value, decisao: &str) -> String {
+            use base64::Engine;
+            let m = keep_proto::senha::mensagem_da_decisao(
+                pedido["id"].as_str().unwrap(),
+                decisao,
+                pedido["workspace"].as_str(),
+                pedido["aba"].as_u64().map(|a| a as u32),
+                pedido["senha"].as_str().unwrap(),
+                pedido["comando"].as_str().unwrap(),
+            );
+            let alg = security_framework::key::Algorithm::ECDSASignatureMessageX962SHA256;
+            base64::engine::general_purpose::STANDARD.encode(self.chave.create_signature(alg, &m).unwrap())
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -577,14 +627,41 @@ mod testes {
             let aba = std::sync::Arc::new(std::sync::Mutex::new(None));
             let (tx, perguntas) = std::sync::mpsc::channel();
             let de = aba.clone();
-            let servidor = std::sync::Arc::new(crate::aprovacao::Servidor::novo(
-                espera,
-                move |_| de.lock().unwrap().clone(),
-                ParaFila(tx),
-            ));
+            let celular = Celular::novo("teste");
+            let chaves = format!("ssh-ed25519 AAAA minha\n{}\n", celular.linha);
+            let servidor = std::sync::Arc::new(
+                crate::aprovacao::Servidor::novo(espera, move |_| de.lock().unwrap().clone(), ParaFila(tx))
+                    .com_chaves(move || chaves.clone()),
+            );
             let atende = servidor.clone();
             std::thread::spawn(move || atende.aceitar(escuta));
-            Janela { servidor, perguntas, aba, sock }
+            Janela { servidor, perguntas, aba, sock, celular }
+        }
+
+        /// O `usar` de `nome` pela janela, sem responder: a pergunta que o app recebeu e o `usar` esperando.
+        #[allow(clippy::type_complexity)]
+        fn pede(
+            &self, nome: &str, cmd: &[String],
+        ) -> (Value, std::thread::JoinHandle<Result<(i32, Vec<u8>, Vec<u8>), String>>) {
+            let (sock, nome, cmd) = (self.sock.clone(), nome.to_string(), cmd.to_vec());
+            let pede = std::thread::spawn(move || {
+                super::usar(Some(&nome), &cmd, |n, c| {
+                    crate::aprovacao::pedir_em(&sock, n, c, std::time::Duration::from_secs(10), |_| true)
+                })
+            });
+            (self.perguntas.recv_timeout(std::time::Duration::from_secs(2)).expect("a janela pergunta"), pede)
+        }
+
+        /// Os pedidos esperando, como o `keep ls --json` os dá ao celular.
+        fn lista(&self) -> Vec<Value> {
+            let v = crate::aprovacao::conversa(&self.sock, &json!({ "listar": true }), std::time::Duration::from_secs(2), |_| true);
+            v.unwrap()["pedidos"].as_array().cloned().unwrap()
+        }
+
+        /// A decisão que o `keep ia senha decidir` do celular manda: a resposta do app.
+        fn manda(&self, pedido: &Value, decisao: &str, assinatura: String) -> Value {
+            let d = json!({ "decidir": pedido["id"], "decisao": decisao, "assinatura": assinatura });
+            crate::aprovacao::conversa(&self.sock, &d, std::time::Duration::from_secs(2), |_| true).unwrap()
         }
 
         fn na_aba(&self, shell: Option<u32>) {
@@ -710,6 +787,104 @@ mod testes {
         assert!(p.is_some(), "fora das abas, os 15 min não ficam");
         let log = registro();
         assert!(log.contains("\"permitido por 15 min\"") && log.contains("\"permitido (15 min em vigor)\""), "{log}");
+    }
+
+    /// Pelo celular pareado: o pedido chega à lista dele com a aba, o nome e o comando literal; permitido lá, roda, e a
+    /// janela do Mac é mandada fechar; negado lá, não roda. O registro diz que a decisão veio do celular.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn o_celular_pareado_permite_ou_nega_e_a_janela_do_mac_fecha() {
+        let _c = crate::contas::testes::casa("senha-celular");
+        guardar("teste-1", None, "s3nh@-1").unwrap();
+        let (cmd, rodou) = comando_que_marca();
+        let j = Janela::nova(std::time::Duration::from_secs(5));
+        j.na_aba(Some(11));
+
+        let (p, pede) = j.pede("teste-1", &cmd);
+        let lista = j.lista();
+        assert_eq!(lista.len(), 1);
+        for campo in ["id", "workspace", "aba", "senha", "comando"] {
+            assert_eq!(lista[0][campo], p[campo], "{campo}");
+        }
+        assert_eq!(j.manda(&lista[0], "uma", j.celular.assina(&lista[0], "uma")), json!({ "ok": true }));
+        assert_eq!(pede.join().unwrap().unwrap().1, b"********\n");
+        assert!(rodou.exists(), "permitida no celular, roda");
+        assert_eq!(j.perguntas.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), json!({ "fechar": p["id"] }));
+        assert!(j.lista().is_empty(), "respondido, sai da lista do celular");
+        std::fs::remove_file(&rodou).unwrap();
+
+        let (_, pede) = j.pede("teste-1", &cmd);
+        let p = j.lista().remove(0);
+        assert_eq!(j.manda(&p, "negar", j.celular.assina(&p, "negar")), json!({ "ok": true }));
+        assert!(pede.join().unwrap().unwrap_err().contains("negou"));
+        assert!(!rodou.exists(), "negada no celular, não roda");
+        let log = registro();
+        assert!(log.contains("\"permitido uma vez\",\"origem\":\"celular\"") && log.contains("\"negado\",\"origem\":\"celular\""), "{log}");
+        assert!(!log.contains("s3nh@"), "{log}");
+    }
+
+    /// Não vale a decisão de um aparelho que não está pareado, a assinada para outra decisão, a mesma decisão mandada
+    /// de novo, nem a de um pedido que venceu.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn decisao_forjada_repetida_ou_de_pedido_vencido_nao_vale() {
+        let _c = crate::contas::testes::casa("senha-forjada");
+        guardar("teste-1", None, "s3nh@-1").unwrap();
+        let (cmd, rodou) = comando_que_marca();
+        let estranho = Celular::novo("outro");
+        let j = Janela::nova(std::time::Duration::from_secs(2));
+        j.na_aba(Some(11));
+
+        let (_, pede) = j.pede("teste-1", &cmd);
+        let p = j.lista().remove(0);
+        let nao_pareado = j.manda(&p, "uma", estranho.assina(&p, "uma"));
+        assert!(nao_pareado["erro"].as_str().unwrap().contains("não é de um aparelho pareado"), "{nao_pareado}");
+        let outra = j.manda(&p, "uma", j.celular.assina(&p, "negar"));
+        assert!(outra["erro"].as_str().unwrap().contains("não é de um aparelho pareado"), "{outra}");
+        assert_eq!(j.manda(&p, "negar", j.celular.assina(&p, "negar")), json!({ "ok": true }));
+        let repetida = j.manda(&p, "uma", j.celular.assina(&p, "uma"));
+        assert!(repetida["erro"].as_str().unwrap().contains("já foi respondido"), "{repetida}");
+        assert!(pede.join().unwrap().unwrap_err().contains("negou"));
+        assert_eq!(j.perguntas.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), json!({ "fechar": p["id"] }));
+
+        let (_, pede) = j.pede("teste-1", &cmd);
+        let p = j.lista().remove(0);
+        assert!(pede.join().unwrap().unwrap_err().contains("não respondeu"));
+        let vencida = j.manda(&p, "uma", j.celular.assina(&p, "uma"));
+        assert!(vencida["erro"].as_str().unwrap().contains("venceu"), "{vencida}");
+        assert!(!rodou.exists());
+    }
+
+    /// Vale a primeira resposta: negado no Mac, o pedido sai da lista do celular e o sim de lá não vale; negado no
+    /// celular, o sim que o Mac mande depois não vale.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_primeira_resposta_do_mac_ou_do_celular_fecha_a_outra() {
+        let _c = crate::contas::testes::casa("senha-primeira");
+        guardar("teste-1", None, "s3nh@-1").unwrap();
+        let (cmd, rodou) = comando_que_marca();
+        let j = Janela::nova(std::time::Duration::from_secs(5));
+        j.na_aba(Some(11));
+        let do_mac = |id: &Value, decisao: &str| {
+            j.servidor.respostas(std::io::Cursor::new(format!("{}\n", json!({ "id": id, "decisao": decisao }))));
+        };
+
+        let (p, pede) = j.pede("teste-1", &cmd);
+        let no_celular = j.lista().remove(0);
+        do_mac(&p["id"], "negar");
+        assert!(pede.join().unwrap().unwrap_err().contains("negou"));
+        assert!(j.lista().is_empty(), "respondido no Mac, sai da lista do celular");
+        let tarde = j.manda(&no_celular, "uma", j.celular.assina(&no_celular, "uma"));
+        assert!(tarde["erro"].as_str().unwrap().contains("já foi respondido"), "{tarde}");
+
+        let (p, pede) = j.pede("teste-1", &cmd);
+        let no_celular = j.lista().remove(0);
+        assert_eq!(j.manda(&no_celular, "negar", j.celular.assina(&no_celular, "negar")), json!({ "ok": true }));
+        do_mac(&p["id"], "uma");
+        assert!(pede.join().unwrap().unwrap_err().contains("negou"));
+        assert!(!rodou.exists());
+        let log = registro();
+        assert!(log.contains("\"negado\",\"origem\":\"mac\"") && log.contains("\"negado\",\"origem\":\"celular\""), "{log}");
     }
 
     fn nomes_guardados() -> Vec<String> {

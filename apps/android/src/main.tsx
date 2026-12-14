@@ -19,6 +19,7 @@ import { Envios, recebe } from "./compor";
 import { FolhaDeAparelhos } from "./folhaDeAparelhos";
 import { FolhaDeArquivos } from "./folhaDeArquivos";
 import { FolhaDaResposta } from "./folhaDaResposta";
+import { FolhaDaSenha } from "./folhaDaSenha";
 import { FolhaDeEmail } from "./folhaDeEmail";
 import { FolhaDeSenhas } from "./folhaDeSenhas";
 import { arquivoDoCaminho, aspasDoShell } from "./arquivos";
@@ -72,6 +73,17 @@ interface PedidoDeResposta {
 let pedidosDeResposta = 0;
 let pedidoAtendido = 0;
 
+/** A use of a password's notification tapped: its request, and the answer tapped on it (none: the notification itself,
+ *  whose sheet asks again). Each its own `id`, each handled once. */
+interface SenhaTocada {
+  id: number;
+  computador: string;
+  pedido: string;
+  decisao?: api.DecisaoDeSenha;
+}
+let senhasTocadas = 0;
+let senhaAtendida = 0;
+
 function App() {
   // The screens one is in, the last on top: Android's back takes one off (history.back, popstate).
   const [pilha, setPilha] = useState<Tela[]>([{ qual: "inicio" }]);
@@ -107,12 +119,18 @@ function App() {
   // Its "Responder" opens the question's sheet over the computer's list (or over a tab of it already on the screen),
   // not the tab.
   const [resposta, setResposta] = useState<PedidoDeResposta | null>(null);
+  const [senhaTocada, setSenhaTocada] = useState<SenhaTocada | null>(null);
   useEffect(() => {
     const abre = async (a: Abertura | null) => {
       if (!a) return;
       const computador = (await api.computadores()).find((c) => c.id === a.computador);
       const t = topo.current;
       if (!computador) return;
+      if (a.pedido) {
+        if (!((t.qual === "computador" || t.qual === "aba") && t.computador.id === computador.id)) vai({ qual: "computador", computador });
+        setSenhaTocada({ id: ++senhasTocadas, computador: computador.id, pedido: a.pedido, decisao: a.decisao });
+        return;
+      }
       if (a.responder) {
         if (!((t.qual === "computador" || t.qual === "aba") && t.computador.id === computador.id)) vai({ qual: "computador", computador });
         setResposta({ id: ++pedidosDeResposta, computador: computador.id, workspace: a.workspace, aba: a.aba, nome: a.nome });
@@ -238,6 +256,7 @@ function App() {
           computador={tela.computador}
           ativa={tela.qual === "aba" ? tela : null}
           responder={resposta?.computador === tela.computador.id ? resposta : null}
+          senha={senhaTocada?.computador === tela.computador.id ? senhaTocada : null}
           volta={volta}
           sai={(workspace, abas) => sai(tela.computador.id, workspace, abas)}
           foca={(painel) => foca(tela.computador.id, painel)}
@@ -762,6 +781,7 @@ function DoComputador({
   computador,
   ativa,
   responder,
+  senha,
   volta,
   sai,
   foca,
@@ -778,6 +798,8 @@ function DoComputador({
   ativa: { workspace: string; aba: Aba; gaveta?: true } | null;
   /** A notification's "Responder" for a tab of this computer. */
   responder: PedidoDeResposta | null;
+  /** A use of a password's notification of this computer, tapped. */
+  senha: SenhaTocada | null;
   volta: () => void;
   sai: (workspace: string, abas: number[] | null) => void;
   foca: (painel: number) => void;
@@ -911,6 +933,52 @@ function DoComputador({
     pedidoAtendido = responder.id;
     abreResposta(responder.workspace, responder.aba, responder.nome);
   }, [responder?.id]);
+  // The uses of a kept password waiting there (folhaDaSenha.tsx): the oldest asked over everything, as the computer's
+  // window asks it, until answered here or there or out of time. One put aside (back, or a tap beside it) waits for
+  // its notification to be tapped, and the next one is asked.
+  const [senhas, setSenhas] = useState<api.PedidoDeSenha[]>([]);
+  const [deLado, setDeLado] = useState<string[]>([]);
+  const [pedindo, setPedindo] = useState<api.PedidoDeSenha | null>(null);
+  const abreSenha = (p: api.PedidoDeSenha): void => {
+    // Something else over the screen: asked once it closes (the next reading), the notification meanwhile.
+    if (temSobreposta()) return;
+    deOnde.current = document.activeElement as HTMLElement | null;
+    abreSobreposta(() => {
+      setDeLado((d) => [...d, p.id]);
+      setPedindo(null);
+      devolveOFoco();
+    });
+    setPedindo(p);
+  };
+  useEffect(() => {
+    if (pedindo && !senhas.some((s) => s.id === pedindo.id)) return void fechaSobrepostaAgora();
+    const proximo = senhas.find((s) => !deLado.includes(s.id));
+    if (!pedindo && proximo) abreSenha(proximo);
+  }, [senhas, pedindo?.id, deLado]);
+  const decide = async (pedido: string, decisao: api.DecisaoDeSenha) => {
+    try {
+      await api.decideSenha(computador.id, pedido, decisao);
+      setSenhas((s) => s.filter((x) => x.id !== pedido));
+      const dito = { uma: "Permitido uma vez.", "15min": "Permitido por 15 min nesta aba.", negar: "Negado: o comando não roda." };
+      setLembrete(novoLembrete(dito[decisao], false));
+    } catch (e) {
+      setLembrete(novoLembrete(`A resposta não valeu: ${e instanceof Error ? e.message : String(e)}`, false));
+    }
+    void recarrega.current();
+  };
+  // Its notification tapped: an answer on it goes at once; the notification itself asks again.
+  useEffect(() => {
+    if (!senha || senha.id <= senhaAtendida) return;
+    senhaAtendida = senha.id;
+    if (senha.decisao) void decide(senha.pedido, senha.decisao);
+    else setDeLado((d) => d.filter((x) => x !== senha.pedido));
+  }, [senha?.id]);
+  const abaDaSenha = (p: api.PedidoDeSenha): string | null => {
+    if (p.aba === null) return null;
+    const w = workspaces?.find((x) => x.nome === p.workspace);
+    const a = w?.abas.find((x) => x.id === p.aba);
+    return a ? comNumero(a.id, rotulo(a), a.id === w?.geral) : `${p.workspace ?? ""} ${p.aba}`.trim();
+  };
   const abreArquivosAgora = useRef(abreArquivos);
   abreArquivosAgora.current = abreArquivos;
   useEffect(() => {
@@ -1002,6 +1070,7 @@ function DoComputador({
         setWorkspaces(lida.workspaces);
         setInicio(lida.inicio);
         setOrdemDoApp(lida.ordemDoApp);
+        setSenhas(lida.senhas ?? []);
         setErro(null);
       } catch (e) {
         if (vivo && meu === pedido) setErro(String(e));
@@ -1581,6 +1650,16 @@ function DoComputador({
                 const daLista = workspaces?.find((w) => w.nome === workspace)?.abas.find((a) => a.id === aba);
                 void fechaSobrepostaAgora().then(() => abre(workspace, daLista ?? abaDoAviso(aba, nome)));
               }}
+              fecha={volta}
+            />
+          )}
+          {pedindo && (
+            <FolhaDaSenha
+              key={pedindo.id}
+              pedido={pedindo}
+              aba={abaDaSenha(pedindo)}
+              nomeDoComputador={computador.nome}
+              responde={(d) => decide(pedindo.id, d)}
               fecha={volta}
             />
           )}

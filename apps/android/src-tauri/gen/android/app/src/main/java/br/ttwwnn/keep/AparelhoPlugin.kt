@@ -110,6 +110,23 @@ class AvisoArgs {
     var pergunta: Boolean = false
 }
 
+@InvokeArg
+class SenhaArgs {
+    lateinit var computador: String
+    lateinit var nomeDoComputador: String
+    lateinit var pedido: String
+    /** The tab, as the computer's list names it; none for a program outside the tabs (no 15 minutes then). */
+    var aba: String? = null
+    lateinit var senha: String
+    lateinit var comando: String
+}
+
+@InvokeArg
+class CancelaSenhaArgs {
+    lateinit var computador: String
+    lateinit var pedido: String
+}
+
 /**
  * The device's side of the app (src-tauri/src/aparelho.rs): its SSH key in the Android Keystore, the camera reading
  * a pairing QR, the screen kept out of captures, the clipboard, the file picker, and the notifications of the tabs
@@ -638,6 +655,86 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** A use of a kept password asked on a computer (pedido de 13/12/2026): the tab, the password's name and the very
+     *  command, with "Permitir uma vez", "Permitir 15 min nesta aba" (only for a tab) and "Negar". An answer opens the
+     *  app, which signs it with this device's key and sends it there (folhaDaSenha.tsx); the lock screen shows only
+     *  that a password is asked, without the answers, which wait for the phone to be unlocked. Tapped, the app shows
+     *  it with the same answers. It goes after the computer's 2 minutes, and once answered here or there. */
+    @Command
+    fun avisaSenha(invoke: Invoke) {
+        try {
+            postaSenha(invoke.parseArgs(SenhaArgs::class.java))
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject("a notificação do pedido de senha não saiu (${e.javaClass.simpleName})")
+        }
+    }
+
+    private fun postaSenha(a: SenhaArgs) {
+        val contexto = activity.applicationContext
+        val permitido = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(contexto, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!permitido) return
+        Avisos.canais(contexto)
+        fun abre(decisao: String?) = PendingIntent.getActivity(
+            contexto, 0, abreASenha(a.computador, a.pedido, decisao),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val quem = a.aba?.let { "A aba “$it” quer rodar:" } ?: "Um programa fora das abas do Keep quer rodar:"
+        val publica = NotificationCompat.Builder(contexto, Avisos.CANAL_ABAS)
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setContentTitle("Keep")
+            .setContentText("Um pedido de senha espera você.")
+            .build()
+        val aviso = NotificationCompat.Builder(contexto, Avisos.CANAL_ABAS)
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setContentTitle("Usar a senha “${a.senha}”?")
+            .setContentText("$quem ${a.comando}")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$quem\n${a.comando}\n\nO Keep entrega a senha só a este comando, no computador; ela não vem ao " +
+                        "celular. Sem resposta em 2 minutos, fica negado."
+                )
+            )
+            .setSubText(a.nomeDoComputador)
+            .setContentIntent(abre(null))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publica)
+            .setTimeoutAfter(120_000)
+            .addAction(0, "Permitir uma vez", abre("uma"))
+            .apply { if (a.aba != null) addAction(0, "Permitir 15 min nesta aba", abre("15min")) }
+            .addAction(0, "Negar", abre("negar"))
+            .build()
+        NotificationManagerCompat.from(contexto).notify("senha/${a.computador}", a.pedido.hashCode(), aviso)
+    }
+
+    /** The notification of a use answered (here or on the computer) or out of time, taken away. */
+    @Command
+    fun cancelaSenha(invoke: Invoke) {
+        val a = invoke.parseArgs(CancelaSenhaArgs::class.java)
+        NotificationManagerCompat.from(activity.applicationContext).cancel("senha/${a.computador}", a.pedido.hashCode())
+        invoke.resolve()
+    }
+
+    /** What a use of a password's notification opens: the request, and the answer chosen on it (none: the notification
+     *  itself), with this install's secret, so that no other app's intent answers one. */
+    private fun abreASenha(computador: String, pedido: String, decisao: String?): Intent =
+        Intent(activity.applicationContext, MainActivity::class.java)
+            .setAction(Avisos.ABRE)
+            // Each answer's intent its own: the data tells them apart.
+            .setData(
+                Uri.Builder().scheme("keep").authority("senha")
+                    .appendPath(computador).appendPath(pedido).appendPath(decisao ?: "ver").build()
+            )
+            .putExtra("computador", computador)
+            .putExtra("pedido", pedido)
+            .putExtra("decisao", decisao)
+            .putExtra("senha", Avisos.senha(activity.applicationContext))
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
     /** What opens a tab straight away, from a notification or the launcher's shortcut: this install's secret with it,
      *  so that no other app's intent opens one. With `responder`, the question's sheet instead of the tab. */
     private fun abreAAba(computador: String, workspace: String, aba: Int, nome: String, responder: Boolean = false): Intent =
@@ -682,6 +779,18 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     private fun abaDe(intent: Intent?): JSObject? {
         if (intent?.action != Avisos.ABRE || intent.getStringExtra("senha") != Avisos.senha(activity)) return null
         val computador = intent.getStringExtra("computador") ?: return null
+        intent.getStringExtra("pedido")?.let { pedido ->
+            // A use of a password's: its notification goes once an answer on it, or itself, is tapped.
+            NotificationManagerCompat.from(activity).cancel("senha/$computador", pedido.hashCode())
+            return JSObject().apply {
+                put("computador", computador)
+                put("workspace", "")
+                put("aba", 0)
+                put("nome", "")
+                put("pedido", pedido)
+                intent.getStringExtra("decisao")?.let { put("decisao", it) }
+            }
+        }
         val workspace = intent.getStringExtra("workspace") ?: return null
         if (intent.getBooleanExtra("responder", false)) {
             NotificationManagerCompat.from(activity).cancel("$computador/$workspace", intent.getIntExtra("aba", 0))

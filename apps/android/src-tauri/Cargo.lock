@@ -2126,6 +2126,7 @@ dependencies = [
 name = "keep-android-nucleo"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "keep-proto",
  "qrcode",
  "ring",

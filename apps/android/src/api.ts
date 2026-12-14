@@ -81,7 +81,26 @@ export interface Lista {
   inicio: number;
   /** Whether that order is the Mac app's, the one its memory's queue opens by, which `moveWorkspace` changes. */
   ordemDoApp: boolean;
+  /** The uses of a kept password waiting on the person there, oldest first (folhaDaSenha.tsx). */
+  senhas: PedidoDeSenha[];
 }
+
+/** A use of a kept password the AI asked there (`keep ia senha usar`): the tab it is for (none: a program outside the
+ *  tabs), the password's name and the very command that will run with it. */
+export interface PedidoDeSenha {
+  /** The computer's, random and of one use. */
+  id: string;
+  workspace: string | null;
+  aba: number | null;
+  senha: string;
+  comando: string;
+}
+/** The answers to one, as the computer's window gives them. */
+export type DecisaoDeSenha = "uma" | "15min" | "negar";
+/** The person's answer on this phone, signed with this device's key over the request as the computer lists it now;
+ *  rejected when it was answered already (here or there) or ran out of time. The password never comes here. */
+export const decideSenha = (id: string, pedido: string, decisao: DecisaoDeSenha) =>
+  invoke<void>("decide_senha", { id, pedido, decisao });
 
 export const computadores = () => invoke<Computador[]>("computadores");
 export const leCodigo = (texto: string) => invoke<Codigo>("le_codigo", { texto });
@@ -243,6 +262,10 @@ export interface Abertura {
   aba: number;
   /** The notification's "Responder": the question's sheet over the list, not the tab. */
   responder?: boolean;
+  /** A use of a password's notification (`workspace` and `aba` then say nothing): the request, and the answer tapped
+   *  on it, or none when the notification itself was. */
+  pedido?: string;
+  decisao?: DecisaoDeSenha;
   nome: string;
 }
 /** The tab of the notification that started the app, or of one tapped before the page was there; once. */

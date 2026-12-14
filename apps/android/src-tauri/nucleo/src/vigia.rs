@@ -157,6 +157,9 @@ struct Lista {
     /// Absent from a `keep` of before 0.3.188: no names given.
     #[serde(default)]
     workspaces: Vec<NomeDoWorkspace>,
+    /// Absent from a `keep` of before 0.3.300: none asked of the phone.
+    #[serde(default)]
+    senhas: Vec<crate::ia::PedidoDeSenha>,
     #[serde(default)]
     daemon: Option<Daemon>,
     #[serde(default)]
@@ -302,6 +305,8 @@ pub struct ListaViva {
     pub ordem_do_app: bool,
     /// When the daemon there started, in milliseconds: its tab numbers are its own, and start over with another.
     pub inicio_ms: u64,
+    /// The uses of a kept password waiting on the person there, oldest first.
+    pub senhas: Vec<crate::ia::PedidoDeSenha>,
 }
 
 /// What `keep ls --json` wrote, ending with `codigo`.
@@ -320,11 +325,11 @@ fn le_lista_e_gerais(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Ol
     let lista: Lista = serde_json::from_slice(saida)
         .map_err(|_| Erro::Outro(format!("o Keep de {nome} respondeu o que este app não lê: atualize os dois")))?;
     match lista {
-        Lista { ok: true, abas, workspaces, daemon, gerais, ordem_do_app, .. } => {
+        Lista { ok: true, abas, workspaces, daemon, gerais, ordem_do_app, senhas, .. } => {
             let ordem = workspaces.iter().map(|w| w.workspace.clone()).collect();
             let nomes = workspaces.into_iter().filter_map(|w| Some((w.workspace, w.nome.filter(|n| !n.trim().is_empty())?))).collect();
             let gerais = gerais.into_iter().filter(|g| g.aba != 0).map(|g| (g.workspace, g.aba)).collect();
-            Ok((ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms: daemon.map_or(0, |d| d.inicio_ms) }, gerais))
+            Ok((ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms: daemon.map_or(0, |d| d.inicio_ms), senhas }, gerais))
         }
         Lista { erro, .. } if erro == "sem-keepd" => Err(Erro::Ponte(format!("o Keep não está rodando em {nome}"))),
         Lista { mensagem, .. } => Err(Erro::Keepd(mensagem)),
@@ -379,9 +384,23 @@ pub struct Vigia {
     concluidas: HashMap<Chave, Option<u64>>,
     /// The last news told of each tab, and when.
     contadas: HashMap<Chave, (Novidade, Instant)>,
+    /// The uses of a password waiting there at the last look, by id.
+    senhas: HashSet<String>,
 }
 
 impl Vigia {
+    /// The uses of a password asked since the last look (the first look tells those already waiting: each is still
+    /// to be answered), and the ids of those no longer waiting, answered here or there or out of time: each told once,
+    /// and its notification taken away once it goes.
+    pub fn senhas(&mut self, atuais: &[crate::ia::PedidoDeSenha]) -> (Vec<crate::ia::PedidoDeSenha>, Vec<String>) {
+        let agora: HashSet<String> = atuais.iter().map(|p| p.id.clone()).collect();
+        let mut idos: Vec<String> = self.senhas.difference(&agora).cloned().collect();
+        idos.sort();
+        let novos = atuais.iter().filter(|p| !self.senhas.contains(&p.id)).cloned().collect();
+        self.senhas = agora;
+        (novos, idos)
+    }
+
     /// The news since the last look, in the tabs' order. `vendo` is the tab on the screen while the app is in front:
     /// news of it is no news.
     pub fn olha(
@@ -637,6 +656,23 @@ mod testes {
     }
 
     #[test]
+    fn cada_pedido_de_senha_avisa_uma_vez_e_some_quando_respondido_la_ou_aqui() {
+        // As `keep ls --json --seguir` writes it since 0.3.300: a use of a password waiting on the person.
+        let linha = br#"{"ok":true,"abas":[],"senhas":[{"id":"a1","workspace":"w","aba":3,"senha":"teste-1","comando":"ls -l"}]}"#;
+        let (lista, _) = le_seguida("mac", linha).unwrap();
+        let a1 = crate::ia::PedidoDeSenha {
+            id: "a1".into(), workspace: Some("w".into()), aba: Some(3), senha: "teste-1".into(), comando: "ls -l".into(),
+        };
+        assert_eq!(lista.senhas, [a1.clone()]);
+        let fora = crate::ia::PedidoDeSenha { id: "b2".into(), workspace: None, aba: None, ..a1.clone() };
+        let mut v = Vigia::default();
+        assert_eq!(v.senhas(&lista.senhas), (vec![a1.clone()], vec![]), "o primeiro olhar já avisa");
+        assert_eq!(v.senhas(&[a1.clone(), fora.clone()]), (vec![fora.clone()], vec![]), "uma vez cada");
+        assert_eq!(v.senhas(&[fora]), (vec![], vec!["a1".to_string()]), "respondido, a notificação sai");
+        assert_eq!(v.senhas(&[]), (vec![], vec!["b2".to_string()]));
+    }
+
+    #[test]
     fn a_lista_de_la() {
         // As `keep ls --json` writes it (0.3.156), a field this app does not read included.
         let saida = r#"{"ok":true,"daemon":{"pid":7,"inicioMs":1},"abas":[
@@ -646,7 +682,7 @@ mod testes {
              "ia":{"programa":"claude","estado":"esperando"},"codigoDeSaida":null,"saidas":3},
             {"workspace":"w","aba":2,"nome":"","titulo":"","painelDe":1,"estado":"idle","pasta":"","comando":"zsh",
              "clientes":0,"estadoDaAba":null,"ia":null,"saidas":0}]}"#;
-        let ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms } = le_lista("mac", saida.as_bytes(), Some(0)).unwrap();
+        let ListaViva { abas, nomes, ordem, ordem_do_app, inicio_ms, .. } = le_lista("mac", saida.as_bytes(), Some(0)).unwrap();
         assert!(nomes.is_empty(), "a keep of before 0.3.188 names no workspace");
         assert!(ordem.is_empty() && !ordem_do_app, "nor gives their order");
         assert_eq!(inicio_ms, 1);

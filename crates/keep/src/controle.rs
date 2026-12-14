@@ -434,6 +434,8 @@ pub(crate) fn ls(_: &Value) -> Resposta {
             "abas": abas,
             "workspaces": workspaces_json(&ordem.0, &nomes),
             "ordemDoApp": ordem.1,
+            // The uses of a kept password waiting for the person (keep_ia::aprovacao), for the phone to answer too.
+            "senhas": keep_ia::aprovacao::pedidos(),
         }),
         0,
     ))
@@ -517,7 +519,7 @@ fn linha_a_seguir() -> Value {
 
 /// What, of a line of `seguir`, the phone's watching reads (apps/android/src-tauri/nucleo/src/vigia.rs, `olha`): each
 /// tab's place and state, its exit code, the level of what it said, its AI's turn; the general tabs; the daemon; the
-/// error. A change in anything else (a title, a size, a folder, a name, the clients, the work a turn left running) is
+/// error; the uses of a password waiting for the person. A change in anything else (a title, a size, a folder, a name, the clients, the work a turn left running) is
 /// no reason for a line.
 fn o_que_o_vigia_le(linha: &Value) -> Value {
     let aba = |a: &Value| {
@@ -530,7 +532,10 @@ fn o_que_o_vigia_le(linha: &Value) -> Value {
         })
     };
     let abas: Vec<Value> = linha["abas"].as_array().map(|abas| abas.iter().map(aba).collect()).unwrap_or_default();
-    json!({ "ok": linha["ok"], "erro": linha["erro"], "daemon": linha["daemon"], "gerais": linha["gerais"], "abas": abas })
+    json!({
+        "ok": linha["ok"], "erro": linha["erro"], "daemon": linha["daemon"], "gerais": linha["gerais"], "abas": abas,
+        "senhas": linha["senhas"],
+    })
 }
 
 /// Each workspace, in `ordem`, with the name the app shows for it.
