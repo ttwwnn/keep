@@ -841,10 +841,11 @@ async function pelaPagina() {
             ${geral}.querySelectorAll(".pontinhos .pontinho.ocupado").length === 1 &&
             !!${workspace}.querySelector('li[data-aba="${outra}"] .ponto.ocupado')`);
         // The name whole, as on the Mac (`keptWhole`): the header crowded, as a bigger font has it on a phone, the dot
-        // and the state give the room, not the name; 0.3.285 cut a short name to one letter.
+        // and the state give the room, not the name; 0.3.285 cut a short name to one letter, and up to 0.3.300 a cap
+        // of 65% of the header cut a three-word name on the Galaxy. The header just the name's width: the name whole.
         const nomeInteiro = await avalia(`(() => { const h = ${geral}.closest("h2"), n = h.querySelector(".nome"),
           largura = n.scrollWidth, b = getComputedStyle(n.parentElement); h.style.flex = "none";
-          h.style.width = Math.ceil(largura / 0.65 + parseFloat(b.paddingLeft) + parseFloat(b.paddingRight)) + 4 + "px";
+          h.style.width = Math.ceil(largura + parseFloat(b.paddingLeft) + parseFloat(b.paddingRight)) + 4 + "px";
           const ok = n.scrollWidth <= n.clientWidth + 1; h.style.flex = h.style.width = ""; return ok; })()`);
         if (!nomeInteiro) throw new Error("com o cabeçalho apertado, o nome do workspace saiu cortado");
       } finally {

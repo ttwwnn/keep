@@ -741,6 +741,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 49. **O Responder sob o nome** (0.3.299, achado na prova do Galaxy de 13/12): o Responder do workspace que espera
    ficava na linha do nome e o cortava nas três primeiras letras. Agora vai para uma linha própria, sob o cabeçalho, à
    direita, e o nome fica com a largura do cabeçalho, como o item 44 pede.
+50. **O nome inteiro, sem teto** (0.3.302, achado na prova do Galaxy de 14/12): o nome do workspace podia ocupar no
+   máximo 65% do cabeçalho, e um nome de três palavras com o estado ao lado saía cortado. Agora ele ocupa o que
+   precisar; os pontinhos e o estado cedem o lugar, e só um nome mais largo que o cabeçalho inteiro é cortado.
+51. **O Fable na linha dele** (0.3.302, pedido de 14/12): aberta a conta, o interruptor do Fable fica no fim da linha
+   de consumo do Fable, como no Mac, e as outras linhas guardam o lugar dele para as barras terem um comprimento. A
+   conta sem a linha do Fable não mostra o interruptor.
 
 ## Compilar e instalar
 

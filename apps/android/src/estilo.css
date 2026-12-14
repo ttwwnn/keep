@@ -458,10 +458,12 @@ button.perigo {
 }
 
 /* The workspace's name is never cut, as on the Mac (`keptWhole`, WorkspaceSidebar.swift): where the header runs out of
-   room, the dots give it up first, then the state's last words. In 0.3.285 the dots cut a short name to one letter. */
+   room, the dots give it up first, then the state's last words. In 0.3.285 the dots cut a short name to one letter;
+   up to 0.3.300 a cap of 65% of the header cut a three-word name on the Galaxy with the state beside it. Only a name
+   wider than the whole header is cut. */
 :is(.geral-workspace, .dobra-workspace) .nome {
   flex: none;
-  max-width: 65%;
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1894,6 +1896,20 @@ button.parear-outro {
   flex-basis: 100%;
 }
 
+/* An account's Fable switch at the end of its Fable row, and its place kept on the other rows (rodape.tsx). */
+.rodape .janela .chave,
+.rodape .janela .chave-vazia {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  background: none;
+}
+
+.rodape .janela .chave {
+  min-height: 44px;
+}
+
 /* How old the memory shown is ("lida há 12 s"), at the end of its title line: a late reading shows it. */
 .rodape .memoria .nome {
   display: flex;
@@ -1906,7 +1922,7 @@ button.parear-outro {
   font-variant-numeric: tabular-nums;
 }
 
-/* The footer's named switches (rodape.tsx), the skills' and an account's Fable, as the computer's grid: two columns
+/* The footer's named switches (rodape.tsx), the skills', as the computer's grid: two columns
    of one width, the name to the left and the switch to the right of its cell, each row one height. */
 .rodape .grade-de-chaves {
   display: grid;
