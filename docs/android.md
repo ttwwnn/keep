@@ -905,7 +905,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     nela: no prompt, o keepd apaga o estado em segundos), a
     notificação "Espera você." com o nome da aba e sem o texto que ela disse; tocada, ela abre a aba; com o app atrás
     pelo Home e a pergunta numa aba nova que diz esperar você, o "Responder" da notificação abre a folha da pergunta
-    sobre a lista, Yes chega à aba como o Enter, e a notificação sai da gaveta; com a tela apagada e o Android em
+    sobre a lista, Yes chega à aba como o Enter, e a notificação sai da gaveta; com o app atrás pelo Home, o
+    `keep ia senha usar` dado no computador (num pacote como o do app do Mac, com um app de teste que sobe o
+    `keep ia senha aprovar` e nunca responde) vira a notificação com o nome da senha e o comando, sem a senha nem os
+    15 min (o pedido vem de fora das abas), e "Permitir uma vez" deixa o comando rodar e manda fechar a janela do Mac;
+    com o app na frente, o mesmo pedido na folha do app, negado lá: o comando não roda, e a notificação sai; com a tela apagada e o Android em
     repouso (`deviceidle force-idle`), a aba que passa a esperar vira notificação pelo `keep ls --json --seguir` de
     lá, sem trava do processador mais velha que a ronda e com o alarme da ronda marcado; a aba aberta que fica 1 min
     fora da tela solta a conexão (o computador deixa de contar o celular entre os que a veem) e, de volta, se anexa
