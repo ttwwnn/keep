@@ -19,6 +19,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.luhw.keep
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "O Keep ouve o microfone só enquanto o ditado por voz está ligado, para digitar na aba o que você fala. O áudio não é gravado."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "O ditado por voz do Keep transcreve o que você fala, de preferência neste Mac, e digita o texto na aba, sem enviar."
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         MACOSX_DEPLOYMENT_TARGET: "14.0"

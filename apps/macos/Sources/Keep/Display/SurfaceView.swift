@@ -1144,6 +1144,9 @@ final class TerminalSurfaceView: NSView {
     /// as alt-b.
     override func keyDown(with event: NSEvent) {
         guard surface != nil else { return }
+        // A key typed while dictating is the person taking over (Return to send, an edit): dictation's backspaces
+        // would land on their text.
+        if Dictation.shared.target === self { Dictation.shared.stop() }
         // In copy mode the keys move its cursor and never reach the program.
         if copyMode != nil {
             copyModeKey(event)
@@ -1354,6 +1357,31 @@ final class TerminalSurfaceView: NSView {
             return ghostty_surface_key(surface, key)
         }
         Trace.log("key", "commit \(text.unicodeScalars.count) scalar(s) \(taken ? "taken" : "IGNORED")")
+    }
+
+    /// Voice dictation on or off in this tab (`Dictation`): the microphone key's action, through the responder chain.
+    @objc func toggleDictation(_ sender: Any?) {
+        Dictation.shared.toggle(in: self)
+    }
+
+    /// What dictation changes in the line: a backspace for each character of its own last guess that differs, then
+    /// the rest as typed text, as the keyboard and the input methods send them. Never a paste, never Return.
+    func typeDictation(_ edit: DictationText.Edit) {
+        guard let surface else { return }
+        var key = ghostty_input_key_s()
+        key.mods = GHOSTTY_MODS_NONE
+        key.consumed_mods = GHOSTTY_MODS_NONE
+        key.keycode = 51  // kVK_Delete, the backspace key
+        key.text = nil
+        key.unshifted_codepoint = 0
+        key.composing = false
+        for _ in 0..<edit.erase {
+            for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
+                key.action = action
+                _ = ghostty_surface_key(surface, key)
+            }
+        }
+        sendCommitted(edit.type)
     }
 
     /// Tell libghostty what is being composed, so it draws it at the cursor.
