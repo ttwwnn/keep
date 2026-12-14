@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::conexao::{Conexao, ESPERA_PONTE};
 use crate::Erro;
+use crate::envio::abre_canal;
 
 /// The most of the first line there: the code, its fingerprint and expiry are well under a KB.
 const LINHA_MAX: usize = 64 << 10;
@@ -82,7 +83,7 @@ impl Conexao {
         let ditas: Vec<&str> = args.iter().map(String::as_str).collect();
         let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &ditas);
         let sessao = self.sessao().await?;
-        let mut canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        let mut canal = abre_canal(&sessao).await?;
         canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
         let lida = tokio::time::timeout(ESPERA_PONTE, primeira_linha(&mut canal)).await;
         let (saida, erro, codigo_de_saida) = match lida {

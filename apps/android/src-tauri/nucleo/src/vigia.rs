@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::Erro;
 use crate::conexao::{Conexao, ESPERA_PONTE};
-use crate::envio::executa;
+use crate::envio::{abre_canal, executa};
 
 /// The most of `keep ls --json` that is read: a few hundred tabs take a few hundred KB.
 const LISTA_MAX: usize = 8 << 20;
@@ -241,7 +241,7 @@ impl Conexao {
         let linha = comando_remoto(c.keep.as_deref().unwrap_or("keep"), &["ls", "--json", "--seguir"]);
         let sessao = self.sessao().await?;
         let aberto = async {
-            let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+            let canal = abre_canal(&sessao).await?;
             canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
             Ok::<_, Erro>(canal)
         };

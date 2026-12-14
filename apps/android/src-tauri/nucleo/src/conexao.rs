@@ -19,6 +19,7 @@ use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect, Preferred
 use tokio::sync::{mpsc, watch};
 
 use crate::assinatura::{Assina, ErroDeAssinatura, blob_publico};
+use crate::envio::abre_canal;
 use crate::{Assinador, Computador, Erro};
 
 /// How long an address may take to answer before the next one is tried.
@@ -550,7 +551,7 @@ impl Conexao {
             Para::Aba(tocado) => comando_remoto(keep, &["ponte", "--subir", &format!("--cede={tocado}")]),
         };
         let aberta = tokio::time::timeout(ESPERA_PONTE, async {
-            let canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+            let canal = abre_canal(&sessao).await?;
             canal.exec(false, linha).await.map_err(|e| Erro::SemRede(e.to_string()))?;
             let (leitura, escrita) = canal.split();
             let mut leitor = Leitor::novo(leitura);
@@ -848,7 +849,7 @@ pub async fn parear(
         }
     };
     let feito = tokio::time::timeout(ESPERA_PONTE, async {
-        let mut canal = sessao.channel_open_session().await.map_err(|e| Erro::SemRede(e.to_string()))?;
+        let mut canal = abre_canal(&sessao).await?;
         canal.exec(false, comando.as_str()).await.map_err(|e| Erro::SemRede(e.to_string()))?;
         canal.data(format!("{linha}\n").as_bytes()).await.map_err(|e| Erro::SemRede(e.to_string()))?;
         canal.eof().await.map_err(|e| Erro::SemRede(e.to_string()))?;

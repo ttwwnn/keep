@@ -93,6 +93,11 @@ struct Servidor {
 
 impl Servidor {
     fn novo(nome: &str) -> Servidor {
+        Servidor::novo_com(nome, "")
+    }
+
+    /// One whose sshd_config has `extra` too.
+    fn novo_com(nome: &str, extra: &str) -> Servidor {
         // Short: a socket's path has room for about a hundred bytes.
         let dir = PathBuf::from(format!("/tmp/keep-and-{nome}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -105,7 +110,7 @@ impl Servidor {
         let config = format!(
             "Port {porta}\nListenAddress 127.0.0.1\nHostKey {d}/host\nAuthorizedKeysFile {d}/authorized_keys\n\
              PidFile {d}/sshd.pid\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
-             KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nSetEnv {}\nLogLevel ERROR\n",
+             KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nSetEnv {}\nLogLevel ERROR\n{extra}",
             ambiente.join(" "),
             d = dir.display(),
         );
@@ -699,6 +704,27 @@ async fn sem_keep_la_a_falha_diz_o_que_falta() {
         Err(Erro::Ponte(e)) => assert!(e.contains("não achei o Keep"), "{e}"),
         outro => panic!("{outro:?}"),
     }
+}
+
+/// The sshd there refuses a channel past its `MaxSessions` while that many are open, as when a page back from the
+/// background asks for everything at once: nothing ran, and the channel is asked for again as they end. On the Galaxy
+/// (14/12/2026) the answer tapped on a password's notification was lost so: "Failed to open channel (ConnectFailed)".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_canal_recusado_pelo_limite_de_sessoes_e_pedido_de_novo() {
+    let servidor = Servidor::novo_com("sessoes", "MaxSessions 1\n");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    // A `keep` there whose following holds the only session for 1 s, and that answers anything else at once.
+    let keep = servidor.dir.join("keep-da-sessao");
+    std::fs::write(&keep, "#!/bin/sh\ncase \"$*\" in *--seguir*) exec sleep 1;; esac\necho '{\"ok\":true}'\n").unwrap();
+    std::fs::set_permissions(&keep, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut computador = servidor.computador(servidor.porta);
+    computador.keep = Some(keep.to_string_lossy().into_owned());
+    let conexao = Conexao::nova(computador, chave);
+    let _seguindo = conexao.segue().await.unwrap();
+    let args: Vec<String> = ["ia", "uso", "--cache", "--json"].iter().map(|s| s.to_string()).collect();
+    let v = conexao.pergunta(&args, None).await.unwrap();
+    assert_eq!(v["ok"], true);
 }
 
 /// A file of the phone arrives whole in the computer's `KEEP_ANEXOS`, its owner's alone, under a plain name; sent
