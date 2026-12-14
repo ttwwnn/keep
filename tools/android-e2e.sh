@@ -44,7 +44,7 @@ IMAGEM=system-images/android-35/default/arm64-v8a
 T=/tmp/keep-e2e.$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
 mkdir -m 700 "$T"
 PORT=$((20000 + RANDOM % 20000))
-SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN="" ANEXO_NOME="" SO_SENHA_PID=""
+SSHD_PID="" PAREAR_PID="" EMULADOR_PID="" BIN="" ANEXO_NOME="" SO_SENHA_PID="" APP_PID=""
 
 acabar() {
     [ -n "$PAREAR_PID" ] && kill "$PAREAR_PID" 2>/dev/null || true
@@ -56,6 +56,10 @@ acabar() {
     if [ -n "$SSHD_PID" ]; then
         pkill -P "$SSHD_PID" 2>/dev/null || true
         kill "$SSHD_PID" 2>/dev/null || true
+    fi
+    if [ -n "$APP_PID" ]; then
+        pkill -P "$APP_PID" 2>/dev/null || true
+        kill "$APP_PID" 2>/dev/null || true
     fi
     if [ -n "$SO_SENHA_PID" ]; then
         pkill -P "$SO_SENHA_PID" 2>/dev/null || true
@@ -80,6 +84,13 @@ if [ -z "${KEEP_TESTE_BIN:-}" ]; then
     cargo build -p keep -p keepd
 fi
 BIN=${KEEP_TESTE_BIN:-$TARGET/debug}
+# The keep and keepd in a bundle laid out as the Mac app's (Contents/Resources), with a stand-in for the app in
+# Contents/MacOS (below): `keep ia senha usar` and the phone's `keep ls` and `decidir` talk only to an approval server
+# that is a child of an executable there. Under the test folder's real path, the one the kernel names that parent by.
+PACOTE_MAC="$(cd "$T" && pwd -P)/app/Contents"
+mkdir -p "$PACOTE_MAC/MacOS" "$PACOTE_MAC/Resources"
+cp -c "$BIN/keep" "$BIN/keepd" "$PACOTE_MAC/Resources/" 2>/dev/null || cp "$BIN/keep" "$BIN/keepd" "$PACOTE_MAC/Resources/"
+BIN="$PACOTE_MAC/Resources"
 KEEP="$BIN/keep"
 
 echo "==> o emulador"
@@ -223,6 +234,33 @@ export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T
     XDG_CONFIG_HOME="$T/config" KEEP_RESTAURO_ESTADO="$T/restauro" KEEP_STATE_DIR="$T/estado" \
     KEEP_IA_HOME="$T/ia" KEEP_IA_SECURITY="$T/security" KEEP_AUTHORIZED_KEYS="$T/authorized_keys" CODEX_HOME="$T/codex" \
     _ZO_DATA_DIR="$T/zoxide"
+# The Mac app's stand-in: it starts `keep ia senha aprovar` as the app does and keeps its input open without ever
+# answering there, so the window the app would show waits on the phone; what it would show goes to $T/perguntas.
+cat >"$T/app.c" <<'C'
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    int entrada[2];
+    if (argc < 2 || pipe(entrada)) return 1;
+    pid_t filho = fork();
+    if (filho == 0) {
+        dup2(entrada[0], 0);
+        close(entrada[0]);
+        close(entrada[1]);
+        execv(argv[1], argv + 1);
+        _exit(127);
+    }
+    close(entrada[0]);
+    int status;
+    waitpid(filho, &status, 0);
+    return 0;
+}
+C
+xcrun clang -O -o "$PACOTE_MAC/MacOS/Keep" "$T/app.c"
+"$PACOTE_MAC/MacOS/Keep" "$KEEP" ia senha aprovar >"$T/perguntas" 2>"$T/aprovar.log" &
+APP_PID=$!
+for _ in $(seq 50); do [ -S "$T/ia/.claude/contas/.senha.sock" ] && break; sleep 0.1; done
+[ -S "$T/ia/.claude/contas/.senha.sock" ] || { echo "o aprovar do teste não subiu:"; cat "$T/aprovar.log"; exit 1; }
 # A folder zoxide knows there (the test's database, never yours), for the palette's folders: none without zoxide here.
 PASTA_ZOXIDE=
 ZOXIDE=$(command -v zoxide || ls /opt/homebrew/bin/zoxide /usr/local/bin/zoxide 2>/dev/null | head -1)
@@ -320,7 +358,7 @@ ADB="$ADB" SERIAL="$SERIAL" APK="$APK" CODIGO="$CODIGO" IMPRESSAO="$IMPRESSAO" W
     MARCA="$T/marca" ANEXO_NOME="$ANEXO_NOME" ANEXO_LOCAL="$T/anexo.bin" KEEP="$KEEP" LE_QR="$T/le-qr" \
     COPIA_IMAGEM="$COPIA_IMAGEM" PASTA_ZOXIDE="$PASTA_ZOXIDE" CLAUDE_DE_VERDADE="$CLAUDE_DE_VERDADE" CODEX_DE_VERDADE="$CODEX_DE_VERDADE" \
     PORTA_SENHA="$PORTA_SENHA" CHAVE_SENHA="$T/host-senha" CHAVES_SENHA="$T/authorized_keys-senha" SENHA_TESTE="$SENHA_TESTE" \
-    node tools/android-e2e.mjs
+    PERGUNTAS="$T/perguntas" node tools/android-e2e.mjs
 
 echo "==> o computador depois"
 wait "$PAREAR_PID" || true

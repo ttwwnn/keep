@@ -18,6 +18,8 @@ const { COPIA_IMAGEM } = process.env;
 /** The computer whose sshd takes only a password (tools/android-e2e.sh): its port, host key, authorized_keys and
  *  password, the test's own. */
 const { PORTA_SENHA, CHAVE_SENHA, CHAVES_SENHA, SENHA_TESTE } = process.env;
+/** What the Mac app's stand-in (tools/android-e2e.sh) got from `keep ia senha aprovar`: the asks, and the closings. */
+const { PERGUNTAS } = process.env;
 const PACOTE = "br.ttwwnn.keep";
 /** While the history slides, the most of the frames that may miss their time (dumpsys gfxinfo's "Janky frames") and the
  *  time 90% of them must be drawn in: measured with the Mac's GPU (before the fix, 55% and 117 ms; after, 31% and
@@ -160,6 +162,64 @@ async function oResponderDoAviso(abriu) {
   if (ficou.length) throw new Error(`a notificação ficou depois do Responder: ${ficou.join(" | ")}`);
   passo("com o app atrás pelo Home, o Responder da notificação abriu a folha da pergunta sobre a lista (a tela da aba e as opções, sem entrar nela); Yes, escolhido lá, foi como o Enter, e a notificação saiu");
   execFileSync(KEEP, ["aba", "fechar", WORKSPACE, String(aba.aba)]);
+}
+
+/** A password of the Keep's asked for on the computer (`keep ia senha usar`, as an AI would, here outside the tabs),
+ *  with the app out of sight by the Home key: the notification says the password's name and the command, never the
+ *  password nor the 15 min (they are for a tab), and "Permitir uma vez" there lets the command run, the decision signed
+ *  by the phone's key, and the Mac's window is told to close. Then, with the app in front, the same ask on the app's
+ *  own sheet (`nega`, given the command), denied there: the command does not run, and the notification goes. */
+async function aSenhaPeloCelular(nega) {
+  const nome = "teste-1";
+  const senha = `s3nh@-${Math.random().toString(36).slice(2)}`;
+  execFileSync(KEEP, ["ia", "senha", "guardar", "--nome", nome], { input: senha });
+  const usa = (marca) => new Promise((pronto) => {
+    const p = spawn(KEEP, ["ia", "senha", "usar", "--nome", nome, "--", "sh", "-c", `echo ${marca}`]);
+    let saida = "";
+    p.stdout.on("data", (d) => (saida += d));
+    p.stderr.on("data", (d) => (saida += d));
+    p.on("close", (codigo) => pronto({ codigo, saida }));
+  });
+  const fechadas = () => readFileSync(PERGUNTAS, "utf8").split("\n").filter((l) => l.includes('"fechar"')).length;
+  const avisada = () => adb("shell", "dumpsys", "notification", "--noredact").split("\n")
+    .some((l) => /^\s*NotificationRecord\(/.test(l) && l.includes(`pkg=${PACOTE} `) && l.includes(" tag=senha/"));
+  const esperaSemAviso = async (descricao) => {
+    for (let i = 0; i < 60 && avisada(); i++) await dorme(250);
+    if (avisada()) throw new Error(`a notificação do pedido de senha ficou ${descricao}`);
+  };
+
+  adb("shell", "input", "keyevent", "KEYCODE_HOME");
+  for (let i = 0; i < 40 && daFrente().includes(PACOTE); i++) await dorme(250);
+  if (daFrente().includes(PACOTE)) throw new Error(`o Home não tirou o app da frente: ${daFrente()}`);
+  const fechadasAntes = fechadas();
+  const primeiro = usa("rodou-pelo-aviso");
+  adb("shell", "cmd", "statusbar", "expand-notifications");
+  const permitir = await esperaTela("o pedido de senha na notificação",
+    (ns) => ns.some((n) => n.texto === `Usar a senha “${nome}”?`) && ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^permitir uma vez$/i.test(n.texto)), 60);
+  const textos = nos().map((n) => n.texto);
+  if (!textos.some((t) => t.includes("rodou-pelo-aviso"))) throw new Error(`a notificação não mostra o comando: ${JSON.stringify(textos)}`);
+  if (textos.some((t) => t.includes(senha))) throw new Error("a notificação mostrou a senha");
+  if (textos.some((t) => /15 min/i.test(t))) throw new Error("a notificação ofereceu os 15 min a um pedido de fora das abas");
+  tocaEm(permitir);
+  await esperaFrente("o app pelo Permitir da notificação", "MainActivity");
+  const permitido = await primeiro;
+  if (permitido.codigo !== 0 || !permitido.saida.includes("rodou-pelo-aviso")) {
+    throw new Error(`Permitir uma vez não deixou o comando rodar: saiu ${permitido.codigo} com ${JSON.stringify(permitido.saida)}`);
+  }
+  if (permitido.saida.includes(senha)) throw new Error("a senha apareceu na saída do comando");
+  if (fechadas() !== fechadasAntes + 1) throw new Error("a janela do Mac não foi mandada fechar depois da resposta do celular");
+  await esperaSemAviso("depois do Permitir");
+  passo(`com o app atrás pelo Home, o pedido da senha “${nome}” virou notificação com o comando (sem a senha nem os 15 min, de fora das abas); Permitir uma vez, assinado pela chave do celular, deixou o comando rodar, a janela do Mac foi mandada fechar e a notificação saiu`);
+
+  const segundo = usa("rodou-pela-folha");
+  await nega("rodou-pela-folha");
+  const negado = await segundo;
+  if (negado.codigo === 0 || negado.saida.includes("rodou-pela-folha")) {
+    throw new Error(`Negar na folha deixou o comando rodar: saiu ${negado.codigo} com ${JSON.stringify(negado.saida)}`);
+  }
+  if (fechadas() !== fechadasAntes + 2) throw new Error("a janela do Mac não foi mandada fechar depois do Negar do celular");
+  await esperaSemAviso("depois do Negar na folha");
+  passo("com o app na frente, o mesmo pedido na folha do app, negado lá: o comando não rodou, a janela do Mac foi mandada fechar e a notificação saiu");
 }
 
 /** A command left running in the test's tab `aba`, so that a waiting state said of it from outside stays: at its
@@ -2983,6 +3043,12 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
       await dorme(1000);
       await tocaNoElemento(`[...document.querySelectorAll(".resposta .opcao")].find((b) => b.textContent === "Yes")`, "a opção Yes");
       await espera("a folha fechada", `!document.querySelector(".folha")`, 30);
+    });
+    console.log("==> a senha pedida pela IA");
+    await aSenhaPeloCelular(async (comando) => {
+      await espera("a folha do pedido de senha", `!!document.querySelector(".comando-da-senha")?.innerText.includes(${JSON.stringify(comando)})`, 30);
+      await toca("Negar");
+      await espera("a folha do pedido fechada", `!document.querySelector(".comando-da-senha")`, 30);
     });
     console.log("==> os avisos com o Android em repouso");
     await oAvisoComOAndroidEmRepouso();
