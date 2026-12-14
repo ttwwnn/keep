@@ -367,6 +367,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - A tela que encolhe guarda o que está abaixo do cursor, como a tmux: o topo sobe para o histórico, e o cursor vai
     junto com a linha em que estava. O xterm.js, sozinho, apaga as linhas abaixo do cursor, e o Claude Code 2.1.340
     deixa o cursor na opção sob o ponteiro: a dica sumia quando o teclado abria sobre uma pergunta.
+- **Senha pedida pela IA** (0.3.300). Quando a IA de uma aba roda `keep ia senha usar` no computador, o pedido que a
+  janela do Mac mostra chega também ao celular, pela linha do `keep ls --json --seguir` (`senhas`): uma notificação
+  com a aba, o nome da senha e o comando inteiro, e os botões "Permitir uma vez", "Permitir 15 min nesta aba" (só para
+  uma aba) e "Negar"; com o app aberto, a mesma pergunta numa folha sobre a lista. Na tela travada, a notificação só diz
+  que há um pedido de senha, sem os botões: o Android pede o desbloqueio antes. A resposta vai assinada pela chave do
+  aparelho sobre o pedido inteiro (`keep ia senha decidir`, docs/ia.md); vale a primeira, daqui ou do Mac, e a outra
+  some (a janela do Mac fecha; a notificação e a folha saem quando o pedido sai da lista). Sem resposta em 2 minutos,
+  fica negado. A senha nunca vem ao celular: só o pedido e a decisão viajam.
 - **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯, e a notificação "Espera
   você." traz o mesmo botão. Ele abre uma folha por cima da lista: a tela da aba, desenhada como a prévia da paleta

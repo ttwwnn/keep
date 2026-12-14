@@ -18,6 +18,7 @@ mod vigia;
 
 pub use conexao::{Aba, Conexao, Evento, impressao_do_aparelho, nova_senha, parear};
 pub use envio::{LIMITE, nome_limpo};
+pub use ia::PedidoDeSenha;
 pub use parear_outro::{CodigoNovo, Fim, Pareando, qr_de};
 pub use preferencias::Preferencias;
 pub use trabalho::{METODOS, Previa, le_resposta, trecho_utf16, versao_dita};

@@ -1938,3 +1938,17 @@ button.parear-outro {
   background-color: transparent;
 }
 
+
+/* A use of a password asked on the computer (folhaDaSenha.tsx): the command whole, as it will run. */
+.comando-da-senha {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--vidro);
+  font-family: var(--fonte-mono);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}

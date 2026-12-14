@@ -921,14 +921,15 @@ enum TabRestore {
 /// `keep ia senha aprovar`, for as long as the app runs (pedido de 13/12/2026): every `keep ia senha usar` in a tab
 /// waits for the person to allow it on a window here (`Session.askPasswordUse`) before the core hands the password to
 /// the command, and runs nothing on a no, on no answer in 2 minutes or with the app closed. The core keeps the
-/// 15-minute leave, in its memory only: it ends with the app, its input closing.
+/// 15-minute leave, in its memory only: it ends with the app, its input closing. The paired phone may answer the same
+/// ask (fase 2): the first answer stands, and one from the phone takes the window here away (`fechar`).
 @MainActor
 final class PasswordApproval {
     static let shared = PasswordApproval()
     private weak var session: Session?
     private var input: FileHandle?
-    /// The questions up, by the core's number: each ends the question unanswered.
-    private var open: [UInt64: () -> Void] = [:]
+    /// The questions up, by the core's id: each ends the question unanswered.
+    private var open: [String: () -> Void] = [:]
 
     func start(session: Session) {
         self.session = session
@@ -979,12 +980,13 @@ final class PasswordApproval {
     }
 
     private func handle(_ ask: [String: Any]) {
-        if let id = (ask["fechar"] as? NSNumber)?.uint64Value {
+        // Out of time, or answered on the phone: the window goes; the no it answers then finds the ask gone in the core,
+        // and counts for nothing.
+        if let id = ask["fechar"] as? String {
             open.removeValue(forKey: id)?()
             return
         }
-        guard let id = (ask["id"] as? NSNumber)?.uint64Value, let name = ask["senha"] as? String,
-              let command = ask["comando"] as? String
+        guard let id = ask["id"] as? String, let name = ask["senha"] as? String, let command = ask["comando"] as? String
         else { return }
         let tab = (ask["workspace"] as? String).flatMap { workspace in
             (ask["aba"] as? NSNumber).map { (workspace: workspace, pane: $0.uint32Value) }
@@ -997,8 +999,9 @@ final class PasswordApproval {
         if let end { open[id] = end } else { answer(id, "negar") }
     }
 
-    private func answer(_ id: UInt64, _ decision: String) {
+    private func answer(_ id: String, _ decision: String) {
         Trace.log("ia", "senha: \(decision)")
-        try? input?.write(contentsOf: Data("{\"id\":\(id),\"decisao\":\"\(decision)\"}\n".utf8))
+        guard let line = try? JSONSerialization.data(withJSONObject: ["id": id, "decisao": decision]) else { return }
+        try? input?.write(contentsOf: line + Data("\n".utf8))
     }
 }

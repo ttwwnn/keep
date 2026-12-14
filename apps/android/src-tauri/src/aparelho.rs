@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::{Assinador, Aviso, Novidade};
+use keep_android_nucleo::{Assinador, Aviso, Novidade, PedidoDeSenha};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, TauriPlugin};
@@ -303,6 +303,38 @@ pub struct Abertura {
     pub nome: String,
     #[serde(default)]
     pub responder: bool,
+    /// A use of a password's notification: the request, and the answer chosen on it (none: the notification itself
+    /// tapped, the sheet asks).
+    #[serde(default)]
+    pub pedido: Option<String>,
+    #[serde(default)]
+    pub decisao: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SenhaJs<'a> {
+    computador: &'a str,
+    nome_do_computador: &'a str,
+    pedido: &'a str,
+    /// The tab, as the list there names it; none for a program outside the tabs (no 15 minutes then).
+    aba: Option<String>,
+    senha: &'a str,
+    comando: &'a str,
+}
+
+/// A use of a kept password asked on the computer `computador`: a notification with the tab, the password's name and
+/// the very command, and its answers (AparelhoPlugin.kt, avisaSenha).
+pub fn avisa_senha(
+    app: &AppHandle, computador: &str, nome_do_computador: &str, p: &PedidoDeSenha, aba: Option<String>,
+) -> Result<(), String> {
+    let js = SenhaJs { computador, nome_do_computador, pedido: &p.id, aba, senha: &p.senha, comando: &p.comando };
+    chama::<serde_json::Value>(app, "avisaSenha", js).map(|_| ())
+}
+
+/// The notification of a use answered (here or on the computer) or out of time, taken away.
+pub fn cancela_senha(app: &AppHandle, computador: &str, pedido: &str) -> Result<(), String> {
+    chama::<serde_json::Value>(app, "cancelaSenha", serde_json::json!({ "computador": computador, "pedido": pedido })).map(|_| ())
 }
 
 #[derive(Deserialize)]

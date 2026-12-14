@@ -1041,8 +1041,18 @@ volta entre os dois. O campo da senha segue mascarado e a senha continua fora do
   o comando não roda e o `usar` sai com erro. Quem pergunta é o `keep ia senha aprovar`, que o app sobe ao abrir e que
   sai com ele: atende em `~/.claude/contas/.senha.sock`, acha a aba pelo pid de quem conecta (não pelo que o pedido
   diz) e guarda os 15 min, por aba (o shell dela) e por senha, só na memória; o `usar` confere que quem atende é filho
-  do app do Keep de onde ele veio. Cada decisão vai, sem a senha, para `senha-usos.log` no estado do Keep. Por ora só
-  no Mac: no Windows o `usar` diz que a aprovação ainda não existe lá e não roda.
+  do app do Keep de onde ele veio. Cada decisão vai, sem a senha, para `senha-usos.log` no estado do Keep, com a origem
+  da resposta (`mac` ou `celular`). Por ora só no Mac: no Windows o `usar` diz que a aprovação ainda não existe lá e
+  não roda.
+- O celular pareado responde ao mesmo pedido (fase 2, 13/12/2026): o `keep ls --json` que o app do Android acompanha
+  pelo SSH traz os pedidos esperando (`senhas`: id, aba, nome da senha, comando), lidos do `aprovar` depois de conferir
+  que quem atende é o app; o celular avisa com os três botões e manda a decisão por `keep ia senha decidir <pedido>
+  <uma|15min|negar> <assinatura>`. A assinatura é da chave do aparelho (a do Keystore, a mesma que entra no
+  `authorized_keys` com `keep-aparelho:`) sobre o pedido inteiro e a decisão (`keep_proto::senha`); o `aprovar` só a
+  aceita de um aparelho pareado agora, para um pedido ainda esperando. O id do pedido é aleatório e de uso único: vale a
+  primeira resposta, do Mac ou do celular, e a outra janela fecha (a do Mac pelo `fechar`; a notificação do celular
+  quando o pedido sai da lista). Repetida, vencida ou de um pedido já respondido, a decisão não vale. Só a decisão viaja:
+  a senha continua saindo do Chaveiro do Mac depois do sim.
 - Os nomes valem sem diferença de maiúsculas (`--nome github` acha "GitHub"); guardar com um nome que já existe troca a
   senha dele e mantém a grafia guardada. Nome vazio, com mais de 80 letras, aspas duplas, barra invertida ou quebra de
   linha é recusado (a linha do `security -i` leva o nome entre aspas).
@@ -1056,6 +1066,7 @@ keep ia senha guardar --nome N [--editar V]    a senha pela entrada padrão; com
 keep ia senha usar [--nome N] -- CMD…          CMD com a senha N na entrada e em $KEEP_SENHA; a saída mascarada
 keep ia senha apagar [--nome N]                (ou `esquecer`)
 keep ia senha aprovar                          só o app o sobe: a pergunta de cada `usar`
+keep ia senha decidir <pedido> <decisão> <assinatura>  a resposta do celular pareado, assinada pela chave dele
 ```
 
 ### E-mail para a IA

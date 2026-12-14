@@ -13,6 +13,7 @@ pub mod mark;
 pub mod net;
 pub mod pareamento;
 pub mod registro;
+pub mod senha;
 #[cfg(windows)]
 mod pipe;
 

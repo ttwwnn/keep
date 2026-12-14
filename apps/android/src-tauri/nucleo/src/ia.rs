@@ -12,12 +12,28 @@ use crate::conexao::Conexao;
 use crate::envio::executa;
 use crate::Erro;
 
+/// A use of a kept password waiting on the person there (`senhas` in `keep ls --json`, since 0.3.300): the tab it is
+/// for (none: a program outside the tabs), the password's name and the very command. Answered here or on the
+/// computer, the first answer stands; the password never comes to the phone (docs/android.md, "Senha pedida pela IA").
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct PedidoDeSenha {
+    /// The computer's, random and of one use.
+    pub id: String,
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub aba: Option<u32>,
+    pub senha: String,
+    pub comando: String,
+}
+
 /// The most of an answer: the e-mail accounts with the last messages sent.
 const RESPOSTA_MAX: usize = 256 << 10;
 
 /// How long a question the phone may ask may take, or None for one it may not: the list, deleting one, an account's
 /// default and switch, a test to the account's own address (a slow SMTP server takes minutes), and keeping one, whose
-/// password comes on the standard input, and only then. Never `senha usar` nor `email enviar`, which are the AI's.
+/// password comes on the standard input, and only then. Never `senha usar` nor `email enviar`, which are the AI's; and
+/// `senha decidir` only as `decide_senha` asks it, the person's answer to a use of a password signed by this device.
 ///
 /// And, for the sheet of the computer's devices and servers, its `keep host`: the devices paired with it and one let
 /// go, its named hosts, one named and one taken off.
@@ -31,6 +47,7 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
     }
     let segundos = match (p(0), p(1)) {
         ("ia", "senha") if matches!(p(2), "listar" | "apagar" | "guardar") => 20,
+        ("ia", "senha") if p(2) == "decidir" && args.len() == 6 && matches!(p(4), "uma" | "15min" | "negar") => 20,
         ("ia", "email") if matches!(p(2), "contas" | "apagar" | "padrao" | "ligar" | "desligar" | "guardar") => 20,
         ("ia", "email") if p(2) == "testar" => 150,
         ("host", "aparelhos" | "revogar" | "ls" | "add" | "rm") => 10,
@@ -149,6 +166,30 @@ impl Conexao {
         };
         v["_saida"] = codigo.into();
         Ok(v)
+    }
+
+    /// The person's answer to `pedido` on this phone (`uma`, `15min` or `negar`), signed with this device's key over the
+    /// request as the computer listed it (`keep_proto::senha`), to its `keep ia senha decidir`: Ok once it took it. Only
+    /// the answer goes; the password stays in the computer's Keychain.
+    pub async fn decide_senha(&self, pedido: &PedidoDeSenha, decisao: &str) -> Result<(), Erro> {
+        use base64::Engine;
+        let mensagem = keep_proto::senha::mensagem_da_decisao(
+            &pedido.id, decisao, pedido.workspace.as_deref(), pedido.aba, &pedido.senha, &pedido.comando,
+        );
+        let a = self.assinador();
+        let der = tokio::task::spawn_blocking(move || a.assina(&mensagem))
+            .await
+            .map_err(|e| Erro::Outro(e.to_string()))?
+            .map_err(Erro::Outro)?;
+        let assinatura = base64::engine::general_purpose::STANDARD.encode(der);
+        let args: Vec<String> =
+            ["ia", "senha", "decidir", &pedido.id, decisao, &assinatura].iter().map(|s| s.to_string()).collect();
+        let v = self.pergunta(&args, None).await?;
+        if v["ok"] == true {
+            return Ok(());
+        }
+        let dito = v["detalhe"].as_str().unwrap_or("o computador não aceitou a resposta");
+        Err(Erro::Outro(dito.to_string()))
     }
 }
 

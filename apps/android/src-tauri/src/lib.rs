@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Flutua, Preferencias, Vigia};
+use keep_android_nucleo::{Aba, AbaVista, Assinador, Computador, Conexao, Evento, Flutua, PedidoDeSenha, Preferencias, Vigia};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
@@ -281,6 +281,8 @@ struct ListaJs {
     inicio: u64,
     /// Whether that order is the Mac app's, which `workspace.mover` changes.
     ordem_do_app: bool,
+    /// The uses of a kept password waiting on the person there, oldest first: the page asks them (folhaDaSenha.tsx).
+    senhas: Vec<PedidoDeSenha>,
 }
 
 #[derive(Serialize)]
@@ -344,7 +346,21 @@ async fn abas(id: String, estado: State<'_, Estado>) -> Result<ListaJs, String> 
         workspaces: workspaces_js(lida.abas, &gerais, &lida.nomes, &lida.ordem),
         inicio: lida.inicio_ms,
         ordem_do_app: lida.ordem_do_app,
+        senhas: lida.senhas,
     })
+}
+
+/// The person's answer on this phone to a use of a kept password asked there (`uma`, `15min` or `negar`), signed with
+/// this device's key over the request as the computer lists it now: what is answered is what waits there, and an
+/// answer to one already answered or out of time is refused there too.
+#[tauri::command]
+async fn decide_senha(id: String, pedido: String, decisao: String, estado: State<'_, Estado>) -> Result<(), String> {
+    let conexao = estado.conexao(&id)?;
+    let lida = conexao.lista_viva().await.map_err(|e| e.to_string())?;
+    let Some(p) = lida.senhas.iter().find(|p| p.id == pedido) else {
+        return Err("este pedido já foi respondido ou venceu".into());
+    };
+    conexao.decide_senha(p, &decisao).await.map_err(|e| e.to_string())
 }
 
 /// A method of the API there (one of the core's `METODOS`: make, name, move, split and close tabs, name
@@ -627,7 +643,7 @@ async fn segue(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>, ouvido: Arc
                 retoma = Duration::from_secs(2);
                 // A daemon not running there, or a line this app does not read: no news, and the stream goes on.
                 if let Ok((lista, gerais)) = keep_android_nucleo::le_seguida(&c.computador().nome, &linha) {
-                    avisa_novidades(&app, &c, &id, &vigia, &lista.abas, &gerais).await;
+                    avisa_novidades(&app, &c, &id, &vigia, &lista.abas, &gerais, &lista.senhas).await;
                 }
             }
             if seguindo.codigo.is_some() && !disse {
@@ -651,7 +667,7 @@ async fn pergunta(app: &AppHandle, c: &Conexao, id: &str, vigia: &Mutex<Vigia>, 
         if let Ok(abas) = abas {
             acorda(app, PASSO + ACORDADO_POR_LINHA).await;
             *ouvido.lock().unwrap() = SystemTime::now();
-            avisa_novidades(app, c, id, vigia, &abas, &gerais).await;
+            avisa_novidades(app, c, id, vigia, &abas, &gerais, &[]).await;
         }
         tokio::time::sleep(PASSO).await;
     }
@@ -667,6 +683,7 @@ async fn avisa_novidades(
     vigia: &Mutex<Vigia>,
     abas: &[AbaVista],
     gerais: &HashMap<String, u32>,
+    senhas: &[PedidoDeSenha],
 ) {
     let estado = app.state::<Estado>();
     // By the name it has now: the person may have given it another since the watching began.
@@ -681,6 +698,21 @@ async fn avisa_novidades(
     for aviso in avisos {
         let (a, id, nome) = (app.clone(), id.to_string(), nome.clone());
         let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
+    }
+    // A use of a password asked there: a notification with the three answers, even with the app in front; one
+    // answered (here or there) or out of time takes its notification away.
+    let (novos, idos) = vigia.lock().unwrap().senhas(senhas);
+    for p in novos {
+        let aba = p.aba.map(|n| {
+            let ws = p.workspace.clone().unwrap_or_default();
+            abas.iter().find(|a| a.workspace == ws && a.aba == n).map(AbaVista::rotulo).unwrap_or_else(|| format!("{ws} {n}"))
+        });
+        let (a, id, nome) = (app.clone(), id.to_string(), nome.clone());
+        let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa_senha(&a, &id, &nome, &p, aba)).await;
+    }
+    for pedido in idos {
+        let (a, id) = (app.clone(), id.to_string());
+        let _ = tauri::async_runtime::spawn_blocking(move || aparelho::cancela_senha(&a, &id, &pedido)).await;
     }
 }
 
@@ -923,6 +955,7 @@ pub fn run() {
             renomeia,
             esquecer,
             abas,
+            decide_senha,
             anexa,
             escreve,
             tamanho,

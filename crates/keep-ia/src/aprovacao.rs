@@ -7,14 +7,26 @@
 //! entrada, até 120 s; sem ela, é não. A permissão de 15 min, por aba (o shell dela) e por senha, vive só na memória
 //! dele: some quando a aba fecha (o shell é outro) e quando o app sai (a entrada fecha e ele sai junto). Quem pede
 //! confere que quem atende é filho do app do Keep de onde ele mesmo veio. O registro de cada decisão (quando, aba,
-//! nome da senha, comando, decisão) fica em `senha-usos.log` no estado do Keep; a senha nunca passa por aqui.
+//! nome da senha, comando, decisão e de onde ela veio) fica em `senha-usos.log` no estado do Keep; a senha nunca passa
+//! por aqui.
+//!
+//! O celular pareado também responde (fase 2, pedido de 13/12/2026): o `keep ls --json` que ele acompanha pelo SSH traz
+//! os pedidos esperando (`pedidos`, lidos daqui, conferido que quem atende é o app), e a decisão dele volta por
+//! `keep ia senha decidir`, assinada pela chave do aparelho (a do Keystore, a mesma do `authorized_keys`, marcada
+//! `keep-aparelho:`) sobre o pedido inteiro (`keep_proto::senha`). Vale a primeira resposta, do Mac ou do celular: o
+//! pedido sai da lista ao ser respondido ou ao vencer, e a mesma decisão de novo, ou para um pedido que já saiu, não
+//! vale. A resposta do celular fecha a janela do Mac; a do Mac tira o pedido da lista, e o celular, a notificação.
 //!
 //! ```text
 //! pedido (keep ia senha usar → socket)     {"senha": "<nome>", "comando": "<o literal que vai rodar>"}
 //! resposta (socket → keep ia senha usar)    {"decisao": "permitido" | "negado" | "sem-resposta"}
-//! pergunta (aprovar → app, saída padrão)    {"id": 1, "workspace": "W" | null, "aba": 3 | null, "senha": …, "comando": …}
-//!                                           {"fechar": 1}: a espera acabou, a janela sai
-//! resposta (app → aprovar, entrada padrão)  {"id": 1, "decisao": "uma" | "15min" | "negar"}
+//! lista (keep ls → socket)                  {"listar": true} → {"pedidos": [{"id", "workspace", "aba", "senha", "comando"}]}
+//! decisão do celular (keep ia senha decidir → socket)
+//!                                           {"decidir": "<id>", "decisao": "uma" | "15min" | "negar", "assinatura": "<DER, base64>"}
+//!                                           → {"ok": true} | {"ok": false, "erro": "…"}
+//! pergunta (aprovar → app, saída padrão)    {"id": "<id>", "workspace": "W" | null, "aba": 3 | null, "senha": …, "comando": …}
+//!                                           {"fechar": "<id>"}: a espera acabou, ou o celular respondeu; a janela sai
+//! resposta (app → aprovar, entrada padrão)  {"id": "<id>", "decisao": "uma" | "15min" | "negar"}
 //! ```
 
 // Fora do unix só o `pedir` (que recusa) e o `servir` (que sai) valem: o servidor fica sem uso.
@@ -23,7 +35,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -37,6 +49,10 @@ pub(crate) const PERMITIDO: &str = "permitido";
 pub(crate) const NEGADO: &str = "negado";
 pub(crate) const SEM_RESPOSTA: &str = "sem-resposta";
 const AVISE: &str = "a senha não foi usada e o comando não rodou; avise a pessoa em vez de repetir";
+/// De onde veio a resposta, para o registro.
+const MAC: &str = "mac";
+const CELULAR: &str = "celular";
+const JA_FOI: &str = "este pedido já foi respondido ou venceu: a decisão não vale";
 
 pub fn socket() -> PathBuf {
     caminhos::contas().join(".senha.sock")
@@ -90,17 +106,64 @@ pub(crate) fn pedir_em(
     }
 }
 
-/// Quem atende é filho do app do Keep de onde este `keep` veio (`Keep.app/Contents/Resources/keep` e
-/// `Keep.app/Contents/MacOS/Keep`): outro programa no socket não aprova nada.
+/// Os pedidos esperando a pessoa agora, para o celular (`keep ls --json`): nenhum com o app fechado ou com outro
+/// programa no lugar dele.
+pub fn pedidos() -> Vec<Value> {
+    #[cfg(unix)]
+    return conversa(&socket(), &json!({ "listar": true }), Duration::from_secs(2), servidor_do_app)
+        .ok()
+        .and_then(|v| v["pedidos"].as_array().cloned())
+        .unwrap_or_default();
+    #[cfg(not(unix))]
+    Vec::new()
+}
+
+/// `keep ia senha decidir <id> <uma|15min|negar> <assinatura>`: a decisão tomada no celular, assinada pela chave dele,
+/// entregue ao app; Err diz por que não valeu.
+pub fn decidir(id: &str, decisao: &str, assinatura: &str) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        let pedido = json!({ "decidir": id, "decisao": decisao, "assinatura": assinatura });
+        let v = conversa(&socket(), &pedido, Duration::from_secs(10), servidor_do_app)?;
+        if v["ok"] == true { Ok(()) } else { Err(v["erro"].as_str().unwrap_or("o app do Keep não aceitou a decisão").into()) }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (id, decisao, assinatura);
+        Err("a aprovação de cada uso de senha ainda só existe no Mac".into())
+    }
+}
+
+/// Uma linha ao servidor do app e a linha que ele devolve, conferido antes que quem atende é o app.
+#[cfg(unix)]
+pub(crate) fn conversa(
+    endereco: &std::path::Path, pedido: &Value, espera: Duration, do_app: impl Fn(u32) -> bool,
+) -> Result<Value, String> {
+    let mut s = keep_proto::net::connect(endereco)
+        .map_err(|_| "o app do Keep não está aberto no Mac para receber a decisão".to_string())?;
+    if !keep_proto::net::peer_pid(&s).is_some_and(do_app) {
+        return Err("quem atendeu não é o app do Keep".into());
+    }
+    let falhou = |e: std::io::Error| format!("o app do Keep não respondeu ({e})");
+    s.set_read_timeout(Some(espera)).map_err(falhou)?;
+    s.write_all(format!("{pedido}\n").as_bytes()).map_err(falhou)?;
+    let mut linha = String::new();
+    std::io::BufReader::new(&s).read_line(&mut linha).map_err(falhou)?;
+    serde_json::from_str(&linha).map_err(|_| "o app do Keep não respondeu".to_string())
+}
+
+/// Quem atende é filho do app do Keep de onde este `keep` veio (`Keep.app/Contents/Resources/keep` e o executável de
+/// `Keep.app/Contents/MacOS`, o `Keep`, ou o `KeepDev` dos testes): outro programa no socket não aprova nada.
 #[cfg(unix)]
 pub(crate) fn servidor_do_app(pid: u32) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let app = std::env::current_exe()
+        let macos = std::env::current_exe()
             .and_then(|e| e.canonicalize())
             .ok()
-            .and_then(|e| Some(e.parent()?.parent()?.join("MacOS/Keep")));
-        app.is_some() && app == crate::processos::pai(pid).and_then(executavel)
+            .and_then(|e| Some(e.parent()?.parent()?.join("MacOS")));
+        let pai = crate::processos::pai(pid).and_then(executavel);
+        macos.is_some() && macos.as_deref() == pai.as_deref().and_then(std::path::Path::parent)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -136,14 +199,113 @@ fn aba_do_processo(pid: u32) -> Option<Aba> {
     None
 }
 
+/// Um pedido esperando a pessoa: por onde a resposta (a decisão e de onde veio) chega a quem pede, e o que se
+/// pergunta, para a lista do celular e para conferir a assinatura dele.
+struct Pendente {
+    tx: mpsc::Sender<(String, &'static str)>,
+    aba: Option<Aba>,
+    nome: String,
+    comando: String,
+    desde: Instant,
+}
+
 /// O lado do app: os pedidos esperando resposta, as permissões de 15 min e por onde se pergunta ao app.
 pub(crate) struct Servidor {
-    pendentes: Mutex<HashMap<u64, mpsc::Sender<String>>>,
+    pendentes: Mutex<HashMap<String, Pendente>>,
     permissoes: Mutex<HashMap<(Aba, String), Instant>>,
     app: Mutex<Box<dyn Write + Send>>,
-    proximo: Mutex<u64>,
     espera: Duration,
     aba_de: Box<dyn Fn(u32) -> Option<Aba> + Send + Sync>,
+    /// O `authorized_keys` de agora: só um aparelho pareado (e não revogado) decide pelo celular.
+    chaves: Box<dyn Fn() -> String + Send + Sync>,
+}
+
+fn trava<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Um identificador de pedido que ninguém adivinha nem repete: 16 bytes do sistema, em hexadecimal.
+fn novo_id() -> String {
+    let mut b = [0u8; 16];
+    if getrandom::fill(&mut b).is_err() {
+        // Sem números do sistema, um que não se repete neste processo; a assinatura do celular cobre o pedido inteiro.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        b[..8].copy_from_slice(&N.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_be_bytes());
+        b[8..].copy_from_slice(&(std::process::id() as u64).to_be_bytes());
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// O `authorized_keys` em que o pareamento grava os aparelhos (`keep host parear`): `KEEP_AUTHORIZED_KEYS` nos testes.
+fn authorized_keys() -> String {
+    let arquivo = std::env::var_os("KEEP_AUTHORIZED_KEYS")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| caminhos::casa().join(".ssh/authorized_keys"));
+    std::fs::read_to_string(arquivo).unwrap_or_default()
+}
+
+/// O ponto público (P-256, `04 || x || y`) de cada aparelho pareado: as linhas `ecdsa-sha2-nistp256` que o pareamento
+/// marcou `keep-aparelho:`. Qualquer outra linha é da pessoa e não decide nada.
+fn aparelhos(authorized_keys: &str) -> Vec<Vec<u8>> {
+    use base64::Engine;
+    let campo = |b: &mut &[u8]| -> Option<Vec<u8>> {
+        let n = u32::from_be_bytes(b.get(..4)?.try_into().ok()?) as usize;
+        let v = b.get(4..4 + n)?.to_vec();
+        *b = &b[4 + n..];
+        Some(v)
+    };
+    authorized_keys
+        .lines()
+        .filter_map(|l| {
+            let em = l.find(" keep-aparelho:")?;
+            let palavras: Vec<&str> = l[..em].split_whitespace().collect();
+            let [.., "ecdsa-sha2-nistp256", b64] = palavras.as_slice() else { return None };
+            let blob = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+            let mut b = blob.as_slice();
+            let (tipo, curva, ponto) = (campo(&mut b)?, campo(&mut b)?, campo(&mut b)?);
+            (tipo == b"ecdsa-sha2-nistp256" && curva == b"nistp256" && ponto.len() == 65 && ponto[0] == 4).then_some(ponto)
+        })
+        .collect()
+}
+
+/// Se `der` é a assinatura ECDSA P-256 com SHA-256 de `mensagem` pela chave de ponto público `ponto`, pelo
+/// Security.framework do Mac.
+#[cfg(target_os = "macos")]
+fn confere(ponto: &[u8], mensagem: &[u8], der: &[u8]) -> bool {
+    use core_foundation::base::TCFType;
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::string::CFString;
+    use security_framework::key::{Algorithm, SecKey};
+    use security_framework_sys::item::{kSecAttrKeyClass, kSecAttrKeyClassPublic, kSecAttrKeyType, kSecAttrKeyTypeECSECPrimeRandom};
+    // SAFETY: constantes do Security.framework, que vivem enquanto o processo.
+    let s = |c| unsafe { CFString::wrap_under_get_rule(c) };
+    let atributos = CFDictionary::from_CFType_pairs(&[
+        (s(unsafe { kSecAttrKeyType }), s(unsafe { kSecAttrKeyTypeECSECPrimeRandom })),
+        (s(unsafe { kSecAttrKeyClass }), s(unsafe { kSecAttrKeyClassPublic })),
+    ]);
+    let dados = CFData::from_buffer(ponto);
+    let mut erro = std::ptr::null_mut();
+    // SAFETY: dados e atributos vivem durante a chamada; a chave volta com uma referência nossa, ou nula com o erro.
+    let chave = unsafe {
+        security_framework_sys::key::SecKeyCreateWithData(dados.as_concrete_TypeRef(), atributos.as_concrete_TypeRef(), &mut erro)
+    };
+    if chave.is_null() {
+        if !erro.is_null() {
+            // SAFETY: o erro veio com uma referência nossa.
+            drop(unsafe { core_foundation::error::CFError::wrap_under_create_rule(erro) });
+        }
+        return false;
+    }
+    // SAFETY: a chave veio com uma referência nossa.
+    let chave = unsafe { SecKey::wrap_under_create_rule(chave) };
+    chave.verify_signature(Algorithm::ECDSASignatureMessageX962SHA256, mensagem, der).unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn confere(_: &[u8], _: &[u8], _: &[u8]) -> bool {
+    false
 }
 
 impl Servidor {
@@ -154,14 +316,21 @@ impl Servidor {
             pendentes: Mutex::default(),
             permissoes: Mutex::default(),
             app: Mutex::new(Box::new(app)),
-            proximo: Mutex::new(0),
             espera,
             aba_de: Box::new(aba_de),
+            chaves: Box::new(authorized_keys),
         }
     }
 
+    /// Outro `authorized_keys` que o da casa (os testes).
+    #[cfg(test)]
+    pub(crate) fn com_chaves(mut self, chaves: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        self.chaves = Box::new(chaves);
+        self
+    }
+
     fn ao_app(&self, v: Value) {
-        let mut app = self.app.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = trava(&self.app);
         let _ = app.write_all(format!("{v}\n").as_bytes()).and_then(|()| app.flush());
     }
 
@@ -176,72 +345,142 @@ impl Servidor {
 
     #[cfg(unix)]
     fn atender(&self, mut s: std::os::unix::net::UnixStream) {
-        let aba = keep_proto::net::peer_pid(&s).and_then(|p| (self.aba_de)(p));
+        let quem = keep_proto::net::peer_pid(&s);
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let mut linha = String::new();
         if std::io::BufReader::new(&s).read_line(&mut linha).is_err() {
             return;
         }
         let pedido: Value = serde_json::from_str(&linha).unwrap_or_default();
-        let (Some(nome), Some(comando)) = (pedido["senha"].as_str(), pedido["comando"].as_str()) else { return };
-        let (decisao, como) = self.decidir(aba.as_ref(), nome, comando);
-        registrar(aba.as_ref(), nome, comando, como);
-        let _ = s.write_all(format!("{}\n", json!({ "decisao": decisao })).as_bytes());
+        let resposta = if pedido["listar"] == true {
+            json!({ "pedidos": self.listar() })
+        } else if let (Some(id), Some(decisao), Some(assinatura)) =
+            (pedido["decidir"].as_str(), pedido["decisao"].as_str(), pedido["assinatura"].as_str())
+        {
+            match self.do_celular(id, decisao, assinatura) {
+                Ok(()) => json!({ "ok": true }),
+                Err(e) => json!({ "ok": false, "erro": e }),
+            }
+        } else if let (Some(nome), Some(comando)) = (pedido["senha"].as_str(), pedido["comando"].as_str()) {
+            // Só o pedido de uso pergunta ao keepd de que aba vem: a lista do celular passa aqui a cada 3 s.
+            let aba = quem.and_then(|p| (self.aba_de)(p));
+            let (decisao, como, origem) = self.decidir(aba.as_ref(), nome, comando);
+            registrar(aba.as_ref(), nome, comando, como, origem);
+            json!({ "decisao": decisao })
+        } else {
+            return;
+        };
+        let _ = s.write_all(format!("{resposta}\n").as_bytes());
     }
 
-    /// A decisão (`PERMITIDO`, `NEGADO`, `SEM_RESPOSTA`) e como se chegou a ela, para o registro.
-    fn decidir(&self, aba: Option<&Aba>, nome: &str, comando: &str) -> (&'static str, &'static str) {
+    /// Os pedidos esperando, do mais antigo ao mais novo: o que o celular mostra e assina.
+    fn listar(&self) -> Vec<Value> {
+        let pendentes = trava(&self.pendentes);
+        let mut lista: Vec<(&String, &Pendente)> = pendentes.iter().collect();
+        lista.sort_by_key(|(id, p)| (p.desde, (*id).clone()));
+        lista
+            .into_iter()
+            .map(|(id, p)| {
+                json!({
+                    "id": id,
+                    "workspace": p.aba.as_ref().map(|a| a.ws.as_str()),
+                    "aba": p.aba.as_ref().map(|a| a.id),
+                    "senha": p.nome,
+                    "comando": p.comando,
+                })
+            })
+            .collect()
+    }
+
+    /// Entrega `decisao` (de `origem`) ao pedido `id` e o tira da lista: false quando ele já saiu (respondido ou
+    /// vencido). Tudo debaixo da trava, para que quem vence o prazo no mesmo instante ainda ache a resposta.
+    fn responder(&self, id: &str, decisao: &str, origem: &'static str) -> bool {
+        let mut pendentes = trava(&self.pendentes);
+        match pendentes.remove(id) {
+            Some(p) => {
+                let _ = p.tx.send((decisao.to_string(), origem));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A decisão do celular: vale só para um pedido ainda esperando, com a assinatura de um aparelho pareado sobre
+    /// esse pedido e essa decisão.
+    fn do_celular(&self, id: &str, decisao: &str, assinatura: &str) -> Result<(), String> {
+        use base64::Engine;
+        if !matches!(decisao, "uma" | "15min" | "negar") {
+            return Err(format!("“{decisao}” não é uma decisão (uma, 15min ou negar)"));
+        }
+        let mensagem = {
+            let pendentes = trava(&self.pendentes);
+            let p = pendentes.get(id).ok_or(JA_FOI)?;
+            let (ws, aba) = (p.aba.as_ref().map(|a| a.ws.as_str()), p.aba.as_ref().map(|a| a.id));
+            keep_proto::senha::mensagem_da_decisao(id, decisao, ws, aba, &p.nome, &p.comando)
+        };
+        let der = base64::engine::general_purpose::STANDARD.decode(assinatura).map_err(|_| "a assinatura não veio em base64")?;
+        if !aparelhos(&(self.chaves)()).iter().any(|ponto| confere(ponto, &mensagem, &der)) {
+            return Err("a assinatura não é de um aparelho pareado com este Mac: a decisão não vale".into());
+        }
+        if self.responder(id, decisao, CELULAR) { Ok(()) } else { Err(JA_FOI.into()) }
+    }
+
+    /// A decisão (`PERMITIDO`, `NEGADO`, `SEM_RESPOSTA`), como se chegou a ela e de onde veio a resposta, para o
+    /// registro.
+    fn decidir(&self, aba: Option<&Aba>, nome: &str, comando: &str) -> (&'static str, &'static str, Option<&'static str>) {
         let chave = aba.map(|a| (a.clone(), nome.to_string()));
         if let Some(chave) = &chave {
-            let mut permissoes = self.permissoes.lock().unwrap_or_else(|e| e.into_inner());
+            let mut permissoes = trava(&self.permissoes);
             permissoes.retain(|_, ate| *ate > Instant::now());
             if permissoes.contains_key(chave) {
-                return (PERMITIDO, "permitido (15 min em vigor)");
+                return (PERMITIDO, "permitido (15 min em vigor)", None);
             }
         }
-        let id = {
-            let mut n = self.proximo.lock().unwrap_or_else(|e| e.into_inner());
-            *n += 1;
-            *n
-        };
+        let id = novo_id();
         let (tx, rx) = mpsc::channel();
-        self.pendentes.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
+        let pendente = Pendente { tx, aba: aba.cloned(), nome: nome.into(), comando: comando.into(), desde: Instant::now() };
+        trava(&self.pendentes).insert(id.clone(), pendente);
         let (ws, numero) = (aba.map(|a| a.ws.as_str()), aba.map(|a| a.id));
         self.ao_app(json!({ "id": id, "workspace": ws, "aba": numero, "senha": nome, "comando": comando }));
-        let resposta = rx.recv_timeout(self.espera);
-        self.pendentes.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-        match resposta.as_deref() {
-            Ok("uma") => (PERMITIDO, "permitido uma vez"),
-            Ok("15min") => match chave {
+        let resposta = rx.recv_timeout(self.espera).ok().or_else(|| {
+            // Venceu: o pedido sai da lista; se uma resposta o tirou no mesmo instante, ela já está no canal.
+            let saiu = trava(&self.pendentes).remove(&id).is_some();
+            if saiu { None } else { rx.try_recv().ok() }
+        });
+        let Some((decisao, origem)) = resposta else {
+            self.ao_app(json!({ "fechar": id }));
+            return (SEM_RESPOSTA, "sem resposta", None);
+        };
+        if origem == CELULAR {
+            // Respondido no celular: a janela do Mac sai.
+            self.ao_app(json!({ "fechar": id }));
+        }
+        let (decisao, como) = match decisao.as_str() {
+            "uma" => (PERMITIDO, "permitido uma vez"),
+            "15min" => match chave {
                 Some(chave) => {
-                    let ate = Instant::now() + QUINZE_MIN;
-                    self.permissoes.lock().unwrap_or_else(|e| e.into_inner()).insert(chave, ate);
+                    trava(&self.permissoes).insert(chave, Instant::now() + QUINZE_MIN);
                     (PERMITIDO, "permitido por 15 min")
                 }
                 // Fora das abas do Keep não há a quem dar os 15 min.
                 None => (PERMITIDO, "permitido uma vez"),
             },
-            Ok(_) => (NEGADO, "negado"),
-            Err(_) => {
-                self.ao_app(json!({ "fechar": id }));
-                (SEM_RESPOSTA, "sem resposta")
-            }
-        }
+            _ => (NEGADO, "negado"),
+        };
+        (decisao, como, Some(origem))
     }
 
-    /// As respostas do app, uma por linha, até a entrada fechar.
+    /// As respostas do app, uma por linha, até a entrada fechar. A de um pedido que já saiu não vale.
     pub(crate) fn respostas(&self, entrada: impl BufRead) {
         for linha in entrada.lines().map_while(Result::ok) {
             let v: Value = serde_json::from_str(&linha).unwrap_or_default();
-            let (Some(id), Some(decisao)) = (v["id"].as_u64(), v["decisao"].as_str()) else { continue };
-            if let Some(tx) = self.pendentes.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
-                let _ = tx.send(decisao.to_string());
-            }
+            let (Some(id), Some(decisao)) = (v["id"].as_str(), v["decisao"].as_str()) else { continue };
+            self.responder(id, decisao, MAC);
         }
     }
 }
 
-fn registrar(aba: Option<&Aba>, nome: &str, comando: &str, decisao: &str) {
+fn registrar(aba: Option<&Aba>, nome: &str, comando: &str, decisao: &str, origem: Option<&str>) {
     let linha = json!({
         "quando": chrono::Local::now().format("%d/%m/%Y %H:%M:%S").to_string(),
         "workspace": aba.map(|a| a.ws.as_str()),
@@ -249,6 +488,7 @@ fn registrar(aba: Option<&Aba>, nome: &str, comando: &str, decisao: &str) {
         "senha": nome,
         "comando": comando,
         "decisao": decisao,
+        "origem": origem,
     });
     let arq = registro();
     let _ = std::fs::create_dir_all(arq.parent().unwrap_or(&arq));

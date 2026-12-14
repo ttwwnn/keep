@@ -27,6 +27,13 @@ ureq = { version = "3", default-features = false, features = ["native-tls", "jso
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# A decisão sobre um uso de senha tomada no celular (aprovacao.rs) é conferida pela chave pública do aparelho, com o
+# Security.framework que o native-tls já traz: nenhuma biblioteca de criptografia a mais.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+security-framework = "3"
+security-framework-sys = "2"
+
 # Linux and FreeBSD: the native-tls of ureq and lettre is OpenSSL there. A build made on a Mac for them has none of
 # the target's to link, and turns on `openssl-vendido`, which compiles it from source (tools/build-freebsd.sh,
 # tools/build-linux.sh); a build made there links the system's.
