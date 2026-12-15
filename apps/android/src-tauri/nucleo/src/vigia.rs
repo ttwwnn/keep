@@ -400,6 +400,8 @@ pub struct Vigia {
     entregas: HashMap<Chave, Option<u64>>,
     /// The last news told of each tab, and when.
     contadas: HashMap<Chave, (Novidade, Instant)>,
+    /// The tabs whose "Espera você." is on the phone.
+    esperas_avisadas: HashSet<Chave>,
     /// The uses of a password waiting there at the last look, by id.
     senhas: HashSet<String>,
 }
@@ -415,6 +417,15 @@ impl Vigia {
         let novos = atuais.iter().filter(|p| !self.senhas.contains(&p.id)).cloned().collect();
         self.senhas = agora;
         (novos, idos)
+    }
+
+    /// The tabs told as waiting that no longer wait at the last look (answered there, or gone): each told once, for
+    /// its notification to be taken away.
+    pub fn respondidas(&mut self) -> Vec<(String, u32)> {
+        let esperas = &self.esperas;
+        let (ficam, idas) = self.esperas_avisadas.drain().partition(|c| esperas.contains_key(c));
+        self.esperas_avisadas = ficam;
+        idas.into_iter().collect()
     }
 
     /// How long until a wait of the last look has stood long enough to be told; none waiting for that. The computer
@@ -487,6 +498,12 @@ impl Vigia {
                 }
             }
             self.contadas.insert(c.clone(), (novidade, agora));
+            // One notification per tab: a delivery takes the wait's place, and stays.
+            if novidade == Novidade::EsperaVoce {
+                self.esperas_avisadas.insert(c.clone());
+            } else {
+                self.esperas_avisadas.remove(&c);
+            }
             avisos.push(Aviso { nome: a.rotulo(), workspace: c.0, aba: c.1, novidade });
         }
         self.leu = true;
@@ -606,6 +623,24 @@ mod testes {
         assert_eq!(novidades(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 200), None)), [(1, Novidade::EsperaVoce)]);
         assert_eq!(v.falta(em(t, 200)), None);
         assert!(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 400), None).is_empty());
+    }
+
+    #[test]
+    fn o_aviso_da_espera_sai_quando_ela_acaba_e_o_da_entrega_fica() {
+        let t = Instant::now();
+        let mut v = Vigia::default();
+        let sem_geral = HashMap::new();
+        let w = |id| ("w".to_string(), id);
+        v.olha(&[com_ia(1, "trabalhando"), com_ia(2, "trabalhando")], &sem_geral, t, None);
+        let esperam = [com_ia(1, "esperando"), com_ia(2, "esperando")];
+        v.olha(&esperam, &sem_geral, em(t, 10), None);
+        assert_eq!(v.olha(&esperam, &sem_geral, em(t, 100), None).len(), 2);
+        assert_eq!(v.respondidas(), []);
+        // Answered there: its notification goes, once. The other, done with a link, says so in the same one.
+        let entregue = disse_com(2, "concluido", "https://example.com/pr/1", 300);
+        assert_eq!(novidades(v.olha(&[com_ia(1, "trabalhando"), entregue], &sem_geral, em(t, 130), None)), [(2, Novidade::Entregou)]);
+        assert_eq!(v.respondidas(), [w(1)]);
+        assert_eq!(v.respondidas(), []);
     }
 
     #[test]

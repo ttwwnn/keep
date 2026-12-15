@@ -710,10 +710,17 @@ async fn avisa_novidades(
     }
     let vendo = if agora.frente { estado.vendo.lock().unwrap().clone() } else { None };
     let aqui = vendo.as_ref().filter(|(v, _, _)| v.as_str() == id).map(|(_, w, aba)| (w.as_str(), *aba));
-    let avisos = vigia.lock().unwrap().olha(abas, gerais, Instant::now(), aqui);
+    let (avisos, respondidas) = {
+        let mut v = vigia.lock().unwrap();
+        (v.olha(abas, gerais, Instant::now(), aqui), v.respondidas())
+    };
     for aviso in avisos {
         let (a, id, nome) = (app.clone(), id.to_string(), nome.clone());
         let _ = tauri::async_runtime::spawn_blocking(move || aparelho::avisa(&a, &id, &nome, &aviso)).await;
+    }
+    for (workspace, aba) in respondidas {
+        let (a, id) = (app.clone(), id.to_string());
+        let _ = tauri::async_runtime::spawn_blocking(move || aparelho::cancela_aviso(&a, &id, &workspace, aba)).await;
     }
     // A use of a password asked there: a notification with the three answers, even with the app in front; one
     // answered (here or there) or out of time takes its notification away.

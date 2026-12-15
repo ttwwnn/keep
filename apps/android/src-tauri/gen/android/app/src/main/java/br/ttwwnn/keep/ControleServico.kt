@@ -3,6 +3,7 @@ package br.ttwwnn.keep
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,6 +30,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -51,8 +53,6 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.Normalizer
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -76,9 +76,10 @@ data class EstadoDoControle(
  * app (Controle.kt); on any other network the channel closes. Each request comes proved with the key this phone made
  * and gave that computer, kept here in the Keystore (`keep-controle`), and does one thing a person would do: read the
  * screen, capture it, touch, swipe, type in the field with the focus, press back, home, recents or Enter, open an app.
- * With the phone locked it only reads: its PIN is never entered from the computer. While the channel is open, a
- * notification says so, with "Desligar", which turns the service off as the app's switch does; without that
- * notification (the app's notifications off), the channel does not open. Nothing is logged: no request, no screen, no
+ * With the phone locked it only reads: its PIN is never entered from the computer. While the computer reads the screen
+ * or acts, and for a minute after, a silent notification says so, with "Desligar", which turns the service off as the
+ * app's switch does; an open channel nobody uses shows none (the app's screen says it is open). Where that notification
+ * cannot show (the app's notifications off), the channel does not open. Nothing is logged: no request, no screen, no
  * text.
  */
 @RequiresApi(30)
@@ -93,12 +94,17 @@ class ControleServico : AccessibilityService() {
     private var servidor: Servidor? = null
     private val aleatorio = SecureRandom()
 
-    /** The last thing the computer did, for the notification. */
-    private var ultima: String? = null
+    /** Whether the notification of the use going on was posted: once, however many its requests (on `manejo`). */
+    private var avisando = false
+
+    /** The use over: a minute went by since its last request. One object, so that Android replaces its alarm. */
+    private val acabouOUso = AlarmManager.OnAlarmListener { tiraAviso() }
 
     override fun onServiceConnected() {
         atual = this
         manejo.post {
+            // One left in the drawer by a process that ended while in use: its alarm went with it.
+            tiraAviso()
             observa()
             reavalia()
         }
@@ -202,19 +208,18 @@ class ControleServico : AccessibilityService() {
                 servidor = Servidor(endereco).also { it.start() }
             } catch (e: IOException) {
                 estado = EstadoDoControle(true, false, "a porta ${Controle.PORTA} não abriu (${e.javaClass.simpleName})", null, rede)
-                publica()
+                tiraAviso()
                 return
             }
         }
         estado = EstadoDoControle(true, true, null, endereco.hostAddress, rede)
-        publica()
     }
 
     private fun fecha(motivo: String) {
         servidor?.fecha()
         servidor = null
         estado = EstadoDoControle(atual === this, false, motivo, null, null)
-        publica()
+        tiraAviso()
     }
 
     // ------------------------------------------------------------------------------------------------ the channel
@@ -289,11 +294,6 @@ class ControleServico : AccessibilityService() {
         } finally {
             if (acordado.isHeld) acordado.release()
         }
-        val feito = descreve(p)
-        manejo.post {
-            ultima = "$feito às ${SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())}"
-            publica()
-        }
     }
 
     private fun provaDe(chave: SecretKey, desafio: String, pedido: String): ByteArray =
@@ -331,32 +331,30 @@ class ControleServico : AccessibilityService() {
         when {
             !so_le && travado() -> falha("o celular está travado: o controle só lê até a pessoa destravar")
             !so_le && !ligada() -> falha("a tela está apagada: o controle só lê até a pessoa acendê-la")
-            else -> when (acao) {
-                "tela" -> ok().put("texto", tela())
-                "estado" -> ok().put("texto", estadoEmTexto())
-                "captura" -> captura()
-                "toque" -> gesto(p.getInt("x"), p.getInt("y"), p.getInt("x"), p.getInt("y"), p.optLong("ms", 60))
-                "deslize" -> gesto(p.getInt("x1"), p.getInt("y1"), p.getInt("x2"), p.getInt("y2"), p.optLong("ms", 300))
-                "texto" -> texto(p.optString("texto"), p.optBoolean("trocar"))
-                "tecla" -> tecla(p.optString("tecla"))
-                "abre" -> abreApp(p.optString("app"))
-                else -> falha("“$acao” não é um pedido que este Keep conhece: atualize o app do celular")
+            // Not the screen nor a touch: nothing to tell the person of.
+            acao == "estado" -> ok().put("texto", estadoEmTexto())
+            // Blocked since the channel opened (Android tells no one): nothing is read or done without the notification,
+            // and the use ends there, so that the next one, once allowed, posts it again.
+            !avisosDoControle(this) -> {
+                manejo.post { tiraAviso() }
+                falha("as notificações do controle estão desligadas no celular: sem o aviso, ele não lê nem toca")
+            }
+            else -> {
+                manejo.post { emUso() }
+                when (acao) {
+                    "tela" -> ok().put("texto", tela())
+                    "captura" -> captura()
+                    "toque" -> gesto(p.getInt("x"), p.getInt("y"), p.getInt("x"), p.getInt("y"), p.optLong("ms", 60))
+                    "deslize" -> gesto(p.getInt("x1"), p.getInt("y1"), p.getInt("x2"), p.getInt("y2"), p.optLong("ms", 300))
+                    "texto" -> texto(p.optString("texto"), p.optBoolean("trocar"))
+                    "tecla" -> tecla(p.optString("tecla"))
+                    "abre" -> abreApp(p.optString("app"))
+                    else -> falha("“$acao” não é um pedido que este Keep conhece: atualize o app do celular")
+                }
             }
         }
     } catch (e: Exception) {
         falha("não deu certo (${e.javaClass.simpleName})")
-    }
-
-    private fun descreve(p: JSONObject): String = when (p.optString("acao")) {
-        "tela" -> "leu a tela"
-        "captura" -> "capturou a tela"
-        "estado" -> "olhou o estado"
-        "toque" -> "tocou na tela"
-        "deslize" -> "deslizou na tela"
-        "texto" -> "digitou um texto"
-        "tecla" -> "apertou ${p.optString("tecla")}"
-        "abre" -> "abriu um app"
-        else -> "pediu algo"
     }
 
     private fun travado() = getSystemService(KeyguardManager::class.java).isDeviceLocked
@@ -601,15 +599,28 @@ class ControleServico : AccessibilityService() {
 
     // ------------------------------------------------------------------------------------------------ the notice
 
-    /** While the channel is open, the notification that says so, with the last thing done and "Desligar"; none
-     *  while it is closed. */
-    private fun publica() {
-        val nm = NotificationManagerCompat.from(this)
-        if (!estado.aberto || !avisosDoControle(this)) {
-            nm.cancel(AVISO, 0)
-            return
+    /** The computer reads the screen or acts: the notification that says so, posted at the first request of a use and
+     *  not again by the next ones, each of which puts its end a minute ahead. On `manejo`. */
+    private fun emUso() {
+        // Closed since the request came: its notification went with it.
+        if (!estado.aberto) return
+        if (!avisando) {
+            avisando = true
+            avisa()
         }
-        canalDoControle(this)
+        // An alarm, not the handler's clock, which stops while the phone sleeps.
+        getSystemService(AlarmManager::class.java).setExact(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + USO_MS, "keep:controle", acabouOUso, manejo,
+        )
+    }
+
+    private fun tiraAviso() {
+        getSystemService(AlarmManager::class.java).cancel(acabouOUso)
+        avisando = false
+        NotificationManagerCompat.from(this).cancel(AVISO, 0)
+    }
+
+    private fun avisa() {
         val computador = getSharedPreferences(PREFERENCIAS, MODE_PRIVATE).getString("computador", null) ?: "O computador pareado"
         val desliga = PendingIntent.getBroadcast(
             this, 0, Intent(this, ControleReceptor::class.java).setAction(DESLIGA), PendingIntent.FLAG_IMMUTABLE,
@@ -617,27 +628,23 @@ class ControleServico : AccessibilityService() {
         val abre = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val aviso = NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_aviso)
-            .setContentTitle("Controle pelo computador aberto")
-            .setContentText(ultima?.let { "Último pedido: $it" } ?: "$computador pode ler a tela e tocar neste celular.")
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    "$computador pode ler a tela e tocar neste celular, pela Tailscale.\n" +
-                        (ultima?.let { "Último pedido: $it." } ?: "Nenhum pedido ainda.")
-                )
-            )
+            .setContentTitle("Em uso pelo computador")
+            .setContentText("$computador lê a tela ou toca nela.")
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
             .setContentIntent(abre)
             .addAction(0, "Desligar", desliga)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-        nm.notify(AVISO, 0, aviso)
+        NotificationManagerCompat.from(this).notify(AVISO, 0, aviso)
     }
 
     companion object {
         const val DESLIGA = "br.ttwwnn.keep.CONTROLE_DESLIGA"
         private const val AVISO = "controle"
+
+        /** How long the notification stays after the last request of a use. */
+        private const val USO_MS = 60_000L
         private const val LIMITE = 600
 
         private val DESLIGADO = EstadoDoControle(false, false, "o controle está desligado", null, null)
@@ -700,7 +707,7 @@ internal fun canalDoControle(contexto: Context) {
     if (Build.VERSION.SDK_INT < 26) return
     contexto.getSystemService(NotificationManager::class.java).createNotificationChannel(
         NotificationChannel(CANAL, "Controle pelo computador", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "O aviso fixo de que o computador pareado pode ler a tela e tocar neste celular."
+            description = "O computador pareado está lendo a tela ou tocando neste celular. Sem som, e some 1 min depois."
         }
     )
 }

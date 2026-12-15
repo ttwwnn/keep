@@ -304,6 +304,12 @@ pub fn avisa(app: &AppHandle, computador: &str, nome_do_computador: &str, aviso:
     chama::<serde_json::Value>(app, "avisa", js).map(|_| ())
 }
 
+/// The notification of a tab that no longer waits for the person, taken away.
+pub fn cancela_aviso(app: &AppHandle, computador: &str, workspace: &str, aba: u32) -> Result<(), String> {
+    let js = serde_json::json!({ "computador": computador, "workspace": workspace, "aba": aba });
+    chama::<serde_json::Value>(app, "cancelaAviso", js).map(|_| ())
+}
+
 /// The tab a tapped notification opens: the computer's fingerprint, the workspace, the tab and its name; with
 /// `responder`, its "Responder": the question's sheet, not the tab.
 #[derive(Deserialize, Serialize)]

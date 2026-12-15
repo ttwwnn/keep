@@ -89,7 +89,8 @@ de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo m
   num Wi-Fi que ela marcou como privado no app; num Wi-Fi fora da lista, ou de nome que o Android não disse, fica
   fechado. Cada pedido traz a prova HMAC-SHA256 de uma chave de 32 bytes que nasceu no celular, foi ao computador pela
   conexão SSH já pareada e ficou no Keystore (`keep-controle`, só para assinar) e, no computador, num arquivo só do
-  dono. Uma notificação fixa avisa enquanto ele está aberto, com "Desligar"; sem notificações, ele não abre.
+  dono. Uma notificação avisa enquanto o computador lê a tela ou age, com "Desligar"; com as notificações bloqueadas,
+  ele não abre nem atende.
 - **A chave do celular nasce e fica no Keystore.** ECDSA P-256 gerada no Android Keystore (no StrongBox quando o
   aparelho tem), nunca exportada (o app só pede a ele que assine) e nunca em log. O backup do Android fica desligado
   para o app inteiro (`allowBackup=false` e regras de extração sem nada).
@@ -343,8 +344,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   --json` (`ia.segundoPlano`, desde a 0.3.243): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
-  serviço em primeiro plano (`specialUse`), com um aviso fixo: sem ele, com a tela apagada, o Android congela o app e
-  fecha as conexões dele. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
+  serviço em primeiro plano (`specialUse`), com um aviso dele: sem o serviço, com a tela apagada, o Android congela o
+  app e fecha as conexões dele. O app pede a importância mínima para esse aviso, e o próprio Android a sobe para baixa
+  (sem som, com o ícone na barra), como faz com todo serviço em primeiro plano. Ele é posto uma vez a cada abertura do
+  app; desde a 0.3.326, a pessoa o arrasta para fora da gaveta (Android 13 e mais novos), ou desliga a categoria
+  "Avisos ligados" nos ajustes do Android, e o serviço segue. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
   rodando lá, por computador, um `keep ls --json --seguir`, que escreve uma linha (a lista, com as abas gerais) quando
   muda o que os avisos leem (o lugar e o estado de cada aba, o código de saída, o nível do que ela disse, o turno da
   IA; as abas gerais; o daemon) e fica assim por mais uma olhada de 3 s, e a mesma linha de novo a cada 4 min sem
@@ -369,8 +373,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     pediu: o anfitrião inclui essa instrução no contexto da conversa da aba geral. O fim sem link nem arquivo
     («Workspace concluído») não avisa.
 
+  O "Espera você." sai da gaveta sozinho quando a pergunta é respondida no computador ou a aba some (0.3.326); a
+  entrega fica até a pessoa tocar nela ou tirá-la.
   Turno ou comando encerrado, progresso, erro rotineiro e troca de estado sem ação não geram aviso.
-  Ociosidade da aba geral sozinha não é confirmação de sucesso. A notificação fixa do serviço não é aviso de aba.
+  Ociosidade da aba geral sozinha não é confirmação de sucesso. A notificação do serviço não é aviso de aba.
   A primeira olhada não avisa nada. A mesma novidade da mesma aba não se repete em 20 s, e a aba na tela,
   com o app na frente, não avisa. Uma
   notificação por aba, trocada pela seguinte; tocada, abre a aba (com o app aberto, por cima do que estiver na tela, e
@@ -459,6 +465,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     exploração por toque, sem digital. Não lê nada sozinho, não grava nada (nem pedido, nem tela, nem texto) e se
     declara `isAccessibilityTool="false"`. Com o celular travado, só lê: o PIN nunca é digitado de lá. O app sai por
     APK no GitHub, fora da Google Play, e o serviço é o mesmo de qualquer APK.
+  - **O aviso** (0.3.326). Aberto e sem uso, o controle não põe nada na gaveta: a tela "Controle pelo computador" do app
+    diz que ele está aberto, e para quem. Quando o computador lê a tela (`tela`, `captura`) ou age (`tocar`,
+    `segurar`, `deslizar`, `digitar`, `tecla`, `abrir`), um aviso sem som, vibração nem pop-up diz que o celular está em
+    uso, com "Desligar". Ele é posto uma vez: os pedidos seguintes só adiam a saída dele, 1 min depois do último, e não o
+    refazem nem o levam ao topo. O `estado` não põe, não refaz nem prolonga o aviso, e o pedido recusado com o celular
+    travado ou a tela apagada também não. O canal que fecha o tira na hora. Com as notificações do app ou as deste aviso
+    bloqueadas, o controle não abre; bloqueadas com ele aberto, nenhum pedido lê nem toca.
   - **Desligar.** A chave da tela, o "Desligar" da notificação ou a própria Acessibilidade do Android: o canal fecha
     na hora e o serviço sai da Acessibilidade até a pessoa ligá-lo de novo lá. A chave fica no Keystore e vale de
     novo quando a pessoa religar; "Mandar uma chave nova" troca a do computador.
@@ -900,6 +913,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    da IA" e "A conversa inteira da IA").
 60. **O Tailscale abre e fecha com o app** (0.3.325, pedido de 15/12): abrir o Keep liga o Tailscale do celular, e
    fechá-lo o desliga; minimizar, não (acima, "Como funciona"). Com o Keep fechado, o Mac não alcança o celular.
+61. **O aviso do controle só com o celular em uso** (0.3.326, pedido de 15/12): o aviso fixo de que o controle estava
+   aberto ficava o tempo todo na gaveta e era refeito a cada pedido, até o de estado. Agora só há aviso enquanto o
+   computador lê a tela ou age, e ele some 1 min depois (acima, "Controle pelo computador"). O "Espera você." de uma aba
+   sai sozinho quando a pergunta é respondida no computador.
 
 ## Compilar e instalar
 
@@ -970,10 +987,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - `tools/android-e2e-controle.sh`: o controle pelo computador no emulador, com o APK de depuração (o canal no
   loopback do emulador, alcançado pelo `adb forward`): pareado com um computador de teste, a chave mandada pelo app e
   guardada lá só para o dono; o serviço ligado e fechado no Wi-Fi fora da lista, sem aviso; aberto no Wi-Fi marcado
-  privado, com o aviso; o `keep celular` lendo a tela, capturando, apertando início, abrindo o Keep pelo nome e
-  tocando (e um toque fora da tela recusado); um pedido com outra chave recusado; aberto nos dados móveis; fechado com
-  o Wi-Fi tirado da lista; e desligado pelo app, fora da Acessibilidade, sem aviso e sem resposta. As regras puras têm
-  teste de JVM (`ControleTest`, com o vetor da prova comum ao `keep celular`) e a tela, de vitest.
+  privado, ainda sem aviso, também com o `estado` pedido; o `keep celular` lendo a tela, capturando, apertando início,
+  abrindo o Keep pelo nome e tocando (e um toque fora da tela recusado), com um aviso só, de importância baixa, que os
+  pedidos seguintes não refazem, o `estado` não prolonga e sai 1 min depois do último; um pedido com outra chave
+  recusado; aberto nos dados móveis; fechado com o Wi-Fi tirado da lista, e o aviso fora na hora; nenhuma leitura com o
+  aviso bloqueado nos ajustes do Android; e aberto dito na tela do app e desligado por ela, fora da Acessibilidade, sem
+  aviso e sem resposta. As regras puras têm teste de JVM (`ControleTest`, com o vetor da prova comum ao `keep
+  celular`) e a tela, de vitest.
 - `tools/android-e2e-tailscale.sh`: o Tailscale com o app no emulador, com um Tailscale de mentira
   (`tools/tailscale-de-mentira`: uma VPN com endereço na faixa dele, que demora a subir e a cair): sem ele, o app abre
   e pareia; de volta à frente, liga; atrás de outro app e com a tela apagada, segue ligado; fora dos recentes, desliga,

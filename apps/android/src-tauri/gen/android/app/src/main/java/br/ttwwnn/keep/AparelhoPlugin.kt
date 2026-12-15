@@ -133,6 +133,13 @@ class SenhaArgs {
 }
 
 @InvokeArg
+class CancelaAvisoArgs {
+    lateinit var computador: String
+    lateinit var workspace: String
+    var aba = 0
+}
+
+@InvokeArg
 class CancelaSenhaArgs {
     lateinit var computador: String
     lateinit var pedido: String
@@ -685,6 +692,14 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             .apply { if (a.pergunta) addAction(0, "Responder", responde) }
             .build()
         NotificationManagerCompat.from(contexto).notify("${a.computador}/${a.workspace}", a.aba, aviso)
+        invoke.resolve()
+    }
+
+    /** The notification of a tab that no longer waits for the person, taken away. */
+    @Command
+    fun cancelaAviso(invoke: Invoke) {
+        val a = invoke.parseArgs(CancelaAvisoArgs::class.java)
+        NotificationManagerCompat.from(activity.applicationContext).cancel("${a.computador}/${a.workspace}", a.aba)
         invoke.resolve()
     }
 
