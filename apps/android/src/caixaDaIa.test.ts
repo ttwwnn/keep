@@ -1,6 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { describe, expect, it } from "vitest";
-import { leCaixa, ondeComeca } from "./caixaDaIa";
+import { fileirasDaCaixa, leCaixa, ondeComeca } from "./caixaDaIa";
 
 const REGUA = "─".repeat(30);
 /** A screen as xterm.js holds it: `~` before a letter dims it, `^` puts the cursor over it. */
@@ -38,5 +38,15 @@ describe("a caixa da IA lida da tela", () => {
   it("o que fica do começo dela para baixo não rola", () => {
     expect(ondeComeca(["  fim", REGUA, "❯ ", REGUA, "  modo"], "claude")).toBe(1);
     expect(ondeComeca(["  fim", "  Esc to close"], "claude")).toBe(2);
+  });
+
+  it("as fileiras que são só ela levam a moldura, o nome, o esforço e as vazias em volta; nunca um aviso nem o que há embaixo", () => {
+    const nome = "──────────────────────── Keep ─";
+    const some = (linhas: string[], programa = "claude") => linhas.filter((_, y) => !fileirasDaCaixa(linhas, programa).includes(y));
+    expect(some(["  fim", "          ◉ xhigh · /effort", nome, "❯ ", REGUA, "", "  ⏵⏵ auto mode on", ""])).toEqual(["  fim", "  ⏵⏵ auto mode on"]);
+    expect(some(["❯ na fila", "  ctrl+x ctrl+s to send now", "", nome, "❯ ", REGUA, "  pasta · 12%", ""])).toEqual(["❯ na fila", "  ctrl+x ctrl+s to send now", "  pasta · 12%"]);
+    expect(some(["  fim", "     ctrl+y to paste deleted text", nome, "❯ ", REGUA])).toEqual(["  fim", "     ctrl+y to paste deleted text"]);
+    expect(some(["  fim", "", "› Ask Codex to do anything", "", "  GPT · pasta", ""], "codex")).toEqual(["  fim", "  GPT · pasta"]);
+    expect(some(["  1. Yes", "  Esc to close"])).toEqual(["  1. Yes", "  Esc to close"]);
   });
 });

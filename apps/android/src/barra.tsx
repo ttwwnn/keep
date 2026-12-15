@@ -15,7 +15,7 @@ interface Props {
   /** The clip, at the bar's start whatever its keys are: a file of the phone to the computer. Without it, the clip
    *  and Enviar are the text box's, under the bar (compor.tsx, `CaixaFixa`). */
   anexa?: () => void;
-  /** Whether the AI's text box is there, for Compor, which then shows it or puts it away. */
+  /** In an AI's tab, whether its text box is there: Compor shows it or puts it away, and is called by what it does. */
   caixa?: boolean;
   teclas: Tecla[];
   mods: Mods;
@@ -24,8 +24,9 @@ interface Props {
 }
 
 export function BarraDeTeclas({ anexa, caixa, teclas, mods, aperta, seta }: Props) {
-  const acesa = (t: Tecla) =>
-    t.tipo === "mod" ? mods[t.mod] : t.tipo === "acao" && t.acao === "compor" ? caixa : undefined;
+  const acesa = (t: Tecla) => (t.tipo === "mod" ? mods[t.mod] : undefined);
+  const nome = (t: Tecla) =>
+    t.tipo === "acao" && t.acao === "compor" && caixa !== undefined ? (caixa ? "Esconder caixa" : "Mostrar caixa") : t.rotulo;
   return (
     // The mouse event a touch ends in would move the focus to the key: kept on the terminal.
     <div class="barra-de-teclas" onMouseDown={(e) => e.preventDefault()}>
@@ -47,7 +48,7 @@ export function BarraDeTeclas({ anexa, caixa, teclas, mods, aperta, seta }: Prop
             aria-pressed={acesa(t)}
             onClick={() => aperta(t)}
           >
-            {t.rotulo}
+            {nome(t)}
           </button>
         ),
       )}

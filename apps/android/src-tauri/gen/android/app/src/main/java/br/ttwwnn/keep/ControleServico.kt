@@ -341,6 +341,9 @@ class ControleServico : AccessibilityService() {
             }
             else -> {
                 manejo.post { emUso() }
+                // Android keeps what it read of the windows until an event says they changed, and this service asks for
+                // almost none: what changed inside one came back as it was before.
+                if (Build.VERSION.SDK_INT >= 33) clearCache()
                 when (acao) {
                     "tela" -> ok().put("texto", tela())
                     "captura" -> captura()

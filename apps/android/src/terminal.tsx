@@ -35,7 +35,7 @@ import { BarraDeTeclas, type Mods } from "./barra";
 import {
   CaixaDeComposicao, CaixaFixa, Envios, type Recusa, anexa as anexaArquivos, campoDaCaixa, doSeletor, poeNaCaixa, recebeCaminhos,
 } from "./compor";
-import { leCaixa, linhasDaTela, ondeComeca } from "./caixaDaIa";
+import { fileirasDaCaixa, leCaixa, linhasDaTela, ondeComeca } from "./caixaDaIa";
 import { linhaALinha, rascunho } from "./composicao";
 import { Costura } from "./costura";
 import { aspasDoShell } from "./arquivos";
@@ -167,6 +167,10 @@ const PINCA_MS = 150;
 const LINHAS_DA_IA = 10;
 /** How long the AI's own box is off the screen before typing goes to the tab: it draws its screen in steps. */
 const SEM_A_CAIXA_MS = 400;
+/** How long a text stays in the AI's own box before that box shows: a message on its way only passes by it. */
+const PASSAGEM_MS = 500;
+/** How long the rows the AI's own box takes stay another number before the tab's size changes with them. */
+const FILEIRAS_MS = 300;
 /** How long a program has to answer a turn of the wheel while text is chosen, and how long its output stops before
  *  the screen is read: a frame may come in two pieces. */
 const RODA_MS = 700;
@@ -217,13 +221,14 @@ interface Props {
 /** What the bar over the terminal says: nothing while the tab is live. */
 type Aviso = { texto: string; fim: boolean } | null;
 
-/** The terminal's text, history first, a line the screen wrapped joined back to the one it came from. */
-function textoDaTela(term: Terminal): string {
+/** The terminal's text, history first, a line the screen wrapped joined back to the one it came from; without the
+ *  screen's rows that are not drawn (`fora`). */
+function textoDaTela(term: Terminal, fora: number[]): string {
   const b = term.buffer.active;
   const linhas: string[] = [];
   for (let i = 0; i < b.length; i++) {
     const l = b.getLine(i);
-    if (!l) continue;
+    if (!l || fora.includes(i - b.baseY)) continue;
     const t = l.translateToString(!b.getLine(i + 1)?.isWrapped);
     if (l.isWrapped && linhas.length > 0) linhas[linhas.length - 1] += t;
     else linhas.push(t);
@@ -467,10 +472,12 @@ export function TelaDaAba({
         term.focus();
       }
       peloToque = toque;
+      paraOTexto(true);
       startCopyMode(naCopia, {
         copy: (texto) => copia(texto).catch(avisaPorUmTempo),
         touch: true,
-        cells: () => (reflui ? mapaDaGrade(term) : null),
+        cells: () => (reflui || semADela ? mapaDaGrade(term) : null),
+        foot: () => (fora.length ? { from: fora[0], hidden: fora.length } : null),
         roll: (para, linhas) => {
           if (!rolaPeloPrograma()) return false;
           void rolaAEscolha(para, linhas);
@@ -479,12 +486,14 @@ export function TelaDaAba({
         ended: () => {
           setEstadoDaCopia(null);
           costura = null;
+          paraOTexto(false);
           term.textarea?.removeAttribute("inputmode");
           if (comTeclado && comFoco.current && mostrando.current) {
             term.blur();
             term.focus();
           }
           if (!soltaARetida()) decideACaixa();
+          escondeADela();
           // Left by its own keys (y, Esc): the back it put in the history goes too.
           if (!saiu) history.back();
         },
@@ -593,6 +602,63 @@ export function TelaDaAba({
       // To the tab before the box goes, so that the keyboard stays up.
       if (!quer && document.activeElement === campoDaCaixa(chave)) term.focus();
       setNaCaixa(quer);
+      escondeADela(true);
+    };
+    // With the box under the keys there, the one the AI draws is not (pedido de 15/12/2026: "uma caixa de texto só"):
+    // its rows (caixaDaIa.ts) are left out of the drawing here, and the grid gets as many more, which go to the
+    // conversation. Only while nothing is written in it: what was typed on the computer shows.
+    let semADela = false;
+    let enviando = false;
+    let escritoDesde = 0;
+    /** The screen's rows left out. */
+    let fora: number[] = [];
+    /** How many rows more than fit the grid has for them, and how many it is to have. */
+    let aMais = 0;
+    let pedidas = 0;
+    let relogioDaDela = 0;
+    let relogioDasFileiras = 0;
+    const escondeADela = (ja = false) => {
+      const desenhadas = term.element?.querySelector(".xterm-rows")?.children;
+      if (!desenhadas || fechada) return;
+      const programa = programaDaAba.current;
+      // Text being chosen stays as it stands.
+      if (!inCopyMode(naCopia)) {
+        clearTimeout(relogioDaDela);
+        const dentro = comCaixa ? leCaixa(term, programa) : null;
+        const agora = performance.now();
+        if (!dentro || enviando) escritoDesde = 0;
+        else if (agora - (escritoDesde ||= agora) < PASSAGEM_MS) relogioDaDela = window.setTimeout(escondeADela, PASSAGEM_MS);
+        semADela = dentro !== null && (escritoDesde === 0 || agora - escritoDesde < PASSAGEM_MS);
+        caixa.current?.classList.toggle("sem-a-dela", semADela);
+      }
+      fora = semADela ? fileirasDaCaixa(linhasDaTela(term), programa) : [];
+      // Rolled up in the history, as many rows are left out, from the last one up, so the rest stays where it was.
+      const { baseY, viewportY } = term.buffer.active;
+      const some = new Set(fora.map((y) => y + baseY - viewportY));
+      let passadas = fora.filter((y) => y + baseY - viewportY >= desenhadas.length).length;
+      for (let i = desenhadas.length - 1; i >= 0; i--) {
+        desenhadas[i].classList.toggle("da-ia", some.has(i) || (passadas > 0 && passadas-- > 0));
+      }
+      if (inCopyMode(naCopia) || (fora.length === pedidas && !ja)) return;
+      pedidas = fora.length;
+      clearTimeout(relogioDasFileiras);
+      if (pedidas === aMais) return;
+      // With the box under the keys come or gone, the room changes too, and the size is counted once for both.
+      if (ja) aMais = pedidas;
+      relogioDasFileiras = window.setTimeout(() => {
+        if (inCopyMode(naCopia)) return void (pedidas = aMais);
+        aMais = pedidas;
+        reajusta();
+      }, FILEIRAS_MS);
+    };
+    term.onRender(() => escondeADela());
+    /** The text held where it is drawn while it is chosen: the keyboard that goes makes the room taller under it. */
+    const paraOTexto = (para: boolean) => {
+      const el = caixa.current;
+      const dentro = term.element;
+      if (!el || !dentro) return;
+      if (para) el.style.setProperty("--topo", `${dentro.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop}px`);
+      el.classList.toggle("texto-parado", para && semADela);
     };
     term.onWriteParsed(conferePergunta);
     // A screen of another width wraps the lines again, and nothing is written to it: read again.
@@ -649,7 +715,7 @@ export function TelaDaAba({
     // flowing rows are taller than that.
     const naGradeDoXterm = (x: number, y: number) => {
       const tela = term.element?.querySelector<HTMLElement>(".xterm-screen");
-      const sob = reflui && tela ? mapaDaGrade(term)?.at(x, y) : null;
+      const sob = (reflui || semADela) && tela ? mapaDaGrade(term)?.at(x, y) : null;
       if (!tela || !sob) return { x, y };
       const r = tela.getBoundingClientRect();
       const largura = parseFloat(tela.style.width) / term.cols || 8;
@@ -657,7 +723,7 @@ export function TelaDaAba({
       return { x: r.left + (sob.col + 0.5) * largura, y: r.top + (sob.row + 0.5) * altura };
     };
     const levaOMouse = (e: MouseEvent) => {
-      if (!reflui || !e.isTrusted || term.modes.mouseTrackingMode === "none") return;
+      if (!(reflui || semADela) || !e.isTrusted || term.modes.mouseTrackingMode === "none") return;
       e.stopImmediatePropagation();
       e.preventDefault();
       const { x, y } = naGradeDoXterm(e.clientX, e.clientY);
@@ -688,6 +754,11 @@ export function TelaDaAba({
         const linha = term.element?.querySelector(".xterm-rows")?.children[term.buffer.active.cursorY];
         if (!linha) return;
         const r = linha.getBoundingClientRect();
+        // In the AI's box, which is not drawn: the conversation's end.
+        if (r.height === 0) {
+          el.scrollTop = el.scrollHeight;
+          return;
+        }
         const topo = r.top - el.getBoundingClientRect().top + el.scrollTop;
         const base = topo + r.height;
         if (base > el.scrollTop + el.clientHeight || topo < el.scrollTop) el.scrollTop = base - el.clientHeight;
@@ -828,16 +899,24 @@ export function TelaDaAba({
           manda("\x13");
           await ate(() => dentro() === "", 3000);
         }
-        if (dentro()) return { motivo: `A caixa do ${nome} já tem outro texto. Toque em Compor para enviá-lo ou apagá-lo, e envie depois.` };
+        if (dentro()) return { motivo: `A caixa do ${nome} já tem outro texto. Toque em Esconder caixa para enviá-lo ou apagá-lo, e envie depois.` };
         const antes = dentro();
+        enviando = true;
         term.paste(texto);
-        if (!(await ate(() => dentro() !== antes, 4000)) && antes !== null) return semResposta;
+        if (!(await ate(() => dentro() !== antes, 4000)) && antes !== null) {
+          enviando = false;
+          return semResposta;
+        }
       }
-      if (!viva) return semResposta;
+      if (!viva) {
+        enviando = false;
+        return semResposta;
+      }
       const colado = dentro();
       manda("\r");
       // The first Enter may go to a list the text opened (a file's name after @): once more while it is still there.
       void ate(() => dentro() !== colado, 2500).then((foi) => {
+        enviando = false;
         if (!foi && colado && viva && !fechada && !lePergunta()) manda("\r");
       });
       return null;
@@ -937,7 +1016,7 @@ export function TelaDaAba({
                 setCopiando(null);
                 if (comFoco.current) term.focus();
               });
-              if (abriu) setCopiando(textoDaTela(term));
+              if (abriu) setCopiando(textoDaTela(term, fora));
             }
             break;
           case "joystick":
@@ -1020,8 +1099,10 @@ export function TelaDaAba({
 
     const reajusta = () => {
       if (mostrando.current) {
-        if (grade) aplicaGrade(grade);
-        else {
+        if (grade) {
+          caixa.current?.classList.remove("segura-linhas");
+          aplicaGrade(grade);
+        } else {
           const fonte = pinca?.pede ?? fonteNoCelular();
           if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
           // With the question's buttons up, the grid keeps its rows, and the screen shows its bottom (the options and
@@ -1029,11 +1110,14 @@ export function TelaDaAba({
           // options in view: the question read went, the buttons with it, the screen grew back, and again, and a tap
           // landed on the terminal.
           const cabe = ajuste.proposeDimensions();
-          const linhas = !cabe ? 0 : comBotoes.current && cabe.rows < term.rows ? term.rows : comCaixa ? Math.max(cabe.rows, LINHAS_DA_IA) : cabe.rows;
+          const linhas = !cabe ? 0 : comBotoes.current && cabe.rows < term.rows ? term.rows : comCaixa ? Math.max(cabe.rows + aMais, LINHAS_DA_IA) : cabe.rows;
           const segura = !!cabe && linhas > cabe.rows;
           caixa.current?.classList.toggle("segura-linhas", segura);
           if (segura) {
-            if (cabe.cols !== term.cols || linhas !== term.rows) term.resize(cabe.cols, linhas);
+            if (cabe.cols !== term.cols || linhas !== term.rows) {
+              guardaOFundo(term, linhas);
+              term.resize(cabe.cols, linhas);
+            }
           } else {
             // Shorter (the keyboard), what is under the cursor stays on the screen.
             if (cabe) guardaOFundo(term, cabe.rows);
@@ -1229,6 +1313,7 @@ export function TelaDaAba({
         if (soltaARetida()) {
           await assentou(RODA_MS);
           if (!vale()) return;
+          paraOTexto(false);
           le(true);
         } else if (nova) le(true);
         const r = el.getBoundingClientRect();
@@ -1421,7 +1506,7 @@ export function TelaDaAba({
       if (!tela || term.cols === 0 || term.rows === 0) return;
       const caixaDaTela = tela.getBoundingClientRect();
       // While the rows flow, the cell is where the text is drawn, not where the grid would have it.
-      const sob = reflui ? mapaDaGrade(term)?.at(x, y) : null;
+      const sob = reflui || semADela ? mapaDaGrade(term)?.at(x, y) : null;
       const coluna = sob ? sob.col : Math.floor(((x - caixaDaTela.left) / caixaDaTela.width) * term.cols);
       const linhaDaTela = sob ? sob.row : Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows);
       if (coluna < 0 || coluna >= term.cols || linhaDaTela < 0 || linhaDaTela >= term.rows) return;
@@ -1501,7 +1586,7 @@ export function TelaDaAba({
     return () => {
       paraAInercia();
       clearTimeout(passoDaPinca);
-      clearTimeout(relogioDaCaixa);
+      for (const r of [relogioDaCaixa, relogioDaDela, relogioDasFileiras]) clearTimeout(r);
       cancelAnimationFrame(rodaQuadro);
       largaASegura();
       paraABorda();
