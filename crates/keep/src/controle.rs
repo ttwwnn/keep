@@ -293,13 +293,18 @@ fn nivel_de(nome: &str) -> Option<u8> {
 /// A tab's AI as `keep ls --json` says it: the turn, the work the turn left running, and the Claude's permission mode
 /// while its turn runs, read off the foot of its box as the Mac reads it (`keep_ia::tela::modo_no_rodape`): the colour
 /// of a turn at work on the Mac's sidebar, and so on the phone's list (pedido de 11/12/2026). The screen is asked for
-/// the mode only then.
+/// the mode only then; where it does not show it (a tab as low as the phone's with the keyboard up), the conversation's
+/// own record says it, as the Mac keeps the last one it read.
 fn ia_da_aba(ws: &str, aba: u32, agente: &str, pid: u32) -> (&'static str, Vec<String>, Option<&'static str>) {
     let (estado, fundo) = estado_da_ia(ws, aba, agente, pid);
     let modo = (agente == "claude" && estado == "trabalhando" && fundo.is_empty())
-        .then(|| keep_ia::daemon::tela_vt(ws, aba).ok())
-        .flatten()
-        .and_then(|vt| keep_ia::tela::modo_no_rodape(&keep_ia::tela::as_duas(&vt).0));
+        .then(|| {
+            let na_tela = keep_ia::daemon::tela_vt(ws, aba).ok().map(|vt| keep_ia::tela::as_duas(&vt).0);
+            na_tela
+                .and_then(|linhas| keep_ia::tela::modo_no_rodape(&linhas))
+                .unwrap_or_else(|| keep_ia::sessoes::modo_claude(&keep_ia::sessoes::sessao_claude(pid)?.id))
+        })
+        .flatten();
     (estado, fundo, modo)
 }
 

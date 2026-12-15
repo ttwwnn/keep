@@ -292,14 +292,19 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   que o Mac dá à aba (`tinta` em `apps/android/src/estado.ts`, como o `dotInk` e o `titleInk` de
   `WorkspaceSidebar.swift`): laranja quando ela espera você (`keep estado --nivel bloqueado`, ou o Claude ou o Codex
   com uma pergunta aberta); no turno, a cor do modo do Claude (`ia.modo` do `keep ls --json`, lido do rodapé da caixa
-  como o Mac lê: o vermelho do bypass, o roxo do accept edits, o verde-azulado do plan, o amarelo do auto), senão a
+  como o Mac lê, ou, quando a tela não o mostra, do último que a conversa gravou: o vermelho do bypass, o roxo do
+  accept edits, o verde-azulado do plan, o amarelo do auto), senão a
   marca do programa (o laranja do Claude, o verde-azulado do Codex, o âmbar de outro comando); azul cheio quando o
   turno do Claude acabou com trabalho deixado rodando (shells, monitores, agentes, que o trazem de volta ao terminar);
   cinza com o turno encerrado; verde com alguém olhando, um anel azul-acinzentado parada, vazio quando acabou; o que
-  a aba disse vem antes da IA dela, como no computador. O cabeçalho do workspace diz o workspace inteiro: o que chama
-  mais alto de todas as abas (alguma esperando você, senão alguma trabalhando, senão trabalho deixado rodando, senão
-  o fim da geral) e, como o Mac, um pontinho por outra aba no trabalho, na cor dela. Embaixo do nome, o que ela disse, senão o pé do turno da IA ("trabalhando", "espera você",
-  "em segundo plano: 1 shell, 1 monitor", "turno encerrado"), senão a pasta. O trabalho deixado vem do `keep ls
+  a aba disse vem antes da IA dela, como no computador. O **nome** da aba vai na mesma cor quando o título dela tem cor
+  própria no Mac (esperando você, trabalho deixado rodando, o modo do Claude no turno) e, só aqui, na pausada; o nome
+  do workspace, na cor da aba geral; sem cor própria (parada, turno encerrado, programa sem modo), no cinza da lista. O
+  estado não aparece em palavra: o cabeçalho traz, como o Mac, um pontinho por outra aba no trabalho, na cor dela, e um
+  laranja por outra aba que espera você. Embaixo do nome, o que a aba disse (`keep estado`), senão a pasta. Ao leitor
+  de tela o estado segue dito: no cabeçalho, o que chama mais alto de todas as abas (alguma esperando você, senão
+  alguma trabalhando, senão trabalho deixado rodando, senão o fim da geral); na aba, no ponto dela ("trabalhando",
+  "espera você", "em segundo plano: 1 shell, 1 monitor", "turno encerrado"). O trabalho deixado vem do `keep ls
   --json` (`ia.segundoPlano`, desde a 0.3.243): quando a sessão do Claude anota `shell`, o `keep` de lá lê o que o
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
@@ -814,6 +819,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    a pendência de uma aba comum vai à aba geral, que responde, e não avisa mais o celular; só a da aba geral (ou a de
    um workspace sem ela) avisa. «O workspace terminou.» deu lugar a «Entregou o que você pediu.»: só o fim que traz
    um link ou um arquivo no texto do `keep estado --nivel concluido` avisa. As senhas seguem avisando.
+56. **Os nomes na cor do estado** (0.3.317, pedido de 15/12): a lista dizia o estado em palavras («trabalhando»,
+   «terminou») com os nomes em cinza; agora, como na barra lateral do Mac, o nome do workspace vai na cor da aba geral
+   e o da aba na dela, e a palavra saiu (acima, "Lista viva"). A aba que espera você e não é a geral entra nos
+   pontinhos do cabeçalho, em laranja. E o modo do Claude, que dá a cor, chegava vazio ao celular na aba estreita ou
+   baixa: na largura do celular, o nome da sessão toma a régua de cima da caixa do prompt, que o `keep` não
+   reconhecia; com o teclado aberto, o Claude Code nem desenha o rodapé, e vale o modo que a conversa gravou
+   (`keep_ia::sessoes::modo_claude`). Essa parte é do `keep` do computador: vale quando ele for atualizado.
 
 ## Compilar e instalar
 

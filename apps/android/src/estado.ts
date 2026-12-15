@@ -1,4 +1,5 @@
-// Where a tab stands, as the list shows it: the dot's colour (DESIGN.md) and the line under its name. What the tab
+// Where a tab stands, as the list shows it: the colour of its name and dot (DESIGN.md), and in words only to a screen
+// reader (pedido de 15/12/2026: the state in the colours, as on the computer, not in a word). What the tab
 // said about itself (`keep estado`) comes first, then its AI's turn, then whether a command runs in it: as the
 // computer's app colours its sidebar (apps/windows/src/store.ts, tabActivity).
 
@@ -64,18 +65,31 @@ export function tinta(a: Aba): string | null {
   return null;
 }
 
-/** The workspace as a whole, every tab of it (pedido de 11/12/2026: the general tab alone said "turno encerrado" with
- *  the others at work), in the Mac's order of what calls loudest: a tab waiting on the person, then one at work, then
- *  work left running, then the general tab's turn over. With its colour, the first such tab's. */
-export function estadoDoWorkspace(geral: Aba | undefined, outras: Aba[]): { texto: string; tinta: string } | undefined {
+/** The colour of a tab's name, and of its workspace's when it is the general tab, as the Mac's `titleInk` gives it:
+ *  waiting on the person, work left running, or a turn at work in the colour of the Claude's mode; and paused, which
+ *  the Mac marks on its button. Undefined where the Mac's title has none of its own (idle, over, a program with no
+ *  mode): the list's grey. */
+export function corDoNome(a: Aba): string | undefined {
+  const cor = tinta(a);
+  return cor && /^(esperando|segundo-plano|pausada|modo-)/.test(cor) ? cor : undefined;
+}
+
+/** A tab that has a dot on its workspace's header: at work, as on the Mac, or waiting on the person. */
+export function temPontinho(a: Aba): boolean {
+  return noTrabalho(a) || (!a.acabou && atividade(a) === "esperando");
+}
+
+/** The workspace as a whole in words, for a screen reader, every tab of it (pedido de 11/12/2026: the general tab alone
+ *  said "turno encerrado" with the others at work), in the Mac's order of what calls loudest: a tab waiting on the
+ *  person, then one at work, then work left running, then the general tab's turn over. */
+export function estadoDoWorkspace(geral: Aba | undefined, outras: Aba[]): string | undefined {
   const vivas = (geral ? [geral, ...outras] : outras).filter((a) => !a.acabou);
-  if (vivas.length > 0 && vivas.every((a) => a.pausada)) return { texto: "pausado", tinta: "pausada" };
+  if (vivas.length > 0 && vivas.every((a) => a.pausada)) return "pausado";
   const esperam = vivas.filter((a) => atividade(a) === "esperando").length;
-  if (esperam > 0) return { texto: esperam > 1 ? `${esperam} esperam você` : "espera você", tinta: "esperando" };
-  const trabalha = vivas.find((a) => noTrabalho(a) && atividade(a) !== "segundo plano");
-  if (trabalha) return { texto: "trabalhando", tinta: tinta(trabalha) ?? "ocupado" };
-  if (vivas.some((a) => atividade(a) === "segundo plano")) return { texto: "em segundo plano", tinta: "segundo-plano" };
-  if (geral && (geral.acabou || atividade(geral) === "acabou")) return { texto: "terminou", tinta: "terminou" };
+  if (esperam > 0) return esperam > 1 ? `${esperam} esperam você` : "espera você";
+  if (vivas.some((a) => noTrabalho(a) && atividade(a) !== "segundo plano")) return "trabalhando";
+  if (vivas.some((a) => atividade(a) === "segundo plano")) return "em segundo plano";
+  if (geral && (geral.acabou || atividade(geral) === "acabou")) return "terminou";
   return undefined;
 }
 
@@ -95,15 +109,18 @@ const DO_TURNO: Record<Atividade, string> = {
   "segundo plano": "em segundo plano",
 };
 
-/** The line under the name: what the tab said, else where its AI's turn stands (with the work its turn left
- *  running, as the Claude counts it), else its folder. */
-export function detalhe(a: Aba): string {
+/** What a tab's dot says by its colour, in words, for a screen reader: with the work its turn left running, as the
+ *  Claude counts it. */
+export function estadoDaAba(a: Aba): string | undefined {
   if (a.pausada) return "pausada por você";
-  if (a.estado_texto) return a.estado_texto;
   const at = atividade(a);
-  if (a.ia && at === "segundo plano") return `${DO_TURNO[at]}: ${a.segundo_plano.join(", ")}`;
-  if (a.ia && at) return DO_TURNO[at];
-  return a.pasta;
+  if (at === "segundo plano") return `${DO_TURNO[at]}: ${a.segundo_plano.join(", ")}`;
+  return at && DO_TURNO[at];
+}
+
+/** The line under the name: what the tab said, else its folder. Paused, what it said is from before the pause. */
+export function detalhe(a: Aba): string {
+  return (!a.pausada && a.estado_texto) || a.pasta;
 }
 
 /** A tab's name as the app shows it: the number the computer knows the tab by (`keep enviar W N`) between the mark

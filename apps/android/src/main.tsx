@@ -8,7 +8,9 @@ import { FocusHistory } from "@keep/ui/focusHistory";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
-import { abaDoAviso, abasDoWorkspace, atividade, comNumero, detalhe, estadoDoWorkspace, noTrabalho, ponto, tinta } from "./estado";
+import {
+  abaDoAviso, abasDoWorkspace, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, ponto, temPontinho, tinta,
+} from "./estado";
 import { PAINEIS_NO_APK, type Ordem, antesDe, emArvore, naOrdem, ordemLida, posta, raiz, raizesNaOrdem, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type DoArrasto, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
 import { VistaDaAba } from "./vista";
@@ -1379,27 +1381,24 @@ function DoComputador({
         // The general tab stands in the header: its panes come first under it, then each tab with its panes.
         const linhas = emArvore(w.abas, geral ? [geral.id, ...(ordem.abas[w.nome] ?? [])] : ordem.abas[w.nome])
           .filter(({ aba }) => aba !== geral);
-        // The whole workspace on its header, as the Mac's sidebar has it (pedido de 11/12/2026): what calls loudest of
-        // all its tabs, and a dot for each of the others at work, in its colour, in the list's order.
+        // The whole workspace on its header, as the Mac's sidebar has it: its name in the general tab's colour, and a
+        // dot for each of the others at work or waiting, in its colour, in the list's order. In words, what calls
+        // loudest of all its tabs, only to a screen reader (pedido de 15/12/2026).
         const estado = estadoDoWorkspace(geral, outras);
-        const noTrabalhoAqui = linhas.map(({ aba }) => aba).filter(noTrabalho);
-        const doWorkspace = (
-          <>
-            {noTrabalhoAqui.length > 0 && (
-              <span class="pontinhos" aria-hidden="true">
-                {noTrabalhoAqui.map((a) => <span key={a.id} class={`pontinho ${tinta(a) ?? "ocupado"}`} />)}
-              </span>
-            )}
-            {estado && <span class="estado-geral" data-estado={estado.texto} data-tinta={estado.tinta}>{estado.texto}</span>}
-          </>
+        const nomeEEstado = estado ? `${nome}, ${estado}` : nome;
+        const comPontinho = linhas.map(({ aba }) => aba).filter(temPontinho);
+        const pontinhos = comPontinho.length > 0 && (
+          <span class="pontinhos" aria-hidden="true">
+            {comPontinho.map((a) => <span key={a.id} class={`pontinho ${tinta(a) ?? "ocupado"}`} />)}
+          </span>
         );
         const seta = (
           <SidebarDisclosure class={geral ? "dobra-workspace" : "dobra-workspace sem-geral"}
             expanded={!fechado} controls={id} current={!geral && atual}
-            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${nome}` : estado ? `${nome}, ${estado.texto}` : nome}
+            label={geral ? `${fechado ? "Mostrar" : "Recolher"} as abas de ${nome}` : nomeEEstado}
             onToggle={() => dobra(w.nome)}>
             {!geral && <span class="nome">{nome}</span>}
-            {!geral && doWorkspace}
+            {!geral && pontinhos}
           </SidebarDisclosure>
         );
         // Carried by the finger along the list; the keyboard and the screen reader move it by the sheet's "Subir na
@@ -1428,10 +1427,10 @@ function DoComputador({
               <div class={ladoJunto(geral.id) ? "cabecalho-workspace alvo" : "cabecalho-workspace"} data-geral={geral.id}
                 data-lado={ladoJunto(geral.id)}>
                 <h2>
-                  <button class="geral-workspace" aria-current={atual ? "true" : undefined} disabled={geral.acabou}
-                    onClick={() => abre(w.nome, { ...geral, titulo: nome })}>
-                    <span class="nome">{nome}</span>
-                    {doWorkspace}
+                  <button class="geral-workspace" aria-label={nomeEEstado} aria-current={atual ? "true" : undefined}
+                    disabled={geral.acabou} onClick={() => abre(w.nome, { ...geral, titulo: nome })}>
+                    <span class={`nome ${corDoNome(geral) ?? ""}`}>{nome}</span>
+                    {pontinhos}
                   </button>
                 </h2>
                 {linhas.length > 0 && seta}
@@ -1462,8 +1461,8 @@ function DoComputador({
                     }}>
                     <button class="linha" aria-current={ativa?.workspace === w.nome && ativa.aba.id === a.id ? "true" : undefined}
                       disabled={a.acabou} onClick={() => abre(w.nome, a)}>
-                      <span class={ponto(a)} />
-                      <span class="nome">{comNumero(a.id, rotulo(a), a.id === w.geral)}</span>
+                      <span class={ponto(a)} role="img" aria-label={estadoDaAba(a)} aria-hidden={estadoDaAba(a) ? undefined : "true"} />
+                      <span class={`nome ${corDoNome(a) ?? ""}`}>{comNumero(a.id, rotulo(a), a.id === w.geral)}</span>
                       {(a.flutua || detalhe(a)) && (
                         <span class="detalhe">
                           {a.flutua && <span class="flutua">{a.flutua.modo === "mostrado" ? "flutua" : "guardado"}</span>}

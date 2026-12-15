@@ -863,8 +863,11 @@ async function pelaPagina() {
       declara();
       const deNovo = setInterval(() => { try { declara(); } catch {} }, 1000);
       try {
+        // In words only to a screen reader; the name in the colour of a tab that waits, else in the list's grey.
         await espera(`a geral marcada como ${rotulo}`,
-          `${geral}?.querySelector(".estado-geral")?.innerText === ${JSON.stringify(rotulo)}`);
+          `${geral}?.getAttribute("aria-label") === ${JSON.stringify(`${WORKSPACE}, ${rotulo}`)} &&
+            ${geral}.innerText.trim() === ${JSON.stringify(WORKSPACE)} &&
+            ${geral}.querySelector(".nome").classList.contains("esperando") === ${nivel === "bloqueado"}`);
         // Waiting, its Responder goes on a row of its own under the header, so the name keeps the header's width
         // (the Galaxy, 13/12: beside the Responder a three-word name was cut to three letters).
         if (nivel === "bloqueado") {
@@ -881,34 +884,41 @@ async function pelaPagina() {
       }
     }
     // The workspace as a whole on its header, as the Mac's sidebar has it (pedido de 11/12/2026): the general tab over
-    // and another at work, the header says the work, with a dot for that tab in its colour, the same as its own dot in
-    // the list. Said again each second for the reason above.
+    // and another at work or waiting, the header has a dot for that tab in its colour, the same as its own dot in the
+    // list, and of its name when it waits. Said again each second for the reason above.
     {
       const outra = JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas
         .find((a) => a.workspace === WORKSPACE && String(a.aba) !== String(idGeral) && a.painelDe == null).aba;
-      const declara = () => execFileSync(KEEP, ["estado", "outra no trabalho", "--nivel", "trabalhando", "--workspace", WORKSPACE, "--aba", String(outra)]);
+      let nivel = "trabalhando";
+      const declara = () => execFileSync(KEEP, ["estado", "outra no trabalho", "--nivel", nivel, "--workspace", WORKSPACE, "--aba", String(outra)]);
       declara();
       const deNovo = setInterval(() => { try { declara(); } catch {} }, 1000);
       try {
         await espera("o workspace inteiro no cabeçalho: a geral terminou e outra aba trabalha, com o pontinho dela",
-          `${geral}?.querySelector(".estado-geral")?.innerText === "trabalhando" &&
+          `${geral}?.getAttribute("aria-label") === ${JSON.stringify(`${WORKSPACE}, trabalhando`)} &&
             ${geral}.querySelectorAll(".pontinhos .pontinho.ocupado").length === 1 &&
             !!${workspace}.querySelector('li[data-aba="${outra}"] .ponto.ocupado')`);
         // The name whole, as on the Mac (`keptWhole`): the header crowded, as a bigger font has it on a phone, the dot
-        // and the state give the room, not the name; 0.3.285 cut a short name to one letter, and up to 0.3.300 a cap
+        // gives the room, not the name; 0.3.285 cut a short name to one letter, and up to 0.3.300 a cap
         // of 65% of the header cut a three-word name on the Galaxy. The header just the name's width: the name whole.
         const nomeInteiro = await avalia(`(() => { const h = ${geral}.closest("h2"), n = h.querySelector(".nome"),
           largura = n.scrollWidth, b = getComputedStyle(n.parentElement); h.style.flex = "none";
           h.style.width = Math.ceil(largura + parseFloat(b.paddingLeft) + parseFloat(b.paddingRight)) + 4 + "px";
           const ok = n.scrollWidth <= n.clientWidth + 1; h.style.flex = h.style.width = ""; return ok; })()`);
         if (!nomeInteiro) throw new Error("com o cabeçalho apertado, o nome do workspace saiu cortado");
+        nivel = "bloqueado";
+        declara();
+        await espera("a outra aba que espera, com o pontinho e o nome na cor da espera",
+          `(() => { const p = ${geral}?.querySelector(".pontinho.esperando"), n = ${workspace}?.querySelector('li[data-aba="${outra}"] .nome');
+            return !!p && !!n && getComputedStyle(n).color === getComputedStyle(p).backgroundColor &&
+              !n.closest(".linha").innerText.includes("espera você"); })()`);
       } finally {
         clearInterval(deNovo);
       }
       execFileSync(KEEP, ["estado", "--limpar", "--workspace", WORKSPACE, "--aba", String(outra)]);
       await espera("o cabeçalho de volta ao fim da geral, sem pontinho",
-        `${geral}?.querySelector(".estado-geral")?.innerText === "terminou" && !${geral}.querySelector(".pontinho")`);
-      passo("o cabeçalho do workspace diz o workspace inteiro: a geral terminou e outra aba trabalha, com o pontinho dela na cor da lista; apertado, o nome fica inteiro");
+        `${geral}?.getAttribute("aria-label") === ${JSON.stringify(`${WORKSPACE}, terminou`)} && !${geral}.querySelector(".pontinho")`);
+      passo("o cabeçalho do workspace diz o workspace inteiro sem palavra: a outra aba que trabalha ou espera tem o pontinho dela, e o nome de quem espera a cor da espera; apertado, o nome fica inteiro");
     }
     await tocaNoElemento(geral, "abrir a aba geral pelo título do workspace");
     await espera("a geral anexada", `!!document.querySelector(".xterm-rows") && !document.querySelector(".aviso")`);
