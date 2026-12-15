@@ -20,6 +20,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Turned on and off with the app (Tailscale.kt). -->
+        <package android:name="com.tailscale.ipn" />
     </queries>
 
     <!-- AndroidTV support -->
@@ -69,6 +71,14 @@
         <!-- The watching's round (VigiaServico.kt, Ronda): an alarm of this app's own, never another's. -->
         <receiver
             android:name=".RondaReceptor"
+            android:exported="false" />
+
+        <!-- The app closed, for Tailscale (Tailscale.kt): told by Android, or looked for now and then. -->
+        <service
+            android:name=".FechadoServico"
+            android:exported="false" />
+        <receiver
+            android:name=".FechadoReceptor"
             android:exported="false" />
 
         <!-- The control by a computer (ControleServico.kt): an accessibility service, which only the person turns on,

@@ -162,6 +162,23 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   celular não iria até ele pelo Tailscale (o endereço de saída que o sistema escolhe, perguntado a um soquete UDP sem
   mandar nada, não é do 100.64.0.0/10), a falha começa por "o Tailscale deste celular está desligado: ligue-o para
   chegar a … fora da rede dele". Rede móvel com NAT na mesma faixa só deixa a dica de fora.
+- **O Tailscale abre e fecha com o app** (`Tailscale.kt`). Aberto o app, ou de volta à frente, o Tailscale do celular
+  que estiver desligado é ligado. Fechado o app (fora dos recentes, ou com a atividade terminada), ele é desligado
+  sempre, também o que já estava ligado antes de o Keep abrir. Minimizar, trocar de app e apagar a tela não são fechar:
+  ele segue ligado, com os avisos e o controle pelo computador. **Com o Keep fechado, o Mac não alcança o celular**: o
+  `keep celular` só volta quando a pessoa abre o Keep. Sem o Tailscale instalado, nada acontece; com ele deslogado ou
+  sem a permissão de VPN, é ele quem avisa a pessoa. Não há opção nos ajustes.
+  - O pedido é um broadcast ao `IPNReceiver` do app oficial (`CONNECT_VPN` e `DISCONNECT_VPN`), que sai antes de o
+    processo acabar.
+  - Enquanto ele sobe (até 20 s da abertura), nenhuma falta de conexão é dita: o núcleo tenta os outros endereços do
+    computador e, assim que o caminho do Tailscale existe, todos (`conecta`, em `nucleo/src/conexao.rs`). Nesses 20 s
+    o app pede de novo se o vê cair (fechado e reaberto em seguida, o desligar do fechamento ainda corre) e mais uma
+    vez se ele não subiu em 8 s.
+  - O fechamento é visto por `FechadoServico`, um serviço sem notificação, também com os avisos desligados. Com os
+    avisos e o controle desligados, o Android encerra esse serviço cerca de 1 min depois de o app sair da frente, e
+    nada avisa o app de que saiu dos recentes: aí quem vê é um alarme, a cada 15 min com o celular acordado (o Android
+    o espaça mais num app pouco usado), e o Tailscale desliga com esse atraso. Parado à força nos ajustes do Android,
+    o app não desliga nada.
 - **Rolagem do histórico.** Um dedo para cima ou para baixo no terminal rola o histórico, acompanhando o dedo pixel a
   pixel entre as linhas; solto com velocidade, o histórico segue deslizando e para sozinho em cerca de um segundo, como
   uma lista do Android, e assenta na linha mais próxima. Um toque durante o deslize o para. Num programa de tela cheia
@@ -881,6 +898,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    cheia do Claude, a seleção não rolava. O que se escreve para a IA passou a um campo de verdade do Android, sob as
    teclas, e a seleção da conversa rola pela roda que o programa entende, com as telas juntadas (acima, "Caixa de texto
    da IA" e "A conversa inteira da IA").
+60. **O Tailscale abre e fecha com o app** (0.3.325, pedido de 15/12): abrir o Keep liga o Tailscale do celular, e
+   fechá-lo o desliga; minimizar, não (acima, "Como funciona"). Com o Keep fechado, o Mac não alcança o celular.
 
 ## Compilar e instalar
 
@@ -955,6 +974,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   tocando (e um toque fora da tela recusado); um pedido com outra chave recusado; aberto nos dados móveis; fechado com
   o Wi-Fi tirado da lista; e desligado pelo app, fora da Acessibilidade, sem aviso e sem resposta. As regras puras têm
   teste de JVM (`ControleTest`, com o vetor da prova comum ao `keep celular`) e a tela, de vitest.
+- `tools/android-e2e-tailscale.sh`: o Tailscale com o app no emulador, com um Tailscale de mentira
+  (`tools/tailscale-de-mentira`: uma VPN com endereço na faixa dele, que demora a subir e a cair): sem ele, o app abre
+  e pareia; de volta à frente, liga; atrás de outro app e com a tela apagada, segue ligado; fora dos recentes, desliga,
+  com os avisos desligados, com eles ligados e já sem processo (pela ronda); fechado e reaberto em seguida, termina
+  ligado; e, com ele ainda subindo, nenhum erro aparece e a lista vem sozinha. A espera do núcleo tem teste de unidade.
 - `tools/android-e2e.sh`: o app no emulador, de ponta a ponta, como uma pessoa o usa:
   - as teclas da barra e o texto maior, mudados logo antes de o processo acabar (morto na hora, como acaba quando o app
     sai dos recentes, só que antes: assim o `localStorage` sozinho perde a mudança sempre), lidos de novo no app aberto
@@ -1092,5 +1116,6 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 
 Lista viva; cada fatia tira daqui o que fez.
 
+- Tailscale: ligar e desligar com o app foram vistos só no emulador, com um Tailscale de mentira.
 - Avisos vistos só no emulador (Android 15): o aviso com a tela apagada por horas, a economia de bateria de cada
   fabricante e o aviso na tela bloqueada não foram vistos num aparelho real.

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A stand-in for the Tailscale app in the emulator (tools/android-e2e-tailscale.sh): its name, and the receiver it
+     keeps for turning it on and off. Target 25: its service starts from the receiver without a notification. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.tailscale.ipn">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="25" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="Tailscale de mentira">
+        <receiver android:name=".IPNReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.tailscale.ipn.CONNECT_VPN" />
+                <action android:name="com.tailscale.ipn.DISCONNECT_VPN" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".IPNService" android:exported="true" android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

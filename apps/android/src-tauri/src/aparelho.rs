@@ -4,6 +4,7 @@
 //! exists, and saying so is all this does there.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -88,6 +89,12 @@ struct Assinatura {
     assinatura: String,
 }
 
+#[derive(Deserialize)]
+struct Sobe {
+    /// How much longer Tailscale may take to come up (Tailscale.kt).
+    ms: u64,
+}
+
 /// The device's key, made in its Keystore the first time it is asked for and never out of it.
 struct Keystore(AppHandle);
 
@@ -110,6 +117,10 @@ impl Assinador for Keystore {
     fn abre(&self, selado: &[u8]) -> Result<Vec<u8>, String> {
         let r: Dados = chama(&self.0, "abre", Dados { dados: B64.encode(selado) })?;
         B64.decode(r.dados).map_err(|e| e.to_string())
+    }
+
+    fn tailscale_sobe(&self) -> Duration {
+        Duration::from_millis(chama::<Sobe>(&self.0, "tailscaleSobe", ()).map_or(0, |s| s.ms))
     }
 }
 

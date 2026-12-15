@@ -6,6 +6,8 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 
+import { inspetor } from "./android-inspetor.mjs";
+
 const { ADB, SERIAL, CODIGO, KEEP, PASTA } = process.env;
 const PACOTE = "br.ttwwnn.keep";
 const SERVICO = `${PACOTE}/${PACOTE}.ControleServico`;
@@ -32,59 +34,7 @@ function daFrente() {
   return adb("shell", "dumpsys", "activity", "activities").match(/ResumedActivity[:=]\s*ActivityRecord\{\S+ \S+ (\S+)/)?.[1] ?? "";
 }
 
-async function inspetor() {
-  let pid = "";
-  for (let i = 0; i < 60 && !pid; i++) {
-    try {
-      pid = adb("shell", "pidof", PACOTE).trim();
-    } catch {}
-    if (!pid) await dorme(500);
-  }
-  if (!pid) throw new Error("o app não está rodando");
-  const porta = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim();
-  let pagina;
-  for (let i = 0; i < 60 && !pagina; i++) {
-    try {
-      pagina = (await (await fetch(`http://127.0.0.1:${porta}/json`)).json()).find((p) => p.type === "page" && p.webSocketDebuggerUrl);
-    } catch {}
-    if (!pagina) await dorme(500);
-  }
-  if (!pagina) throw new Error("a WebView não abriu o inspetor (o APK é de depuração?)");
-  const ws = new WebSocket(pagina.webSocketDebuggerUrl);
-  await new Promise((ok, erro) => {
-    ws.onopen = ok;
-    ws.onerror = erro;
-  });
-  let n = 0;
-  const pendentes = new Map();
-  ws.onmessage = (m) => {
-    const r = JSON.parse(m.data);
-    if (r.id && pendentes.has(r.id)) {
-      pendentes.get(r.id)(r);
-      pendentes.delete(r.id);
-    }
-  };
-  const avalia = (expressao) =>
-    new Promise((ok, erro) => {
-      const id = ++n;
-      pendentes.set(id, (r) => {
-        if (r.result?.exceptionDetails) erro(new Error(`${expressao}: ${JSON.stringify(r.result.exceptionDetails)}`));
-        else ok(r.result?.result?.value);
-      });
-      ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression: expressao, awaitPromise: true, returnByValue: true } }));
-    });
-  return { avalia, fecha: () => ws.close() };
-}
-
-const { avalia, fecha } = await inspetor();
-// The page up, with Tauri's bridge in it: the inspector may come before it.
-for (let i = 0; !(await avalia(`typeof window.__TAURI_INTERNALS__?.invoke === "function"`).catch(() => false)); i++) {
-  if (i >= 120) throw new Error("a página do app não carregou");
-  await dorme(500);
-}
-/** A command of the app (src-tauri/src/lib.rs), as the page calls it. */
-const invoca = (comando, args = {}) =>
-  avalia(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(comando)}, ${JSON.stringify(args)})`);
+const { invoca, fecha } = await inspetor(adb, PACOTE);
 async function controleAte(descricao, teste, segundos = 30) {
   const fim = Date.now() + segundos * 1000;
   let c;

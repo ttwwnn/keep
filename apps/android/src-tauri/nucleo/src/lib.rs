@@ -89,6 +89,11 @@ pub trait Assinador: Send + Sync + 'static {
     fn sela(&self, dados: &[u8]) -> Result<Vec<u8>, String>;
     /// What `sela` sealed.
     fn abre(&self, selado: &[u8]) -> Result<Vec<u8>, String>;
+    /// How much longer Tailscale, which the app turns on as it opens, may take to come up here; nothing when it was
+    /// not asked to, or had its time.
+    fn tailscale_sobe(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
 }
 
 /// What can go wrong, said so the app can tell the person what to do.
