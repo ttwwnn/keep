@@ -1,7 +1,8 @@
 // The computer's footer on the phone (docs/android.md, "Rodapé"), as the computer's apps show it under the list: the
 // memory in use there (`keep restauro memoria`), the AI accounts' usage as last measured there (`keep ia uso --cache`;
 // the phone never asks for a new measure), each account's switches (on, its Fable, its place in the order: `keep ia
-// ordem`), the skills' switches (`keep ia automacao`) and the Jev's credit as last measured (`keep ia jev --cache`).
+// ordem`) and its bin (`keep ia contas excluir`, asked first), the skills' switches (`keep ia automacao`) and the Jev's
+// credit as last measured (`keep ia jev --cache`).
 // Read again while the list is on the screen, and after each switch: the memory every 5 s and the accounts every
 // 10 s, as the Mac's footer moves (each with its age, "lida há 12 s", "medido há 3 min", so a late one shows: pedido
 // de 10/12/2026); the rest, which changes slowly, every 30 s. A reading that fails keeps the last one, its age growing,
@@ -30,11 +31,13 @@ import {
   usageLines,
   type Automation,
   type AutomationSwitch,
+  type Engine,
   type JevLine,
   type Memory,
   type UsageLine,
 } from "@keep/ui/usage";
 import * as api from "./api";
+import { abreSobreposta, fechaSobrepostaAgora } from "./voltar";
 
 /** How often the footer is read again while the list shows it. */
 export const RELEITURA_MS = 30_000;
@@ -86,6 +89,66 @@ export const pedeMover = (chave: string, passo: -1 | 1) =>
 export const pedeAutomacao = (qual: AutomationSwitch, ligar: boolean) =>
   ["ia", "automacao", qual, ligar ? "ligar" : "desligar", "--json"];
 
+/** The bar an account's switch stands beside with its details open, as on the Mac (`switchBar`, pedido de
+ *  02/12/2026): the week of all its models ("7d"), else the first that is not Fable's; null without one, and the switch
+ *  stays on the name's line. */
+export function barraDaChave(janelas: readonly { label: string }[]): string | null {
+  const barras = janelas.map((j) => j.label).filter((l) => l !== "Fable");
+  return barras.includes("7d") ? "7d" : (barras[0] ?? null);
+}
+
+/** What stands in the switches' column at the end of a bar: the account's switch, a Claude account's Fable switch, or
+ *  their place kept empty, so the bars stay one length; null when the account has no such column. */
+export function naColunaDasChaves(rotulo: string, barra: string | null, motor: Engine, comFable: boolean) {
+  const fable = motor === "claude" && comFable;
+  if (barra === null && !fable) return null;
+  if (rotulo === barra) return "conta";
+  return fable && rotulo === "Fable" ? "fable" : "vazia";
+}
+
+/** Where an account's bin goes, as on the Mac (pedido de 04/12/2026): only with its details open, beside its address,
+ *  or beside its name without one. */
+export const ondeALixeira = (aberto: boolean, email: string | null | undefined) =>
+  !aberto ? null : email ? "email" : "nome";
+
+/** The question the core words before deleting an account (`keep ia contas excluir --seco`), the Mac's own. */
+export interface PerguntaDeExclusao {
+  chave: string;
+  titulo: string;
+  detalhe: string;
+  acao: string;
+  /** The last account of its service: the yes is also to that (`--ultima`). */
+  ultima: boolean;
+}
+
+/** Deletes an account from the computer's Keep only after the person said yes to the core's question: its logins
+ *  there and its place in the order go, and its tabs go to another account. What it did, in the core's sentence; null
+ *  when the person said no. */
+export async function excluiConta(
+  chave: string,
+  ia: (args: string[]) => Promise<Record<string, unknown>>,
+  confirma: (p: PerguntaDeExclusao) => Promise<boolean>,
+): Promise<string | null> {
+  const recusa = (r: Record<string, unknown>, falta: string) =>
+    new Error(String(r.detalhe || r.motivo || falta));
+  const plano = await ia(["ia", "contas", "excluir", chave, "--seco", "--json"]);
+  const q = plano.pergunta as Record<string, unknown> | undefined;
+  if (plano.ok !== true || !q || typeof q.titulo !== "string" || typeof q.detalhe !== "string" || typeof q.acao !== "string") {
+    throw recusa(plano, "o Keep de lá não disse o que a exclusão faria");
+  }
+  const p = {
+    chave: typeof plano.conta === "string" ? plano.conta : chave,
+    titulo: q.titulo,
+    detalhe: q.detalhe,
+    acao: q.acao,
+    ultima: plano.ultima === true,
+  };
+  if (!(await confirma(p))) return null;
+  const r = await ia(["ia", "contas", "excluir", p.chave, ...(p.ultima ? ["--ultima"] : []), "--json"]);
+  if (r.ok !== true) throw recusa(r, "o Keep de lá recusou");
+  return typeof r.feito === "string" && r.feito ? r.feito : "A conta saiu do Keep.";
+}
+
 /** Whether an account takes conversations: neither switched off by its switch nor by the core's judgement. */
 export const ligada = (l: UsageLine) => !(l.desligada ?? l.account.off);
 
@@ -132,6 +195,16 @@ function Chave({ nome, rotulo, ligado, desabilitado, alterna }: {
   );
 }
 
+/** An account's bin, faint as the arrows; while it is deleted, or anything else is done, nothing to press. */
+const Lixeira = ({ nome, desabilitado, exclui }: { nome: string; desabilitado: boolean; exclui: () => void }) => (
+  <button class="lixeira" aria-label={`Excluir ${nome}`} disabled={desabilitado} onClick={exclui}>
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"
+      stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
+    </svg>
+  </button>
+);
+
 function Barra({ pct, rotulo }: { pct: number; rotulo: string }) {
   return (
     <span class={`barra-de-uso ${level(pct)}`} role="meter" aria-valuemin={0} aria-valuemax={100}
@@ -153,6 +226,12 @@ export function Rodape({ computador }: { computador: string }) {
   const [lua, setLua] = useState<string[]>([]);
   const [agora, setAgora] = useState(Date.now());
   const [fazendo, setFazendo] = useState(false);
+  /** The account being deleted, from the core's question to its answer, and that question while it waits on the person. */
+  const [excluindo, setExcluindo] = useState<string | null>(null);
+  const [pergunta, setPergunta] = useState<{ p: PerguntaDeExclusao; responde: (sim: boolean) => void } | null>(null);
+  /** The person said yes: the computer is deleting it. */
+  const [apagando, setApagando] = useState(false);
+  const [feito, setFeito] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [vez, setVez] = useState(0);
   /** The arrow of "Consumo de IA": each account's details (its note, its bars, its Fable), folded as on the computer. */
@@ -200,9 +279,10 @@ export function Rodape({ computador }: { computador: string }) {
     };
   }, [computador, vez]);
 
+  const ocupado = fazendo || excluindo !== null;
   /** A switch turned there; what the computer refuses is said, and the footer is read again either way. */
   const faz = async (args: string[], falhou: string) => {
-    if (fazendo) return;
+    if (ocupado) return;
     setFazendo(true);
     setErro(null);
     try {
@@ -212,6 +292,39 @@ export function Rodape({ computador }: { computador: string }) {
       setErro(`${falhou}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setFazendo(false);
+      setVez((v) => v + 1);
+    }
+  };
+
+  /** The bin: the core's question in a sheet over the screen (back is a no), and the deletion only after a yes. */
+  const exclui = async (chave: string, nome: string) => {
+    if (ocupado) return;
+    setExcluindo(chave);
+    setErro(null);
+    setFeito(null);
+    try {
+      const dito = await excluiConta(chave, (args) => api.ia(computador, args), (p) =>
+        new Promise<boolean>((ok) => {
+          let respondida = false;
+          const responde = (sim: boolean) => {
+            if (respondida) return;
+            respondida = true;
+            setPergunta(null);
+            setApagando(sim);
+            ok(sim);
+          };
+          if (!abreSobreposta(() => responde(false))) return responde(false);
+          setPergunta({ p, responde: (sim) => {
+            responde(sim);
+            void fechaSobrepostaAgora();
+          } });
+        }));
+      if (dito) setFeito(dito);
+    } catch (e) {
+      setErro(`Não deu para excluir ${nome}: ${motivo(e)}`);
+    } finally {
+      setExcluindo(null);
+      setApagando(false);
       setVez((v) => v + 1);
     }
   };
@@ -262,12 +375,22 @@ export function Rodape({ computador }: { computador: string }) {
               const nota = notaDaConta(l);
               const detalhe = [nota, idadeDaConta(l, agora)].filter(Boolean).join(" · ");
               const chave = l.account.orderKey;
+              const janelasAbertas = fableBeforeTotal(l.reading?.windows ?? []);
+              // Open, the account's switch goes to its bar, in the switches' column (pedido de 02/12/2026).
+              const barra = aberto ? barraDaChave(janelasAbertas) : null;
+              const comFable = janelasAbertas.some((x) => x.label === "Fable");
+              const lixeira = ondeALixeira(aberto, l.account.email);
+              const daConta = (
+                <Chave rotulo={`${nome} ligada`} ligado={ligada(l)} desabilitado={ocupado}
+                  alterna={() => void faz(pedeLigar(chave, !ligada(l)), `Não deu para ${ligada(l) ? "desligar" : "ligar"} ${nome}`)} />
+              );
+              const aLixeira = <Lixeira nome={nome} desabilitado={ocupado} exclui={() => void exclui(chave, nome)} />;
               const seta = (passo: -1 | 1) => {
                 const nenhuma = passo < 0 ? i === 0 : i === (linhas?.length ?? 0) - 1;
                 const verbo = passo < 0 ? "Subir" : "Descer";
                 return (
                   <button class={nenhuma ? "mover vazio" : "mover"} aria-label={`${verbo} ${nome}`} aria-hidden={nenhuma}
-                    tabIndex={nenhuma ? -1 : 0} disabled={fazendo || nenhuma}
+                    tabIndex={nenhuma ? -1 : 0} disabled={ocupado || nenhuma}
                     onClick={() => void faz(pedeMover(chave, passo), `Não deu para ${verbo.toLowerCase()} ${nome}`)}>
                     {passo < 0 ? "↑" : "↓"}
                   </button>
@@ -277,6 +400,7 @@ export function Rodape({ computador }: { computador: string }) {
                 <li key={`${l.account.engine}:${l.account.key}`} class={nota === "desligada" ? "conta desligada" : "conta"}>
                   <div class="linha-da-conta">
                     <NomeDaConta curto={curto} idade={idade} />
+                    {lixeira === "nome" && aLixeira}
                     <span class="controles">
                     <span class={velha ? "numeros velha" : "numeros"}
                       aria-label={`${nome} ${janelas.map((j) => percentText(j.percent)).join(" · ")}${idade ? `, medido ${idade}` : ""}`}>
@@ -289,42 +413,49 @@ export function Rodape({ computador }: { computador: string }) {
                             </span>
                           ))}
                     </span>
-                    <Chave rotulo={`${nome} ligada`} ligado={ligada(l)} desabilitado={fazendo}
-                      alterna={() => void faz(pedeLigar(chave, !ligada(l)), `Não deu para ${ligada(l) ? "desligar" : "ligar"} ${nome}`)} />
+                    {barra === null ? daConta : <span class="chave-vazia" aria-hidden="true" />}
                     {seta(-1)}
                     {seta(1)}
                     </span>
                   </div>
                   {aberto && (
                     <div class="detalhes-da-conta">
-                      {l.account.email && <span class="detalhe">{l.account.email}</span>}
+                      {l.account.email && (
+                        <span class="email-da-conta">
+                          <span class="detalhe">{l.account.email}</span>
+                          {lixeira === "email" && aLixeira}
+                        </span>
+                      )}
                       {detalhe && <span class="detalhe">{detalhe}</span>}
                       {(l.problem || l.account.warning) && (
                         // The computer reads the account's login again in its own session, at once (`--reler`), and
                         // the warning goes by itself when the reading works.
-                        <button class="tentar" disabled={fazendo}
+                        <button class="tentar" disabled={ocupado}
                           onClick={() => void faz(["ia", "uso", "--cache", "--reler", "--json"], `Não deu para pedir ao computador que leia ${nome} de novo`)}>
                           Tentar de novo
                         </button>
                       )}
-                      {fableBeforeTotal(l.reading?.windows ?? []).map((j, _, todas) => (
+                      {janelasAbertas.map((j) => {
+                        const coluna = naColunaDasChaves(j.label, barra, l.account.engine, comFable);
+                        return (
                         <span key={j.label} class="janela">
                           <span class="rotulo">{j.label}</span>
                           <Barra pct={j.percent} rotulo={`${nome} ${rotuloDaJanela(j.label, j.percent, j.resetsAt, agora)}`} />
                           <span class={`pct ${level(j.percent)}`}>{percentText(j.percent)}</span>
                           {/* How long until it starts over, beside the figure as on the Mac's footer (pedido de 13/12/2026). */}
                           <span class="volta" aria-hidden="true">{untilText(j.resetsAt, agora) ?? ""}</span>
-                          {/* A Claude account's Fable switch beside its Fable row, as on the Mac (pedido de 14/12/2026): no
-                              Fable row, no switch; the other rows keep its place, so the bars stay one length. */}
-                          {l.account.engine === "claude" && todas.some((x) => x.label === "Fable") &&
-                            (j.label === "Fable" ? (
-                              <Chave rotulo={`Fable da conta ${nome}`} ligado={!l.account.fableOff} desabilitado={fazendo}
-                                alterna={() => void faz(pedeLigar(chave, !!l.account.fableOff, true), `Não deu para mudar o Fable de ${nome}`)} />
-                            ) : (
-                              <span class="chave-vazia" aria-hidden="true" />
-                            ))}
+                          {/* The account's switch beside its bar, and a Claude account's Fable switch beside its Fable row, as
+                              on the Mac (pedidos de 02/12 e 14/12/2026); the other rows keep their place, so the bars stay
+                              one length. */}
+                          {coluna === "conta" && daConta}
+                          {coluna === "fable" && (
+                            <Chave rotulo={`Fable da conta ${nome}`} ligado={!l.account.fableOff} desabilitado={ocupado}
+                              alterna={() => void faz(pedeLigar(chave, !!l.account.fableOff, true), `Não deu para mudar o Fable de ${nome}`)} />
+                          )}
+                          {coluna === "vazia" && <span class="chave-vazia" aria-hidden="true" />}
                         </span>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </li>
@@ -336,7 +467,7 @@ export function Rodape({ computador }: { computador: string }) {
                   <span class="nome">Jev · OpenRouter</span>
                   <span class="numeros">{gastoDoJev(jev)}</span>
                   {automacao && automacao.jev !== null && (
-                    <Chave rotulo="Jev OpenRouter" ligado={automacao.jev} desabilitado={fazendo}
+                    <Chave rotulo="Jev OpenRouter" ligado={automacao.jev} desabilitado={ocupado}
                       alterna={() => void faz(pedeAutomacao("jev", !automacao.jev), `Não deu para ${automacao.jev ? "desligar" : "ligar"} ${automationNamed("jev")}`)} />
                   )}
                   <span class="mover vazio" aria-hidden="true" />
@@ -367,17 +498,34 @@ export function Rodape({ computador }: { computador: string }) {
             <div class="grade-de-chaves">
               {skills.map((k) => (
                 <Chave key={k} nome={AUTOMATION_TITLES[k]} rotulo={AUTOMATION_TITLES[k]} ligado={automacao[k] === true}
-                  desabilitado={fazendo}
+                  desabilitado={ocupado}
                   alterna={() => void faz(pedeAutomacao(k, !automacao[k]), `Não deu para ${automacao[k] ? "desligar" : "ligar"} ${automationNamed(k)}`)} />
               ))}
             </div>
           )}
         </section>
       )}
+      {(apagando || feito) && (
+        <p class="detalhe" role="status">
+          {apagando ? "Excluindo a conta…" : feito}
+        </p>
+      )}
       {erro && (
         <p class="erro" role="alert">
           {erro}
         </p>
+      )}
+      {pergunta && (
+        <>
+          <div class="folha-fundo" aria-hidden="true" onClick={() => pergunta.responde(false)} />
+          <section class="folha exclusao" role="alertdialog" aria-modal="true" aria-labelledby="exclusao-titulo"
+            aria-describedby="exclusao-texto">
+            <h2 id="exclusao-titulo">{pergunta.p.titulo}</h2>
+            <p id="exclusao-texto" class="detalhe">{pergunta.p.detalhe}</p>
+            <button onClick={() => pergunta.responde(false)}>Cancelar</button>
+            <button class="perigo" onClick={() => pergunta.responde(true)}>{pergunta.p.acao}</button>
+          </section>
+        </>
       )}
     </footer>
   );

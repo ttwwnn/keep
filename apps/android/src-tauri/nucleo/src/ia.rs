@@ -62,6 +62,10 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         // And its switches: an account (or its Fable) on or off, one place up or down in the order, a skill on or off,
         // and the Jev's credit as last measured, each in the one shape the computer's footer asks it.
         ("ia", "ordem" | "automacao" | "jev") if do_rodape(args) => 20,
+        // An account's bin: what deleting it would do (`--seco`), and the deletion the person said yes to, which moves
+        // its tabs to another account, seconds each, as the computer's app asks it.
+        ("ia", "contas") if exclusao(args) == Some(true) => 30,
+        ("ia", "contas") if exclusao(args) == Some(false) => 300,
         // A tab's AI: which account each tab runs on, a tab moved to another (asked first on the phone), and a
         // conversation put to sleep or woken, under the computer's own rules.
         ("ia", "abas" | "trocar") | ("restauro", "adormecer" | "adormecidas" | "acordar") if da_aba(args) => 60,
@@ -93,6 +97,18 @@ fn do_rodape(args: &[String]) -> bool {
         ["ia", "automacao", nome, "ligar" | "desligar", "--json"] => AUTOMACOES.contains(nome),
         _ => false,
     }
+}
+
+/// An account's deletion in the shape the computer's footer asks it (`keep ia contas excluir`): Some(true) for the
+/// question (`--seco`), Some(false) for the deletion itself, None for anything else. Never the order's own key.
+fn exclusao(args: &[String]) -> Option<bool> {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (k, seco) = match a.as_slice() {
+        ["ia", "contas", "excluir", k, "--seco", "--json"] => (*k, true),
+        ["ia", "contas", "excluir", k, "--json"] | ["ia", "contas", "excluir", k, "--ultima", "--json"] => (*k, false),
+        _ => return None,
+    };
+    (chave_de_conta(k) && k != "claude:ordem").then_some(seco)
 }
 
 /// `pausar`/`retomar` with a workspace and maybe a tab's number, and nothing else: the core's own options stay its own.
@@ -232,6 +248,9 @@ mod tests {
             "ia automacao pr-agent desligar --json",
             "ia automacao engenharia ligar --json",
             "ia jev --cache --json",
+            "ia contas excluir claude:conta --seco --json",
+            "ia contas excluir gpt:principal --json",
+            "ia contas excluir claude:conta --ultima --json",
         ] {
             assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
             assert!(prazo(&palavras(chave), true).is_none(), "{chave}");
@@ -276,6 +295,11 @@ mod tests {
             "ia jev desconectar --json",
             "ia jev --json",
             "ia jev --agora --json",
+            "ia contas excluir claude:ordem --seco --json",
+            "ia contas excluir claude:a/b --json",
+            "ia contas excluir claude:conta",
+            "ia contas excluir claude:conta --seco --ultima --json",
+            "ia contas excluir --json claude:conta",
         ] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }

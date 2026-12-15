@@ -826,6 +826,21 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    baixa: na largura do celular, o nome da sessão toma a régua de cima da caixa do prompt, que o `keep` não
    reconhecia; com o teclado aberto, o Claude Code nem desenha o rodapé, e vale o modo que a conversa gravou
    (`keep_ia::sessoes::modo_claude`). Essa parte é do `keep` do computador: vale quando ele for atualizado.
+57. **A chave na barra, a lixeira e a linha única** (0.3.321, pedido de 15/12): três acertos para a conta do rodapé
+   ficar como no Mac. Aberta a conta, a chave dela sai da linha do nome e vai para a coluna das chaves, ao lado da
+   barra de todos os modelos (a semana, "7d"; sem ela, a primeira que não é do Fable); a do Fable segue ao lado da barra
+   do Fable, e as outras barras guardam o lugar vazio. Fechada, ou sem barras, a chave fica na linha do nome. Aberta,
+   a conta ganha a lixeira, cinza como as setas, ao lado do e-mail (sem e-mail, ao lado do nome): antes de excluir, uma
+   folha pergunta com o texto do núcleo, o mesmo do Mac (`keep ia contas excluir --seco`: a conta, o que sai do
+   computador, para onde vão as abas dela); só o sim exclui (`keep ia contas excluir`, com `--ultima` quando é a
+   última do serviço), e enquanto exclui nada se aperta. O núcleo do app só deixa passar essas três formas, com a
+   chave da conta conferida. A linha do nome é sempre uma, aberta ou fechada, também com a idade da leitura sob o
+   nome: falta espaço, o nome é cortado com reticências, e os números, a chave e as setas ficam inteiros (o item 53
+   descia o resto para uma segunda linha). O nome inteiro segue no texto da página, para o leitor de tela. E a
+   exclusão pelo celular funciona no Mac: na sessão do SSH o Chaveiro aparece trancado com o Mac destrancado, e o
+   núcleo recusava excluir uma conta do Claude assim; agora o `keep ia contas excluir` que vê o Chaveiro trancado pede
+   ao servidor que o app mantém (o mesmo dos Downloads, só para quem veio pelo SSH) que rode o mesmo comando na sessão
+   do app. Essa parte é do `keep` e do app do computador: vale quando eles forem atualizados.
 
 ## Compilar e instalar
 

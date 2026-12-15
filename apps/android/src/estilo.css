@@ -1767,13 +1767,12 @@ button.parear-outro {
   font-weight: 600;
 }
 
-/* An account's name is never cut where the row has room for it (as the workspace's name, `keptWhole` on the Mac): it
-   takes its own width, and where it does not fit beside the figures, they go with the switch and the arrows
-   (.controles) to a second line, at the right. Up to 0.3.306 the name shrank first, and the Galaxy cut account 1's
-   name midway. Only a name wider than the whole row is cut. */
+/* An account's line is always one line, folded or open (pedido de 15/12/2026): short of room, the NAME is cut with an
+   ellipsis, and the figures, the switch and the arrows (.controles) stay whole. From 0.3.306 the controls went to a
+   second line instead. The whole name stays in the page's text, for the screen reader. */
 .rodape .linha-da-conta {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
 }
@@ -1781,7 +1780,6 @@ button.parear-outro {
 .rodape .linha-da-conta .nome {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -1793,6 +1791,7 @@ button.parear-outro {
 }
 
 .rodape .linha-da-conta .controles {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1822,13 +1821,37 @@ button.parear-outro {
 }
 
 .rodape .linha-da-conta .chave,
-.rodape .linha-da-conta .mover {
+.rodape .linha-da-conta .chave-vazia,
+.rodape .linha-da-conta .mover,
+.rodape .lixeira {
   flex: none;
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
   padding: 0;
   background: none;
+}
+
+/* An account's bin (rodape.tsx), faint, beside its address, or beside its name without one. */
+.rodape .lixeira {
+  display: flex;
+  align-items: center;
+  color: var(--tinta-fraca);
+}
+
+.rodape .email-da-conta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rodape .email-da-conta .detalhe {
+  min-width: 0;
+}
+
+/* The core's question before deleting an account: its paragraphs and its list of what goes, as it wrote them. */
+.folha.exclusao .detalhe {
+  white-space: pre-line;
 }
 
 .rodape .mover.vazio {

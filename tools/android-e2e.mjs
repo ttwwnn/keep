@@ -3363,7 +3363,7 @@ function nos() {
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
     const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, desfaz(v)]));
     const [x1, y1, x2, y2] = (a.bounds?.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
-    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", pacote: a.package ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, ativo: a.enabled === "true" };
+    return { texto: a.text || a["content-desc"] || "", classe: a.class ?? "", pacote: a.package ?? "", x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, x1, x2, ativo: a.enabled === "true" };
   });
 }
 
@@ -3482,6 +3482,96 @@ async function escolheNoSeletor(nome) {
   tocaEm(await esperaTela(`o arquivo ${nome} em Downloads`, oArquivo, 30));
 }
 
+/** The footer's accounts on a phone 360 px wide (pedido de 15/12/2026), with two logins of the GPT made up in the test's
+ *  home, one with a long name: each account's line is one line, the name cut and the figures, the switch and the
+ *  arrows whole; open, the account's switch stands by its week's bar, and its bin by its address; the bin asks first,
+ *  "Cancelar" deletes nothing, and the yes takes the login off the test's computer. KEEP_E2E_CAPTURAS=<pasta> keeps
+ *  the screen folded and open there. */
+async function oRodapeEstreito() {
+  const casa = process.env.KEEP_IA_HOME;
+  const jwt = (o) => `e30.${Buffer.from(JSON.stringify(o)).toString("base64url")}.x`;
+  const LONGO = "conta-de-teste-com-um-nome-bem-comprido@example.com";
+  const login = (pasta, email, id) => {
+    mkdirSync(pasta, { recursive: true });
+    const acesso = jwt({ exp: Math.floor(Date.now() / 1000) + 86400, "https://api.openai.com/profile": { email },
+      "https://api.openai.com/auth": { chatgpt_account_id: id, chatgpt_plan_type: "plus" } });
+    writeFileSync(join(pasta, "auth.json"), JSON.stringify({ tokens: { access_token: acesso, account_id: id } }), { mode: 0o600 });
+    return join(pasta, "auth.json");
+  };
+  const doLongo = login(join(casa, ".codex"), LONGO, "conta-teste-1");
+  login(join(casa, ".codex-contas", "segunda"), "bia@example.com", "conta-teste-2");
+  // Their last measure, as the computer keeps it (uso.json): the phone only reads it.
+  const lidas = JSON.parse(execFileSync(KEEP, ["ia", "uso", "--cache", "--json"], { encoding: "utf8" })).linhas;
+  const agora = Date.now() / 1000;
+  const medida = (a, b) => ({ measuredAt: agora, problem: null, reading: { limitReached: false, windows: [
+    { label: "5h", title: "Sessão (5h)", percent: a, resetsAt: agora + 3600 },
+    { label: "7d", title: "Semana (7d)", percent: b, resetsAt: agora + 2 * 86400 }] } });
+  mkdirSync(join(casa, ".keep-ia-estado"), { recursive: true });
+  writeFileSync(join(casa, ".keep-ia-estado", "uso.json"), JSON.stringify({ contas: Object.fromEntries(
+    lidas.map((l) => [`codex:${l.account.key}`, l.account.email === LONGO ? medida(2, 97) : medida(10, 40)])) }));
+  const lugar = lidas.findIndex((l) => l.account.email === LONGO) + 1;
+  if (lugar < 1) throw new Error(`a conta de nome longo não está no rodapé de lá: ${JSON.stringify(lidas.map((l) => l.account.email))}`);
+  const rotulo = `IA·${lugar} · GPT`;
+  const captura = (nome) => {
+    if (process.env.KEEP_E2E_CAPTURAS) {
+      writeFileSync(join(process.env.KEEP_E2E_CAPTURAS, nome), execFileSync(ADB, ["-s", SERIAL, "exec-out", "screencap", "-p"]));
+    }
+  };
+  // 945 px at the emulator's 420 dpi: 360 px of page.
+  adb("shell", "wm", "size", "945x2400");
+  try {
+    const nome = (ns) => ns.find((n) => n.texto === `${lugar} · conta-de-teste-com-um-nome-bem-comprido`);
+    // The figures by their label, or else (a WebView that names no span) the first of them nearest the name.
+    const perto = (ns, texto, de) => ns.filter((n) => n.texto === texto).sort((a, b) => Math.abs(a.y - de.y) - Math.abs(b.y - de.y))[0];
+    const numeros = (ns) => ns.find((n) => n.texto.startsWith(`${rotulo} 2% · 97%`)) ?? (nome(ns) && perto(ns, "2%", nome(ns)));
+    const chave = (ns) => ns.find((n) => n.texto === `${rotulo} ligada`);
+    const seta = (ns) => ns.find((n) => n.texto === `${lugar === 1 ? "Descer" : "Subir"} ${rotulo}`);
+    const lixeira = (ns) => ns.find((n) => n.texto === `Excluir ${rotulo}`);
+    const naLinha = (ns, ...nos) => nos.every((n) => n && Math.abs(n.y - nos[0].y) <= 12);
+    // Down to the footer, under the list.
+    let ns = [];
+    for (let i = 0; i < 8; i++) {
+      ns = await esperaTela("a lista", (v) => v.some(ehOWorkspace) || nome(v) ? v : null, 30);
+      if (nome(ns) && chave(ns) && seta(ns)) break;
+      adb("shell", "input", "swipe", "470", "1900", "470", "700", "300");
+      await dorme(800);
+    }
+    ns = await esperaTela("a conta de nome longo no rodapé, numa linha", (v) => naLinha(v, nome(v), numeros(v), chave(v), seta(v)) ? v : null, 40);
+    const n = nome(ns);
+    if (!(n.x2 <= numeros(ns).x1 + 2)) throw new Error(`o nome passa por cima dos números: ${n.x1}-${n.x2} e ${numeros(ns).x1}`);
+    if (lixeira(ns)) throw new Error("a lixeira aparece com a conta fechada");
+    captura("rodape-fechado-360.png");
+    passo(`fechada, a conta de nome longo fica numa linha de 360 px: o nome cortado (${n.x2 - n.x1} px), e os números, a chave e a seta inteiros; sem lixeira`);
+
+    await tocaNo("Consumo de IA");
+    const email = (v) => v.find((x) => x.texto === LONGO);
+    // The week's bar by its meter's label, or else the first "7d" under the address.
+    const semana = (v) => v.find((x) => x.texto.startsWith(`${rotulo} 7d 97%`)) ??
+      (email(v) && v.filter((x) => x.texto === "7d" && x.y > email(v).y).sort((a, b) => a.y - b.y)[0]);
+    ns = await esperaTela("a conta aberta, com a chave na barra da semana e a lixeira ao lado do e-mail", (v) =>
+      naLinha(v, chave(v), semana(v)) && naLinha(v, lixeira(v), email(v)) && naLinha(v, nome(v), numeros(v), seta(v)) ? v : null, 20);
+    if (Math.abs(chave(ns).y - nome(ns).y) <= 12) throw new Error("aberta, a chave ficou na linha do nome");
+    captura("rodape-aberto-360.png");
+    passo("aberta, a chave da conta fica ao lado da barra da semana, a lixeira ao lado do e-mail, e a linha do nome segue uma só");
+
+    tocaEm(lixeira(ns));
+    const pergunta = (v) => v.find((x) => x.texto.startsWith("Excluir a") && x.texto.includes("GPT") && x.texto.includes(LONGO));
+    await esperaTela("a pergunta do núcleo antes de excluir", (v) => pergunta(v) && botaoNa("Excluir Conta")(v) && botaoNa("Cancelar")(v), 30);
+    await tocaNo("Cancelar");
+    await esperaTela("a pergunta fechada", (v) => !pergunta(v) && lixeira(v), 20);
+    if (!existsSync(doLongo)) throw new Error("o Cancelar excluiu a conta");
+    tocaEm(await esperaTela("a lixeira de novo", lixeira));
+    await esperaTela("a pergunta de novo", (v) => pergunta(v) && botaoNa("Excluir Conta")(v), 30);
+    await tocaNo("Excluir Conta");
+    await esperaTela("a conta fora do rodapé", (v) => !nome(v) && v.some((x) => x.texto.includes("saiu do Keep")), 60);
+    if (existsSync(doLongo)) throw new Error("a conta saiu do rodapé, mas o login dela ficou no computador");
+    passo("a lixeira pergunta com o texto do núcleo; Cancelar não exclui, e o sim tira o login do computador e a conta do rodapé");
+    await tocaNo("Consumo de IA");
+  } finally {
+    adb("shell", "wm", "size", "reset");
+  }
+}
+
 async function pelaAcessibilidade() {
   console.log("==> parear");
   // The first screen of an app just installed, on an emulator short of memory, can take a minute to be read.
@@ -3500,6 +3590,9 @@ async function pelaAcessibilidade() {
   const titulo = await esperaTela(`o workspace ${WORKSPACE}`, (ns) => ns.find(ehOWorkspace), 60);
   await esperaProtecao("a lista", false);
   passo("pareado (a chave do Keystore assinou); a lista mostra o workspace do teste, e a tela volta a sair em captura");
+
+  console.log("==> o rodapé num celular estreito");
+  await oRodapeEstreito();
 
   console.log("==> a aba");
   const aba = nos().find((n) => n.classe.endsWith("Button") && n.ativo && n.y > titulo.y && !/^(Atualiza|Esquecer|Toque)/.test(n.texto));

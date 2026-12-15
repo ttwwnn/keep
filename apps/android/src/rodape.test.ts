@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { gigabytes, memoryOf, usageLines } from "@keep/ui/usage";
-import { NomeDaConta, contaDobrada, gastoDoJev, idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
+import css from "./estilo.css?raw";
+import { NomeDaConta, barraDaChave, contaDobrada, excluiConta, naColunaDasChaves, ondeALixeira, gastoDoJev, idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
 const GB = 1024 ** 3;
 
@@ -122,4 +123,57 @@ test("a idade de uma leitura velha fica numa linha pequena sob o nome da conta, 
   expect(nome.props.children.map((f) => [f.props.class ?? null, f.props.children])).toEqual([[null, "1 · ana"], ["idade", "há 39 min"]]);
   const nova = NomeDaConta({ curto: "1 · ana", idade: null }) as { props: { children: unknown[] } };
   expect(nova.props.children.filter(Boolean)).toHaveLength(1);
+});
+
+test("aberta, a chave da conta fica na barra de todos os modelos, na coluna das chaves, como no Mac (pedido de 02/12/2026)", () => {
+  const coluna = (rotulos: string[], motor: "claude" | "codex") => {
+    const barra = barraDaChave(rotulos.map((label) => ({ label })));
+    return rotulos.map((r) => naColunaDasChaves(r, barra, motor, rotulos.includes("Fable")));
+  };
+  // The week of all its models; Fable's switch by Fable's bar; the 5 h bar keeps the column empty.
+  expect(coluna(["Fable", "5h", "7d"], "claude")).toEqual(["fable", "vazia", "conta"]);
+  expect(coluna(["5h", "7d"], "codex")).toEqual(["vazia", "conta"]);
+  // Without the week, the first bar that is not Fable's.
+  expect(coluna(["Fable", "5h"], "claude")).toEqual(["fable", "conta"]);
+  // Only Fable's bar: the account's switch stays on the name's line.
+  expect(barraDaChave([{ label: "Fable" }])).toBeNull();
+  expect(coluna(["Fable"], "claude")).toEqual(["fable"]);
+  expect(barraDaChave([])).toBeNull();
+});
+
+test("a lixeira só com a conta aberta, e a conta só sai depois do sim à pergunta do núcleo (pedido de 04/12/2026)", async () => {
+  expect(ondeALixeira(false, "ana@x.com")).toBeNull();
+  expect(ondeALixeira(false, null)).toBeNull();
+  expect(ondeALixeira(true, "ana@x.com")).toBe("email");
+  expect(ondeALixeira(true, null)).toBe("nome");
+  const pergunta = { titulo: "Excluir a conta IA·2 do Claude (ana@x.com)?", detalhe: "O Keep apaga o login…", acao: "Excluir Conta" };
+  const pedidos: string[][] = [];
+  const ia = (ultima: boolean) => async (args: string[]) => {
+    pedidos.push(args);
+    return args.includes("--seco")
+      ? { ok: true, conta: "claude:ana", ultima, pergunta }
+      : { ok: true, feito: "A IA·2 (ana@x.com) saiu do Keep." };
+  };
+  const vistas: unknown[] = [];
+  // No: only the question was asked.
+  expect(await excluiConta("claude:ana", ia(false), async (p) => (vistas.push(p), false))).toBeNull();
+  expect(pedidos).toEqual([["ia", "contas", "excluir", "claude:ana", "--seco", "--json"]]);
+  expect(vistas).toEqual([{ chave: "claude:ana", ...pergunta, ultima: false }]);
+  // Yes: the deletion, the last of its service with the yes to that, and the core's sentence.
+  pedidos.length = 0;
+  expect(await excluiConta("claude:ana", ia(true), async () => true)).toBe("A IA·2 (ana@x.com) saiu do Keep.");
+  expect(pedidos[1]).toEqual(["ia", "contas", "excluir", "claude:ana", "--ultima", "--json"]);
+  // A question the core did not word: nothing asked, nothing deleted.
+  pedidos.length = 0;
+  const muda = async (args: string[]) => (pedidos.push(args), { ok: false, detalhe: "Não há a conta “claude:ana” no Keep." });
+  await expect(excluiConta("claude:ana", muda, async () => true)).rejects.toThrow("Não há a conta");
+  expect(pedidos).toHaveLength(1);
+});
+
+test("a linha da conta é uma só, aberta ou dobrada: o nome se corta com reticências, e números, chave e setas ficam inteiros (pedido de 15/12/2026)", () => {
+  const regra = (seletor: string) => css.match(new RegExp(`(?:^|\\n)${seletor.replace(/[.*>]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+  expect(regra(".rodape .linha-da-conta")).toContain("flex-wrap: nowrap");
+  expect(regra(".rodape .linha-da-conta .nome")).toContain("min-width: 0");
+  expect(regra(".rodape .linha-da-conta .nome > span")).toMatch(/text-overflow: ellipsis[^]*white-space: nowrap|white-space: nowrap[^]*text-overflow: ellipsis/);
+  expect(regra(".rodape .linha-da-conta .controles")).toContain("flex: none");
 });
