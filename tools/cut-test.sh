@@ -41,11 +41,14 @@ PY
 
 echo
 sabotage "dictation's key stays over a row that reaches it" \
-    'guard cells <= free, cursor.row' 'guard cells >= 0, cursor.row'
+    'return cells <= end && ' 'return '
 sabotage "dictation's key goes on the cursor's row" 'return top' 'return cursor.row'
 sabotage "dictation's key shows in a menu" '^❯ +\d+[.)] ' '^never'
 sabotage "dictation's key needs no rule above" \
     'guard isRule(row(top - 1)), ' 'guard '
+
+sabotage "nothing shows while it listens with no box" 'guard listening, height > 0' 'guard height < 0'
+sabotage "the key shows in a shell with dictation off" 'guard listening, height > 0' 'guard height > 0'
 
 echo "sabotage: the cursor is taken to be at the selection's start"
 sed 's/let move = end - cursorColumn/let move = 0 * cursorColumn/' "$SOURCE" > "$WORK/Sabotaged.swift"

@@ -494,8 +494,8 @@ final class TerminalSurfaceView: NSView {
 
     // MARK: - voice dictation's key
 
-    /// The microphone (`Dictation`) at the right end of Claude Code's prompt box, made the first time there is one
-    /// here.
+    /// The microphone (`Dictation`) at the right end of Claude Code's prompt box, or of the cursor's row while it
+    /// listens with no box on screen; made the first time there is one here.
     private var microphone: PasswordKey?
     /// The row the last look found for it, nil for none.
     private var microphoneLast: Int?
@@ -508,11 +508,11 @@ final class TerminalSurfaceView: NSView {
             return
         }
         let size = ghostty_surface_size(surface)
-        var row: Int?
-        if !isScrolledBack, copyMode == nil {
-            row = CutSelection.dictationRow(
-                height: Int(size.rows), columns: Int(size.columns), cursor: cursorCell()) { self.rowText($0) ?? "" }
-        }
+        // Scrolled back or in copy mode, the cursor's row is not where it was: no box, and listening, the foot.
+        let row = CutSelection.dictationRow(
+            height: Int(size.rows), columns: Int(size.columns),
+            cursor: isScrolledBack || copyMode != nil ? nil : cursorCell(),
+            listening: Dictation.shared.target === self) { self.rowText($0) ?? "" }
         let agreed = row == microphoneLast
         microphoneLast = row
         guard agreed else {

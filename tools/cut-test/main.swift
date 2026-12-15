@@ -94,8 +94,8 @@ check("right at the box's last character stays", stepped(1, 3, left: false), "1,
 
 // Voice dictation's key: on the `❯` row of Claude Code's prompt box, at its right end, and nowhere else.
 let wide = String(repeating: "─", count: 30)
-func keyRow(_ lines: [String], _ row: Int, _ column: Int = 2) -> String? {
-    CutSelection.dictationRow(height: lines.count + 1, columns: 30, cursor: (row, column)) {
+func keyRow(_ lines: [String], _ row: Int, _ column: Int = 2, listening: Bool = false) -> String? {
+    CutSelection.dictationRow(height: lines.count + 1, columns: 30, cursor: (row, column), listening: listening) {
         $0 < lines.count ? lines[$0] : ""
     }.map { String($0) }
 }
@@ -113,5 +113,8 @@ check("no key in a shell", keyRow(["~ % ls", "a  b", "~ % "], 2, 4), nil)
 check("no key in a shell whose prompt is ❯", keyRow(["~/Projetos", "❯ ls", "a", wide], 1, 4), nil)
 check("no key in a menu", keyRow([wide, "❯ 1. Sim", "  2. Não", wide, foot], 1, 0), nil)
 check("no key in a question", keyRow([wide, " Continuar?", " ❯ 1. Sim", "   2. Não", wide], 2, 1), nil)
+check("listening in a shell: the key on the cursor's row", keyRow(["~ % ls", "a  b", "~ % "], 2, 4, listening: true), "2")
+check("listening, the cursor's row full: on the next with room",
+    keyRow(["~ % ls", "~ % " + String(repeating: "a", count: 25), "b"], 1, 29, listening: true), "2")
 check("no key with the rule below still to come", keyRow([wide, "❯\u{a0}"], 1), nil)
 exit(failures == 0 ? 0 : 1)

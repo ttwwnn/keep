@@ -303,7 +303,7 @@ final class BatteryIndicator: NSView {
 /// shut). Made of what the sidebar toggle and the zoom beside it are made of — a well at rest that deepens under the
 /// pointer, a glyph that brightens — and no colour: they carry no state. The microphone of voice dictation (pedidos de
 /// 14 e 15/12/2026), made of the same, is in the terminal, at the right end of Claude Code's prompt box
-/// (`TerminalSurfaceView.updateMicrophone`), and does: red and beating while it listens.
+/// (`TerminalSurfaceView.updateMicrophone`), and does: red and beating while it listens, box or no box.
 @MainActor
 final class PasswordKey: NSView {
     /// The toggle's circle across.
