@@ -598,7 +598,10 @@ async function aCaixaDaIa(abreAAba) {
   await avalia(`(() => { const c = ${CAMPO}; c.focus(); c.setSelectionRange(c.value.length, c.value.length); })()`);
   adb("shell", "input", "keyevent", "66");
   await espera("a linha quebrada pelo Enter", async () => (await campo()).valor === "manda aquilo agora\n", 10);
-  await escreve("segunda linha");
+  // By the keyboard's keys: the keyboard composes the word the cursor was put on, and text the inspector puts in
+  // would take that word's place, which a person typing never sees.
+  adb("shell", "input", "text", "segunda%slinha");
+  await espera("a segunda linha na caixa", async () => (await campo()).valor === "manda aquilo agora\nsegunda linha", 10);
   await enviar();
   await espera("a mensagem com o Claude", async () => recebidas().length === 1);
   if (recebidas()[0] !== "manda aquilo agora\nsegunda linha") throw new Error(`o Claude recebeu ${JSON.stringify(recebidas())}`);
