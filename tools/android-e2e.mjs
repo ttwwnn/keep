@@ -3846,7 +3846,9 @@ async function pelaAcessibilidade() {
   await aCaixaDaIa(async () => {
     // Opened again, the app starts on its computers.
     await tocaNo("computador-de-teste");
-    tocaEm(await esperaTela(`o workspace ${WORKSPACE} de novo`, (ns) => ns.find(ehOWorkspace) && ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === aba.texto), 60));
+    // The tab named by the Claude in it now.
+    tocaEm(await esperaTela(`a aba do Claude no workspace ${WORKSPACE} de novo`, (ns) => ns.find(ehOWorkspace) &&
+      ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes("Claude Code") && !n.texto.startsWith("Ações")), 60));
     await esperaTela("a aba aberta de novo", (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)) && !ns.some((n) => /^(Abrindo a aba|Sem conexão)/.test(n.texto)), 60);
   });
   // KEEP_E2E_SO=caixa: only this far, for the box alone.
