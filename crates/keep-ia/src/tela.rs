@@ -320,20 +320,42 @@ pub fn segundo_plano_no_rodape(linhas: &[String]) -> Vec<String> {
     achados
 }
 
+/// A régua de uma caixa de texto ("────", "╭────"), também com o nome da conversa no meio ("──── nome ─").
+pub fn e_regua(linha: &str) -> bool {
+    static REGUA: OnceLock<Regex> = OnceLock::new();
+    re(r"^(?: *[╰╭└┌])?[─━]{3,}", &REGUA).is_match(linha)
+}
+
+/// O primeiro sinal da linha, dentro ou fora da borda de uma caixa.
+pub fn marca(linha: &str) -> Option<char> {
+    linha.trim_start_matches(['│', ' ']).chars().next()
+}
+
+/// A caixa de texto do Claude à vista: a linha do ❯ e a da régua que a fecha, como a leem o modo, o rascunho da troca
+/// de conta, o `keep geral` e o `keep continuar`. O ❯ logo abaixo da régua é o da caixa; os do
+/// histórico e os do próprio rascunho, não. Numa aba estreita, o nome da conversa toma a régua de cima, e só o último
+/// traço dela fica (" Nome da conversa… ─"): aí o ❯ tem de estar na primeira coluna, onde o rascunho nunca chega (uma
+/// tela destas colada na caixa fica recuada).
+pub fn caixa_do_claude(linhas: &[String]) -> Option<(usize, usize)> {
+    let abre = |i: usize| {
+        let acima = &linhas[i - 1];
+        marca(&linhas[i]) == Some('❯') && (e_regua(acima) || (linhas[i].starts_with('❯') && acima.trim_end().ends_with(" ─")))
+    };
+    let inicio = (1..linhas.len()).rev().find(|&i| abre(i))?;
+    let fim = (inicio + 1..linhas.len()).find(|&j| e_regua(&linhas[j]))?;
+    Some((inicio, fim))
+}
+
 /// O modo de permissão que o rodapé do Claude Code declara, lido como o app do Mac o lê (`ClaudeMode.declared`,
-/// apps/macos/Sources/Keep/Model/Snapshots.swift): a primeira linha com texto debaixo da última régua, a que fecha a
-/// caixa do prompt, e só quando essa caixa abre com o próprio prompt (um diálogo na frente desenha réguas suas).
+/// apps/macos/Sources/Keep/Model/Snapshots.swift): a primeira linha com texto debaixo da régua que fecha a caixa do
+/// prompt (`caixa_do_claude`; um diálogo na frente desenha réguas suas).
 /// `plan`, `acceptEdits`, `bypass` (também o don't ask, que o Claude Code pinta igual) ou `auto`; `Some(None)` no modo
 /// manual, que não tem cor; `None` quando a tela não diz: sem a caixa ou sem o rodapé dela à vista (numa aba baixa,
 /// como a do celular com o teclado aberto, o Claude Code não o desenha).
 pub fn modo_no_rodape(linhas: &[String]) -> Option<Option<&'static str>> {
-    let regua = "─".repeat(12);
-    let e_regua = |l: &String| l.trim().starts_with(regua.as_str());
-    let fecha = linhas.iter().rposition(e_regua)?;
-    // Numa aba estreita, o nome da sessão toma a régua de cima: só o último traço dela fica (" Nome da sessão… ─").
-    let abre = linhas[..fecha].iter().rposition(|l| e_regua(l) || l.trim_end().ends_with(" ─"))?;
-    let prompt = linhas[abre + 1..fecha].iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
-    if !(prompt.starts_with('❯') || prompt.starts_with('>')) {
+    let (_, fecha) = caixa_do_claude(linhas)?;
+    // Uma régua abaixo da caixa é de um diálogo na frente dela.
+    if linhas[fecha + 1..].iter().any(|l| e_regua(l.trim())) {
         return None;
     }
     let rodape = linhas[fecha + 1..].iter().map(|l| l.trim()).find(|l| !l.is_empty())?;
@@ -688,21 +710,14 @@ pub fn texto_da_caixa(prog: &Programa, linhas: &[String], limpas: &[String], col
 
 /// O que está na caixa do Claude ou do Codex à vista (`texto_da_caixa`): vazio com a caixa vazia, `None` sem caixa.
 pub fn caixa(prog: &Programa, linhas: &[String], limpas: &[String], colunas: u16) -> Option<String> {
-    static REGUA: OnceLock<Regex> = OnceLock::new();
-    let regua = re(r"^(?: *[╰╭└┌])?[─━]{3,}", &REGUA);
-    let marca = |l: &str| l.trim_start_matches(['│', ' ']).chars().next();
     let (inicio, fim) = match prog {
-        // O ❯ logo abaixo da régua é o da caixa; os do histórico e os do próprio rascunho, não.
-        Programa::Claude => {
-            let i = (1..linhas.len()).rev().find(|&i| marca(&linhas[i]) == Some('❯') && regua.is_match(&linhas[i - 1]))?;
-            (i, (i + 1..linhas.len()).find(|&j| regua.is_match(&linhas[j]))?)
-        }
+        Programa::Claude => caixa_do_claude(linhas)?,
         // A do Codex vai até a última linha em branco (ou régua) antes do rodapé, a última com texto: o rascunho pode
         // ter linhas em branco no meio. shortcut: sem rodapé à vista, a linha em branco do rascunho encerra a caixa.
         Programa::Codex => {
             let i = (0..linhas.len()).rev().find(|&i| matches!(marca(&linhas[i]), Some('›' | '»')))?;
             let ultima = (i..linhas.len()).rev().find(|&j| !linhas[j].trim().is_empty()).unwrap_or(i);
-            let separa = |j: &usize| linhas[*j].trim().is_empty() || regua.is_match(&linhas[*j]);
+            let separa = |j: &usize| linhas[*j].trim().is_empty() || e_regua(&linhas[*j]);
             (i, (i + 1..=ultima).rev().find(separa).unwrap_or(ultima + 1))
         }
         _ => return None,
@@ -1082,6 +1097,9 @@ mod testes {
         let sugestao = l(&format!("● Feito.\n{regua}\n❯ Try \"fix lint errors\"\n{regua}"));
         let sem = l(&format!("● Feito.\n{regua}\n❯ \n{regua}"));
         assert_eq!(texto_da_caixa(&Programa::Claude, &sugestao, &sem, 60), None);
+        // Na aba estreita, o nome da conversa toma a régua de cima: o rascunho segue à vista da troca de conta.
+        let estreita = l(&format!("● Feito.\n\n Um nome de conversa comprido d… ─\n❯ meu rascunho\n{}", "─".repeat(35)));
+        assert_eq!(texto_da_caixa(&Programa::Claude, &estreita, &estreita, 35).as_deref(), Some("meu rascunho"));
         // O Codex: a caixa acaba na linha em branco antes do rodapé, e a do meio do rascunho fica nele.
         let codex = l("• Feito.\n\n› revise o módulo\n  e rode os testes\n\n  ⏎ send   ⌃J newline\n\n");
         assert_eq!(texto_da_caixa(&Programa::Codex, &codex, &codex, 80).as_deref(), Some("revise o módulo\ne rode os testes"));

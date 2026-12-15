@@ -339,33 +339,56 @@ pub struct Tela {
 }
 
 pub fn ler_tela(vt: &str) -> Tela {
-    static BORDA: OnceLock<Regex> = OnceLock::new();
     let (linhas, limpas) = keep_ia::tela::as_duas(vt);
-    let borda = re(r"^(?: *[╰╭└┌])?[─━]{3,}", &BORDA);
-    let entrada = |i: usize| linhas[i].trim_start_matches(['│', ' ']).chars().next();
-    // No Claude, o ❯ logo abaixo da régua é da caixa. Os do histórico ou do próprio rascunho não são.
-    let claude = (1..linhas.len()).rev().find(|&i| entrada(i) == Some('❯') && borda.is_match(&linhas[i - 1]));
-    let codex = || (0..linhas.len()).rev().find(|&i| linhas[i].starts_with(['›', '»']));
+    let codex = || {
+        let i = (0..linhas.len()).rev().find(|&i| linhas[i].starts_with(['›', '»']))?;
+        let fim = (i + 1..linhas.len()).find(|&j| keep_ia::tela::e_regua(&linhas[j]) || linhas[j].trim().is_empty())?;
+        Some((i, fim))
+    };
     let mut t = Tela {
         rodape: linhas.len(),
         colagem: vt.rfind("\x1b[?2004h") > vt.rfind("\x1b[?2004l"),
         ..Tela::default()
     };
-    if let Some(i) = claude.or_else(codex) {
-        let fim = (i + 1..linhas.len()).find(|&j| {
-            borda.is_match(&linhas[j]) || (claude.is_none() && linhas[j].trim().is_empty())
-        });
-        if let Some(fim) = fim {
-            let marca = entrada(i).unwrap();
-            let partes = std::iter::once(limpas[i].split_once(marca).map(|(_, d)| d).unwrap_or(""))
-                .chain(limpas[i + 1..fim].iter().map(String::as_str));
-            t.digitado = partes.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
-            t.caixa = Some(i);
-            t.rodape = fim + 1;
-        }
+    if let Some((i, fim)) = keep_ia::tela::caixa_do_claude(&linhas).or_else(codex) {
+        let marca = keep_ia::tela::marca(&linhas[i]).unwrap();
+        let partes = std::iter::once(limpas[i].split_once(marca).map(|(_, d)| d).unwrap_or(""))
+            .chain(limpas[i + 1..fim].iter().map(String::as_str));
+        t.digitado = partes.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
+        t.caixa = Some(i);
+        t.rodape = fim + 1;
     }
     t.linhas = linhas;
     t
+}
+
+impl Tela {
+    /// A caixa do Claude numa aba estreita (a do celular): o nome da conversa toma a régua de cima dela.
+    pub fn estreita(&self) -> bool {
+        self.caixa.is_some_and(|i| self.linhas[i].starts_with('❯') && !keep_ia::tela::e_regua(&self.linhas[i - 1]))
+    }
+}
+
+/// As linhas que `texto` (de uma linha só) ocupa numa caixa de `largura` colunas, quebrado no espaço como o Claude
+/// Code quebra, e a palavra maior que a caixa partida.
+fn linhas_na_caixa(texto: &str, largura: usize) -> usize {
+    let largura = largura.max(1);
+    let (mut linhas, mut usado) = (1, 0);
+    for palavra in texto.split(' ') {
+        let n = palavra.chars().count();
+        if usado > 0 && usado + 1 + n > largura {
+            linhas += 1;
+            usado = 0;
+        } else if usado > 0 {
+            usado += 1;
+        }
+        usado += n;
+        while usado > largura {
+            linhas += 1;
+            usado -= largura;
+        }
+    }
+    linhas
 }
 
 /// A vista não mostra a conversa ao vivo: (o que é, as teclas que voltam a ela).
@@ -393,10 +416,14 @@ pub fn vista_desviada(t: &Tela) -> Option<(&'static str, &'static [u8])> {
 
 /// A tela diz que o turno acabou, mesmo com a sessão `busy` (o Claude Code a deixa assim enquanto um workflow ou um
 /// shell roda em segundo plano): a caixa à vista, sem "esc to interrupt" no rodapé e sem a linha do spinner
-/// ("✶ Imagining… (36m 2s") logo acima da caixa, que o Claude mostra enquanto o turno roda.
+/// ("✶ Imagining… (36m 2s") logo acima da caixa, que o Claude mostra enquanto o turno roda. Na aba estreita em que o
+/// nome da conversa toma a régua de cima, a tela não o diz: a linha do spinner pode ter ficado fora dela.
 pub fn turno_parado_na_tela(t: &Tela) -> bool {
     static SPINNER: OnceLock<Regex> = OnceLock::new();
     let Some(caixa) = t.caixa else { return false };
+    if t.estreita() {
+        return false;
+    }
     if t.linhas[t.rodape.min(t.linhas.len())..].join("\n").contains("esc to interrupt") {
         return false;
     }
@@ -817,6 +844,15 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
         } else {
             if !antes.digitado.is_empty() {
                 return Err("a caixa já tem texto".into());
+            }
+            // Na caixa estreita de uma aba baixa (a do celular), a mensagem maior que o espaço abaixo do ❯ empurra a
+            // régua de baixo para fora da tela: nada a confirmaria nem a apagaria, e ela ficaria na caixa.
+            let cabem = usize::from(a.info.rows).saturating_sub(antes.caixa.unwrap_or(0) + 1);
+            let precisa = linhas_na_caixa(mensagem, usize::from(a.info.cols).saturating_sub(4));
+            if antes.estreita() && precisa > cabem {
+                return Err(format!(
+                    "a mensagem ocupa {precisa} linhas da caixa estreita da aba, e cabem {cabem}: encurte-a ou espere a aba alargar"
+                ));
             }
             if antes.colagem {
                 // Uma colagem fechada evita que a IA interprete o aviso como várias rajadas de teclado.
@@ -1305,6 +1341,61 @@ mod testes {
         assert!(tela_segura(&com_o_aviso, &e).2);
         let sem_erro = ler_tela(&TELA_PARADA.replace("Not logged in · Please run /login", "tudo certo"));
         assert!(!tela_segura(&sem_erro, &e).0);
+    }
+
+    /// Uma tela de 35 colunas, como a da aba aberta no celular: o nome da conversa toma a régua de cima da caixa.
+    fn estreita(acima: &str, caixa: &str, rodape: &str) -> Tela {
+        ler_tela(&format!("{acima}\n Um nome de conversa comprido d… ─\n❯ {caixa}\n{}\n{rodape}", "─".repeat(35)))
+    }
+
+    #[test]
+    fn a_caixa_da_aba_estreita_com_rodape_esta_a_vista_e_vazia() {
+        let t = estreita("● Pronto.\n", "\x1b[2mTry \"fix lint\"\x1b[22m", "  ⏵⏵ bypass permissions on · 1 ");
+        assert!(t.caixa.is_some() && t.digitado.is_empty(), "{t:?}");
+        assert_eq!(t.linhas[t.rodape], "  ⏵⏵ bypass permissions on · 1 ");
+        // Com a sessão `busy`, esta tela não prova que o turno parou: a linha do spinner pode não caber nela.
+        assert!(!turno_parado_na_tela(&t));
+    }
+
+    #[test]
+    fn a_caixa_da_aba_estreita_sem_rodape_esta_a_vista_e_vazia() {
+        let t = estreita("● Pronto.\n", "", "");
+        assert!(t.caixa.is_some() && t.digitado.is_empty(), "{t:?}");
+        // O prompt de um shell, sem a régua que fecha a caixa, não é caixa.
+        assert!(ler_tela(" ~/projeto ─\n❯ ").caixa.is_none());
+    }
+
+    #[test]
+    fn o_texto_na_caixa_da_aba_estreita_aparece_mesmo_com_uma_tela_colada_nele() {
+        assert_eq!(estreita("● Pronto.\n", "meu\n  rascunho", "").digitado, "meu rascunho");
+        // Uma tela destas colada na caixa fica recuada: o ❯ dela, vazio, não é o da caixa.
+        let colada = estreita("● Pronto.\n", &format!("veja:\n   Outro nome de conversa… ─\n  ❯ \n  {}", "─".repeat(33)), "");
+        assert!(colada.digitado.starts_with("veja:"), "{colada:?}");
+    }
+
+    #[test]
+    fn a_mensagem_se_mede_pelas_linhas_da_caixa() {
+        assert_eq!(linhas_na_caixa("palavra palavra palavra palavra", 31), 1);
+        assert_eq!(linhas_na_caixa("palavra palavra palavra palavra palavra", 31), 2);
+        // A palavra que não cabe vai inteira à linha de baixo; a maior que a caixa se parte.
+        assert_eq!(linhas_na_caixa(&format!("um {}", "x".repeat(30)), 31), 2);
+        assert_eq!(linhas_na_caixa(&"x".repeat(70), 31), 3);
+        assert_eq!(linhas_na_caixa("abcdef abcdef abcdef", 10), 3);
+    }
+
+    #[test]
+    fn a_pergunta_na_aba_estreita_nao_e_caixa_vazia() {
+        let regua = "─".repeat(35);
+        let pergunta = format!(
+            "{regua}\n ☐ Cor\n\nQual cor, da paleta ─\n\n❯ 1. Azul\n  2. Verde\n{regua}\n  3. Chat about this\n\nEnter to select · Esc to cancel"
+        );
+        for tela in [pergunta.clone(), pergunta.replace("─\n\n❯", "─\n❯")] {
+            let t = ler_tela(&tela);
+            assert!(t.caixa.is_none() || !t.digitado.is_empty(), "{t:?}");
+            // E o `digitar` lê a pergunta como diálogo, que não é a caixa da conversa.
+            let dialogo = keep_ia::tela::situacao(&keep_ia::tela::Programa::Claude, &t.linhas, &t.linhas).0;
+            assert_eq!(dialogo, keep_ia::tela::Estado::Dialogo);
+        }
     }
 
     #[test]
