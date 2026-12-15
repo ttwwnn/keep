@@ -47,7 +47,7 @@ pub struct Item {
 }
 
 impl Item {
-    fn of(path: &Path) -> Item {
+    pub fn of(path: &Path) -> Item {
         let meta = std::fs::metadata(path).ok();
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let dir = meta.as_ref().is_some_and(|m| m.is_dir());

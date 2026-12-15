@@ -30,6 +30,7 @@
 //!                                           {"decidir": "<id>", "decisao": "uma" | "15min" | "negar", "assinatura": "<DER, base64>"}
 //!                                           → {"ok": true} | {"ok": false, "erro": "…"}
 //! cópia (keep ia arquivo, pelo SSH → socket) {"copiar": "<caminho>", "limite": <bytes>} → {"copia": "<caminho>"} | {"erro": "…"}
+//! Downloads (keep aba arquivos, pelo SSH → socket) {"downloads": true} → {"nomes": ["<nome>", …]} | {"erro": "…"}
 //! pergunta (aprovar → app, saída padrão)    {"id": "<id>", "workspace": "W" | null, "aba": 3 | null, "senha": …, "comando": …}
 //!                                           {"fechar": "<id>"}: a espera acabou, ou o celular respondeu; a janela sai
 //! resposta (app → aprovar, entrada padrão)  {"id": "<id>", "decisao": "uma" | "15min" | "negar"}
@@ -124,6 +125,18 @@ pub fn pedidos() -> Vec<Value> {
     Vec::new()
 }
 
+/// Os nomes do que há nos Downloads, lidos pelo app do Keep, para `keep aba arquivos` pelo SSH, que o macOS não deixa
+/// listá-los: None sem o app ou quando ele também não leu.
+pub fn downloads() -> Option<Vec<String>> {
+    #[cfg(unix)]
+    return conversa(&socket(), &json!({ "downloads": true }), Duration::from_secs(5), servidor_do_app)
+        .ok()?["nomes"]
+        .as_array()
+        .map(|l| l.iter().filter_map(|n| n.as_str().map(str::to_string)).collect());
+    #[cfg(not(unix))]
+    None
+}
+
 /// `keep ia arquivo <caminho> <limite>`, que o celular roda pelo SSH quando o macOS não deixa o SSH ler o arquivo: a
 /// cópia que o app do Keep faz dele sai inteira na saída padrão e é apagada; o motivo de não sair, na de erro.
 pub fn arquivo(args: &[String]) -> i32 {
@@ -202,6 +215,13 @@ fn copia(caminho: &std::path::Path, limite: u64, pastas: &[PathBuf], destino: &s
             Err(feito.map_or_else(|e| format!("o app do Keep não leu {nome} ({e})"), |_| grande()))
         }
     }
+}
+
+/// Os nomes do que `pasta` guarda, sem os ocultos, como `keep_conversa::downloads_in` os mostra.
+#[cfg(unix)]
+fn nomes_em(pasta: &std::path::Path) -> Result<Vec<String>, String> {
+    let lidos = std::fs::read_dir(pasta).map_err(|e| format!("o app do Keep não leu {} ({e})", pasta.display()))?;
+    Ok(lidos.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
 }
 
 /// As pastas que o macOS não deixa o SSH ler e o app lê por ele.
@@ -496,6 +516,16 @@ impl Servidor {
                 Ok(c) => json!({ "copia": c }),
                 Err(e) => json!({ "erro": e }),
             }
+        } else if pedido["downloads"] == true {
+            let lidos = if quem.is_some_and(veio_do_ssh) {
+                nomes_em(&caminhos::casa().join("Downloads"))
+            } else {
+                Err("só quem vem pelo SSH pede ao app do Keep a lista dos Downloads".into())
+            };
+            match lidos {
+                Ok(n) => json!({ "nomes": n }),
+                Err(e) => json!({ "erro": e }),
+            }
         } else {
             return;
         };
@@ -660,6 +690,21 @@ pub fn servir() -> i32 {
 
 #[cfg(all(test, unix))]
 mod testes {
+    /// A lista dos Downloads que o app dá ao SSH: os arquivos e as pastas, sem os ocultos (o `.DS_Store` do Finder).
+    #[test]
+    fn os_nomes_dos_downloads_sem_os_ocultos() {
+        let pasta = std::env::temp_dir().join(format!("keep-nomes-teste-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(pasta.join("pasta")).unwrap();
+        std::fs::write(pasta.join("a.pdf"), b"x").unwrap();
+        std::fs::write(pasta.join(".DS_Store"), b"x").unwrap();
+        let mut nomes = super::nomes_em(&pasta).unwrap();
+        nomes.sort();
+        assert_eq!(nomes, ["a.pdf", "pasta"]);
+        assert!(super::nomes_em(&pasta.join("nao-ha")).is_err());
+        std::fs::remove_dir_all(&pasta).unwrap();
+    }
+
     /// O arquivo de uma pasta que o macOS não deixa o SSH ler (aqui, uma que faz o papel dos Downloads) sai inteiro numa
     /// cópia só do usuário; o de fora dessas pastas, mesmo por um atalho de dentro delas, e o que passa do limite, não.
     #[test]
