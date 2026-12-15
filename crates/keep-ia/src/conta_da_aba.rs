@@ -16,6 +16,9 @@
 //!
 //! O mesmo gancho conta, uma vez por conversa, os nomes das senhas guardadas pela chave Senha do topo (`senha`).
 //!
+//! E leva a toda aba do Keep a regra de economia de testes e revisões (`economia`), uma vez por conversa e de novo
+//! depois de compactar.
+//!
 //! O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e o que
 //! aconteceu nas outras abas desde a mensagem anterior: já instalado nos dois
 //! sistemas, não pede gancho novo no settings.json.
@@ -134,6 +137,7 @@ pub fn cli(args: &[String]) -> i32 {
         crate::geral::contexto(&ws, &sessao, automatico),
         crate::senha::aviso_do_gancho(&sessao),
         crate::email::aviso_do_gancho(&sessao),
+        crate::economia::aviso_do_gancho(&sessao, &campo("transcript_path")),
     ]
     .into_iter()
     .flatten()

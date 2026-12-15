@@ -21,6 +21,7 @@ pub mod conta_da_aba;
 pub mod contas;
 pub mod contexto;
 pub mod daemon;
+pub mod economia;
 pub mod dono_da_conversa;
 pub mod email;
 pub mod excluir;
