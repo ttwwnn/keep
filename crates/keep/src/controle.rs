@@ -651,6 +651,8 @@ pub(crate) fn arquivos(e: &Value) -> Resposta {
             lidos.downloads_denied = false;
         }
     }
+    // Os mais novos primeiro: o celular mostra só os primeiros.
+    lidos.downloads.sort_by(|a, b| b.modified.total_cmp(&a.modified));
     let itens = |l: &[keep_conversa::Item]| l.iter().map(arquivo_json).collect::<Vec<_>>();
     Ok((
         json!({
