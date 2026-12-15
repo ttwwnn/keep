@@ -685,7 +685,7 @@ async function aCaixaDaIa(abreAAba) {
   passo("sem conexão, o texto não vai e fica na caixa; encerrado o app, ele volta na mesma aba, e vai");
   // The test's Claude ended by its own conversation's id (Ctrl+C may open another screen of its), and the box gone with it.
   try {
-    execFileSync("pkill", ["-f", `--resume ${sid}`]);
+    execFileSync("pkill", ["-f", `resume ${sid}`]);
   } catch {}
   await espera("a caixa fora, com o Claude fechado", async () => !abaDoTeste().ia?.programa && !(await avalia(`!!document.querySelector(".caixa-fixa")`)), 30);
   i.fecha();
