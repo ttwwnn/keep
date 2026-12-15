@@ -549,7 +549,8 @@ async function aCaixaDaIa(abreAAba) {
     return { x: q.x + q.width / 2, y: q.y + q.height / 2 };
   })()`);
   const escreve = async (texto) => i.manda("Input.insertText", { text: texto });
-  const menu = (nome) => (ns) => ns.find((n) => n.pacote === PACOTE && nome.test(n.texto ?? ""));
+  // Android's menu over the chosen text is a window of its own, which a plain look does not see.
+  const menu = (nome) => () => nos(true).find((n) => nome.test(n.texto));
   const enviar = () => tocaParado("o Enviar", (ns) => ns.find((n) => n.texto === "Enviar" && n.ativo));
 
   naAba("--texto", `sh ${script}`, "--tecla", "enter");
@@ -625,7 +626,10 @@ async function aCaixaDaIa(abreAAba) {
     await espera("o texto largado", `!document.querySelector(".copy-mode-selection")`);
     const linhas = (await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`)).split("\n").map((l) => l.replace(/^⏺/, "").trim());
     const de = verdade.indexOf(linhas.find((l) => /^linha \d+$/.test(l))) - linhas.findIndex((l) => /^linha \d+$/.test(l));
+    // The stretch begins and ends at the finger's letter, which may be in the middle of a line.
     const quer = verdade.slice(de, de + linhas.length);
+    if (quer[0]?.endsWith(linhas[0])) quer[0] = linhas[0];
+    if (quer.at(-1)?.startsWith(linhas.at(-1))) quer[quer.length - 1] = linhas.at(-1);
     if (linhas.length < minimo || JSON.stringify(linhas) !== JSON.stringify(quer)) {
       const n = linhas.findIndex((l, k) => l !== quer[k]);
       throw new Error(`${para}, o copiado não é a conversa (${linhas.length} linhas, a ${n}ª difere): ${JSON.stringify(linhas.slice(Math.max(0, n - 3), n + 4))} em vez de ${JSON.stringify(quer.slice(Math.max(0, n - 3), n + 4))}`);
@@ -3581,8 +3585,8 @@ const desfaz = (v) =>
     .replace(/&amp;/g, "&");
 
 /** Each node on the screen: its text, its class, the middle of it and whether it takes a tap. */
-function nos() {
-  const saida = adb("shell", "uiautomator", "dump", "/data/local/tmp/keep-tela.xml");
+function nos(janelas = false) {
+  const saida = adb("shell", "uiautomator", "dump", ...(janelas ? ["--windows"] : []), "/data/local/tmp/keep-tela.xml");
   if (!saida.includes("dumped")) throw new Error(saida.trim());
   const xml = adb("shell", "cat", "/data/local/tmp/keep-tela.xml");
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
@@ -3839,6 +3843,8 @@ async function pelaAcessibilidade() {
 
   console.log("==> a caixa de texto numa aba do Claude");
   await aCaixaDaIa(async () => {
+    // Opened again, the app starts on its computers.
+    await tocaNo("computador-de-teste");
     tocaEm(await esperaTela(`o workspace ${WORKSPACE} de novo`, (ns) => ns.find(ehOWorkspace) && ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === aba.texto), 60));
     await esperaTela("a aba aberta de novo", (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)) && !ns.some((n) => /^(Abrindo a aba|Sem conexão)/.test(n.texto)), 60);
   });
