@@ -625,7 +625,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    arquivo na pasta temporária só para quem veio pelo SSH, e a cópia sai e é apagada). Com o app fechado, ou outra
    pasta que o Mac não deixa ler, a mensagem diz que o Mac recusou a leitura (permissão), sem falar de tamanho
    (0.3.311). A lista dos Downloads da folha vem do mesmo jeito: o SSH não lista a pasta, e o app dá os nomes
-   (`{"downloads": true}`, também só pelo SSH), cada um visto pelo SSH (0.3.313). O Acesso Total ao Disco do sshd fica
+   (`{"downloads": true}`, também só pelo SSH), cada um visto pelo SSH (0.3.313), os mais novos primeiro (0.3.314). O Acesso Total ao Disco do sshd fica
    como a pessoa o deixou.
 12. **Folhas, parte 4** (0.3.196): **Parear outro aparelho**, na folha Aparelhos e servidores, como a folha "Parear o
    celular" do Mac. O computador gera o código de uso único (`keep host parear --pela-janela`, pelo sshd e pelos
