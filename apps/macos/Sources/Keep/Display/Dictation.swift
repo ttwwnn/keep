@@ -5,9 +5,9 @@ import Speech
 /// Voice dictation (pedido de 14/12/2026): what the person says, in Brazilian Portuguese, typed into the tab with the
 /// keyboard while it is said. The text only, never the sound, and never Return: the person reads it and sends it.
 ///
-/// Recognized on this Mac (`requiresOnDeviceRecognition`), so the sound does not leave it; when the Mac has no
-/// Portuguese model, the person is asked, each time, before Apple's servers hear anything. The sound goes from the
-/// microphone to the recognizer and nowhere else: nothing is written to disk.
+/// Recognized on this Mac only (`requiresOnDeviceRecognition`, regra do usuário de 14/12/2026): no AI, API or cloud,
+/// not even to punctuate, so dictating costs no tokens; without the Portuguese model it says so and does not start.
+/// The sound goes from the microphone to the recognizer and nowhere else: nothing is written to disk.
 ///
 /// On and off by the microphone key at the right end of Claude Code's prompt box, and in any tab by the palette's
 /// `dictation` or ⇧⌘Space. Also off when a key is typed in the tab, when the tab loses the keyboard, and after a
@@ -27,7 +27,6 @@ final class Dictation {
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
-    private var onDevice = true
     private var text = DictationText(at: 0)
     private var clock: Timer?
     /// Tasks that failed the moment they began, in a row: one that ends in an error after a while is a silence
@@ -85,8 +84,11 @@ final class Dictation {
         guard recognizer.isAvailable else {
             return tell(surface, "O reconhecimento de fala não está disponível agora. Tente de novo em instantes.")
         }
-        guard recognizer.supportsOnDeviceRecognition else { return askServers(surface, recognizer) }
-        begin(in: surface, recognizer, onDevice: true)
+        guard recognizer.supportsOnDeviceRecognition else {
+            return tell(surface, "O português do Brasil não está instalado para ditado neste Mac. Instale-o em Ajustes do "
+                + "Sistema › Teclado › Ditado e aperte o microfone de novo. O Keep não usa reconhecimento pela internet.")
+        }
+        begin(in: surface, recognizer)
     }
 
     /// A permission was answered: the next one is asked, or the person is told to press again.
@@ -99,7 +101,7 @@ final class Dictation {
         start(in: surface)
     }
 
-    private func begin(in surface: TerminalSurfaceView, _ recognizer: SFSpeechRecognizer, onDevice: Bool) {
+    private func begin(in surface: TerminalSurfaceView, _ recognizer: SFSpeechRecognizer) {
         // A question answered late, with dictation already on: once is enough.
         guard !isOn else { return }
         let input = engine.inputNode
@@ -119,7 +121,6 @@ final class Dictation {
             return tell(surface, "O microfone não abriu: \(error.localizedDescription)")
         }
         self.recognizer = recognizer
-        self.onDevice = onDevice
         target = surface
         text = DictationText(at: now)
         failures = 0
@@ -127,7 +128,7 @@ final class Dictation {
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        Trace.log("dictation", "on in \(surface.workspace)/\(surface.tab) \(onDevice ? "on this Mac" : "by Apple's servers")")
+        Trace.log("dictation", "on in \(surface.workspace)/\(surface.tab)")
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
@@ -137,7 +138,7 @@ final class Dictation {
         task?.cancel()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = onDevice
+        request.requiresOnDeviceRecognition = true
         request.taskHint = .dictation
         request.addsPunctuation = true
         self.request = request
@@ -209,22 +210,6 @@ final class Dictation {
             guard response == .alertFirstButtonReturn,
                   let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
             NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// No Portuguese model on this Mac: never Apple's servers without the person saying so, this once.
-    private func askServers(_ surface: TerminalSurfaceView, _ recognizer: SFSpeechRecognizer) {
-        guard let window = surface.window else { return }
-        let alert = NSAlert()
-        alert.messageText = "O português do Brasil não está instalado para ditado neste Mac"
-        alert.informativeText = "Para ditar sem o áudio sair do Mac, instale o idioma em Ajustes do Sistema › Teclado "
-            + "› Ditado. Ou use desta vez o reconhecimento da Apple pela internet: o áudio vai aos servidores da Apple."
-        alert.addButton(withTitle: "Cancelar")
-        alert.addButton(withTitle: "Usar pela internet desta vez")
-        LooseSheet.begin(alert, on: window) { [weak self, weak surface] response in
-            guard let self, let surface else { return }
-            window.makeFirstResponder(surface)
-            if response == .alertSecondButtonReturn { self.begin(in: surface, recognizer, onDevice: false) }
         }
     }
 }

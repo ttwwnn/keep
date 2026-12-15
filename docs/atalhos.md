@@ -103,16 +103,20 @@ o recusa quando outro programa já o tem.
 ## Ditado por voz (`dictation`, só no Mac)
 
 - Liga e desliga pelo microfone na ponta direita da caixa de texto do Claude, na linha do `❯`, por ⇧⌘Espaço ou pela
-  paleta. O botão só existe na aba (ou painel) em foco com a caixa na tela: num shell, numa pergunta, num menu, no modo
-  de cópia ou com o histórico rolado ele some, e o atalho e a paleta continuam valendo em qualquer aba. Ocupa as duas
-  células que o Claude deixa livres ali, acompanha a caixa e o tamanho da letra, e some se a linha chegar até ele. Onde
-  ele fica é provado por `tools/cut-test.sh --sabotage`.
+  paleta. Desligado, o botão só existe na aba (ou painel) em foco com a caixa na tela: num shell, numa pergunta, num
+  menu, no modo de cópia ou com o histórico rolado ele some, e o atalho e a paleta continuam valendo em qualquer aba.
+  Ocupa as duas células que o Claude deixa livres ali, acompanha a caixa e o tamanho da letra, e some se a linha chegar
+  até ele. Onde ele fica é provado por `tools/cut-test.sh --sabotage`.
 - O que a pessoa fala, em português do Brasil, aparece digitado na aba em foco enquanto ela fala: o palpite do
   reconhecedor troca o anterior, a frase terminada fica, e o que já estava escrito antes nunca é apagado. Nunca aperta
   Enter (quebra de linha ditada vira espaço): a pessoa revisa e envia. Só o texto vai à aba; o áudio não é gravado nem
   enviado ao chat.
-- Reconhecido neste Mac (framework Speech, `requiresOnDeviceRecognition`). Sem o idioma instalado (Ajustes do Sistema ›
-  Teclado › Ditado), o app pergunta, a cada vez, se pode usar os servidores da Apple; sem o sim, não liga.
+- Só neste Mac e sem gastar tokens (regra do usuário, 14/12/2026): framework Speech com `requiresOnDeviceRecognition`,
+  sem nenhuma chamada a IA, API, OpenRouter, Jev ou nuvem, nem para pontuar ou corrigir. Enquanto a pessoa fala nada vai
+  ao Claude da aba: o texto só aparece na caixa, e os tokens só se gastam quando ela aperta Enter. Sem o idioma
+  instalado (Ajustes do Sistema › Teclado › Ditado), o app avisa e não liga; não há serviço pago nem de nuvem.
 - O macOS pede Microfone e Reconhecimento de Fala no primeiro uso; negados, o app diz onde liberar.
-- Enquanto ouve, o microfone fica vermelho e pulsando. Desliga sozinho com qualquer tecla na aba, quando a aba perde o
-  teclado e depois de 60 s de silêncio. A lógica do texto é provada por `tools/dictation-test.sh --sabotage`.
+- Enquanto ouve, o microfone fica vermelho e pulsando, também sem a caixa na tela: aparece então na ponta direita da
+  linha do cursor (ou da linha mais próxima com espaço), e o clique nele desliga. Desliga sozinho com qualquer tecla na
+  aba, quando a aba perde o teclado e depois de 60 s de silêncio. A lógica do texto é provada por
+  `tools/dictation-test.sh --sabotage`.

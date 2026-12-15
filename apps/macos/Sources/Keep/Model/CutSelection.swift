@@ -64,13 +64,27 @@ enum CutSelection {
     /// there, its text being four cells narrower than its rules, two of them the gutter's.
     static let dictationCells = 2
 
-    /// The row of the screen voice dictation's key goes on: the `❯` row of the prompt box the cursor is in. Nil with
-    /// no box (a shell, a question, a menu) or where the row's text, or the cursor, has reached the key's cells.
-    /// `row` reads a row of the screen as shown; they are read from the cursor's up to the `❯` and down to the rule
-    /// below, so a shell costs one.
+    /// The row of the screen voice dictation's key goes on: the `❯` row of the prompt box the cursor is in. With no
+    /// box (a shell, a question, a menu), or where the row's text or the cursor has reached the key's cells, nil; but
+    /// while it is `listening` there is always one, so that nobody is heard without knowing it: the cursor's row, or
+    /// the nearest with room, those below first. `row` reads a row of the screen as shown.
     static func dictationRow(
-        height: Int, columns: Int, cursor: (row: Int, column: Int)?, row: (Int) -> String
+        height: Int, columns: Int, cursor: (row: Int, column: Int)?, listening: Bool, row: (Int) -> String
     ) -> Int? {
+        let end = columns - dictationCells
+        func hasRoom(_ i: Int) -> Bool {
+            let cells = row(i).reversed().drop(while: \.isWhitespace).reduce(0) { $0 + width(of: $1) }
+            return cells <= end && !(cursor.map { $0.row == i && $0.column >= end } ?? false)
+        }
+        if let box = promptRow(height: height, cursor: cursor, row: row), hasRoom(box) { return box }
+        guard listening, height > 0 else { return nil }
+        let at = min(max(cursor?.row ?? height - 1, 0), height - 1)
+        return (Array(at..<height) + (0..<at).reversed()).first(where: hasRoom) ?? at
+    }
+
+    /// The `❯` row of the prompt box the cursor is in, nil with no box. Read from the cursor's row up to the `❯` and
+    /// down to the rule below, so a shell costs one.
+    private static func promptRow(height: Int, cursor: (row: Int, column: Int)?, row: (Int) -> String) -> Int? {
         guard let cursor, cursor.row > 0, cursor.row < height else { return nil }
         var top = cursor.row
         var first = row(top)
@@ -84,9 +98,6 @@ enum CutSelection {
         guard first.range(of: #"^❯ +\d+[.)] "#, options: .regularExpression) == nil else { return nil }
         // The rules round it, as in `promptBoxRows`, which takes an empty box for none: here that is the usual one.
         guard isRule(row(top - 1)), ((cursor.row + 1)..<height).contains(where: { isRule(row($0)) }) else { return nil }
-        let free = columns - dictationCells
-        let cells = first.reversed().drop(while: \.isWhitespace).reduce(0) { $0 + width(of: $1) }
-        guard cells <= free, cursor.row != top || cursor.column < free else { return nil }
         return top
     }
 
