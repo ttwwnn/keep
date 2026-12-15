@@ -369,6 +369,14 @@ impl Tela {
     }
 }
 
+/// As linhas de rascunho que a caixa do Claude Code mostra inteiras, com a régua de baixo, numa aba de `altura` linhas.
+/// Medido no 2.1.347: 1 em 11, 2 em 15, 3 em 18, 4 em 20, 5 em 23, 8 em 30, 11 em 36; aqui, uma a menos de folga, e
+/// no mínimo uma.
+/// Mais que isso, ele rola o rascunho dentro da caixa ("─── ↑ 2 more"), e o ❯ sai da tela, ou a régua de baixo sai.
+fn linhas_que_cabem(altura: u16) -> usize {
+    (usize::from(altura) / 2).saturating_sub(8).max(1)
+}
+
 /// As linhas que `texto` (de uma linha só) ocupa numa caixa de `largura` colunas, quebrado no espaço como o Claude
 /// Code quebra, e a palavra maior que a caixa partida.
 fn linhas_na_caixa(texto: &str, largura: usize) -> usize {
@@ -845,13 +853,15 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
             if !antes.digitado.is_empty() {
                 return Err("a caixa já tem texto".into());
             }
-            // Na caixa estreita de uma aba baixa (a do celular), a mensagem maior que o espaço abaixo do ❯ empurra a
-            // régua de baixo para fora da tela: nada a confirmaria nem a apagaria, e ela ficaria na caixa.
-            let cabem = usize::from(a.info.rows).saturating_sub(antes.caixa.unwrap_or(0) + 1);
+            // A mensagem maior que a caixa do Claude numa aba baixa (a do celular, de qualquer nome) não se confirmaria
+            // nem se apagaria, e ficaria nela.
+            let cabem = linhas_que_cabem(a.info.rows);
             let precisa = linhas_na_caixa(mensagem, usize::from(a.info.cols).saturating_sub(4));
-            if antes.estreita() && precisa > cabem {
+            let claude = antes.caixa.is_some_and(|i| keep_ia::tela::marca(&antes.linhas[i]) == Some('❯'));
+            if claude && precisa > cabem {
                 return Err(format!(
-                    "a mensagem ocupa {precisa} linhas da caixa estreita da aba, e cabem {cabem}: encurte-a ou espere a aba alargar"
+                    "a mensagem ocupa {precisa} linhas da caixa, e numa aba de {} linhas cabem {cabem}: encurte-a ou espere a aba crescer",
+                    a.info.rows
                 ));
             }
             if antes.colagem {
@@ -1381,6 +1391,16 @@ mod testes {
         assert_eq!(linhas_na_caixa(&format!("um {}", "x".repeat(30)), 31), 2);
         assert_eq!(linhas_na_caixa(&"x".repeat(70), 31), 3);
         assert_eq!(linhas_na_caixa("abcdef abcdef abcdef", 10), 3);
+    }
+
+    #[test]
+    fn na_aba_baixa_cabe_na_caixa_so_o_que_o_claude_mostra_inteiro() {
+        // As linhas que o Claude Code 2.1.347 mostrou inteiras, com a régua de baixo, em 35 colunas.
+        for (altura, medido) in [(11, 1), (12, 2), (13, 2), (15, 2), (18, 3), (20, 4), (23, 5), (26, 7), (30, 8), (36, 11)] {
+            let cabem = linhas_que_cabem(altura);
+            assert!((1..=medido).contains(&cabem), "{altura} linhas: {cabem}, e o Claude mostra {medido}");
+        }
+        assert!(linhas_que_cabem(60) >= 20, "a aba alta não perde a mensagem longa");
     }
 
     #[test]
