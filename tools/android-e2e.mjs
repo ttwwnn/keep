@@ -597,6 +597,7 @@ async function aCaixaDaIa(abreAAba) {
   await espera("o texto do computador na caixa do Claude", async () => /❯.do computador/.test(await tela()));
   await avalia(`(() => { const c = ${CAMPO}; c.focus(); c.setSelectionRange(c.value.length, c.value.length); })()`);
   adb("shell", "input", "keyevent", "66");
+  await espera("a linha quebrada pelo Enter", async () => (await campo()).valor === "manda aquilo agora\n", 10);
   await escreve("segunda linha");
   await enviar();
   await espera("a mensagem com o Claude", async () => recebidas().length === 1);
