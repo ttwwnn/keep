@@ -625,7 +625,8 @@ arquivos e o que o gancho entrega).
 - **Fechar sozinha a que terminou sem pendência** (pedido de 10/12/2026: a pessoa não precisa mais mandar a aba geral
   fechar, que podia estar ocupada, parada ou travada): a aba aberta depois da aba geral que terminou e ficou parada
   3 min vai ao Jev, uma vez por resposta (`keep_ia::jev::decidir`, pela chave que o rodapé já lê, só por provedor sem
-  retenção, com o custo no livro do rodapé). Ele lê o começo do pedido e o fim do relatório e responde se algo ficou
+  retenção, com o custo no livro do rodapé). Ele lê o começo do pedido, o fim do relatório e o dos três
+  anteriores (a resposta a uma simples pergunta não repete as pendências da tarefa de antes) e responde se algo ficou
   pendente (pergunta ou decisão da pessoa, espera de merge, deploy, CI, revisão ou resposta, promessa da aba de voltar,
   falha) e como a tarefa ficou. Só com a certeza dele nas duas (0,5, a da skill) de que nada ficou pendente, a aba
   fecha pelo mesmo fechamento do ⌘W (`CloseLater`: o keepd a segura um minuto, e o ⇧⌘T a traz de volta com o Claude
