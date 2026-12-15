@@ -1,7 +1,9 @@
 // A question of the Claude or the Codex at the bottom of a tab (a permission, the folder's trust, a choice): its
 // options, the one under the pointer, and the keys that answer it, for the buttons over the keys bar
 // (docs/android.md). The same reading as the computer's (keep_ia::tela::situacao): options in a list, one under the
-// pointer, and the question's hint below them.
+// pointer, and the question's hint below them. And the wait a tab only declared, with no question on its screen.
+
+import type { Espera } from "./api";
 
 /** An option, as the screen shows it: its text, without the number or the pointer. */
 export interface Opcao {
@@ -141,6 +143,23 @@ export function perguntaNaTela(linhas: string[], historia: string[] = [], coluna
     opcoes: opcoes.map((o) => ({ texto: o.texto })),
     ponteiro: opcoes.findIndex((o) => o.ponteiro),
   };
+}
+
+/** The wait a tab declared (`keep estado --nivel bloqueado`), as the sheet shows it. */
+export interface Declarada {
+  texto: string;
+  desde: number;
+  mensagem: string | null;
+  /** Why an answer does not go now: answered already, or what the computer says of the tab. */
+  recusa: string | null;
+}
+
+/** The wait the sheet shows after another reading: the one the tab declares now; or the one it showed, answered on the
+ *  computer meanwhile; null when there never was one. A reading that failed (`lida` null) changes nothing. */
+export function declaradaLida(antes: Declarada | null, lida: Espera | null): Declarada | null {
+  if (lida === null) return antes;
+  if (lida.espera === null) return antes && { ...antes, recusa: "Esta pergunta já foi respondida: nada será enviado." };
+  return { ...lida.espera, mensagem: lida.mensagem, recusa: lida.impede && `Não dá para enviar agora: ${lida.impede}.` };
 }
 
 /** How long a question is on the screen before a tap answers it: the second tap of a double tap, meant for the

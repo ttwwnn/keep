@@ -31,6 +31,9 @@
 //! keep geral iniciar --workspace W --aba N           → a única aba do workspace novo vira a geral, já no Claude
 //!                                                      (sem memória, quando houver: a fila de memória)
 //! keep geral responder --workspace W --aba N (--opcao K | --texto T)  → responde a pergunta em que a aba espera
+//! keep geral espera --workspace W --aba N            → o que a aba declarou que espera da pessoa (`keep estado
+//!                                                      --nivel bloqueado`) e a última mensagem do Claude, inteira
+//! keep geral responder --workspace W --aba N --espera D --texto T  → responde a espera declarada em D
 //! ```
 
 use std::collections::BTreeMap;
@@ -502,6 +505,7 @@ fn livre(c: &Conversa) -> Result<(), String> {
         Some(s) if s == "idle" => {}
         // `busy` com o turno parado e um workflow ou shell em segundo plano: a tela decide.
         Some(s) if s == "busy" && continuar::turno_parado_na_tela(&t) => {}
+        Some(s) if s == "busy" => return Err("a aba trabalha".into()),
         Some(s) => return Err(format!("a aba não está parada ({s})")),
         None => return Err("sem a sessão do Claude da aba".into()),
     }
@@ -1039,6 +1043,37 @@ pub fn responder(ws: &str, aba: u32, opcao: Option<u32>, texto: Option<&str>) ->
     Ok(json!({ "versao": crate::VERSAO, "ok": true, "workspace": ws, "aba": aba }))
 }
 
+/// O que a aba declarou que espera da pessoa (`keep estado --nivel bloqueado`), com a última mensagem inteira do Claude
+/// nela e o que impede de responder agora, para o "Responder" do celular. `espera` nula: nada declarado, ou respondido.
+pub fn espera(ws: &str, aba: u32) -> Result<Value, String> {
+    let lista = daemon::listar()?;
+    let a = lista.aba(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não existe"))?;
+    let declarada = (a.info.state == keep_proto::STATE_BLOCKED).then(|| json!({ "texto": a.info.state_text, "desde": a.info.state_since }));
+    let c = conversa_na(ws, aba);
+    let mensagem = c.as_ref().ok().and_then(|c| transcrito_claude(&c.sid)).and_then(|t| ultimas(&t).1).map(|(_, _, texto)| texto);
+    let impede = match &c {
+        Ok(c) => livre(c).err(),
+        Err(e) => Some(e.clone()),
+    };
+    Ok(json!({ "versao": crate::VERSAO, "ok": true, "espera": declarada, "mensagem": mensagem, "impede": impede }))
+}
+
+/// Responde a espera que a aba declarou em `desde`: `texto` vai à caixa da conversa, com as quebras de linha, e o Enter.
+/// Respondida no computador, ou trocada por outra, nada é digitado. Quem tira a espera é o gancho da mensagem
+/// (`keep_ia::conta_da_aba`).
+pub fn responder_espera(ws: &str, aba: u32, desde: u64, texto: &str) -> Result<Value, String> {
+    let lista = daemon::listar()?;
+    let a = lista.aba(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não existe"))?;
+    if (a.info.state, a.info.state_since) != (keep_proto::STATE_BLOCKED, desde) {
+        return Err("a pergunta já foi respondida, ou a aba espera outra coisa agora".into());
+    }
+    livre(&conversa_na(ws, aba)?)?;
+    let texto: String = texto.trim().chars().map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
+    continuar::digitar(ws, aba, &texto, false, 0.0)?;
+    registrar(&format!("{ws}: respondi a espera da aba {aba}"));
+    Ok(json!({ "versao": crate::VERSAO, "ok": true, "workspace": ws, "aba": aba }))
+}
+
 /// Fecha a aba `aba` de `ws`: a conversa sai do Claude (pelo SIGTERM ao processo dele, sem nada digitado; no Windows,
 /// pelo `/exit`; a worktree dela fica para a varredura das órfãs) e a aba fecha. Nunca a aba geral, nem a que
 /// trabalha, espera a pessoa, tem texto na caixa ou trabalho em segundo plano (que a saída pararia).
@@ -1078,7 +1113,7 @@ fn opcao<'a>(args: &'a [String], nome: &str) -> Option<&'a str> {
 }
 
 pub fn cli(args: &[String]) -> i32 {
-    const USO: &str = "keep geral [rodada [--seco] | abas --workspace W | mandar --workspace W --aba N --texto T | fechar --workspace W --aba N | iniciar --workspace W --aba N | responder --workspace W --aba N (--opcao K | --texto T)]";
+    const USO: &str = "keep geral [rodada [--seco] | abas --workspace W | mandar --workspace W --aba N --texto T | fechar --workspace W --aba N | iniciar --workspace W --aba N | responder --workspace W --aba N (--opcao K | [--espera D] --texto T) | espera --workspace W --aba N]";
     let ws = opcao(args, "--workspace");
     let aba = opcao(args, "--aba").and_then(|n| n.parse::<u32>().ok());
     let resposta = match (args.first().map(String::as_str), ws, aba) {
@@ -1091,9 +1126,14 @@ pub fn cli(args: &[String]) -> i32 {
         },
         (Some("fechar"), Some(ws), Some(aba)) => fechar(ws, aba),
         (Some("iniciar"), Some(ws), Some(aba)) => iniciar(ws, aba),
-        (Some("responder"), Some(ws), Some(aba)) => {
-            responder(ws, aba, opcao(args, "--opcao").and_then(|n| n.parse().ok()), opcao(args, "--texto"))
-        }
+        (Some("espera"), Some(ws), Some(aba)) => espera(ws, aba),
+        (Some("responder"), Some(ws), Some(aba)) => match opcao(args, "--espera") {
+            None => responder(ws, aba, opcao(args, "--opcao").and_then(|n| n.parse().ok()), opcao(args, "--texto")),
+            Some(d) => match (d.parse(), opcao(args, "--texto")) {
+                (Ok(desde), Some(t)) => responder_espera(ws, aba, desde, t),
+                _ => Err(format!("a resposta à espera pede --espera D e --texto T. uso: {USO}")),
+            },
+        },
         _ => {
             eprintln!("uso: {USO}");
             return 2;

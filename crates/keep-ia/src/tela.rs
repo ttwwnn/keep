@@ -129,9 +129,12 @@ pub fn sem_cor(linha: &str) -> String {
 }
 
 /// A linha sem cor e sem o texto esmaecido (SGR 2): a sugestão cinza da
-/// caixa vazia do Claude e do Codex parece texto digitado sem as cores.
+/// caixa vazia do Claude e do Codex parece texto digitado sem as cores. A
+/// primeira letra dela, sob o cursor que o Claude desenha, vem invertida.
 pub fn sem_esmaecido(linha: &str) -> String {
     static R: OnceLock<Regex> = OnceLock::new();
+    static CURSOR: OnceLock<Regex> = OnceLock::new();
+    let linha = &*re(r"\x1b\[7m[^\x1b]\x1b\[0m\x1b\[2m", &CURSOR).replace_all(linha, "\x1b[2m");
     let sgr = re(r"\x1b\[([0-9;:]*)m", &R);
     let mut saida = String::new();
     let mut fraco = false;
@@ -799,6 +802,9 @@ mod testes {
     fn o_esmaecido_some() {
         assert_eq!(sem_esmaecido("❯ \x1b[2mTry \"fix\"\x1b[0m"), "❯ ");
         assert_eq!(sem_esmaecido("❯ \x1b[1mfeito\x1b[22m!"), "❯ feito!");
+        // O Claude Code 2.1.348 com o cursor na caixa vazia; e no fim do que a pessoa digitou, que fica.
+        assert_eq!(sem_esmaecido("❯ \x1b[0m\x1b[7mO\x1b[0m\x1b[2mnce fixed, resend your message\x1b[0m"), "❯ ");
+        assert_eq!(sem_esmaecido("❯ meu rascunh\x1b[7mo\x1b[0m"), "❯ meu rascunho");
     }
 
     #[test]

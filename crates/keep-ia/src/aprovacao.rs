@@ -370,14 +370,7 @@ fn executavel(pid: u32) -> Option<PathBuf> {
 #[cfg(unix)]
 fn aba_do_processo(pid: u32) -> Option<Aba> {
     let retrato = crate::daemon::listar().ok()?;
-    let mut p = pid;
-    for _ in 0..128 {
-        if let Some(a) = retrato.abas.iter().find(|a| a.info.shell_pid == p && !a.info.finished) {
-            return Some(Aba { ws: a.ws.clone(), id: a.info.id, shell: p });
-        }
-        p = crate::processos::pai(p).filter(|&x| x != 0 && x != p)?;
-    }
-    None
+    retrato.aba_do_processo(pid).map(|a| Aba { ws: a.ws.clone(), id: a.info.id, shell: a.info.shell_pid })
 }
 
 /// Um pedido esperando a pessoa: por onde a resposta (a decisão e de onde veio) chega a quem pede, e o que se

@@ -5,11 +5,16 @@
 // only once the screen shows the pointer moved, and Enter only with the pointer on the option. Nothing attaches to
 // the tab, which would make it this phone's size: the screen is the daemon's picture of it, and the keys go by
 // `keep enviar` there, which enters the tab at its own size.
+//
+// A tab that only declared that it waits (`keep estado --nivel bloqueado`, the general tab's questions written in a
+// message) has no question on its screen: the sheet shows what it said it waits for and the Claude's last message,
+// whole, and takes the answer in the text box of a tab with an AI (compor.tsx), with the same draft as the tab's.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
+import { CaixaFixa, type Recusa } from "./compor";
 import { comNumero } from "./estado";
-import { type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
+import { type Declarada, type Pergunta, Vista, declaradaLida, escolhe, perguntaNaTela } from "./pergunta";
 import { useRetrato } from "./previaDaAba";
 
 /** How often the screen is read again while the sheet is up: answered on the computer, the question goes from the
@@ -37,6 +42,7 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
   const { quadro, tela, desenha } = useRetrato(FONTE);
   // Undefined while the first reading comes; null when the screen has no question with options.
   const [pergunta, setPergunta] = useState<Pergunta | null | undefined>(undefined);
+  const [declarada, setDeclarada] = useState<Declarada | null>(null);
   // The screen's text, for who reads it with TalkBack: the picture is only a picture.
   const [texto, setTexto] = useState("");
   const [erroDeLeitura, setErroDeLeitura] = useState<string | null>(null);
@@ -66,7 +72,13 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
     const releia = () => {
       if (ocupada.current) return;
       le().then(
-        (p) => vivo && !ocupada.current && mostra(p),
+        async (p) => {
+          // Asked only without a question on the screen. A `keep` there of before it has no answer: the picture alone.
+          const lida = p === null ? await api.espera(computador, workspace, aba).catch(() => null) : null;
+          if (!vivo || ocupada.current) return;
+          setDeclarada((antes) => declaradaLida(antes, lida));
+          mostra(p);
+        },
         (e) => vivo && setErroDeLeitura(String(e)),
       );
     };
@@ -109,16 +121,44 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
     le().then(mostra, () => {});
   };
 
+  const envia = async (texto: string): Promise<Recusa | null> => {
+    if (!declarada || declarada.recusa) return { motivo: declarada?.recusa ?? "Esta aba não espera resposta." };
+    ocupada.current = true;
+    try {
+      await api.respondeEspera(computador, workspace, aba, declarada.desde, texto);
+    } catch (e) {
+      ocupada.current = false;
+      return { motivo: `Não enviei: ${e instanceof Error ? e.message : String(e)}. A mensagem continua aqui.` };
+    }
+    fecha();
+    return null;
+  };
+  // A question on the screen comes first: it is what the tab takes now.
+  const espera = pergunta === null ? declarada : null;
+
   return (
     <>
       <div class="folha-fundo" aria-hidden="true" onClick={respondendo ? undefined : fecha} />
       <section class="folha resposta" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
         <h2 id="folha-titulo">{comNumero(aba, nome, geral)}</h2>
-        <div class="paleta-previa" ref={quadro} role="img" aria-label={texto || "A tela da aba"}>
+        <div class={pergunta === undefined || espera?.mensagem ? "paleta-previa fora" : "paleta-previa"} ref={quadro} role="img"
+          aria-label={texto || "A tela da aba"}>
           <div class="paleta-tela" ref={tela} />
         </div>
         {pergunta === undefined && !erroDeLeitura && <p class="detalhe" role="status">Lendo a tela da aba…</p>}
-        {pergunta === null && !respondendo && (
+        {espera && (
+          <>
+            <p class="titulo-da-pergunta">{espera.texto}</p>
+            {/* With no name of its own: a name there is read by TalkBack in place of the message. */}
+            {espera.mensagem && <div class="mensagem-da-espera">{espera.mensagem}</div>}
+            {espera.recusa && <p class="detalhe" role="status">{espera.recusa}</p>}
+            {(espera.mensagem || !espera.recusa) && (
+              <CaixaFixa chave={`${computador}\n${workspace}\n${aba}`} computador={computador} envia={envia} enter={() => {}}
+                direto={() => false} comModificador={() => false} />
+            )}
+          </>
+        )}
+        {pergunta === null && !espera && !respondendo && (
           <p class="detalhe" role="status">Nenhuma pergunta com opções na tela desta aba agora.</p>
         )}
         {pergunta && (

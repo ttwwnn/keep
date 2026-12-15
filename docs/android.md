@@ -498,6 +498,17 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - A tela é lida de novo a cada 2 s e antes de cada toque: a pergunta que mudou desde que os botões apareceram não é
     respondida, nem a desenhada há menos de meio segundo. Respondida, a folha fecha; "Abrir a aba" leva à aba, para o
     que a folha não responde.
+  - **A espera só declarada** (desde a 0.3.328): a aba que disse esperar você sem pergunta na tela (a aba geral que
+    escreveu as perguntas numa mensagem e deu `keep estado --nivel bloqueado`) abre a folha com o que ela disse que
+    espera e a última mensagem do Claude inteira, em texto que rola e se copia, e a caixa de texto da IA (a mesma
+    `CaixaFixa`, com o mesmo rascunho da aba). Enviar leva o texto à conversa, com as quebras de linha, e aperta Enter,
+    sem anexar o celular. A leitura e o envio são do computador (`keep geral espera` e `keep geral responder --espera`,
+    em `docs/restauro.md`), que só digita se a espera ainda é a mesma e a aba está parada de caixa vazia; com a aba
+    trabalhando, ou respondida no computador, a folha diz isso e o texto fica na caixa. Sem conversa do Claude na aba
+    (um script, o Codex), a folha mostra o que ela disse e a tela dela, e quem responde abre a aba. Com um `keep` de
+    antes da 0.3.328 no computador, a folha fica como era.
+  - O "Responder" e o laranja saem quando você manda mensagem à aba, do celular ou do computador: o gancho do Keep no
+    Claude tira a espera declarada, sem depender de a aba trocar o estado (`docs/restauro.md`, "Espera declarada").
   - A notificação continua sem o conteúdo da aba, e nada se aprova nela: o "Responder" só abre a folha (com o
     segredo desta instalação, como o toque no aviso) e tira o aviso da gaveta.
 - **Trabalho nas abas.** O ⋯ de cada aba e painel da lista, o de cada workspace e o do topo da aba aberta (ou o
@@ -933,6 +944,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    saíram o código `SHA256:…` da chave dele (que segue no pareamento e na lista de aparelhos) e o `usuário@endereço` do
    cabeçalho; a pasta da aba aparece pelo nome; o Compor foi para o fim da barra, com o nome do que faz; e Renomear e
    Esquecer têm a largura dos outros botões.
+63. **A espera só declarada** (0.3.328, pedido de 15/12): o "Responder" de uma aba que escreveu as perguntas numa
+   mensagem e declarou a espera abria uma folha sem pergunta e sem onde responder. Agora ela traz o que a aba disse que
+   espera, a última mensagem inteira e a caixa de texto, e a espera sai quando a pessoa manda mensagem (acima,
+   "Responder sem abrir a aba").
 
 ## Compilar e instalar
 
@@ -1144,7 +1159,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   feita pelo teste), a caixa de texto da IA: tocada a tela antes, o texto escolhido inteiro e apagado, parte dele
   trocada, o Enviar com texto do computador na caixa do Claude, um comando com barra, a seleção levada às duas bordas
   com o copiado conferido linha a linha, a caixa do Claude fora da tela com o teclado aberto e fechado e na grade do
-  computador, e o rascunho sem conexão e com o app encerrado (`KEEP_E2E_SO=caixa` para ali); e o teste confere que o APK não é de depuração e que nada nele
+  computador, e o rascunho sem conexão e com o app encerrado (`KEEP_E2E_SO=caixa` para ali); e,
+  antes dela, as duas esperas respondidas pela lista, numa aba de teste com esse Claude e o gancho do Keep
+  (`KEEP_E2E_SO=espera` para ali): a só declarada, com a mensagem inteira na folha e a resposta de duas linhas na
+  conversa, o Responder fora sem ninguém trocar o estado, e a respondida no computador com a folha aberta, que não
+  envia; e a pergunta na tela, com as opções; e o teste confere que o APK não é de depuração e que nada nele
   liga o inspetor da WebView (`setWebContentsDebuggingEnabled`, que o Wry só chama compilado para depuração). Numa
   imagem de usuário, confere também que o inspetor não abre; numa userdebug, como a do emulador, a WebView o abre para
   todo app, e isso não diz nada do APK.

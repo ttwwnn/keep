@@ -124,6 +124,8 @@ const ESTADO_DA_GERAL: &str = concat!(
     "O link ou o arquivo que a pessoa pediu, feito aqui ou em outra aba, é você quem entrega, no fim do turno em que fica pronto, ",
     "mesmo com outras abas trabalhando («keep estado \"<link ou caminho>\" --nivel concluido»); o arquivo de trabalho de uma aba não é entrega. ",
     "Só essa entrega e o que espera a pessoa nesta aba tocam o celular dela. ",
+    "Ao esperar a pessoa («--nivel bloqueado»), o estado diz a pergunta, e a última mensagem traz cada pergunta inteira, com opções e ",
+    "recomendação, sem remeter a outra. ",
     "Um erro, uma espera ou o fim de uma aba isolada não conclui o workspace.",
 );
 
@@ -295,6 +297,8 @@ mod testes {
         let segunda = contexto("W", "c-1").unwrap();
         assert!(segunda.starts_with("Aba geral do workspace «W»") && !segunda.contains("faça X"), "{segunda}");
         assert!(segunda.contains("--nivel concluido"));
+        // a espera da pessoa chega inteira ao celular, que mostra o estado e a última mensagem
+        assert!(segunda.contains("o estado diz a pergunta") && segunda.contains("a última mensagem traz cada pergunta inteira"), "{segunda}");
         // as gerais já abertas só recebem o lembrete: ele também diz que ela delega e só coordena
         assert!(segunda.contains("não executa tarefas; delega") && segunda.contains("só coordena"), "{segunda}");
         // as perguntas que o Jev não respondeu: a geral responde; à pessoa, só o que nenhum dos dois sabe

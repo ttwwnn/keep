@@ -665,6 +665,13 @@ arquivos e o que o gancho entrega).
   `waiting`) tem a pergunta da tela levada às novidades e avisada à aba geral na hora, uma vez por pedido (a contagem
   regressiva do Claude Code não conta como pergunta nova); ela a repete à pessoa, que
   trabalha com os workspaces recolhidos, e responde na aba (`keep geral responder`).
+- **Espera declarada** (pedido de 15/12/2026): a aba que escreve as perguntas numa mensagem e diz esperar a pessoa
+  (`keep estado "<a pergunta>" --nivel bloqueado`), sem diálogo na tela. `keep geral espera` dá ao celular o que ela
+  disse, a última mensagem inteira e o que impede de responder agora (a aba trabalha, a caixa tem texto); `keep geral
+  responder --espera D --texto T` digita a resposta, com as quebras de linha, só se a espera ainda é a declarada em D.
+  O papel e o lembrete mandam a geral dizer a pergunta no estado e repetir cada uma inteira na última mensagem. Quem
+  tira a espera é o gancho da mensagem da pessoa (`keep ia conta-da-aba --gancho`): nem o aviso automático, nem o que
+  o próprio Keep digita ("[Keep] …", "continue: …") a tiram. O Codex, sem esse gancho, a tira quando troca o estado.
 - **Erros**: a aba parada num erro da API (rede, servidor, limite, o que for) que o `keep continuar` não curou em
   2 min vai à aba geral, que a retoma.
 - **Só o Claude**: as novidades vêm do transcrito do Claude; o Codex não entra.
@@ -678,6 +685,8 @@ keep geral fechar --workspace W --aba N            sai do Claude e fecha a aba (
 keep geral iniciar --workspace W --aba N           a única aba do workspace novo vira a geral, já no Claude
                                                    (sem memória, hiberna as paradas e sobe do mesmo jeito)
 keep geral responder --workspace W --aba N (--opcao K | --texto T)   responde a pergunta em que a aba espera
+keep geral espera --workspace W --aba N            o que a aba declarou que espera da pessoa, com a última mensagem inteira
+keep geral responder --workspace W --aba N --espera D --texto T      responde a espera declarada em D
 ```
 
 O que a rodada fez vai a `geral.log`, ao lado das adormecidas. Testes: `cargo test -p keep-ia --lib geral` (o papel

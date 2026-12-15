@@ -72,6 +72,9 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         // A tab paused or resumed (`keep pausar W N`), or the whole workspace without the number, as the computer's
         // sidebar asks it; the waits are the computer's (a turn cut by the Esc, an account switch under way).
         ("pausar" | "retomar", _) if pausa(args) => 120,
+        // What a tab said it waits on the person for, and the answer typed in its conversation, which waits for a hook
+        // of the Claude's there (30 s) and for its box to show the text.
+        ("geral", "espera" | "responder") if da_espera(args) => 60,
         _ => return None,
     };
     Some(Duration::from_secs(segundos))
@@ -109,6 +112,18 @@ fn exclusao(args: &[String]) -> Option<bool> {
         _ => return None,
     };
     (chave_de_conta(k) && k != "claude:ordem").then_some(seco)
+}
+
+/// The wait a tab declared, read, or answered with a text: the one declared at that moment, never a dialog.
+fn da_espera(args: &[String]) -> bool {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["geral", "espera", "--workspace", w, "--aba", n] => nome_de_workspace(w) && numero(n),
+        ["geral", "responder", "--workspace", w, "--aba", n, "--espera", d, "--texto", t] => {
+            nome_de_workspace(w) && numero(n) && !d.is_empty() && d.len() <= 20 && d.chars().all(|c| c.is_ascii_digit()) && !t.trim().is_empty()
+        }
+        _ => false,
+    }
 }
 
 /// `pausar`/`retomar` with a workspace and maybe a tab's number, and nothing else: the core's own options stay its own.
@@ -265,6 +280,8 @@ mod tests {
             "restauro acordar --workspace meu --aba 3",
             "pausar meu 3",
             "retomar meu",
+            "geral espera --workspace meu --aba 3",
+            "geral responder --workspace meu --aba 3 --espera 1797372624936 --texto sim",
         ] {
             assert!(prazo(&palavras(chave), false).is_some(), "{chave}");
         }
@@ -281,6 +298,11 @@ mod tests {
             "restauro adormecer --agora -meu --aba 3",
             "restauro acordar --workspace meu --aba tres",
             "restauro restaurar",
+            "geral responder --workspace meu --aba 3 --texto sim",
+            "geral responder --workspace meu --aba 3 --opcao 1",
+            "geral responder --workspace meu --aba 3 --espera x --texto sim",
+            "geral mandar --workspace meu --aba 3 --texto sim",
+            "geral fechar --workspace meu --aba 3",
         ] {
             assert!(prazo(&palavras(fora), false).is_none(), "{fora}");
         }

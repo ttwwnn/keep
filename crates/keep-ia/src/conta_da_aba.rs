@@ -22,6 +22,9 @@
 //! O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e o que
 //! aconteceu nas outras abas desde a mensagem anterior: já instalado nos dois
 //! sistemas, não pede gancho novo no settings.json.
+//!
+//! E solta a espera que a aba declarou (`keep estado --nivel bloqueado`) quando a pessoa lhe manda mensagem: a aba
+//! respondida não fica em laranja à espera de o Claude lembrar de trocar o estado (pedido de 15/12/2026).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -114,6 +117,26 @@ pub fn automatico(prompt: &str) -> bool {
     (p.starts_with('<') && !p.starts_with("<pasted_content")) || p.starts_with("Another Claude session sent a message")
 }
 
+/// O que o próprio Keep digita na aba: o aviso à aba geral e o "continue" depois de uma queda, de um limite ou de uma
+/// troca de conta (`keep_restauro::continuar` e `pausa`). Não responde o que a aba espera da pessoa.
+pub fn do_keep(prompt: &str) -> bool {
+    let p = prompt.trim();
+    p.starts_with("[Keep] ")
+        || p.starts_with("Na troca de conta, o trabalho em segundo plano desta conversa")
+        || (p.starts_with("continue: ") && p.ends_with("siga exatamente de onde parou."))
+}
+
+/// Tira da aba em que `pid` roda a espera que ela declarou, respondida pela pessoa com `prompt`; nenhum outro estado.
+fn solta_a_espera(pid: u32, prompt: &str) {
+    if automatico(prompt) || do_keep(prompt) {
+        return;
+    }
+    let Ok(lista) = crate::daemon::listar() else { return };
+    if let Some(a) = lista.aba_do_processo(pid).filter(|a| a.info.state == keep_proto::STATE_BLOCKED) {
+        let _ = crate::daemon::limpa_estado(&a.ws, a.info.id);
+    }
+}
+
 fn arquivo_do_ultimo(sessao: &str) -> Option<PathBuf> {
     let limpo: String = sessao.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
     (!limpo.is_empty()).then(|| caminhos::estado().join("avisos-de-conta").join(limpo))
@@ -132,6 +155,9 @@ pub fn cli(args: &[String]) -> i32 {
     let (sessao, automatico) = (campo("session_id"), automatico(&campo("prompt")));
     // O mesmo gancho leva à aba geral do workspace (`geral`) o papel dela e as novidades das outras abas.
     let ws = std::env::var("KEEP_WORKSPACE").unwrap_or_default();
+    if !ws.is_empty() {
+        solta_a_espera(std::process::id(), &campo("prompt"));
+    }
     let partes: Vec<String> = [
         aviso_do_gancho(&sessao, automatico),
         crate::geral::contexto(&ws, &sessao, automatico),
@@ -213,6 +239,50 @@ mod testes {
         assert!(automatico("Another Claude session sent a message:\n<cross-session-message from=\"x\">"));
         assert!(!automatico("faça X") && !automatico("<pasted_content id=\"1\">x</pasted_content>"));
         assert!(!automatico("[Keep] Pedem sua ação: aba 3 terminou"));
+    }
+
+    /// Pedido de 15/12/2026: a aba respondida pela pessoa larga a espera que declarou, sem o Claude trocar o estado; o
+    /// que não é resposta dela (aviso automático, o que o Keep digita) e os outros estados ficam.
+    #[cfg(unix)]
+    #[test]
+    fn a_mensagem_da_pessoa_solta_a_espera_declarada() {
+        use keep_proto::{ClientMsg, STATE_BLOCKED, STATE_DONE, STATE_NONE, ServerMsg};
+        let c = crate::contas::testes::casa("espera");
+        let sock = c.raiz.join("k.sock");
+        let server = std::sync::Arc::new(keepd::Server::bind(&sock).expect("bind"));
+        std::thread::spawn(move || server.run());
+        // SAFETY: a casa (e a trava) está de pé.
+        unsafe { std::env::set_var("KEEP_SOCKET", &sock) };
+        let id = crate::daemon::nova_aba("T", Some(&c.raiz.to_string_lossy()), 100, 30).unwrap();
+        // Algo rodando na aba, como o Claude: a espera de um shell de volta ao prompt sai sozinha.
+        assert!(crate::trocar::digita("T", id, "sleep 60", true).unwrap());
+        let aba = || crate::daemon::listar().unwrap().aba("T", id).unwrap().info.clone();
+        let ocupada = crate::daemon::espera(std::time::Duration::from_secs(15), std::time::Duration::from_millis(100), || {
+            (aba().command == "sleep").then_some(())
+        });
+        assert!(ocupada.is_some(), "o sleep não subiu: {:?}", aba());
+        let declara = |level: u8| {
+            let mut s = keep_proto::net::connect(&sock).unwrap();
+            ClientMsg::SetState { workspace: "T".into(), tab: id, level, text: "com ou sem?".into() }.write(&mut s).unwrap();
+            assert!(matches!(ServerMsg::read(&mut s), Ok(Some(ServerMsg::Ok))));
+        };
+        let dentro = aba().pid;
+        assert_ne!(dentro, aba().shell_pid, "o processo de dentro da aba, não o shell");
+        declara(STATE_BLOCKED);
+        for outro in [
+            "<task-notification>\n<task-id>b1</task-id>",
+            "[Keep] Pedem sua ação: aba 3 terminou (confira e feche se resolvida). Detalhes nas novidades.",
+            "continue: a conexão com a API caiu e já voltou; siga exatamente de onde parou.",
+        ] {
+            solta_a_espera(dentro, outro);
+            assert_eq!(aba().state, STATE_BLOCKED, "{outro}");
+        }
+        solta_a_espera(dentro, "com");
+        assert_eq!((aba().state, aba().state_text), (STATE_NONE, String::new()));
+        declara(STATE_DONE);
+        solta_a_espera(dentro, "e mais isto");
+        assert_eq!(aba().state, STATE_DONE);
+        crate::daemon::fecha_aba("T", id).unwrap();
     }
 
     #[test]
