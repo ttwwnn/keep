@@ -582,6 +582,13 @@ pub fn cli(a: &Args) -> i32 {
     let Some(chave) = a.posicoes.get(2) else {
         return uso_errado("keep ia contas excluir <chave> [--seco] [--ultima]");
     };
+    // Pelo SSH (o celular) o Chaveiro aparece trancado com o Mac destrancado: o app do Keep roda este mesmo comando na
+    // sessão dele. Sem o app, ou com o Mac trancado de verdade, fica a resposta daqui.
+    if credencial::usa_chaveiro() && credencial::chaveiro_indisponivel().is_some() {
+        if let Some(v) = crate::aprovacao::excluir_pelo_app(chave, a.tem("seco"), a.tem("ultima")) {
+            return responde(v);
+        }
+    }
     if a.tem("seco") {
         return match plano(chave) {
             Ok(p) => responde(p.json()),

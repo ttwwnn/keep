@@ -22,5 +22,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // The page's stylesheet as text, for the tests of its rules (rodape.test.ts): vitest gives other CSS empty.
+    css: { include: [/estilo\.css/] },
   },
 });

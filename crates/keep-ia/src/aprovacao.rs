@@ -22,6 +22,10 @@
 //! cópia só do usuário na pasta temporária, que quem pediu lê e apaga. Só para quem veio pelo SSH, que tem entre os
 //! ancestrais o `sshd-session` do root: a IA presa à pasta do workspace também chega a este socket.
 //!
+//! E exclui uma conta de IA pelo celular (a lixeira do rodapé, docs/android.md): na sessão do SSH o Chaveiro aparece
+//! trancado com o Mac destrancado, e o núcleo não exclui uma conta do Claude assim. O servidor roda o mesmo
+//! `keep ia contas excluir` na sessão do app, também só para quem veio pelo SSH.
+//!
 //! ```text
 //! pedido (keep ia senha usar → socket)     {"senha": "<nome>", "comando": "<o literal que vai rodar>"}
 //! resposta (socket → keep ia senha usar)    {"decisao": "permitido" | "negado" | "sem-resposta"}
@@ -31,6 +35,9 @@
 //!                                           → {"ok": true} | {"ok": false, "erro": "…"}
 //! cópia (keep ia arquivo, pelo SSH → socket) {"copiar": "<caminho>", "limite": <bytes>} → {"copia": "<caminho>"} | {"erro": "…"}
 //! Downloads (keep aba arquivos, pelo SSH → socket) {"downloads": true} → {"nomes": ["<nome>", …]} | {"erro": "…"}
+//! exclusão (keep ia contas excluir, pelo SSH → socket)
+//!                                           {"excluir": "<chave>", "seco": bool, "ultima": bool}
+//!                                           → a resposta do `keep ia contas excluir` rodado pelo app | {"erro": "…"}
 //! pergunta (aprovar → app, saída padrão)    {"id": "<id>", "workspace": "W" | null, "aba": 3 | null, "senha": …, "comando": …}
 //!                                           {"fechar": "<id>"}: a espera acabou, ou o celular respondeu; a janela sai
 //! resposta (app → aprovar, entrada padrão)  {"id": "<id>", "decisao": "uma" | "15min" | "negar"}
@@ -135,6 +142,41 @@ pub fn downloads() -> Option<Vec<String>> {
         .map(|l| l.iter().filter_map(|n| n.as_str().map(str::to_string)).collect());
     #[cfg(not(unix))]
     None
+}
+
+/// `keep ia contas excluir` (`--seco` só diz o que faria) rodado pelo app do Keep, para quem veio pelo SSH e vê o
+/// Chaveiro trancado: a resposta dele, ou None quando o app não atende (fechado, ou quem pede não veio pelo SSH).
+pub fn excluir_pelo_app(chave: &str, seco: bool, ultima: bool) -> Option<Value> {
+    #[cfg(unix)]
+    {
+        let pedido = json!({ "excluir": chave, "seco": seco, "ultima": ultima });
+        // O prazo do celular para a exclusão (nucleo/src/ia.rs): levar as abas a outra conta leva segundos cada.
+        let v = conversa(&socket(), &pedido, Duration::from_secs(300), servidor_do_app).ok()?;
+        v.get("ok").is_some().then_some(v)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (chave, seco, ultima);
+        None
+    }
+}
+
+/// O `keep ia contas excluir` que o app roda por quem veio pelo SSH: o mesmo executável, na sessão do app.
+#[cfg(unix)]
+fn excluir_aqui(chave: &str, seco: bool, ultima: bool) -> Value {
+    if !crate::abas::chave_valida(chave) {
+        return json!({ "ok": false, "motivo": "uso", "detalhe": format!("“{chave}” não é uma conta do Keep") });
+    }
+    let mut args = vec!["ia", "contas", "excluir", chave];
+    args.extend(seco.then_some("--seco"));
+    args.extend(ultima.then_some("--ultima"));
+    args.push("--json");
+    let saida = std::env::current_exe()
+        .and_then(|e| std::process::Command::new(e).args(&args).stdin(std::process::Stdio::null()).output());
+    match saida.ok().and_then(|s| serde_json::from_slice::<Value>(&s.stdout).ok()) {
+        Some(v) if v.get("ok").is_some() => v,
+        _ => json!({ "ok": false, "motivo": "erro", "detalhe": "o app do Keep não conseguiu excluir a conta" }),
+    }
 }
 
 /// `keep ia arquivo <caminho> <limite>`, que o celular roda pelo SSH quando o macOS não deixa o SSH ler o arquivo: a
@@ -516,6 +558,12 @@ impl Servidor {
                 Ok(c) => json!({ "copia": c }),
                 Err(e) => json!({ "erro": e }),
             }
+        } else if let Some(chave) = pedido["excluir"].as_str() {
+            if quem.is_some_and(veio_do_ssh) {
+                excluir_aqui(chave, pedido["seco"] == true, pedido["ultima"] == true)
+            } else {
+                json!({ "erro": "só quem vem pelo SSH pede ao app do Keep que exclua uma conta" })
+            }
         } else if pedido["downloads"] == true {
             let lidos = if quem.is_some_and(veio_do_ssh) {
                 nomes_em(&caminhos::casa().join("Downloads"))
@@ -703,6 +751,23 @@ mod testes {
         assert_eq!(nomes, ["a.pdf", "pasta"]);
         assert!(super::nomes_em(&pasta.join("nao-ha")).is_err());
         std::fs::remove_dir_all(&pasta).unwrap();
+    }
+
+    /// A exclusão de uma conta pelo app vale só para quem veio pelo SSH: daqui, um teste sem o sshd entre os ancestrais,
+    /// o app recusa, sem rodar nada.
+    #[test]
+    fn a_exclusao_pelo_app_so_para_quem_vem_pelo_ssh() {
+        let pasta = std::env::temp_dir().join(format!("keep-excluir-teste-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        let sock = pasta.join("s.sock");
+        let escuta = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let servidor = std::sync::Arc::new(super::Servidor::novo(super::ESPERA, |_| None, std::io::sink()));
+        std::thread::spawn(move || servidor.aceitar(escuta));
+        let pedido = serde_json::json!({ "excluir": "claude:a", "seco": true, "ultima": false });
+        let v = super::conversa(&sock, &pedido, std::time::Duration::from_secs(20), |_| true).unwrap();
+        assert!(v["erro"].as_str().is_some_and(|e| e.contains("SSH")), "{v}");
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     /// O arquivo de uma pasta que o macOS não deixa o SSH ler (aqui, uma que faz o papel dos Downloads) sai inteiro numa
