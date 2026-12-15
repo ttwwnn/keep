@@ -241,9 +241,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   dele no painel (a caixa de composição, os botões da pergunta, a busca) não toca o caminho que está atrás.
 - **Barra de teclas.** Sobre o teclado, numa aba, o clipe (Anexar arquivo), uma linha de teclas que rola para o lado e
   o **Enviar**, o avião de papel fixo na ponta direita, que aperta Enter na aba, em qualquer aba (com Alt aceso, Alt e
-  Enter, como em toda tecla). As teclas são, de começo, `Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial
+  Enter, como em toda tecla). As teclas são, de começo, `Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar Compor`, trocadas em "Teclas da barra", na tela inicial
   (nomes: Compor, Esc, Tab, Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai
-  como está escrito). O clipe fica fora da rolagem, sempre à vista: abre o seletor do Android, manda o arquivo como o
+  como está escrito). Numa aba de IA, o Compor se chama pelo que faz: "Esconder caixa" ou "Mostrar caixa". O clipe fica fora da rolagem, sempre à vista: abre o seletor do Android, manda o arquivo como o
   Anexar da caixa de composição (abaixo) e escreve o caminho de lá na linha, onde está o cursor, entre aspas do shell
   quando precisa. Numa pergunta, num pedido de senha, no modo de cópia ou com a conexão caída, o caminho vai para o
   texto do Compor. Até a 0.3.256, só o Compor anexava, e com a fonte do Android em 1.15 a barra cortava as teclas
@@ -270,12 +270,20 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - **O que segue direto na aba.** Uma pergunta do programa (os botões, as setas, o Esc, "Type something else"), uma
     janela dele (`/model`), um pedido de senha e o terminal comum não passam pela caixa: ela sai e o teclado volta a ser
     da aba. `/` ou `!`, como primeira letra, também vai direto, para a lista de comandos acompanhar o que se digita, e a
-    caixa volta quando o comando acaba. Compor a tira e a traz de volta. Com algo escrito, ela não some sozinha.
+    caixa volta quando o comando acaba. Esconder caixa, no fim da barra, a tira, e Mostrar caixa a traz de volta. Com algo escrito, ela não some sozinha.
   - **O rascunho** é de cada aba e fica no aparelho (os 50 últimos, no armazenamento do app, que não vai ao backup):
     volta com a troca de aba, com o app encerrado e sem conexão.
   - A caixa do programa é lida da tela (`caixaDaIa.ts`: entre as réguas do Claude, depois do `›` do Codex; a sugestão
     esmaecida não é texto). Com o teclado aberto numa tela baixa, a aba fica com ao menos dez linhas, e as de cima
     saem da vista: com menos, o Claude deixa de desenhar a caixa.
+  - **Uma caixa só** (0.3.327). Com a caixa do celular à mostra, a do programa sai do desenho da aba: a moldura (com o
+    nome da conversa), a fileira do esforço, o `❯` ou o `›` e as linhas vazias em volta. O espaço delas volta para a
+    conversa, que termina sobre as teclas: no tamanho do celular, a aba ganha tantas linhas quantas saem. Só o desenho
+    muda: o programa continua com a caixa dele, e, com a aba à vista no computador, o tamanho dela é o de lá. Fica à
+    vista o que não é a caixa: perguntas, menus, a fila, os avisos sobre ela e o que houver escrito embaixo. Com texto
+    de verdade nela, digitado no computador, ela aparece (meio segundo depois, para a mensagem de passagem não a
+    piscar); e aparece sempre que a do celular não está à mostra. Ela também não entra em Selecionar tudo, no Copiar
+    nem na rolagem com texto escolhido.
 - **Caixa de composição.** Numa aba sem IA, Compor abre sobre ela uma caixa de texto com o teclado do Android
   inteiro (sugestões, ditado e emoji, que o campo do terminal desliga), para textos longos. Enviar cola o texto na aba, como uma colagem, e
   aperta Enter; o branco do fim não vai. Um programa que não recebe colagem (o `sh`, o `dash`: não ligam o bracketed
@@ -337,7 +345,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   própria no Mac (esperando você, trabalho deixado rodando, o modo do Claude no turno) e, só aqui, na pausada; o nome
   do workspace, na cor da aba geral; sem cor própria (parada, turno encerrado, programa sem modo), no cinza da lista. O
   estado não aparece em palavra: o cabeçalho traz, como o Mac, um pontinho por outra aba no trabalho, na cor dela, e um
-  laranja por outra aba que espera você. Embaixo do nome, o que a aba disse (`keep estado`), senão a pasta. Ao leitor
+  laranja por outra aba que espera você. Embaixo do nome, o que a aba disse (`keep estado`), senão o nome da pasta
+  (a pessoal é `~`; ao leitor de tela, o caminho inteiro). Com um só computador pareado, o cabeçalho da aba não diz o
+  nome dele, nem repete o do workspace quando é o da aba. Ao leitor
   de tela o estado segue dito: no cabeçalho, o que chama mais alto de todas as abas (alguma esperando você, senão
   alguma trabalhando, senão trabalho deixado rodando, senão o fim da geral); na aba, no ponto dela ("trabalhando",
   "espera você", "em segundo plano: 1 shell, 1 monitor", "turno encerrado"). O trabalho deixado vem do `keep ls
@@ -456,7 +466,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     aciona, com o tipo, o estado e o ponto para tocar), `keep celular captura [ARQUIVO.png]`, `tocar X Y`,
     `segurar X Y [MS]`, `deslizar X1 Y1 X2 Y2 [MS]`, `digitar [--trocar] TEXTO` (no campo com o foco), `tecla
     voltar|inicio|recentes|notificacoes|ajustes|enter`, `abrir APP` (pelo nome do lançador ou pelo pacote) e
-    `estado`. Saída 4: o celular não respondeu (controle desligado, Wi-Fi fora da lista, Tailscale desligada).
+    `estado`. Cada pedido lê as janelas de novo, sem o que o Android guardou da leitura anterior (Android 13 e mais
+    novos, 0.3.327). Saída 4: o celular não respondeu (controle desligado, Wi-Fi fora da lista, Tailscale desligada).
   - **O canal.** Uma conexão TCP por pedido, uma linha JSON em cada sentido: o celular manda um desafio aleatório,
     o computador o pedido com `HMAC-SHA256(chave, "keep-controle/1\n" + desafio + "\n" + pedido)`, e o celular
     responde. Prova errada espera 1 s. Só endereços da Tailscale são atendidos (no APK de depuração, também o do
@@ -610,7 +621,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que
   fechou é pulado. O voltar do Android segue sendo o das telas.
 - **Renomear um computador**, na tela dele, acima de Esquecer, dá a ele outro nome só neste celular: na lista, nos
-  títulos e nos avisos. O nome do computador, os endereços, a chave do host e a senha selada ficam como estavam, o
+  títulos e nos avisos, e mostra com que usuário e endereço o celular entra. O nome do computador, os endereços, a chave do host e a senha selada ficam como estavam, o
   computador fica no mesmo lugar da lista e pareá-lo de novo mantém o nome dado. Vazio, volta o nome dele (0.3.254).
 - **Esquecer um computador** apaga o registro dele no celular. A chave do celular continua no `authorized_keys` de lá
   até a linha que termina em `keep-aparelho:<nome do aparelho>` sair; o app diz isso ao esquecer.
@@ -917,6 +928,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    aberto ficava o tempo todo na gaveta e era refeito a cada pedido, até o de estado. Agora só há aviso enquanto o
    computador lê a tela ou age, e ele some 1 min depois (acima, "Controle pelo computador"). O "Espera você." de uma aba
    sai sozinho quando a pergunta é respondida no computador.
+62. **Uma caixa de texto só** (0.3.327, pedido de 15/12): com a caixa nova sob as teclas, a do Claude e a do Codex
+   saem do desenho do celular, e a conversa fica com o espaço (acima, "Caixa de texto da IA"). Na tela do computador
+   saíram o código `SHA256:…` da chave dele (que segue no pareamento e na lista de aparelhos) e o `usuário@endereço` do
+   cabeçalho; a pasta da aba aparece pelo nome; o Compor foi para o fim da barra, com o nome do que faz; e Renomear e
+   Esquecer têm a largura dos outros botões.
 
 ## Compilar e instalar
 
@@ -1127,7 +1143,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   aparecem num arquivo que ela escreve no computador. Só aqui, com o Claude Code deste Mac (sem conta, numa conversa
   feita pelo teste), a caixa de texto da IA: tocada a tela antes, o texto escolhido inteiro e apagado, parte dele
   trocada, o Enviar com texto do computador na caixa do Claude, um comando com barra, a seleção levada às duas bordas
-  com o copiado conferido linha a linha, e o rascunho sem conexão e com o app encerrado (`KEEP_E2E_SO=caixa` para ali); e o teste confere que o APK não é de depuração e que nada nele
+  com o copiado conferido linha a linha, a caixa do Claude fora da tela com o teclado aberto e fechado e na grade do
+  computador, e o rascunho sem conexão e com o app encerrado (`KEEP_E2E_SO=caixa` para ali); e o teste confere que o APK não é de depuração e que nada nele
   liga o inspetor da WebView (`setWebContentsDebuggingEnabled`, que o Wry só chama compilado para depuração). Numa
   imagem de usuário, confere também que o inspetor não abre; numa userdebug, como a do emulador, a WebView o abre para
   todo app, e isso não diz nada do APK.

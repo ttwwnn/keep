@@ -9,7 +9,7 @@ import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import {
-  abaDoAviso, abasDoWorkspace, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, ponto, temPontinho, tinta,
+  abaDoAviso, abasDoWorkspace, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
 } from "./estado";
 import { PAINEIS_NO_APK, type Ordem, antesDe, emArvore, naOrdem, ordemLida, posta, raiz, raizesNaOrdem, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type DoArrasto, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
@@ -415,8 +415,8 @@ function Teclas({ volta }: { volta: () => void }) {
       <main>
         <p>
           As teclas que ficam sobre o teclado numa aba, na ordem, separadas por espaço. Nomes: Esc, Tab, Ctrl, Alt, ←,
-          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor, Buscar (a busca no
-          painel) e Seleção (o modo de cópia). O resto vai como está escrito.
+          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor (mostra ou esconde a
+          caixa de texto), Buscar (a busca no painel) e Seleção (o modo de cópia). O resto vai como está escrito.
         </p>
         <p class="detalhe">
           Ctrl e Alt valem para a tecla seguinte, da barra ou do teclado. O joystick manda setas enquanto o dedo fica
@@ -741,7 +741,10 @@ function Renomear({ computador, renomeou }: { computador: Computador; renomeou: 
           enterkeyhint="done"
         />
       </label>
-      <p class="detalhe">Lá nada muda. Vazio, volta a {computador.nome_de_la ?? computador.nome}.</p>
+      <p class="detalhe">
+        Lá nada muda. Vazio, volta a {computador.nome_de_la ?? computador.nome}. Este celular entra nele como{" "}
+        {computador.usuario}@{computador.enderecos[0] ?? "?"}.
+      </p>
       {erro && <p class="erro" role="alert">{erro}</p>}
       <button class="principal" type="submit">Salvar</button>
       <button type="button" onClick={fecha}>Cancelar</button>
@@ -875,6 +878,11 @@ function DoComputador({
     });
     setFolha(p);
   };
+  // Whether other computers are paired here: only then does a tab's header say which one it is of.
+  const [varios, setVarios] = useState(false);
+  useEffect(() => {
+    void api.computadores().then((l) => setVarios(l.length > 1), () => {});
+  }, []);
   const [lembrete, setLembrete] = useState<Lembrete | null>(null);
   const [pausando, setPausando] = useState(false);
   // The tab paused or resumed (`keep pausar`) as the computer's sidebar asks it; the general tab's button is its
@@ -1326,8 +1334,7 @@ function DoComputador({
       moving={arrastando !== null}
       inert={folha !== null || paleta !== null || arquivosDe !== null || folhaDeLa !== null}
       header={
-        <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}
-          sub={`${computador.usuario}@${computador.enderecos[0] ?? "?"}`}>
+        <Barra volta={sobreposta ? undefined : volta} titulo={computador.nome}>
           {!ativa && botaoDaPaleta}
           {sobreposta && (
             <button class="painel-abas" ref={fechar} aria-label="Fechar o painel de abas" onClick={volta}>
@@ -1467,7 +1474,7 @@ function DoComputador({
                       {(a.flutua || detalhe(a)) && (
                         <span class="detalhe">
                           {a.flutua && <span class="flutua">{a.flutua.modo === "mostrado" ? "flutua" : "guardado"}</span>}
-                          {detalhe(a)}
+                          {detalhe(a) === a.pasta ? <span role="img" aria-label={a.pasta}>{nomeDaPasta(a.pasta)}</span> : detalhe(a)}
                         </span>
                       )}
                     </button>
@@ -1512,8 +1519,7 @@ function DoComputador({
       )}
       {workspaces && <Rodape computador={computador.id} />}
       {!ativa && (
-        <>
-          <p class="detalhe impressao-pequena">{computador.impressao}</p>
+        <div class="pe-da-lista">
           <Renomear computador={computador} renomeou={renomeou} />
           <button class="perigo" onClick={esquece}>
             {esquecendo ? "Toque de novo para esquecer" : "Esquecer este computador"}
@@ -1524,7 +1530,7 @@ function DoComputador({
               ~/.ssh/authorized_keys dele a linha que termina em keep-aparelho.
             </p>
           )}
-        </>
+        </div>
       )}
     </SidebarFrame>
   );
@@ -1540,7 +1546,8 @@ function DoComputador({
       header={
         <Barra volta={compacto && ativa ? volta : undefined}
           titulo={ativa && viva ? (viva.id === doAtivo?.geral ? rotuloDoWorkspace(doAtivo) : comNumero(viva.id, rotulo(viva), false)) : "Keep"}
-          sub={ativa ? `${doAtivo ? rotuloDoWorkspace(doAtivo) : ativa.workspace} · ${computador.nome}` : undefined}>
+          sub={ativa && viva ? subDaAba(doAtivo ? rotuloDoWorkspace(doAtivo) : ativa.workspace,
+            viva.id === doAtivo?.geral ? null : rotulo(viva), varios ? computador.nome : null) : undefined}>
           {ativa && botaoDaPaleta}
           {ativa && viva && (
             <button class={viva.pausada ? "mais pausa pausada" : "mais pausa"} disabled={pausando} aria-pressed={!!viva.pausada}

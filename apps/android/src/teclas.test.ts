@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { PADRAO, comModificadores, ehAviso, fonteNaGrade, fontePincada, lidas, seta } from "./teclas";
+import { describe, expect, it, vi } from "vitest";
+import { PADRAO, comModificadores, ehAviso, fonteNaGrade, fontePincada, guardadas, lidas, seta } from "./teclas";
 
 describe("a barra de teclas", () => {
   it("lê os nomes em qualquer caixa e o resto como texto", () => {
@@ -18,11 +18,21 @@ describe("a barra de teclas", () => {
     ]);
   });
 
-  it("começa com a caixa de composição, as teclas do pedido, o joystick, colar e copiar", () => {
+  it("começa pelo Esc, com as teclas do pedido, o joystick, colar e copiar, e a caixa no fim", () => {
     expect(lidas(PADRAO).map((x) => x.rotulo)).toEqual([
-      "Compor", "Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar",
+      "Esc", "Tab", "Ctrl", "Alt", "←", "↑", "↓", "→", "|", "~", "/", "✥", "Colar", "Copiar", "Compor",
     ]);
     expect(lidas("compor")[0]).toEqual({ tipo: "acao", rotulo: "Compor", acao: "compor" });
+  });
+
+  it("troca a barra de antes, guardada sem mudança, pela de agora, e não toca na que a pessoa escreveu", () => {
+    let g: string | null = null;
+    vi.stubGlobal("localStorage", { getItem: () => g });
+    const de = (x: string | null) => ((g = x), guardadas());
+    expect(de(null)).toBe(PADRAO);
+    expect(de("Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar")).toBe(PADRAO);
+    expect(de("Compor Esc git")).toBe("Compor Esc git");
+    vi.unstubAllGlobals();
   });
 
   it("manda as setas como o terminal pede", () => {

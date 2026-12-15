@@ -12,7 +12,9 @@ export type Tecla =
   | { tipo: "acao"; rotulo: string; acao: "colar" | "copiar" | "compor" | "buscar" | "selecao" };
 
 /** The bar a phone starts with. */
-export const PADRAO = "Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar";
+export const PADRAO = "Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar Compor";
+/** The one it started with until 0.3.326, which a phone may have kept as it was. */
+const DE_ANTES = "Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar";
 
 const NOMEADAS: Record<string, Tecla> = {
   esc: { tipo: "texto", rotulo: "Esc", dados: "\x1b" },
@@ -81,7 +83,8 @@ export const FONTE_MIN = 8;
 export const FONTE_MAX = 32;
 
 export function guardadas(): string {
-  return localStorage.getItem(GUARDADAS) ?? PADRAO;
+  const g = localStorage.getItem(GUARDADAS);
+  return g === null || g === DE_ANTES ? PADRAO : g;
 }
 
 /** The font that fits the computer's grid of a tab, `grade`, to the phone, which at `fonte` fits `cabe` (columns by

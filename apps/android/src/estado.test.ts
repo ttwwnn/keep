@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Aba } from "./api";
 import {
-  abaDoAviso, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, temPontinho, tinta,
+  abaDoAviso, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, nomeDaPasta, subDaAba, temPontinho, tinta,
 } from "./estado";
 
 it("o número da aba vai entre a marca da IA e o nome", () => {
@@ -142,6 +142,15 @@ describe("o estado de uma aba na lista", () => {
     const terminou = aba({ nivel: "concluido" });
     expect(estadoDoWorkspace(terminou, [fundo])).toBe("em segundo plano");
     expect(estadoDoWorkspace(terminou, [aba({ ia: "parado" })])).toBe("terminou");
+  });
+
+  it("a pasta vai pelo nome dela, e a pessoal como ~; o cabeçalho não repete o nome nem diz o único computador", () => {
+    expect(["/Users/ana/Projetos/loja", "/home/ana/loja/", "/Users/ana", "/root", "C:\\Users\\ana", "C:\\Users\\ana\\loja", "/"].map(nomeDaPasta))
+      .toEqual(["loja", "loja", "~", "~", "~", "loja", "/"]);
+    expect(subDaAba("Loja", "revisar", null)).toBe("Loja");
+    expect(subDaAba("Loja", "revisar", "Mac")).toBe("Loja · Mac");
+    expect(subDaAba("Loja", "Loja", "Mac")).toBe("Mac");
+    expect(subDaAba("Loja", null, null)).toBeUndefined();
   });
 
   it("a linha sob o nome é o que a aba disse ou a pasta; o estado em palavras fica para o leitor de tela", () => {

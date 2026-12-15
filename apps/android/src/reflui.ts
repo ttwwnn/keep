@@ -109,6 +109,8 @@ export function mapaDaGrade(term: Terminal): CellMap | null {
       const n = linhas.children.length;
       let row = 0;
       while (row < n - 1 && (linhas.children[row] as HTMLElement).getBoundingClientRect().bottom <= y) row++;
+      // Past the last one drawn (the AI's box is not, with the phone's own in its place), that one.
+      while (row > 0 && (linhas.children[row] as HTMLElement).offsetHeight === 0) row--;
       const el = filho(row);
       const { nos, total } = textos(el);
       const inicio = inicios(celulas(term, term.buffer.active.viewportY + row));

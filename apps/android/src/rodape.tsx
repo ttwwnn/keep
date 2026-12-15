@@ -464,7 +464,8 @@ export function Rodape({ computador }: { computador: string }) {
             {comJev && (
               <li class={automacao?.jev === false ? "conta desligada" : "conta"}>
                 <div class="linha-da-conta">
-                  <span class="nome">Jev · OpenRouter</span>
+                  <span class="nome"><span>Jev · OpenRouter</span></span>
+                  <span class="controles">
                   <span class="numeros">{gastoDoJev(jev)}</span>
                   {automacao && automacao.jev !== null && (
                     <Chave rotulo="Jev OpenRouter" ligado={automacao.jev} desabilitado={ocupado}
@@ -472,6 +473,7 @@ export function Rodape({ computador }: { computador: string }) {
                   )}
                   <span class="mover vazio" aria-hidden="true" />
                   <span class="mover vazio" aria-hidden="true" />
+                  </span>
                 </div>
                 {aberto && jev?.credit && (
                   <div class="detalhes-da-conta">

@@ -7,6 +7,8 @@ import type { IBufferCell, Terminal } from "@xterm/xterm";
 const REGUA = /^(?: *[╰╭└┌])?[─━]{3,}/;
 /** The Claude Code's rule over a text taller than the room left: its first lines, and the ❯ with them, are above. */
 const REGUA_CHEIA = /^─+ ↑ \d+ more ─/;
+/** The effort the Claude Code says over its box ("◉ xhigh · /effort"), alone on the row its notices come and go on. */
+const ESFORCO = /^\s*\S+ [\w-]+ · \/effort\s*$/u;
 const marca = (linha: string) => /^[│ ]*(.)/u.exec(linha)?.[1];
 const ultima = (linhas: string[], sim: (l: string) => boolean) => {
   let i = linhas.length - 1;
@@ -38,12 +40,21 @@ export function ondeFica(linhas: string[], programa: string | null): { de: numbe
   return null;
 }
 
-/** The first row of the box's frame in the screen's texts: what is from there down does not roll. Their number with no
- *  box in sight. */
-export function ondeComeca(linhas: string[], programa: string | null): number {
+/** The rows that are the box and nothing else: its frame (with the name on it, and the effort over it), its text's and
+ *  the blank ones around it. Not a notice over it, nor what is written under it. None with no box in sight. */
+export function fileirasDaCaixa(linhas: string[], programa: string | null): number[] {
   const caixa = ondeFica(linhas, programa);
-  return caixa ? caixa.de - (programa === "codex" ? 0 : 1) : linhas.length;
+  if (!caixa) return [];
+  const vazia = (y: number) => linhas[y]?.trim() === "";
+  let de = caixa.de - (programa === "codex" ? 0 : 1);
+  if (vazia(de - 1) || (programa !== "codex" && ESFORCO.test(linhas[de - 1] ?? ""))) de--;
+  return linhas.flatMap((l, y) => (y >= de && (y < caixa.ate || vazia(y) || (y === caixa.ate && REGUA.test(l))) ? [y] : []));
 }
+
+/** The first row of the box in the screen's texts: what is from there down does not roll. Their number with no box in
+ *  sight. */
+export const ondeComeca = (linhas: string[], programa: string | null): number =>
+  fileirasDaCaixa(linhas, programa)[0] ?? linhas.length;
 
 /** A row's text without what is dimmed, the suggestion in an empty box; with the cursor drawn over its first letter,
  *  that letter goes too. */

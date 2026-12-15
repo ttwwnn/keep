@@ -123,6 +123,19 @@ export function detalhe(a: Aba): string {
   return (!a.pausada && a.estado_texto) || a.pasta;
 }
 
+/** A folder by its own name, the person's own one as "~": the end of a long path, the part that tells tabs apart, was
+ *  what the screen cut (pedido de 15/12/2026). */
+export function nomeDaPasta(pasta: string): string {
+  if (/^(\/Users\/[^/]+|\/home\/[^/]+|\/root|[A-Z]:\\Users\\[^\\]+)[\\/]?$/i.test(pasta)) return "~";
+  return pasta.split(/[\\/]/).filter(Boolean).at(-1) ?? pasta;
+}
+
+/** The line under a tab's name in its header: the workspace, unless the tab is called the same or is the workspace's
+ *  own (`aba` null), and the computer, told only with others paired. */
+export function subDaAba(workspace: string, aba: string | null, computador: string | null): string | undefined {
+  return [aba !== null && aba !== workspace && workspace, computador].filter(Boolean).join(" · ") || undefined;
+}
+
 /** A tab's name as the app shows it: the number the computer knows the tab by (`keep enviar W N`) between the mark
  *  its AI writes and the rest. Drawn only: no name, search or title carries it. The workspace's general tab goes
  *  without: it is the workspace, called by its name (pedido de 10/12/2026). */

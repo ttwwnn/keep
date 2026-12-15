@@ -28,6 +28,9 @@ export interface CopyOptions {
   /** A program that rolls its own screen (a phone's tab with the Claude Code, whose alternate screen has no history),
    *  asked for `rows` more of it, up (`way` -1) or down: true when it takes it, the rows that come told by `rowsCame`. */
   roll?: (way: -1 | 1, rows: number) => boolean;
+  /** What of the screen is not the text's, left out of it: from which of its rows down, and how many of those are not
+   *  drawn (a phone hides the text box a program draws, with its own in its place); null, or without it, nothing. */
+  foot?: () => { from: number; hidden: number } | null;
 }
 
 /** A box in the window's pixels. */
@@ -118,15 +121,25 @@ export function rowsCame(view: TermView, came: { before: number; top: number; he
   draw(view, session);
 }
 
+/** How many of the screen's rows are the text's with the one at `top` on its first: all of them, but for the ones the
+ *  app leaves out (`CopyOptions.foot`). */
+function heightAt(term: Terminal, options: CopyOptions, rows: Row[], top: number): number {
+  const foot = options.foot?.();
+  return foot ? Math.max(1, Math.min(term.rows - foot.hidden, rows.length - top)) : term.rows;
+}
+
 export function startCopyMode(view: TermView, options: CopyOptions): void {
   const term = view.term;
   const screen = view.element.querySelector<HTMLElement>(".xterm-screen");
   if (!screen || term.cols <= 0 || term.rows <= 0) return;
   const buffer = term.buffer.active;
+  const rows = readRows(term);
+  const foot = options.foot?.();
+  if (foot) rows.length = Math.max(1, Math.min(rows.length, buffer.baseY + foot.from));
   const mode = new CopyMode(
-    readRows(term),
+    rows,
     term.cols,
-    term.rows,
+    heightAt(term, options, rows, buffer.viewportY),
     { row: buffer.baseY + buffer.cursorY, col: buffer.cursorX },
     buffer.viewportY,
   );
@@ -143,16 +156,17 @@ export function startCopyMode(view: TermView, options: CopyOptions): void {
   // The person scrolled: the cursor and the selection are drawn where the rows now are.
   const scrolled = term.onScroll((top) => {
     if (top === session.mode.top) return;
-    session.mode.scrolled(top, term.rows);
+    session.mode.scrolled(top, heightAt(term, options, mode.rows, top));
     draw(view, session);
   });
   // A phone's bars and keyboard come and go, changing the rows on the screen: with the same columns the mode stays,
   // drawn on the rows there are now. Other columns rewrap the text under it, and it ends (a computer's: any size).
-  const resized = term.onResize(({ cols, rows }) => {
+  const resized = term.onResize(({ cols }) => {
     if (!options.touch || cols !== session.mode.columns) return endCopyMode(view);
     // Its own screen rolled by the program: where its rows went is told with the next ones (`rowsCame`).
     if (session.reach) return;
-    session.mode.scrolled(term.buffer.active.viewportY, rows);
+    const top = term.buffer.active.viewportY;
+    session.mode.scrolled(top, heightAt(term, options, mode.rows, top));
     draw(view, session);
   });
   session.done.push(
@@ -443,7 +457,7 @@ export function rollHeld(view: TermView, way: -1 | 1, clientX: number, clientY: 
   if (session.options.roll?.(way, rows)) return true;
   const top = Math.min(Math.max(0, mode.top + way * rows), Math.max(0, mode.rows.length - mode.height));
   if (top === mode.top) return false;
-  mode.scrolled(top, view.term.rows);
+  mode.scrolled(top, heightAt(view.term, session.options, mode.rows, top));
   view.term.scrollToLine(top);
   dragTo(view, clientX, clientY);
   return true;
