@@ -1,6 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { describe, expect, it } from "vitest";
-import { espelhaOTeclado, mudanca } from "./teclado";
+import { espelhaOTeclado, mudanca, trocaDoEnter } from "./teclado";
 
 /** xterm.js's field inside the terminal, and the line the program in the tab has, fed by what the terminal sends: a
  *  DEL takes the last letter, the rest goes at the end. Each call of the keyboard's is what Chromium 124 hands the page
@@ -204,5 +204,24 @@ describe("a mudança do texto", () => {
     expect(mudanca("abc", "abc")).toEqual({ apaga: 0, poe: "" });
     expect(mudanca("", "x")).toEqual({ apaga: 0, poe: "x" });
     expect(mudanca("❤️", "❤️‍🔥")).toEqual({ apaga: 1, poe: "❤️‍🔥" });
+  });
+});
+
+describe("o Enter digitado", () => {
+  const enter = { type: "keydown", keyCode: 13 };
+  it("quebra a linha na caixa de uma IA, sem enviar", () => {
+    expect(trocaDoEnter(enter, "claude", () => false)).toBe("\x1b\r");
+    expect(trocaDoEnter(enter, "codex", () => false)).toBe("\x1b\r");
+    // Only Enter, and once for each press.
+    expect(trocaDoEnter({ type: "keydown", keyCode: 65 }, "claude", () => false)).toBeNull();
+    expect(trocaDoEnter({ type: "keyup", keyCode: 13 }, "claude", () => false)).toBeNull();
+  });
+
+  it("segue o do terminal numa aba sem IA", () => {
+    expect(trocaDoEnter(enter, null, () => false)).toBeNull();
+  });
+
+  it("segue o do terminal com uma pergunta na tela", () => {
+    expect(trocaDoEnter(enter, "claude", () => true)).toBeNull();
   });
 });

@@ -36,7 +36,7 @@ import { ehRegua, mapaDaGrade, recuo } from "./reflui";
 import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE_MIN, comModificadores, ehAviso, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
-import { espelhaOTeclado } from "./teclado";
+import { espelhaOTeclado, trocaDoEnter } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, fonteDaAba, guardaFonteDaAba, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
 
@@ -384,7 +384,17 @@ export function TelaDaAba({
     // Copy mode: back leaves it, as y and Esc do; a key of a keyboard plugged in is the mode's while it is on.
     const naCopia: TermView = { term, element: caixa.current! };
     vistaDaCopia.current = naCopia;
-    term.attachCustomKeyEventHandler((ev) => !(inCopyMode(naCopia) && copyModeKey(naCopia, ev)));
+    term.attachCustomKeyEventHandler((ev) => {
+      if (inCopyMode(naCopia) && copyModeKey(naCopia, ev)) return false;
+      // Here and not in onData, where a pasted line break is an Enter too: only the typed one changes.
+      const troca = trocaDoEnter(ev, programaDaAba.current, () => lePergunta() !== null);
+      if (troca === null) return true;
+      ev.preventDefault();
+      solta();
+      esqueceOTeclado();
+      term.input(troca);
+      return false;
+    });
     // Opened by a held finger (segurou), as a phone chooses its own text, rather than by the palette or the bar.
     let peloToque = false;
     // What the tab wrote while text was chosen, written once it is left: the text stays where it was chosen, also when
