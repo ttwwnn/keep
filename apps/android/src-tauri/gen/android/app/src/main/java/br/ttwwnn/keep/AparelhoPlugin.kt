@@ -860,6 +860,10 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** How much longer Tailscale may take to come up (Tailscale.kt). */
+    @Command
+    fun tailscaleSobe(invoke: Invoke) = invoke.resolve(JSObject().put("ms", Tailscale.sobe()))
+
     // ------------------------------------------------------------------------------------ the control by a computer
 
     private fun preferenciasDoControle() = activity.getSharedPreferences(PREFERENCIAS, Context.MODE_PRIVATE)

@@ -24,6 +24,8 @@ use crate::{Assinador, Computador, Erro};
 
 /// How long an address may take to answer before the next one is tried.
 const ESPERA_ENDERECO: Duration = Duration::from_secs(5);
+/// How often a connection waiting for Tailscale to come up looks whether it did.
+const OLHA_O_TAILSCALE: Duration = Duration::from_millis(250);
 /// How long the SSH handshake, a login, or a bridge's start may take.
 pub(crate) const ESPERA_PONTE: Duration = Duration::from_secs(20);
 /// The first wait before a dropped tab is asked for again, and the longest: each one doubles.
@@ -62,8 +64,49 @@ impl client::Handler for Cliente {
     }
 }
 
-/// The SSH connection to the first of the computer's addresses that answers with its key, not yet logged in.
-async fn conecta(c: &Computador) -> Result<Handle<Cliente>, Erro> {
+/// The SSH connection to the first of the computer's addresses that answers with its key, not yet logged in. While
+/// Tailscale comes up (`Assinador::tailscale_sobe`), no failure for want of it is said: the other addresses are tried
+/// meanwhile, and all of them as soon as it is up.
+async fn conecta(c: &Computador, assinador: &Arc<dyn Assinador>) -> Result<Handle<Cliente>, Erro> {
+    conecta_por(c, assinador, |e| pela_tailscale(e, c.porta)).await
+}
+
+async fn conecta_por(
+    c: &Computador,
+    assinador: &Arc<dyn Assinador>,
+    pela: impl Fn(&str) -> bool + Send + Sync,
+) -> Result<Handle<Cliente>, Erro> {
+    let desligado = || dica_do_tailscale(c, &pela).is_some();
+    loop {
+        if desligado() && !tailscale_sobe(assinador).await.is_zero() {
+            let fora = |e: &&String| !e.parse().is_ok_and(e_da_tailscale);
+            let outros = Computador { enderecos: c.enderecos.iter().filter(fora).cloned().collect(), ..c.clone() };
+            let subiu = async {
+                while desligado() && !tailscale_sobe(assinador).await.is_zero() {
+                    tokio::time::sleep(OLHA_O_TAILSCALE).await;
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = subiu => {}
+                Ok(sessao) = tenta(&outros) => return Ok(sessao),
+            }
+        }
+        match tenta(c).await {
+            // It went down in between (the app closed and opened again at once): it is coming up again.
+            Err(Erro::SemRede(_)) if desligado() && !tailscale_sobe(assinador).await.is_zero() => {}
+            feito => return feito,
+        }
+    }
+}
+
+async fn tailscale_sobe(assinador: &Arc<dyn Assinador>) -> Duration {
+    let a = Arc::clone(assinador);
+    tokio::task::spawn_blocking(move || a.tailscale_sobe()).await.unwrap_or_default()
+}
+
+/// Each of the computer's addresses, once.
+async fn tenta(c: &Computador) -> Result<Handle<Cliente>, Erro> {
     let algoritmo = match tipo_da_chave(&c.chave_do_host) {
         Some("ssh-ed25519") => Algorithm::Ed25519,
         Some("ecdsa-sha2-nistp256") => Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 },
@@ -146,7 +189,7 @@ async fn entra(c: &Computador, assinador: &Arc<dyn Assinador>) -> Result<Handle<
         Some(selada) => Some(abre(assinador, selada).await?),
         None => None,
     };
-    let mut sessao = conecta(c).await?;
+    let mut sessao = conecta(c, assinador).await?;
     // Paired by its password: what the server takes is asked first, and the device's key goes only to one that takes
     // keys now. A key refused at every login would count against the phone's address (MaxAuthTries, fail2ban).
     let mut metodos = None;
@@ -251,7 +294,7 @@ async fn abre(assinador: &Arc<dyn Assinador>, selada: &[u8]) -> Result<String, E
 /// Another password for a computer paired by its password, when the one kept no longer logs in: tried, and sealed to
 /// keep once it does.
 pub async fn nova_senha(c: &Computador, assinador: Arc<dyn Assinador>, senha: &str) -> Result<Computador, Erro> {
-    let mut sessao = conecta(c).await?;
+    let mut sessao = conecta(c, &assinador).await?;
     let entrou = com_senha(&mut sessao, &c.usuario, senha, None).await;
     let _ = sessao.disconnect(Disconnect::ByApplication, "", "").await;
     if !entrou? {
@@ -814,7 +857,7 @@ pub async fn parear(
     let blob = blob_do_aparelho(&assinador).await?;
     let linha = linha_de_chave(&blob, &limpa_comentario(nome_do_aparelho))
         .ok_or_else(|| Erro::Outro("a chave deste aparelho não é de um tipo conhecido".into()))?;
-    let mut sessao = conecta(&computador).await?;
+    let mut sessao = conecta(&computador, &assinador).await?;
     let temporaria = Ed25519Keypair::from_seed(&semente);
     let comando = match senha {
         None => {
@@ -905,6 +948,52 @@ mod testes {
         // 100.128.0.1 is past Tailscale's range.
         assert_eq!(dica_do_tailscale(&computador(&["100.128.0.1"]), |_| false), None);
         assert!(dica_do_tailscale(&computador(&["100.64.0.1"]), |_| false).is_some());
+    }
+
+    /// A device whose Tailscale is coming up for a while more.
+    struct Subindo(std::time::Instant);
+
+    impl Assinador for Subindo {
+        fn ponto_publico(&self) -> Result<Vec<u8>, String> {
+            unreachable!()
+        }
+        fn assina(&self, _: &[u8]) -> Result<Vec<u8>, String> {
+            unreachable!()
+        }
+        fn sela(&self, _: &[u8]) -> Result<Vec<u8>, String> {
+            unreachable!()
+        }
+        fn abre(&self, _: &[u8]) -> Result<Vec<u8>, String> {
+            unreachable!()
+        }
+        fn tailscale_sobe(&self) -> Duration {
+            self.0.saturating_duration_since(std::time::Instant::now())
+        }
+    }
+
+    #[tokio::test]
+    async fn com_o_tailscale_subindo_a_conexao_espera_por_ele_e_tenta_os_outros_enderecos() {
+        let local = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let agora = std::time::Instant::now();
+        let por = |ms| -> Arc<dyn Assinador> { Arc::new(Subindo(agora + Duration::from_millis(ms))) };
+        let mut c = computador(&["100.64.0.1", "127.0.0.1"]);
+        c.porta = local.local_addr().unwrap().port();
+        c.chave_do_host = [b"\0\0\0\x0bssh-ed25519\0\0\0\x20".as_slice(), &[7; 32]].concat();
+        // Off: the computer's own network is tried at once, not after Tailscale's address gave up.
+        let subindo = por(60_000);
+        tokio::select! {
+            r = tokio::time::timeout(Duration::from_secs(2), local.accept()) => assert!(r.is_ok(), "o endereço local não foi tentado"),
+            _ = conecta_por(&c, &subindo, |_| false) => panic!("a falha foi dita com o Tailscale subindo"),
+        }
+        // Nothing answers at any address (port 0 fails at once): the failure waits until Tailscale is up, and no more.
+        c.porta = 0;
+        let sobe_em = std::time::Instant::now() + Duration::from_millis(600);
+        assert!(conecta_por(&c, &por(60_000), |_| std::time::Instant::now() >= sobe_em).await.is_err());
+        let dita_em = std::time::Instant::now();
+        assert!(dita_em >= sobe_em && dita_em < sobe_em + Duration::from_secs(3), "{:?}", dita_em - agora);
+        // It never came up: said once its time is over.
+        let Err(e) = conecta_por(&c, &por(0), |_| false).await else { panic!("conectou a nada") };
+        assert!(e.to_string().contains("Tailscale"), "{e}");
     }
 
     #[test]

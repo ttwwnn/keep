@@ -11,6 +11,7 @@
 # KEEP_TESTE_BIN=<pasta> takes the keep and keepd there instead of building them. The emulator is the AVD of
 # tools/android-e2e.sh (keep-e2e), which makes it; one already running is used and left running. A debug APK has no
 # Tailscale in the emulator: its channel listens on the emulator's loopback, which adb's forwarding reaches here.
+# tools/android-e2e-tailscale.sh runs steps of its own here (KEEP_E2E_ROTEIRO), with one more address for the computer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -124,7 +125,7 @@ export KEEP_SOCKET="$T/k.sock" KEEPD_BIN="$BIN/keepd" SHELL=/bin/sh HISTFILE="$T
 # A person in a terminal outside the Keep: `keep host parear` refuses a tab's or an AI's environment.
 unset KEEP_WORKSPACE CLAUDECODE
 "$KEEP" new "controle-$RANDOM" </dev/null
-"$KEEP" host parear --sem-qr --porta "$PORT" --endereco 10.0.2.2 --chaves "$T/authorized_keys" \
+"$KEEP" host parear --sem-qr --porta "$PORT" ${KEEP_E2E_ENDERECO:+--endereco "$KEEP_E2E_ENDERECO"} --endereco 10.0.2.2 --chaves "$T/authorized_keys" \
     --chave-do-host "$T/host.pub" --nome computador-de-teste </dev/null >"$T/parear.log" 2>&1 &
 PAREAR_PID=$!
 for _ in $(seq 50); do grep -q '^keep-parear:' "$T/parear.log" && break; sleep 0.1; done
@@ -137,5 +138,6 @@ echo "==> o app: $APK"
 "$ADB" -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 "$ADB" -s "$SERIAL" shell am start -W -n br.ttwwnn.keep/.MainActivity >/dev/null
 
-ADB="$ADB" SERIAL="$SERIAL" CODIGO="$CODIGO" KEEP="$KEEP" PASTA="$T" node tools/android-e2e-controle.mjs
-echo "OK: o controle pelo computador no emulador"
+ADB="$ADB" SERIAL="$SERIAL" CODIGO="$CODIGO" KEEP="$KEEP" PASTA="$T" PORTA="$PORT" \
+    node "${KEEP_E2E_ROTEIRO:-tools/android-e2e-controle.mjs}"
+echo "OK: ${KEEP_E2E_ROTEIRO:-o controle pelo computador} no emulador"

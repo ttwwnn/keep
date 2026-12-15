@@ -39,6 +39,11 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    Tailscale.abriu(this)
+  }
+
   // The activity that ends (out of the recents, or ended by Android) takes the process with it, before its native
   // teardown: Tauri does not make an activity again in the same process (the page opened next would not reach Rust: no
   // computers, no notices), and that teardown races itself (a mutex locked after it was destroyed brings the process
@@ -46,6 +51,8 @@ class MainActivity : TauriActivity() {
   // notification end with the process. No change of configuration makes it again (all are in the manifest's
   // configChanges); one Android adds later would, and ends the process too.
   override fun onDestroy() {
+    // Not when Android ended it to take its memory: the app is still in the recents.
+    if (isFinishing) Tailscale.fechou(this)
     Process.killProcess(Process.myPid())
     super.onDestroy()
   }
