@@ -245,7 +245,11 @@ fn contexto_em(pasta: &Path, estado: &Path, ws: &str, sessao: &str, automatico: 
         Some(_) => Some(lembrete(ws, &g.nome)),
     };
     let novas = (!novas.is_empty()).then(|| {
-        let novas = format!("Nas outras abas, desde a sua última mensagem:\n{}", novidades(&novas));
+        let novas = format!(
+            "Nas outras abas, desde a sua última mensagem (para você coordenar; não as relate ao responder uma pergunta que \
+             não é sobre elas):\n{}",
+            novidades(&novas)
+        );
         if automatico && lido.is_some() { format!("{novas}\n{ESTADO_DA_GERAL}") } else { novas }
     });
     let partes: Vec<String> = [papel, novas].into_iter().flatten().collect();

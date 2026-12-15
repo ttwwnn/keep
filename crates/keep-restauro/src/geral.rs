@@ -75,6 +75,8 @@ const PERGUNTA_MAX: usize = 1500;
 /// Segundos sem teclado nem mouse antes de digitar o aviso na aba geral.
 const OCIOSA_S: f64 = 20.0;
 const PEDIDO_MAX: usize = 300;
+/// Os relatórios anteriores que vão ao Jev com o final.
+const ANTERIORES: usize = 3;
 
 /// Um prazo em ms, trocado nos testes por `var` (em segundos).
 fn prazo(var: &str, padrao: u64) -> u64 {
@@ -102,7 +104,9 @@ fn perguntas_ao_jev() -> Value {
     json!({
         "pendencia": {
             "type": "noul",
-            "instructions": "O texto traz o último pedido de uma pessoa a um assistente de programação e o relatório final                 dele. Depois desse relatório, algo ainda está pendente?",
+            "instructions": "O texto traz o último pedido de uma pessoa a um assistente de programação e o relatório final                 dele. Depois desse relatório, algo ainda está pendente? Quando o pedido é só uma pergunta, o relatório \
+                final traz só a resposta a ela: o que `relatorios_anteriores` (do mais novo ao mais antigo) deixaram \
+                pendente e nada depois resolveu continua pendente.",
             "criteria": {
                 "true": "O relatório faz uma pergunta ou pede decisão, autorização ou informação à pessoa; ou diz que espera                     alguém ou algo de fora (merge, deploy, CI, revisão, resposta, prazo); ou promete voltar, continuar,                     conferir ou acompanhar depois; ou termina com falha, erro ou parte do pedido sem fazer",
                 "false": "A tarefa foi feita e entregue e nada espera ninguém; sugestões opcionais de próximo passo não                     contam como pendência",
@@ -149,9 +153,12 @@ fn veredito(r: &Value) -> Result<String, String> {
     }
 }
 
-/// O pedido e o relatório final ao Jev: o começo do pedido e o fim do relatório, onde fica o que espera alguém.
-fn pergunta_ao_jev(pedido: &str, fim: &str) -> Result<String, String> {
-    let estado = json!({ "pedido": comeco(pedido, 2000), "relatorio_final": final_de(fim, 6000) });
+/// O pedido e o relatório final ao Jev: o começo do pedido e o fim do relatório, onde fica o que espera alguém. Os
+/// relatórios anteriores vão junto: a resposta a uma simples pergunta não repete as pendências (pedido de 15/12/2026).
+fn pergunta_ao_jev(pedido: &str, fim: &str, anteriores: &[String]) -> Result<String, String> {
+    let anteriores: Vec<String> = anteriores.iter().map(|a| final_de(a, 1500)).collect();
+    let estado =
+        json!({ "pedido": comeco(pedido, 2000), "relatorio_final": final_de(fim, 6000), "relatorios_anteriores": anteriores });
     veredito(&keep_ia::jev::decidir(&estado, &perguntas_ao_jev())?)
 }
 
@@ -316,6 +323,26 @@ fn ultimas(caminho: &Path) -> (Option<Fala>, Option<Fala>) {
         vistas < 3000
     });
     (pedido, fim)
+}
+
+/// As respostas com que o modelo terminou os pedidos anteriores ao último, da mais nova à mais antiga.
+fn relatorios_anteriores(caminho: &Path) -> Vec<String> {
+    let (mut achados, mut vistas, mut falta) = (Vec::new(), 0, false);
+    falas_de_tras(caminho, |d| {
+        vistas += 1;
+        let texto = texto_da_fala(d);
+        let texto = texto.trim();
+        match d.get("type").and_then(Value::as_str) {
+            Some("user") if !texto.is_empty() && !texto.starts_with('<') => falta = true,
+            Some("assistant") if falta && !texto.is_empty() => {
+                achados.push(texto.to_string());
+                falta = false;
+            }
+            _ => {}
+        }
+        vistas < 3000 && achados.len() < ANTERIORES
+    });
+    achados
 }
 
 /// A pergunta na tela de uma aba que espera a pessoa: as últimas linhas com texto, sem as bordas.
@@ -698,7 +725,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
                     x.julgado = uuid.clone();
                     x.visto_ms = agora;
                     let pedido = pedido.as_ref().map_or("", |p| p.2.as_str());
-                    let fechou = pergunta_ao_jev(pedido, texto)
+                    let fechou = pergunta_ao_jev(pedido, texto, &relatorios_anteriores(&caminho))
                         .and_then(|motivo| daemon::fecha_depois(&c.ws, &[c.tab]).map(|()| motivo));
                     match fechou {
                         Ok(motivo) => {
@@ -1167,6 +1194,10 @@ mod testes {
         let (p, r) = ultimas(f.path());
         assert_eq!(p.map(|p| (p.0, p.2)), Some(("p2".into(), "faça X".into())));
         assert_eq!(r.map(|r| (r.0, r.2)), Some(("a3".into(), "X feito".into())));
+        // uma pergunta depois da tarefa: o relatório dela segue ao Jev, sem as falas do meio
+        let depois = [&linhas[..], &[fala("user", "p3", "qual a porta?"), fala("assistant", "a4", "8080")]].concat();
+        std::fs::write(f.path(), depois.join("\n") + "\n").unwrap();
+        assert_eq!(relatorios_anteriores(f.path()), ["X feito", "resposta 1"]);
 
         // pedido ainda sem resposta: nenhuma
         std::fs::write(f.path(), [fala("assistant", "a1", "antes"), fala("user", "p2", "e agora?")].join("\n") + "\n").unwrap();
