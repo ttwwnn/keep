@@ -683,12 +683,13 @@ async function aCaixaDaIa(abreAAba) {
   await enviar();
   await espera("o rascunho com o Claude", async () => recebidas().at(-1) === "rascunho que fica");
   passo("sem conexão, o texto não vai e fica na caixa; encerrado o app, ele volta na mesma aba, e vai");
+  // The test's Claude ended by its own conversation's id (Ctrl+C may open another screen of its), and the box gone with it.
+  try {
+    execFileSync("pkill", ["-f", `--resume ${sid}`]);
+  } catch {}
+  await espera("a caixa fora, com o Claude fechado", async () => !abaDoTeste().ia?.programa && !(await avalia(`!!document.querySelector(".caixa-fixa")`)), 30);
   i.fecha();
-  for (let vez = 0; vez < 4 && abaDoTeste().ia?.programa; vez++) {
-    naAba("--tecla", "ctrl-c");
-    await dorme(700);
-  }
-  await dorme(6000);
+  await dorme(1000);
 }
 
 /** The test's tab, as the keep here lists it. */
