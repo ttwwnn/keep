@@ -26,7 +26,27 @@ status=$?
 [ "${1:-}" = "--sabotage" ] || exit $status
 [ $status -eq 0 ] || { echo "the check itself fails; nothing to sabotage"; exit 1; }
 
+sabotage() {  # sabotage <what> <old> <new>: the source with it must fail the check
+    echo "sabotage: $1"
+    python3 - "$SOURCE" "$WORK/Sabotaged.swift" "$2" "$3" <<'PY' || exit 1
+import sys
+s = open(sys.argv[1]).read()
+if s.count(sys.argv[3]) != 1:
+    sys.exit("sabotage did not apply")
+open(sys.argv[2], "w").write(s.replace(sys.argv[3], sys.argv[4]))
+PY
+    build "$WORK/Sabotaged.swift" || exit 1
+    if "$WORK/test" >/dev/null; then echo "NOT CAUGHT"; exit 1; else echo "caught"; fi
+}
+
 echo
+sabotage "dictation's key stays over a row that reaches it" \
+    'guard cells <= free, cursor.row' 'guard cells >= 0, cursor.row'
+sabotage "dictation's key goes on the cursor's row" 'return top' 'return cursor.row'
+sabotage "dictation's key shows in a menu" '^❯ +\d+[.)] ' '^never'
+sabotage "dictation's key needs no rule above" \
+    'guard isRule(row(top - 1)), ' 'guard '
+
 echo "sabotage: the cursor is taken to be at the selection's start"
 sed 's/let move = end - cursorColumn/let move = 0 * cursorColumn/' "$SOURCE" > "$WORK/Sabotaged.swift"
 build "$WORK/Sabotaged.swift" || exit 1

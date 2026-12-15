@@ -102,10 +102,15 @@ o recusa quando outro programa já o tem.
 
 ## Ditado por voz (`dictation`, só no Mac)
 
-- Liga e desliga pelo microfone no topo da janela (à direita do QR), por ⇧⌘Espaço ou pela paleta. O que a pessoa fala,
-  em português do Brasil, aparece digitado na aba em foco enquanto ela fala: o palpite do reconhecedor troca o
-  anterior, a frase terminada fica, e o que já estava escrito antes nunca é apagado. Nunca aperta Enter (quebra de linha
-  ditada vira espaço): a pessoa revisa e envia. Só o texto vai à aba; o áudio não é gravado nem enviado ao chat.
+- Liga e desliga pelo microfone na ponta direita da caixa de texto do Claude, na linha do `❯`, por ⇧⌘Espaço ou pela
+  paleta. O botão só existe na aba (ou painel) em foco com a caixa na tela: num shell, numa pergunta, num menu, no modo
+  de cópia ou com o histórico rolado ele some, e o atalho e a paleta continuam valendo em qualquer aba. Ocupa as duas
+  células que o Claude deixa livres ali, acompanha a caixa e o tamanho da letra, e some se a linha chegar até ele. Onde
+  ele fica é provado por `tools/cut-test.sh --sabotage`.
+- O que a pessoa fala, em português do Brasil, aparece digitado na aba em foco enquanto ela fala: o palpite do
+  reconhecedor troca o anterior, a frase terminada fica, e o que já estava escrito antes nunca é apagado. Nunca aperta
+  Enter (quebra de linha ditada vira espaço): a pessoa revisa e envia. Só o texto vai à aba; o áudio não é gravado nem
+  enviado ao chat.
 - Reconhecido neste Mac (framework Speech, `requiresOnDeviceRecognition`). Sem o idioma instalado (Ajustes do Sistema ›
   Teclado › Ditado), o app pergunta, a cada vez, se pode usar os servidores da Apple; sem o sim, não liga.
 - O macOS pede Microfone e Reconhecimento de Fala no primeiro uso; negados, o app diz onde liberar.

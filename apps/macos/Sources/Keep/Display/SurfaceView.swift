@@ -399,6 +399,7 @@ final class TerminalSurfaceView: NSView {
             guard let self else { return }
             self.codexRulesPending = false
             self.updateCodexRules()
+            self.updateMicrophone()
         }
     }
 
@@ -489,6 +490,53 @@ final class TerminalSurfaceView: NSView {
         shown.sublayers = nil
         CATransaction.commit()
         codexRulesShown = nil
+    }
+
+    // MARK: - voice dictation's key
+
+    /// The microphone (`Dictation`) at the right end of Claude Code's prompt box, made the first time there is one
+    /// here.
+    private var microphone: PasswordKey?
+    /// The row the last look found for it, nil for none.
+    private var microphoneLast: Int?
+
+    /// Looked for when Codex's rules are, and only in the pane with the keyboard: no row of another is read for it.
+    /// It comes, goes and moves where two looks in a row agree, as the rules do.
+    private func updateMicrophone() {
+        guard let surface, isFirstResponderHere, isEffectivelyVisible else {
+            microphone?.isHidden = true
+            return
+        }
+        let size = ghostty_surface_size(surface)
+        var row: Int?
+        if !isScrolledBack, copyMode == nil {
+            row = CutSelection.dictationRow(
+                height: Int(size.rows), columns: Int(size.columns), cursor: cursorCell()) { self.rowText($0) ?? "" }
+        }
+        let agreed = row == microphoneLast
+        microphoneLast = row
+        guard agreed else {
+            scheduleCodexRules(after: 0.02)
+            return
+        }
+        guard let row, let geometry = copyGeometry() else {
+            microphone?.isHidden = true
+            return
+        }
+        let key = microphone ?? .microphone(of: self)
+        if microphone == nil {
+            microphone = key
+            addSubview(key)
+        }
+        let cell = geometry.cell
+        let width = Double(CutSelection.dictationCells) * cell.width
+        let side = min(width, cell.height).rounded(.down)
+        let frame = NSRect(
+            x: (geometry.origin.x + Double(size.columns) * cell.width - (width + side) / 2).rounded(),
+            y: (bounds.height - geometry.origin.y - (Double(row) + 0.5) * cell.height - side / 2).rounded(),
+            width: side, height: side)
+        if key.frame != frame { key.frame = frame }
+        if key.isHidden { key.isHidden = false }
     }
 
     // MARK: - how often to draw

@@ -37,9 +37,6 @@ enum CutSelection {
     /// first row, two blanks on the rest) taken off, and the screen row the
     /// box's first row is on. Nil when the cursor is in no box.
     static func promptBoxRows(_ lines: [String], cursorRow: Int) -> (rows: [String], first: Int)? {
-        func isRule(_ line: String) -> Bool {
-            line.trimmingCharacters(in: .whitespaces).hasPrefix(String(repeating: "─", count: 12))
-        }
         guard lines.indices.contains(cursorRow), !isRule(lines[cursorRow]),
             let above = lines[..<cursorRow].lastIndex(where: isRule),
             let below = lines[(cursorRow + 1)...].firstIndex(where: isRule)
@@ -57,6 +54,40 @@ enum CutSelection {
         }
         guard rows.first.map({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) == false else { return nil }
         return (rows, above + 1)
+    }
+
+    private static func isRule(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespaces).hasPrefix(String(repeating: "─", count: 12))
+    }
+
+    /// The cells voice dictation's key takes at the right end of the prompt box: the two Claude Code leaves blank
+    /// there, its text being four cells narrower than its rules, two of them the gutter's.
+    static let dictationCells = 2
+
+    /// The row of the screen voice dictation's key goes on: the `❯` row of the prompt box the cursor is in. Nil with
+    /// no box (a shell, a question, a menu) or where the row's text, or the cursor, has reached the key's cells.
+    /// `row` reads a row of the screen as shown; they are read from the cursor's up to the `❯` and down to the rule
+    /// below, so a shell costs one.
+    static func dictationRow(
+        height: Int, columns: Int, cursor: (row: Int, column: Int)?, row: (Int) -> String
+    ) -> Int? {
+        guard let cursor, cursor.row > 0, cursor.row < height else { return nil }
+        var top = cursor.row
+        var first = row(top)
+        while !first.hasPrefix("❯") {
+            // A draft's next rows are indented as its first is; one left empty is blank.
+            guard top > 1, first.hasPrefix("  ") || first.allSatisfy(\.isWhitespace) else { return nil }
+            top -= 1
+            first = row(top)
+        }
+        // A menu's choice ("❯ 1. Yes"): the box has a no-break space after its `❯`, whatever is typed there.
+        guard first.range(of: #"^❯ +\d+[.)] "#, options: .regularExpression) == nil else { return nil }
+        // The rules round it, as in `promptBoxRows`, which takes an empty box for none: here that is the usual one.
+        guard isRule(row(top - 1)), ((cursor.row + 1)..<height).contains(where: { isRule(row($0)) }) else { return nil }
+        let free = columns - dictationCells
+        let cells = first.reversed().drop(while: \.isWhitespace).reduce(0) { $0 + width(of: $1) }
+        guard cells <= free, cursor.row != top || cursor.column < free else { return nil }
+        return top
     }
 
     static func promptBox(_ lines: [String], cursorRow: Int) -> [String]? {

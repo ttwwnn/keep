@@ -90,7 +90,6 @@ final class TabStripView: NSView {
     private let key = PasswordKey()
     private let mail = PasswordKey.mail()
     private let pairing = PasswordKey.pairing()
-    private let microphone = PasswordKey.microphone()
     private static let keyGap: CGFloat = 8
     private var keyShown: Bool {
         window != nil && convert(NSPoint.zero, to: nil).x < Self.chromeWidth
@@ -132,8 +131,6 @@ final class TabStripView: NSView {
         pairing.isHidden = true
         pairing.onPress = { [weak self] in self?.onPairing?() }
         addSubview(pairing)
-        microphone.isHidden = true
-        addSubview(microphone)
 
         let specs: [(symbol: String, label: String, tip: String, action: Selector)] = [
             ("magnifyingglass", "Go To", "Go To… (⌘P)", #selector(goToPressed)),
@@ -374,13 +371,11 @@ final class TabStripView: NSView {
         if key.isHidden == keyShown { key.isHidden = !keyShown }
         if mail.isHidden == keyShown { mail.isHidden = !keyShown }
         if pairing.isHidden == keyShown { pairing.isHidden = !keyShown }
-        if microphone.isHidden == keyShown { microphone.isHidden = !keyShown }
         if keyShown {
             key.frame = NSRect(
                 x: keyLeft, y: ((height - PasswordKey.side) / 2).rounded(), width: PasswordKey.side, height: PasswordKey.side)
             mail.frame = key.frame.offsetBy(dx: PasswordKey.step, dy: 0)
             pairing.frame = mail.frame.offsetBy(dx: PasswordKey.step, dy: 0)
-            microphone.frame = pairing.frame.offsetBy(dx: PasswordKey.step, dy: 0)
         }
         // A circle with a symbol in it, not a bare glyph: it reads as a
         // control, which is what it is. The same across as a tab's capsule is
