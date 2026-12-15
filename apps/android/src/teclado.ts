@@ -20,6 +20,15 @@ export function mudanca(antes: string, depois: string): { apaga: number; poe: st
   return { apaga: a.length - comum, poe: d.slice(comum).join("") };
 }
 
+/** What a typed Enter sends in place of xterm.js's own "\r", or null for that one: in a tab with an AI, a new line in its
+ *  box (ESC CR, the computer's Shift+Enter, apps/windows/src/keys.ts; the Claude and the Codex both read it so), the
+ *  message going by the bar's Enviar. A question on the screen takes Enter as it is: the ESC could cancel it. */
+export function trocaDoEnter(
+  ev: Pick<KeyboardEvent, "type" | "keyCode">, programa: string | null, pergunta: () => boolean,
+): string | null {
+  return ev.type === "keydown" && ev.keyCode === 13 && programa !== null && !pergunta() ? "\x1b\r" : null;
+}
+
 /** Makes `term` (already open) send what the keyboard changes in its field. The field has to hold what is written just
  *  before the tab's cursor, for what the keyboard takes back from it to be what the tab has: the function returned
  *  empties it, for what changes the tab's line or moves its cursor by another way (the bar's keys). */

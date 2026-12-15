@@ -408,6 +408,56 @@ async function rodaAPergunta() {
   }
 }
 
+/** Enter from Android's keyboard in a tab with an AI breaks the line, the bar's Enviar sends, and with a question on the
+ *  screen Enter is Enter. The AI is a program of the test's called claude, which is a Claude to the computer's keep: it
+ *  writes each key it gets to a file (`^[^M` for ESC CR), asks a question at the first Enter, and ends at the second. */
+async function oEnterNaIa() {
+  const claude = join(dirname(MARCA), "claude");
+  const recebido = `${MARCA}.enter`;
+  writeFileSync(`${claude}.c`, `#include <stdio.h>
+#include <termios.h>
+#include <unistd.h>
+int main(void) {
+  struct termios antes, crua;
+  tcgetattr(0, &antes); crua = antes; cfmakeraw(&crua); tcsetattr(0, TCSANOW, &crua);
+  FILE *f = fopen("${recebido}", "w");
+  char c, anterior = 0;
+  int enviadas = 0;
+  while (enviadas < 2 && read(0, &c, 1) == 1) {
+    fprintf(f, c < 32 ? "^%c" : "%c", c < 32 ? c + 64 : c); fflush(f);
+    if (c == '\\r' && anterior != 27 && ++enviadas == 1) {
+      printf("Do you want to proceed?\\r\\n❯ 1. Yes\\r\\n  2. No\\r\\n\\r\\nEsc to cancel\\r\\n"); fflush(stdout);
+    }
+    anterior = c;
+  }
+  printf("\\033[2J\\033[H"); fflush(stdout);
+  tcsetattr(0, TCSANOW, &antes);
+  return 0;
+}
+`);
+  execFileSync("cc", ["-o", claude, `${claude}.c`]);
+  // The phone's list says which AI is in the tab, read again every 5 s (main.tsx, ATUALIZA_MS).
+  const aListaDiz = async (programa) => {
+    for (let i = 0; i < 40 && (abaDoTeste().ia?.programa ?? null) !== programa; i++) await dorme(500);
+    if ((abaDoTeste().ia?.programa ?? null) !== programa) throw new Error(`o computador não viu ${programa ?? "o claude sair"}: ${JSON.stringify(abaDoTeste().ia)}`);
+    await dorme(8000);
+  };
+  adb("shell", "input", "text", `'${claude}'`);
+  adb("shell", "input", "keyevent", "66");
+  await aListaDiz("claude");
+  adb("shell", "input", "text", "a");
+  adb("shell", "input", "keyevent", "66");
+  adb("shell", "input", "text", "b");
+  await esperaArquivo("a linha nova, sem envio", recebido, "a^[^Mb");
+  await tocaParado("o Enviar da barra", (ns) => ns.find((n) => n.texto === "Enviar" && n.ativo));
+  await esperaArquivo("o Enter do Enviar", recebido, "a^[^Mb^M");
+  await esperaTela("a pergunta em botões", (ns) => ns.some((n) => n.classe.endsWith("Button") && n.texto === "Yes"));
+  adb("shell", "input", "keyevent", "66");
+  await esperaArquivo("o Enter na pergunta", recebido, "a^[^Mb^M^M");
+  await aListaDiz(null);
+  passo("numa aba de IA, o Enter do teclado quebra a linha (^[^M), o Enviar da barra envia (^M), e com uma pergunta na tela o Enter responde (^M); no shell, antes, o Enter rodou o comando");
+}
+
 /** The test's tab, as the keep here lists it. */
 function abaDoTeste() {
   return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
@@ -3488,6 +3538,9 @@ async function pelaAcessibilidade() {
   await esperaArquivo("o arquivo escrito pelo que a caixa mandou", MARCA, "composto-42");
   await esperaTela("a caixa fechada", (ns) => !ns.some((n) => n.texto === "Anexar arquivos"));
   passo("Compor abre a caixa, e Enviar manda à aba o que se escreveu nela: a aba escreveu composto-42");
+
+  console.log("==> o Enter e o Enviar numa aba de IA");
+  await oEnterNaIa();
 
   console.log("==> a pergunta da IA");
   await rodaAPergunta();

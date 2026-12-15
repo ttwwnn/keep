@@ -1,6 +1,7 @@
 // The keys bar over the keyboard (teclas.ts): one row that scrolls sideways. A key never takes the focus, so the
 // keyboard stays up; Ctrl and Alt stay lit until the next key; the joystick sends arrows while the finger is held
-// away from where it landed, faster the farther it goes.
+// away from where it landed, faster the farther it goes. At its ends, out of the scrolling: the clip and Enviar, the
+// Enter that sends (a typed one breaks the line in an AI's box, teclado.ts).
 
 import { useRef } from "preact/hooks";
 import type { Seta, Tecla } from "./teclas";
@@ -44,7 +45,19 @@ export function BarraDeTeclas({ anexa, teclas, mods, aperta, seta }: Props) {
         ),
       )}
       </div>
+      <button type="button" tabIndex={-1} class="tecla enviar" aria-label="Enviar"
+        onClick={() => aperta({ tipo: "texto", rotulo: "Enviar", dados: "\r" })}>
+        <AviaoIcon />
+      </button>
     </div>
+  );
+}
+
+function AviaoIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+      <path d="M2.2 15.6 16.4 9 2.2 2.4v5.1L11 9l-8.8 1.5z" />
+    </svg>
   );
 }
 

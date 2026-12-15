@@ -221,8 +221,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   `caminhos` da API, no `keep` 0.3.214 ou mais novo, com a casa de lá para o `~`). Um caminho que não existe é só
   texto, e um endereço da web segue para o navegador. Só conta o toque no texto do terminal: o que fica por cima
   dele no painel (a caixa de composição, os botões da pergunta, a busca) não toca o caminho que está atrás.
-- **Barra de teclas.** Sobre o teclado, numa aba, o clipe (Anexar arquivo) e uma linha de teclas que rola para o lado:
-  de começo `Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial
+- **Barra de teclas.** Sobre o teclado, numa aba, o clipe (Anexar arquivo), uma linha de teclas que rola para o lado e
+  o **Enviar**, o avião de papel fixo na ponta direita, que aperta Enter na aba, em qualquer aba (com Alt aceso, Alt e
+  Enter, como em toda tecla). As teclas são, de começo, `Compor Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar`, trocadas em "Teclas da barra", na tela inicial
   (nomes: Compor, Esc, Tab, Ctrl, Alt, as setas, Home, End, PgUp, PgDn, Del, F1 a F12, Joy, Colar e Copiar; o resto vai
   como está escrito). O clipe fica fora da rolagem, sempre à vista: abre o seletor do Android, manda o arquivo como o
   Anexar da caixa de composição (abaixo) e escreve o caminho de lá na linha, onde está o cursor, entre aspas do shell
@@ -259,6 +260,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   à aba aberta. Uma falha fica até o × e aparece também na lista do computador e na tela inicial, aonde quer que a
   pessoa tenha ido; o compartilhado espera ali que se abra uma aba. A pasta de anexos é criada pelo próprio envio
   quando não existe.
+- **O Enter quebra a linha, e o botão envia** (0.3.315). Numa aba em que a lista do computador acha o Claude ou o
+  Codex (`ia.programa`), o Enter digitado, no teclado do Android ou num ligado ao celular, vai como ESC CR, que os dois
+  leem como linha nova (o Shift+Enter do computador), e quem envia é o Enviar da barra. Com uma pergunta deles na tela
+  (a dos botões, abaixo), e numa aba sem IA (o shell, o vim), o Enter segue Enter. A colagem, o Compor e as respostas
+  por botão não mudam. A lista se lê a cada 5 s: logo depois de a IA abrir ou fechar, vale o que ela dizia antes.
 - **Teclado sem sugestões.** O campo do terminal tem `autocomplete="off"`, que o Chromium passa ao Android como
   `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (o xterm.js não o põe): o teclado não sugere nem compõe palavras sobre o terminal e
   entrega cada tecla como foi digitada. Composta, a palavra chegou trocada ao shell no emulador: uma letra de uma
@@ -1004,7 +1010,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   memória folgada, o System UI do emulador às vezes para de responder: o teste toca em "Wait", como uma pessoa faria, e
   digita o código em pedaços, esperando o campo tê-lo inteiro. Com `KEEP_E2E_TELA=<arquivo.png>`, guarda a tela do
   emulador quando cai. Com `--release`, o mesmo caminho para o APK assinado, que não tem inspetor: a tela é lida pela
-  acessibilidade do Android; o que se digita na aba, o Ctrl e a seta da barra, e o que a caixa de composição manda,
+  acessibilidade do Android; o que se digita na aba, o Ctrl e a seta da barra, o Enter e o Enviar numa aba com um
+  Claude de mentira, e o que a caixa de composição manda,
   aparecem num arquivo que ela escreve no computador; e o teste confere que o APK não é de depuração e que nada nele
   liga o inspetor da WebView (`setWebContentsDebuggingEnabled`, que o Wry só chama compilado para depuração). Numa
   imagem de usuário, confere também que o inspetor não abre; numa userdebug, como a do emulador, a WebView o abre para
