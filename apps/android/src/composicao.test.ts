@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { aEnviar, comCaminho, linhaALinha, nomeNoComputador } from "./composicao";
 
 describe("caixa de composição", () => {
@@ -31,5 +31,29 @@ describe("envio linha a linha", () => {
     expect(linhaALinha("echo um\necho dois", false)).toBe(true);
     expect(linhaALinha("echo um\necho dois", true)).toBe(false);
     expect(linhaALinha("uma linha só", false)).toBe(false);
+  });
+});
+
+describe("o rascunho guardado no aparelho", () => {
+  it("volta com o app aberto de novo, por aba, e some quando a mensagem vai", async () => {
+    const guardado = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (c: string) => guardado.get(c) ?? null,
+      setItem: (c: string, v: string) => void guardado.set(c, v),
+      removeItem: (c: string) => void guardado.delete(c),
+    });
+    const abre = async () => {
+      vi.resetModules();
+      return import("./composicao");
+    };
+    let app = await abre();
+    app.muda("pc\nw\n1", (r) => ({ ...r, texto: "pela metade" }));
+    app.muda("pc\nw\n2", (r) => ({ ...r, texto: "outra aba" }));
+    app = await abre();
+    expect(app.rascunho("pc\nw\n1").texto).toBe("pela metade");
+    app.muda("pc\nw\n1", (r) => ({ ...r, texto: "" }));
+    app = await abre();
+    expect([app.rascunho("pc\nw\n1").texto, app.rascunho("pc\nw\n2").texto]).toEqual(["", "outra aba"]);
+    vi.unstubAllGlobals();
   });
 });

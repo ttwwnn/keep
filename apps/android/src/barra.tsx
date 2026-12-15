@@ -12,21 +12,28 @@ export interface Mods {
 }
 
 interface Props {
-  /** The clip, at the bar's start whatever its keys are: a file of the phone to the computer. */
-  anexa: () => void;
+  /** The clip, at the bar's start whatever its keys are: a file of the phone to the computer. Without it, the clip
+   *  and Enviar are the text box's, under the bar (compor.tsx, `CaixaFixa`). */
+  anexa?: () => void;
+  /** Whether the AI's text box is there, for Compor, which then shows it or puts it away. */
+  caixa?: boolean;
   teclas: Tecla[];
   mods: Mods;
   aperta: (t: Tecla) => void;
   seta: (s: Seta) => void;
 }
 
-export function BarraDeTeclas({ anexa, teclas, mods, aperta, seta }: Props) {
+export function BarraDeTeclas({ anexa, caixa, teclas, mods, aperta, seta }: Props) {
+  const acesa = (t: Tecla) =>
+    t.tipo === "mod" ? mods[t.mod] : t.tipo === "acao" && t.acao === "compor" ? caixa : undefined;
   return (
     // The mouse event a touch ends in would move the focus to the key: kept on the terminal.
     <div class="barra-de-teclas" onMouseDown={(e) => e.preventDefault()}>
-      <button type="button" tabIndex={-1} class="tecla anexar" aria-label="Anexar arquivo" onClick={anexa}>
-        <ClipeIcon />
-      </button>
+      {anexa && (
+        <button type="button" tabIndex={-1} class="tecla anexar" aria-label="Anexar arquivo" onClick={anexa}>
+          <ClipeIcon />
+        </button>
+      )}
       <div class="teclas" role="toolbar" aria-label="Teclas">
       {teclas.map((t, i) =>
         t.tipo === "joystick" ? (
@@ -36,8 +43,8 @@ export function BarraDeTeclas({ anexa, teclas, mods, aperta, seta }: Props) {
             key={i}
             type="button"
             tabIndex={-1}
-            class={t.tipo === "mod" && mods[t.mod] ? "tecla ligada" : "tecla"}
-            aria-pressed={t.tipo === "mod" ? mods[t.mod] : undefined}
+            class={acesa(t) ? "tecla ligada" : "tecla"}
+            aria-pressed={acesa(t)}
             onClick={() => aperta(t)}
           >
             {t.rotulo}
@@ -45,15 +52,17 @@ export function BarraDeTeclas({ anexa, teclas, mods, aperta, seta }: Props) {
         ),
       )}
       </div>
-      <button type="button" tabIndex={-1} class="tecla enviar" aria-label="Enviar"
-        onClick={() => aperta({ tipo: "texto", rotulo: "Enviar", dados: "\r" })}>
-        <AviaoIcon />
-      </button>
+      {anexa && (
+        <button type="button" tabIndex={-1} class="tecla enviar" aria-label="Enviar"
+          onClick={() => aperta({ tipo: "texto", rotulo: "Enviar", dados: "\r" })}>
+          <AviaoIcon />
+        </button>
+      )}
     </div>
   );
 }
 
-function AviaoIcon() {
+export function AviaoIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
       <path d="M2.2 15.6 16.4 9 2.2 2.4v5.1L11 9l-8.8 1.5z" />
@@ -61,7 +70,7 @@ function AviaoIcon() {
   );
 }
 
-function ClipeIcon() {
+export function ClipeIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"
       stroke-linecap="round" stroke-linejoin="round">

@@ -459,6 +459,239 @@ int main(void) {
   passo("numa aba de IA, o Enter do teclado quebra a linha (^[^M), o Enviar da barra envia (^M), e com uma pergunta na tela o Enter responde (^M); no shell, antes, o Enter rodou o comando");
 }
 
+/** A tab with the Claude Code of this Mac in its whole screen, a conversation made here in it (no account, no token):
+ *  what is written goes in the box under the keys, a field of Android's, and is chosen, written over and erased there
+ *  with the keyboard up, also after a tap on the screen (until 0.3.322 that tap made the long press choose the screen's
+ *  text, the keyboard gone); and text of the conversation chosen by a finger held at the screen's edge rolls all of it,
+ *  each line copied once. Through the WebView's inspector, which the emulator's image opens in the signed APK too. */
+async function aCaixaDaIa(abreAAba) {
+  const { CLAUDE_DE_VERDADE } = process.env;
+  if (!CLAUDE_DE_VERDADE) return console.log("    (sem o Claude Code neste Mac: a caixa da IA não é conferida)");
+  if (adb("shell", "getprop", "ro.debuggable").trim() !== "1") return console.log("    (sem o inspetor: a caixa da IA não é conferida)");
+  // The conversation: numbered lines, every seventh of them the same, one message.
+  const base = dirname(CLAUDE_DE_VERDADE);
+  const casa = join(base, "claude-conversa");
+  mkdirSync(casa, { recursive: true });
+  const pasta = realpathSync(join(base, "pasta-claude"));
+  writeFileSync(join(casa, ".claude.json"), JSON.stringify({
+    theme: "dark", hasCompletedOnboarding: true, projects: { [pasta]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+  }));
+  const sid = "11111111-2222-4333-8444-555555555555";
+  const projeto = join(casa, "projects", pasta.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(projeto, { recursive: true });
+  const transcrito = join(projeto, `${sid}.jsonl`);
+  const verdade = Array.from({ length: 240 }, (_, i) => (i % 7 === 6 ? "igual" : `linha ${i + 1}`));
+  const comum = { isSidechain: false, userType: "external", cwd: pasta, sessionId: sid, version: "2.1.347", gitBranch: "" };
+  const [a, b] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+  writeFileSync(transcrito, [
+    { ...comum, parentUuid: null, timestamp: "2026-12-01T10:00:00.000Z", type: "user", uuid: a, message: { role: "user", content: "conte as linhas" } },
+    { ...comum, parentUuid: a, timestamp: "2026-12-01T10:00:05.000Z", type: "assistant", uuid: b, requestId: "req_1", message: {
+      id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: verdade.join("\n") }],
+      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const script = join(base, "claude-conversa.sh");
+  writeFileSync(script, `${readFileSync(CLAUDE_DE_VERDADE, "utf8").trimEnd().replaceAll(join(base, "claude-real"), casa)} --resume ${sid}\n`);
+  const aba = String(abaDoTeste().aba);
+  const naAba = (...args) => execFileSync(KEEP, ["enviar", WORKSPACE, aba, ...args]);
+  /** The messages the Claude got, as it keeps them. */
+  const recebidas = () => readFileSync(transcrito, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+    .filter((l) => l.type === "user" && typeof l.message?.content === "string" && l.uuid !== a).map((l) => l.message.content);
+
+  let i = await inspetor();
+  const avalia = async (expressao) => {
+    const r = await i.manda("Runtime.evaluate", { expression: expressao, awaitPromise: true, returnByValue: true });
+    if (r.result?.exceptionDetails) throw new Error(`${expressao}: ${JSON.stringify(r.result.exceptionDetails).slice(0, 400)}`);
+    return r.result?.result?.value;
+  };
+  const tela = () => avalia(`[...document.querySelectorAll(".xterm-rows > div")].map((d) => d.textContent.trimEnd()).join("\\n")`);
+  const espera = async (descricao, sim, segundos = 20) => {
+    for (const fim = Date.now() + segundos * 1000; Date.now() < fim; await dorme(200)) {
+      const v = await (typeof sim === "string" ? avalia(sim) : sim()).catch(() => null);
+      if (v) return v;
+    }
+    const campo = await avalia(`(() => { const c = ${CAMPO}; return c && JSON.stringify({ valor: c.value, de: c.selectionStart, ate: c.selectionEnd, foco: document.activeElement === c, copia: !!document.querySelector(".copy-mode-selection") }); })()`).catch(() => "?");
+    throw new Error(`${segundos} s sem ${descricao}; o campo: ${campo}; o teclado: ${tecladoNaTela()}; a tela:\n${await tela().catch(() => "?")}`);
+  };
+  const tecladoNaTela = () => adb("shell", "dumpsys", "input_method").includes("mInputShown=true");
+  // The box, or, in a version without it, the hidden field what is typed goes by.
+  const CAMPO = `(document.querySelector(".caixa-fixa textarea") ?? document.querySelector(".xterm-helper-textarea"))`;
+  const campo = async () => JSON.parse(await avalia(`(() => { const c = ${CAMPO}; return JSON.stringify({ valor: c.value, de: c.selectionStart, ate: c.selectionEnd }); })()`));
+  const noAparelho = async (p) => {
+    const pg = await esperaTela("a página do Keep", (ns) => ns.find((n) => n.pacote === PACOTE && n.classe === "android.webkit.WebView"));
+    const [r, w, h] = await avalia(`[devicePixelRatio, innerWidth, innerHeight]`);
+    return [Math.round(pg.x + (p.x - w / 2) * r), Math.round(pg.y + (p.y - h / 2) * r)].map(String);
+  };
+  const tocaEmP = async (p) => adb("shell", "input", "tap", ...(await noAparelho(p)));
+  const seguraEmP = async (p) => {
+    const q = await noAparelho(p);
+    adb("shell", "input", "swipe", ...q, ...q, "1000");
+    await dorme(1200);
+  };
+  const meio = (elemento) => avalia(`(() => { const r = ${elemento}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  /** Where the word of the text in the box is drawn; on the terminal, without the box. */
+  const ondeEsta = (palavra) => avalia(`(() => {
+    const c = document.querySelector(".caixa-fixa textarea");
+    const alvo = c ? document.body.appendChild(document.createElement("div")) :
+      [...document.querySelectorAll(".xterm-rows > div")].findLast((d) => d.textContent.includes(${JSON.stringify(palavra)}));
+    if (c) {
+      const css = getComputedStyle(c), r = c.getBoundingClientRect();
+      for (const p of ["font", "padding", "width", "whiteSpace", "overflowWrap", "boxSizing", "letterSpacing"]) alvo.style[p] = css[p];
+      Object.assign(alvo.style, { position: "fixed", left: r.x + "px", top: r.y - c.scrollTop + "px", visibility: "hidden" });
+      alvo.textContent = c.value;
+    }
+    const passos = document.createTreeWalker(alvo, NodeFilter.SHOW_TEXT);
+    let em = alvo.textContent.indexOf(${JSON.stringify(palavra)}) + 1, n;
+    while ((n = passos.nextNode()) && em >= n.length) em -= n.length;
+    const f = document.createRange();
+    f.setStart(n, em); f.setEnd(n, em + 1);
+    const q = f.getBoundingClientRect();
+    if (c) alvo.remove();
+    return { x: q.x + q.width / 2, y: q.y + q.height / 2 };
+  })()`);
+  const escreve = async (texto) => i.manda("Input.insertText", { text: texto });
+  // Android's menu over the chosen text is a window of its own, which a plain look does not see.
+  const menu = (nome) => () => nos(true).find((n) => nome.test(n.texto));
+  const enviar = () => tocaParado("o Enviar", (ns) => ns.find((n) => n.texto === "Enviar" && n.ativo));
+
+  naAba("--texto", `sh ${script}`, "--tecla", "enter");
+  await espera("a conversa do Claude na tela", async () => (await tela()).includes("linha 240"), 60);
+  // The list says which AI is in the tab every 5 s.
+  await espera("a caixa sob as teclas", `!!document.querySelector(".caixa-fixa textarea")`, 15).catch((e) => {
+    if (!process.env.KEEP_E2E_SEM_CAIXA) throw e;
+    console.log("    (esta versão não tem a caixa: o que se digita vai pelo campo do terminal)");
+  });
+
+  // Written, the screen tapped, and then held: what is written is what is chosen.
+  await tocaEmP(await meio(`(document.querySelector(".caixa-fixa textarea") ?? document.querySelector(".xterm-rows").lastElementChild)`));
+  await espera("o teclado do Android", async () => tecladoNaTela());
+  await escreve("uma frase para apagar");
+  await dorme(800);
+  await tocaEmP(await meio(`document.querySelector(".xterm-rows").children[2]`));
+  await dorme(1500);
+  const escolheTudo = async () => {
+    await seguraEmP(await ondeEsta("frase"));
+    const tudo = await esperaTela("Selecionar tudo, do Android", menu(/^(Select all|Selecionar tudo)$/i), 8).catch(() => null);
+    if (tudo) tocaEm(tudo);
+    await dorme(600);
+    const c = await campo();
+    if (!tudo || !tecladoNaTela() || c.valor.slice(c.de, c.ate) !== "uma frase para apagar" || (await avalia(`!!document.querySelector(".copy-mode-selection")`))) {
+      throw new Error(`tocada a tela e segurado o que se escreveu, Selecionar tudo não pegou só ele, com o teclado aberto: ${JSON.stringify({ ...c, menu: !!tudo, teclado: tecladoNaTela(), naTela: await avalia(`!!document.querySelector(".copy-mode-selection")`) })}`);
+    }
+  };
+  await escolheTudo();
+  adb("shell", "input", "keyevent", "67");
+  await espera("a caixa vazia", async () => (await campo()).valor === "", 5);
+  if (!tecladoNaTela()) throw new Error("apagado o texto, o teclado fechou");
+  passo("no Claude em tela cheia, tocada a tela antes, Selecionar tudo pega só o que está na caixa, com o teclado aberto, e o Backspace o apaga");
+
+  await escreve("manda isto agora");
+  await dorme(300);
+  await seguraEmP(await ondeEsta("isto"));
+  let c = await campo();
+  if (c.valor.slice(c.de, c.ate) !== "isto" || !tecladoNaTela()) throw new Error(`segurada uma palavra, não foi ela a escolhida com o teclado aberto: ${JSON.stringify(c)}`);
+  await escreve("aquilo");
+  c = await campo();
+  if (c.valor !== "manda aquilo agora") throw new Error(`escrito por cima do escolhido, ficou ${JSON.stringify(c.valor)}`);
+  // Enter breaks the line; what was typed on the computer, in the Claude's own box, is not sent with it and comes back.
+  naAba("--texto", "do computador");
+  await espera("o texto do computador na caixa do Claude", async () => /❯.do computador/.test(await tela()));
+  await avalia(`(() => { const c = ${CAMPO}; c.focus(); c.setSelectionRange(c.value.length, c.value.length); })()`);
+  adb("shell", "input", "keyevent", "66");
+  await espera("a linha quebrada pelo Enter", async () => (await campo()).valor === "manda aquilo agora\n", 10);
+  // By the keyboard's keys: the keyboard composes the word the cursor was put on, and text the inspector puts in
+  // would take that word's place, which a person typing never sees.
+  adb("shell", "input", "text", "segunda%slinha");
+  await espera("a segunda linha na caixa", async () => (await campo()).valor === "manda aquilo agora\nsegunda linha", 10);
+  await enviar();
+  await espera("a mensagem com o Claude", async () => recebidas().length === 1);
+  if (recebidas()[0] !== "manda aquilo agora\nsegunda linha") throw new Error(`o Claude recebeu ${JSON.stringify(recebidas())}`);
+  await espera("o texto do computador de volta na caixa do Claude", async () => /❯.do computador/.test(await tela()));
+  await espera("a caixa vazia depois de Enviar", async () => (await campo()).valor === "");
+  naAba("--tecla", "ctrl-u");
+  passo("parte do texto escolhida e trocada pelo que se escreve; o Enter quebra a linha; e o Enviar manda só a mensagem, sem o que estava na caixa do Claude, que volta a ela");
+
+  // A command of the Claude's is typed in the tab, its window takes the bar's keys, and the box comes back after.
+  await dorme(1000);
+  await avalia(`${CAMPO}.focus()`);
+  await escreve("/");
+  await espera("a lista dos comandos do Claude, sem a caixa", async () => !(await avalia(`!!document.querySelector(".caixa-fixa")`)) && /❯.\/[\s\S]*$/.test(await tela()) && (await avalia(`document.activeElement?.className.includes("xterm-helper-textarea")`)));
+  await escreve("model");
+  await espera("o comando na caixa do Claude", async () => /❯.\/model/.test(await tela()));
+  await dorme(500);
+  await enviar();
+  await espera("a janela do comando", async () => (await tela()).includes("Select model"));
+  await tocaParado("o Esc da barra", (ns) => ns.find((n) => n.texto === "Esc" && n.ativo));
+  await espera("a caixa de volta, com o teclado nela", `document.activeElement === document.querySelector(".caixa-fixa textarea")`);
+  passo("a barra digitada primeiro leva o comando direto à aba, com a lista do Claude; fechada a janela dele, a caixa volta com o teclado");
+
+  // Text of the conversation, held and taken to the edge: up, and down. The copied lines are the conversation's own.
+  const confereOCopiado = async (para, minimo) => {
+    await tocaParado("Copiar, sobre o texto", (ns) => ns.find((n) => n.texto === "Copiar" && n.classe.endsWith("Button") && n.ativo));
+    await espera("o texto largado", `!document.querySelector(".copy-mode-selection")`);
+    const linhas = (await avalia(`window.__TAURI_INTERNALS__.invoke("cola").then((c) => c.texto)`)).split("\n").map((l) => l.replace(/^⏺/, "").trim());
+    const de = verdade.indexOf(linhas.find((l) => /^linha \d+$/.test(l))) - linhas.findIndex((l) => /^linha \d+$/.test(l));
+    // The stretch begins and ends at the finger's letter, which may be in the middle of a line.
+    const quer = verdade.slice(de, de + linhas.length);
+    if (quer[0]?.endsWith(linhas[0])) quer[0] = linhas[0];
+    if (quer.at(-1)?.startsWith(linhas.at(-1))) quer[quer.length - 1] = linhas.at(-1);
+    if (linhas.length < minimo || JSON.stringify(linhas) !== JSON.stringify(quer)) {
+      const n = linhas.findIndex((l, k) => l !== quer[k]);
+      throw new Error(`${para}, o copiado não é a conversa (${linhas.length} linhas, a ${n}ª difere): ${JSON.stringify(linhas.slice(Math.max(0, n - 3), n + 4))} em vez de ${JSON.stringify(quer.slice(Math.max(0, n - 3), n + 4))}`);
+    }
+    return linhas.length;
+  };
+  const fileiras = `[...document.querySelectorAll(".xterm-rows > div")]`;
+  const levaABorda = async (para) => {
+    const de = await avalia(`(() => { const l = ${fileiras}.filter((d) => /^\\s*linha \\d+\\s*$/.test(d.textContent)); const r = l[l.length >> 1].getBoundingClientRect(); const t = document.querySelector(".terminal").getBoundingClientRect(); return { x: r.x + 34, y: r.y + r.height / 2, topo: t.top, pe: t.bottom }; })()`);
+    const dedo = (y) => [{ x: de.x, y, id: 0 }];
+    await i.manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(de.y) });
+    await espera("a palavra escolhida pelo dedo", `!!document.querySelector(".copy-mode-selection")`, 5);
+    const ate = para < 0 ? de.topo + 6 : de.pe - 4;
+    for (const f of [0.25, 0.5, 0.75, 1]) {
+      await i.manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(de.y + (ate - de.y) * f) });
+      await dorme(60);
+    }
+  };
+  const visiveis = await avalia(`${fileiras}.length`);
+  await levaABorda(-1);
+  await espera("a conversa rolada até perto do começo pelo dedo na borda", async () => /linha 1?\d\n/.test(await tela()), 40);
+  await i.manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const subindo = await confereOCopiado("para cima", visiveis * 2);
+  await dorme(800);
+  await levaABorda(1);
+  await espera("a conversa rolada para baixo pelo dedo na borda", async () => /linha 1[5-9]\d\n/.test(await tela()), 40);
+  await i.manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const descendo = await confereOCopiado("para baixo", visiveis * 2);
+  passo(`com o dedo na borda, a conversa do Claude rola para cima e para baixo, e o copiado é ela inteira, sem linha repetida nem faltando (${subindo} e ${descendo} linhas, ${visiveis} na tela)`);
+
+  // Written with no connection, it does not go and stays; and it is there with the app ended and opened again.
+  await dorme(800);
+  await avalia(`${CAMPO}.focus()`);
+  await escreve("rascunho que fica");
+  adb("shell", "cmd", "connectivity", "airplane-mode", "enable");
+  await espera("o aviso de que a conexão caiu", `document.querySelector(".aviso")?.textContent.includes("Sem conexão")`, 60);
+  await enviar();
+  await espera("o motivo, e o texto na caixa", async () => (await avalia(`document.querySelector(".caixa-fixa [role=alert]")?.textContent ?? ""`)).includes("continua aqui") && (await campo()).valor === "rascunho que fica");
+  adb("shell", "cmd", "connectivity", "airplane-mode", "disable");
+  adb("shell", "am", "force-stop", PACOTE);
+  await dorme(1000);
+  adb("shell", "am", "start", "-W", "-n", `${PACOTE}/.MainActivity`);
+  i.fecha();
+  await abreAAba();
+  i = await inspetor();
+  await espera("o rascunho na caixa com o app aberto de novo", async () => (await campo()).valor === "rascunho que fica", 40);
+  await enviar();
+  await espera("o rascunho com o Claude", async () => recebidas().at(-1) === "rascunho que fica");
+  passo("sem conexão, o texto não vai e fica na caixa; encerrado o app, ele volta na mesma aba, e vai");
+  // The test's Claude ended by its own conversation's id (Ctrl+C may open another screen of its), and the box gone with it.
+  try {
+    execFileSync("pkill", ["-f", `resume ${sid}`]);
+  } catch {}
+  await espera("a caixa fora, com o Claude fechado", async () => !abaDoTeste().ia?.programa && !(await avalia(`!!document.querySelector(".caixa-fixa")`)), 30);
+  i.fecha();
+  await dorme(1000);
+}
+
 /** The test's tab, as the keep here lists it. */
 function abaDoTeste() {
   return JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE);
@@ -3357,8 +3590,8 @@ const desfaz = (v) =>
     .replace(/&amp;/g, "&");
 
 /** Each node on the screen: its text, its class, the middle of it and whether it takes a tap. */
-function nos() {
-  const saida = adb("shell", "uiautomator", "dump", "/data/local/tmp/keep-tela.xml");
+function nos(janelas = false) {
+  const saida = adb("shell", "uiautomator", "dump", ...(janelas ? ["--windows"] : []), "/data/local/tmp/keep-tela.xml");
   if (!saida.includes("dumped")) throw new Error(saida.trim());
   const xml = adb("shell", "cat", "/data/local/tmp/keep-tela.xml");
   return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map((m) => {
@@ -3612,6 +3845,18 @@ async function pelaAcessibilidade() {
   adb("shell", "input", "keyevent", "66");
   await esperaArquivo("o arquivo escrito pela aba", MARCA, "ok-42");
   passo("o que se digita pelo teclado do Android roda lá: a aba escreveu ok-42");
+
+  console.log("==> a caixa de texto numa aba do Claude");
+  await aCaixaDaIa(async () => {
+    // Opened again, the app starts on its computers.
+    await tocaNo("computador-de-teste");
+    // The tab named by the Claude in it now.
+    tocaEm(await esperaTela(`a aba do Claude no workspace ${WORKSPACE} de novo`, (ns) => ns.find(ehOWorkspace) &&
+      ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes("Claude Code") && !n.texto.startsWith("Ações")), 60));
+    await esperaTela("a aba aberta de novo", (ns) => ns.some((n) => n.texto.includes(`${WORKSPACE} · `)) && !ns.some((n) => /^(Abrindo a aba|Sem conexão)/.test(n.texto)), 60);
+  });
+  // KEEP_E2E_SO=caixa: only this far, for the box alone.
+  if (process.env.KEEP_E2E_SO === "caixa") return;
 
   console.log("==> a barra de teclas");
   // Ctrl from the bar and c from Android's keyboard stop the sleep at once; the bar's left arrow puts the x before

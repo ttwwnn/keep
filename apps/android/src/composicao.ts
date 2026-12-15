@@ -1,6 +1,8 @@
 // The compose box over a tab (compor.tsx): what a file of the phone is called on the computer, where its path goes in
 // the text being written, what of the text is sent, and what is kept for each tab.
 
+import { guarda } from "./preferencias";
+
 /** The name a file goes by on the computer: when it was sent, to the second, before what it was called (the core
  *  keeps only plain characters of it, nucleo/src/envio.rs). */
 export function nomeNoComputador(nome: string, agora: Date): string {
@@ -44,26 +46,48 @@ export interface Rascunho {
 }
 
 const VAZIO: Rascunho = { texto: "", arquivos: [] };
-const guardados = new Map<string, Rascunho>();
+/** Where the texts being written are kept on the phone, the last ones changed at the end: the app closed, or killed by
+ *  Android, opens with them. */
+const RASCUNHOS = "keep.rascunhos";
+const QUANTOS = 50;
+let lidos: Map<string, Rascunho> | null = null;
+/** Read at the first use, not at import: the page puts the file's preferences in place before it draws. */
+function guardados(): Map<string, Rascunho> {
+  if (lidos) return lidos;
+  lidos = new Map();
+  try {
+    const salvos: unknown = JSON.parse(globalThis.localStorage?.getItem(RASCUNHOS) ?? "[]");
+    for (const [chave, texto] of Array.isArray(salvos) ? salvos : []) {
+      if (typeof chave === "string" && typeof texto === "string") lidos.set(chave, { texto, arquivos: [] });
+    }
+  } catch {}
+  return lidos;
+}
 const ouvintes = new Map<string, Set<() => void>>();
 const ouvintesDeTodos = new Set<() => void>();
 
-/** What is kept for the tab `chave` while the app is open: the box closes and opens again over it, and a file being
- *  sent finishes going with the box open or not. */
+/** What is kept for the tab `chave`: the box closes and opens again over it, and a file being sent finishes going with
+ *  the box open or not; the text, also with the app closed. */
 export function rascunho(chave: string): Rascunho {
-  return guardados.get(chave) ?? VAZIO;
+  return guardados().get(chave) ?? VAZIO;
 }
 
 export function muda(chave: string, f: (r: Rascunho) => Rascunho): void {
+  const antes = rascunho(chave).texto;
   const novo = f(rascunho(chave));
-  if (novo.texto === "" && novo.arquivos.length === 0) guardados.delete(chave);
-  else guardados.set(chave, novo);
+  const todos = guardados();
+  todos.delete(chave);
+  if (novo.texto !== "" || novo.arquivos.length > 0) todos.set(chave, novo);
+  if (novo.texto !== antes) {
+    const textos = [...todos].filter(([, r]) => r.texto !== "").map(([c, r]) => [c, r.texto]);
+    if (globalThis.localStorage) guarda(RASCUNHOS, textos.length > 0 ? JSON.stringify(textos.slice(-QUANTOS)) : null);
+  }
   for (const o of [...(ouvintes.get(chave) ?? []), ...ouvintesDeTodos]) o();
 }
 
 /** Every tab's files, each with the tab it is for. */
 export function todosOsArquivos(): { chave: string; arquivo: Arquivo }[] {
-  return [...guardados].flatMap(([chave, r]) => r.arquivos.map((arquivo) => ({ chave, arquivo })));
+  return [...guardados()].flatMap(([chave, r]) => r.arquivos.map((arquivo) => ({ chave, arquivo })));
 }
 
 /** `o` called on every change to any tab's; what it returns stops that. */

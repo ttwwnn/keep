@@ -72,6 +72,8 @@ acabar() {
     fi
     # The Codex's own daemon (its app server, a copy of it in the test's home for it) outlives the Codex.
     pkill -f "${T##*/}/codex-real/" 2>/dev/null || true
+    # And the Claude's (its background sessions), started from the test's folder.
+    pkill -f "${T##*/}/pasta-claude" 2>/dev/null || true
     if [ -n "$EMULADOR_PID" ] && [ -z "${KEEP_E2E_MANTER:-}" ]; then
         "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || kill "$EMULADOR_PID" 2>/dev/null || true
     fi

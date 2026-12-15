@@ -240,12 +240,30 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   com algo escolhido no terminal, copia isso; sem nada, mostra o texto da aba (o histórico inteiro) para escolher com as
   alças do Android, ou copiar tudo; o voltar fecha esse texto e fica na aba. O que o app copia vai marcado como
   sensível, e a prévia do Android não o mostra.
-- **Caixa de composição.** Compor abre sobre a aba uma caixa de texto com o teclado do Android inteiro (sugestões,
-  ditado e emoji, que o campo do terminal desliga), para prompts longos. Enviar cola o texto na aba, como uma colagem, e
+- **Caixa de texto da IA** (0.3.324). Numa aba com o Claude ou o Codex à vista e a caixa dele na tela, sob as teclas
+  fica um campo de texto do próprio Android (`CaixaFixa`, em `compor.tsx`), com o clipe e o Enviar ao lado, como no
+  WhatsApp: tocar, segurar, escolher parte ou tudo, escrever por cima, apagar, colar e o menu são os do sistema, com o
+  teclado aberto, e o que se escolhe ali é só o que está ali. O Enter quebra a linha; a caixa cresce com o texto até um
+  terço do que sobra sobre o teclado e depois rola.
+  - **Enviar** cola o texto inteiro na caixa do programa, espera vê-lo nela e só então aperta Enter. O que já estava
+    naquela caixa (digitado no computador, ou devolvido por um gancho) nunca vai junto: no Claude, o Ctrl+S dele o
+    guarda e o devolve depois do envio; no Codex, que não tem isso, a mensagem fica e a caixa diz por quê. Sem conexão,
+    com uma pergunta na tela ou sem resposta do computador, o texto também fica. Vazia, o Enviar aperta Enter na aba.
+  - **O que segue direto na aba.** Uma pergunta do programa (os botões, as setas, o Esc, "Type something else"), uma
+    janela dele (`/model`), um pedido de senha e o terminal comum não passam pela caixa: ela sai e o teclado volta a ser
+    da aba. `/` ou `!`, como primeira letra, também vai direto, para a lista de comandos acompanhar o que se digita, e a
+    caixa volta quando o comando acaba. Compor a tira e a traz de volta. Com algo escrito, ela não some sozinha.
+  - **O rascunho** é de cada aba e fica no aparelho (os 50 últimos, no armazenamento do app, que não vai ao backup):
+    volta com a troca de aba, com o app encerrado e sem conexão.
+  - A caixa do programa é lida da tela (`caixaDaIa.ts`: entre as réguas do Claude, depois do `›` do Codex; a sugestão
+    esmaecida não é texto). Com o teclado aberto numa tela baixa, a aba fica com ao menos dez linhas, e as de cima
+    saem da vista: com menos, o Claude deixa de desenhar a caixa.
+- **Caixa de composição.** Numa aba sem IA, Compor abre sobre ela uma caixa de texto com o teclado do Android
+  inteiro (sugestões, ditado e emoji, que o campo do terminal desliga), para textos longos. Enviar cola o texto na aba, como uma colagem, e
   aperta Enter; o branco do fim não vai. Um programa que não recebe colagem (o `sh`, o `dash`: não ligam o bracketed
   paste) receberia um texto de várias linhas linha a linha, cada uma rodando na hora: a caixa avisa e só o manda num
   segundo toque, em Enviar assim mesmo. O voltar fecha a caixa e devolve o terminal; o que estava escrito fica guardado
-  por aba enquanto o app está aberto. **Anexar arquivo** abre o seletor do Android (o app não pede para ler o
+  por aba, no aparelho. **Anexar arquivo** abre o seletor do Android (o app não pede para ler o
   armazenamento) e manda o arquivo ao computador da aba como o `keep cp` manda: pela mesma conexão SSH, num canal só
   dele, um fluxo tar que o `tar` de lá desempacota ao lado de onde o arquivo vai e que só é posto no lugar quando chegou
   inteiro. Vai para `~/.cache/keep/anexos` (ou `$KEEP_ANEXOS`), pasta só do dono (0700), arquivo 0600, com a hora do
@@ -260,7 +278,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   à aba aberta. Uma falha fica até o × e aparece também na lista do computador e na tela inicial, aonde quer que a
   pessoa tenha ido; o compartilhado espera ali que se abra uma aba. A pasta de anexos é criada pelo próprio envio
   quando não existe.
-- **O Enter quebra a linha, e o botão envia** (0.3.315). Numa aba em que a lista do computador acha o Claude ou o
+- **O Enter quebra a linha, e o botão envia** (0.3.315). Digitando direto numa aba em que a lista do computador acha o Claude ou o
   Codex (`ia.programa`), o Enter digitado, no teclado do Android ou num ligado ao celular, vai como ESC CR, que os dois
   leem como linha nova (o Shift+Enter do computador), e quem envia é o Enviar da barra. Com uma pergunta deles na tela
   (a dos botões, abaixo), e numa aba sem IA (o shell, o vim), o Enter segue Enter. A colagem, o Compor e as respostas
@@ -536,6 +554,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     tela inteira que volta quando o computador não acompanhou o celular no meio de uma resposta longa: a seleção fica,
     e a tela não volta ao fim. Um toque fora do trecho, o voltar, uma tecla da barra ou uma colagem largam o texto; a
     tela fica onde estava.
+  - **A conversa inteira da IA** (0.3.324): o Claude desenha na tela alternativa, que não tem histórico, e até a 0.3.322
+    o dedo na borda não rolava nada. Agora a borda (e o dedo que arrasta com texto escolhido) gira a roda do mouse, que o
+    programa já entende, e cada tela que ele desenha é juntada às linhas já conhecidas pelo trecho que as duas têm em
+    comum (`costura.ts`): o trecho cresce para cima e para baixo pelo que saiu da tela, e o Copiar o traz inteiro, sem
+    linha repetida nem faltando. O que o programa põe por cima da conversa (a mensagem presa no alto, "Jump to bottom",
+    o aviso sobre a caixa) não entra: a linha coberta é lida quando aparece descoberta, e o dedo não a alcança antes.
+    Uma tela que não encaixa na anterior não é juntada. Selecionar tudo, na barra do trecho, pega as linhas conhecidas.
     A barra de teclas continua no lugar (o Copiar dela copia o trecho; Seleção troca para as teclas do modo); o teclado
     sai enquanto há texto escolhido e volta depois, se estava na tela (o toque longo do Chromium tira o foco do campo de
     qualquer jeito, pela lógica de foco do mouse sobre o que está sob o dedo). O dedo que se move antes do meio segundo
@@ -850,6 +875,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    de novo a cada vez que ela o declarava. Agora só a geral entrega, como só ela espera a pessoa (ou qualquer aba, num
    workspace sem geral), e a espera só avisa depois de 90 s de pé. A instrução da geral e a skill do `keep` dizem que
    quem entrega à pessoa é ela: essa parte é do `keep` do computador.
+59. **A caixa de texto da IA e a seleção que rola a conversa** (0.3.324, pedido de 15/12): o item 47 punha o campo
+   oculto do terminal sob o dedo, e valia só enquanto o app lembrava do que fora digitado; um toque na tela, uma seta,
+   a colagem ou a aba anexada de novo o esvaziavam, e o toque longo voltava a escolher a tela, sem teclado. E, na tela
+   cheia do Claude, a seleção não rolava. O que se escreve para a IA passou a um campo de verdade do Android, sob as
+   teclas, e a seleção da conversa rola pela roda que o programa entende, com as telas juntadas (acima, "Caixa de texto
+   da IA" e "A conversa inteira da IA").
 
 ## Compilar e instalar
 
@@ -915,7 +946,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   a seta que a tela não mostra, a pergunta que muda ou some (também para uma igual, de outro comando), a tela apagada
   no meio do desenho, e a linha lida como opção sem ser uma, também com o ponteiro que dá a volta; e a escolha de
   longe, pela lista, com a tela lida e as teclas mandadas pelo computador, cada uma esperada antes da seguinte, e sem
-  Enter depois de uma tecla que ele não aceitou).
+  Enter depois de uma tecla que ele não aceitou); a conversa da IA juntada das telas que ela desenha ao rolar, a caixa
+  dela lida da tela, e o rascunho que volta com o app aberto de novo.
 - `tools/android-e2e-controle.sh`: o controle pelo computador no emulador, com o APK de depuração (o canal no
   loopback do emulador, alcançado pelo `adb forward`): pareado com um computador de teste, a chave mandada pelo app e
   guardada lá só para o dono; o serviço ligado e fechado no Wi-Fi fora da lista, sem aviso; aberto no Wi-Fi marcado
@@ -1048,7 +1080,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   emulador quando cai. Com `--release`, o mesmo caminho para o APK assinado, que não tem inspetor: a tela é lida pela
   acessibilidade do Android; o que se digita na aba, o Ctrl e a seta da barra, o Enter e o Enviar numa aba com um
   Claude de mentira, e o que a caixa de composição manda,
-  aparecem num arquivo que ela escreve no computador; e o teste confere que o APK não é de depuração e que nada nele
+  aparecem num arquivo que ela escreve no computador. Só aqui, com o Claude Code deste Mac (sem conta, numa conversa
+  feita pelo teste), a caixa de texto da IA: tocada a tela antes, o texto escolhido inteiro e apagado, parte dele
+  trocada, o Enviar com texto do computador na caixa do Claude, um comando com barra, a seleção levada às duas bordas
+  com o copiado conferido linha a linha, e o rascunho sem conexão e com o app encerrado (`KEEP_E2E_SO=caixa` para ali); e o teste confere que o APK não é de depuração e que nada nele
   liga o inspetor da WebView (`setWebContentsDebuggingEnabled`, que o Wry só chama compilado para depuração). Numa
   imagem de usuário, confere também que o inspetor não abre; numa userdebug, como a do emulador, a WebView o abre para
   todo app, e isso não diz nada do APK.

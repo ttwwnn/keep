@@ -21,7 +21,10 @@ import {
   letGo,
   placeCursor,
   pressCopyKey,
+  readRows,
   rollHeld,
+  rowsCame,
+  rowsOf,
   startCopyMode,
   type TermView,
 } from "@keep/ui/copyModeView";
@@ -29,7 +32,12 @@ import "@xterm/xterm/css/xterm.css";
 import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
 import { caminhoTocado } from "./caminhos";
 import { BarraDeTeclas, type Mods } from "./barra";
-import { CaixaDeComposicao, Envios, anexa as anexaArquivos, doSeletor, recebeCaminhos } from "./compor";
+import {
+  CaixaDeComposicao, CaixaFixa, Envios, type Recusa, anexa as anexaArquivos, campoDaCaixa, doSeletor, poeNaCaixa, recebeCaminhos,
+} from "./compor";
+import { leCaixa, linhasDaTela, ondeComeca } from "./caixaDaIa";
+import { linhaALinha, rascunho } from "./composicao";
+import { Costura } from "./costura";
 import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
 import { ehRegua, mapaDaGrade, recuo } from "./reflui";
@@ -154,6 +162,15 @@ const ESPERA_DO_CAMINHO = 5000;
 const SEGURAR_MS = 450;
 /** The least between two sizes a pinch gives the tab. */
 const PINCA_MS = 150;
+/** The rows an AI's tab keeps with its text box under the keys and the keyboard up, the top ones out of sight: with
+ *  fewer, the Claude Code stops drawing parts of its own box, which is read off the screen. */
+const LINHAS_DA_IA = 10;
+/** How long the AI's own box is off the screen before typing goes to the tab: it draws its screen in steps. */
+const SEM_A_CAIXA_MS = 400;
+/** How long a program has to answer a turn of the wheel while text is chosen, and how long its output stops before
+ *  the screen is read: a frame may come in two pieces. */
+const RODA_MS = 700;
+const QUIETO_MS = 40;
 /** How often the screen rolls a line under a finger held past its top or foot, choosing text. */
 const BORDA_MS = 80;
 
@@ -245,6 +262,9 @@ export function TelaDaAba({
   const [mods, setMods] = useState<Mods>({ ctrl: false, alt: false });
   const [copiando, setCopiando] = useState<string | null>(null);
   const [compondo, setCompondo] = useState(false);
+  // The text box of a tab with an AI, under the keys (CaixaFixa): there while what is typed is for the AI's own box.
+  const ia = programa === "claude" || programa === "codex";
+  const [naCaixa, setNaCaixa] = useState(false);
   // Copy mode (packages/ui/copyModeView.ts): what it says of itself while on; its keys in the bar's place, unless a
   // held finger opened it (`peloToque`): then the keys bar stays, as the keyboard does.
   const [estadoDaCopia, setEstadoDaCopia] = useState<string | null>(null);
@@ -272,6 +292,9 @@ export function TelaDaAba({
     aperta: (t: Tecla) => void;
     seta: (s: Seta) => void;
     envia: (texto: string) => void;
+    enviaNaIa: (texto: string, insiste: boolean) => Promise<Recusa | null>;
+    direto: (tecla: string) => boolean;
+    comModificador: (letra: string) => boolean;
     colagem: () => boolean;
     escolhe: (n: number) => void;
     procura: (texto: string, para: 1 | -1, incremental?: boolean) => boolean;
@@ -350,6 +373,16 @@ export function TelaDaAba({
     term.textarea?.setAttribute("autocomplete", "off");
     // Gboard may suggest all the same: what it changes in the field goes to the tab as the change it is.
     const esqueceOTeclado = espelhaOTeclado(term);
+    // With the AI's text box under the keys, the keyboard is the box's: whatever gives the terminal the focus (a tap,
+    // a sheet closed, the copy mode left) gives it to the box. Not to choose text, which turns the keyboard off.
+    let comCaixa = false;
+    term.textarea?.addEventListener("focus", () => {
+      if (comCaixa && term.textarea?.getAttribute("inputmode") !== "none") campoDaCaixa(chave)?.focus();
+    });
+    /** Whether the keyboard is the tab's: typing in it, or in its box. */
+    const comOTeclado = () =>
+      document.activeElement !== null &&
+      (document.activeElement === term.textarea || document.activeElement === campoDaCaixa(chave));
     ajuste.fit();
     // The theme chosen in Aparência, else the phone's light or dark; the font, as Aparência or a pinch left it.
     const mudouOTema = () => void temaAtual().then((tema) => {
@@ -404,6 +437,17 @@ export function TelaDaAba({
     // Whether the keyboard was up as the last finger came down: Chromium's own long press takes the focus from the
     // field (its mouse focus, on what lies under the finger) before or after the hold's time.
     let tecladoNoToque = false;
+    // The rows of an AI's tab pieced together while text is chosen in it and its screen rolls (`rolaAEscolha`).
+    let costura: Costura | null = null;
+    // What was held back, written: whether there was any.
+    const soltaARetida = () => {
+      const tela = telaRetida;
+      telaRetida = null;
+      const pedacos = retida.splice(0);
+      if (tela) escreveATela(tela);
+      for (const dados of pedacos) term.write(dados);
+      return tela !== null || pedacos.length > 0;
+    };
     const abreACopia = (toque = false) => {
       if (!comFoco.current || !mostrando.current || inCopyMode(naCopia)) return;
       solta();
@@ -415,9 +459,10 @@ export function TelaDaAba({
       if (!abriu) return;
       // The phone's keyboard goes while choosing, and comes back after if it was up: the screen is the text's. The
       // field keeps the focus, for a keyboard plugged in, which types the mode's keys; Android reads the change on focus.
-      const comTeclado = toque ? tecladoNoToque : document.activeElement === term.textarea;
+      const comTeclado = toque ? tecladoNoToque : comOTeclado();
       term.textarea?.setAttribute("inputmode", "none");
       if (comTeclado) {
+        campoDaCaixa(chave)?.blur();
         term.blur();
         term.focus();
       }
@@ -426,17 +471,20 @@ export function TelaDaAba({
         copy: (texto) => copia(texto).catch(avisaPorUmTempo),
         touch: true,
         cells: () => (reflui ? mapaDaGrade(term) : null),
+        roll: (para, linhas) => {
+          if (!rolaPeloPrograma()) return false;
+          void rolaAEscolha(para, linhas);
+          return true;
+        },
         ended: () => {
           setEstadoDaCopia(null);
+          costura = null;
           term.textarea?.removeAttribute("inputmode");
           if (comTeclado && comFoco.current && mostrando.current) {
             term.blur();
             term.focus();
           }
-          const tela = telaRetida;
-          telaRetida = null;
-          if (tela) escreveATela(tela);
-          for (const dados of retida.splice(0)) term.write(dados);
+          if (!soltaARetida()) decideACaixa();
           // Left by its own keys (y, Esc): the back it put in the history goes too.
           if (!saiu) history.back();
         },
@@ -453,6 +501,7 @@ export function TelaDaAba({
     const poe = (e: Event) => {
       const texto = (e as CustomEvent<string>).detail;
       if (!comFoco.current || !mostrando.current || typeof texto !== "string") return;
+      if (comCaixa && poeNaCaixa(chave, texto)) return;
       term.paste(texto);
       term.focus();
     };
@@ -509,6 +558,41 @@ export function TelaDaAba({
         mostrada = texto;
         setPergunta(p);
       }
+      decideACaixa(p);
+    };
+    // Why typing goes to the tab with an AI in it: a command of its ("/", whose list follows each letter) until its box
+    // is empty again; a question or a window of its, tapped or answered by a button, until it goes; or Compor, put away.
+    let direto: "comando" | "janela" | "pedido" | null = null;
+    // When the command began, until its first letter is seen in the AI's box.
+    let comandoDesde = 0;
+    let semCaixaDesde = 0;
+    let relogioDaCaixa = 0;
+    /** Whether the box under the keys is there: while the AI's own is on the screen, or with something written. */
+    const decideACaixa = (p = lePergunta()) => {
+      if (inCopyMode(naCopia) || fechada) return;
+      clearTimeout(relogioDaCaixa);
+      const agora = performance.now();
+      const temIa = programaDaAba.current === "claude" || programaDaAba.current === "codex";
+      const dentro = temIa ? leCaixa(term, programaDaAba.current) : null;
+      const janela = dentro === null || p !== null;
+      if (!temIa) direto = null;
+      if (direto === "comando") {
+        if (dentro || janela) comandoDesde = 0;
+        else if (agora - comandoDesde > 5000) direto = null;
+        else relogioDaCaixa = window.setTimeout(decideACaixa, 5100);
+      } else if (direto === "janela" && !janela) direto = null;
+      const podia = temIa && !protegida && direto === null;
+      const quer = podia && (!janela || rascunho(chave).texto !== "");
+      if (quer || !podia) semCaixaDesde = 0;
+      else if (comCaixa && agora - (semCaixaDesde ||= agora) < SEM_A_CAIXA_MS) {
+        relogioDaCaixa = window.setTimeout(decideACaixa, SEM_A_CAIXA_MS);
+        return;
+      }
+      if (quer === comCaixa) return;
+      comCaixa = quer;
+      // To the tab before the box goes, so that the keyboard stays up.
+      if (!quer && document.activeElement === campoDaCaixa(chave)) term.focus();
+      setNaCaixa(quer);
     };
     term.onWriteParsed(conferePergunta);
     // A screen of another width wraps the lines again, and nothing is written to it: read again.
@@ -556,7 +640,10 @@ export function TelaDaAba({
     };
     term.onRender(marcaAsLinhas);
     term.buffer.onBufferChange(ajustaOFluxo);
-    refazOFluxo.current = ajustaOFluxo;
+    refazOFluxo.current = () => {
+      ajustaOFluxo();
+      decideACaixa();
+    };
     // While the rows flow, what a program that asked for the mouse is told (a tap, the finger's wheel) is of the cell
     // under the finger as it is drawn: xterm.js counts cells from the screen's corner in the grid's measures, and the
     // flowing rows are taller than that.
@@ -672,8 +759,10 @@ export function TelaDaAba({
       // Chromium's long press moves the focus and the mouse, and a program that asked for them (the Claude Code) took
       // the text a finger had just chosen away, until 0.3.275.
       const aviso = ehAviso(d);
-      if (!aviso) largaOToque();
-      if (inCopyMode(naCopia)) {
+      // The focus went from the terminal to the box under the keys: the AI still has the keyboard.
+      if (comCaixa && d === "\x1b[O") return;
+      if (!aviso && !daRoda) largaOToque();
+      if (inCopyMode(naCopia) && !daRoda) {
         if (!aviso) esqueceOTeclado();
         return;
       }
@@ -698,6 +787,8 @@ export function TelaDaAba({
       const p = lePergunta();
       if (escolhendo || !p || !vista.responde(p, n, performance.now())) return;
       escolhendo = true;
+      // An option may be a field to write in: the keyboard is the question's from here, until it goes.
+      if (comCaixa) direto = "janela";
       solta();
       try {
         if (await escolhe(p, n, lePergunta, mandaTecla, (s) => seta(s, term.modes.applicationCursorKeysMode))) vista.respondeu();
@@ -706,7 +797,68 @@ export function TelaDaAba({
       }
     };
 
+    const ate = async (sim: () => boolean, ms: number) => {
+      const fim = performance.now() + ms;
+      while (!sim() && performance.now() < fim) await new Promise((ok) => setTimeout(ok, 30));
+      return sim();
+    };
+    /** The text of the box under the keys sent to the AI: pasted whole in its own box, seen there, and then the Enter.
+     *  Never with what is already in that one (typed on the computer, or a message a hook gave back): the Claude puts
+     *  it aside (Ctrl+S) and back after the message goes; in the Codex, which has no such key, it is said. */
+    const enviaNaIa = async (texto: string, insiste: boolean): Promise<Recusa | null> => {
+      const nome = programaDaAba.current === "codex" ? "Codex" : "Claude";
+      const semResposta = { motivo: `Sem resposta de ${nomeDoComputador}: a mensagem continua aqui.` };
+      const dentro = () => leCaixa(term, programaDaAba.current);
+      const junto = (t: string) => t.replace(/\s+/g, "");
+      largaOToque();
+      solta();
+      if (!viva) return semResposta;
+      if (lePergunta()) return { motivo: "Há uma pergunta na tela: responda por um botão, ou toque nela para digitar." };
+      if (dentro() === null && !insiste) {
+        return { motivo: `A caixa do ${nome} não está à vista. Feche o que está aberto nele (Esc), ou envie de novo assim mesmo.`, insiste: true };
+      }
+      if (linhaALinha(texto, term.modes.bracketedPasteMode) && !insiste) {
+        return { motivo: "O programa da aba não recebe colagem: cada linha iria como uma mensagem. Envie de novo para mandar assim mesmo.", insiste: true };
+      }
+      // A hook of the Claude's looks at the message before this one, and may give it back to the box.
+      await ate(() => !linhasDaTela(term).some((l) => l.includes("running UserPromptSubmit hook")), 30000);
+      // Pasted by a try before this one whose answer came late: only the Enter is missing.
+      if (junto(dentro() ?? "") !== junto(texto)) {
+        if (dentro() && nome === "Claude") {
+          manda("\x13");
+          await ate(() => dentro() === "", 3000);
+        }
+        if (dentro()) return { motivo: `A caixa do ${nome} já tem outro texto. Toque em Compor para enviá-lo ou apagá-lo, e envie depois.` };
+        const antes = dentro();
+        term.paste(texto);
+        if (!(await ate(() => dentro() !== antes, 4000)) && antes !== null) return semResposta;
+      }
+      if (!viva) return semResposta;
+      const colado = dentro();
+      manda("\r");
+      // The first Enter may go to a list the text opened (a file's name after @): once more while it is still there.
+      void ate(() => dentro() !== colado, 2500).then((foi) => {
+        if (!foi && colado && viva && !fechada && !lePergunta()) manda("\r");
+      });
+      return null;
+    };
+
     acoes.current = {
+      enviaNaIa,
+      direto: (tecla) => {
+        if (!viva || leCaixa(term, programaDaAba.current) !== "") return false;
+        direto = "comando";
+        comandoDesde = performance.now();
+        manda(tecla);
+        decideACaixa();
+        return true;
+      },
+      comModificador: (letra) => {
+        if (!presas.ctrl && !presas.alt) return false;
+        manda(comModificadores(letra, presas.ctrl, presas.alt));
+        solta();
+        return true;
+      },
       procura: (texto, para, incremental = false) =>
         para > 0 ? procura.findNext(texto, { ...opcoesDaBusca(), incremental }) : procura.findPrevious(texto, opcoesDaBusca()),
       largaBusca: () => {
@@ -742,6 +894,12 @@ export function TelaDaAba({
             prende({ ...presas, [t.mod]: !presas[t.mod] });
             break;
           case "texto":
+            // A character of the bar's is the text's, as one of the keyboard's.
+            if (comCaixa && !presas.ctrl && !presas.alt && /^\P{Cc}+$/u.test(t.dados)) {
+              const comando = rascunho(chave).texto === "" && /^[/!]$/.test(t.dados);
+              if (!(comando && acoes.current?.direto(t.dados))) poeNaCaixa(chave, t.dados);
+              break;
+            }
             mandaTecla(comModificadores(t.dados, presas.ctrl, presas.alt));
             solta();
             break;
@@ -755,6 +913,11 @@ export function TelaDaAba({
               abreACopia();
             } else if (t.acao === "compor") {
               solta();
+              // In an AI's tab, the box under the keys put away or brought back; the box over the tab only without it.
+              const tinha = comCaixa;
+              direto = tinha ? "pedido" : null;
+              decideACaixa();
+              if (tinha || comCaixa) break;
               const abriu = sobrepoe(() => {
                 setCompondo(false);
                 if (comFoco.current) term.focus();
@@ -764,7 +927,7 @@ export function TelaDaAba({
               // What is pasted goes as it is: a Ctrl or Alt lit before it is let go. An image goes as a file.
               solta();
               void anexaArquivos(chave, computador, () => cola().then(({ texto, arquivos }) => {
-                if (arquivos.length === 0 && texto) term.paste(texto);
+                if (arquivos.length === 0 && texto && !(comCaixa && poeNaCaixa(chave, texto))) term.paste(texto);
                 return arquivos;
               }), true);
             } else if (term.hasSelection()) {
@@ -813,13 +976,13 @@ export function TelaDaAba({
           viva = true;
           // The whole screen again: what came before it is in it.
           retida = [];
-          if (inCopyMode(naCopia)) telaRetida = e.dados;
+          if (inCopyMode(naCopia) && !aoVivo) telaRetida = e.dados;
           else escreveATela(e.dados);
           setAviso(null);
           break;
         }
         case "saida":
-          if (inCopyMode(naCopia)) retida.push(e.dados);
+          if (inCopyMode(naCopia) && !aoVivo) retida.push(e.dados);
           else term.write(e.dados);
           break;
         case "caiu":
@@ -866,10 +1029,11 @@ export function TelaDaAba({
           // options in view: the question read went, the buttons with it, the screen grew back, and again, and a tap
           // landed on the terminal.
           const cabe = ajuste.proposeDimensions();
-          const segura = !!cabe && comBotoes.current && cabe.rows < term.rows;
+          const linhas = !cabe ? 0 : comBotoes.current && cabe.rows < term.rows ? term.rows : comCaixa ? Math.max(cabe.rows, LINHAS_DA_IA) : cabe.rows;
+          const segura = !!cabe && linhas > cabe.rows;
           caixa.current?.classList.toggle("segura-linhas", segura);
           if (segura) {
-            if (cabe.cols !== term.cols) term.resize(cabe.cols, term.rows);
+            if (cabe.cols !== term.cols || linhas !== term.rows) term.resize(cabe.cols, linhas);
           } else {
             // Shorter (the keyboard), what is under the cursor stays on the screen.
             if (cabe) guardaOFundo(term, cabe.rows);
@@ -1002,16 +1166,96 @@ export function TelaDaAba({
     let roda = 0;
     let rodaEm = { x: 0, y: 0 };
     let rodaQuadro = 0;
-    const mandaRoda = () => {
-      rodaQuadro = 0;
-      const passos = Math.trunc(roda / linha);
-      roda -= passos * linha;
-      const { x, y } = naGradeDoXterm(rodaEm.x, rodaEm.y);
+    const giraARoda = (passos: number, em: { x: number; y: number }) => {
+      const { x, y } = naGradeDoXterm(em.x, em.y);
       for (let i = 0; i < Math.abs(passos); i++) {
         term.element?.dispatchEvent(
           new WheelEvent("wheel", { deltaY: Math.sign(passos), deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: x, clientY: y, bubbles: true, cancelable: true }),
         );
       }
+    };
+    const mandaRoda = () => {
+      rodaQuadro = 0;
+      const passos = Math.trunc(roda / linha);
+      if (inCopyMode(naCopia) && rolaPeloPrograma()) {
+        // Over chosen text, as many as the screens that come can be pieced together: the rest with the next ones.
+        if (!passos || aoVivo) return;
+        const vao = Math.sign(passos) * Math.min(Math.abs(passos), passoDaEscolha());
+        roda -= vao * linha;
+        void rolaAEscolha(vao < 0 ? -1 : 1, Math.abs(vao));
+        return;
+      }
+      roda -= passos * linha;
+      giraARoda(passos, rodaEm);
+    };
+    // Text chosen in an AI's tab: its conversation rolls by the wheel the program takes, and each screen it draws is
+    // pieced to the rows known so far (costura.ts), the stretch going on over them, also the ones out of sight. What
+    // the tab writes shows only while a turn of the wheel is answered (`aoVivo`); held back again after it.
+    let aoVivo = false;
+    let daRoda = false;
+    let escrita = 0;
+    let semNovidade = 0;
+    term.onWriteParsed(() => (escrita = performance.now()));
+    const rolaPeloPrograma = () =>
+      term.buffer.active.type !== "normal" && (programaDaAba.current === "claude" || programaDaAba.current === "codex");
+    // A burst goes further than a row a turn: short of the screen's height, for the next one to share rows with it.
+    const passoDaEscolha = () => Math.max(1, Math.floor((costura?.altura ?? term.rows) / 5));
+    /** Something written from now on, and then nothing for a moment; false with nothing in `ms`. */
+    const assentou = async (ms: number) => {
+      const desde = performance.now();
+      const veio = await ate(() => escrita > desde && performance.now() - escrita >= QUIETO_MS, ms);
+      return veio || escrita > desde;
+    };
+    const rolaAEscolha = async (para: -1 | 1, linhas: number) => {
+      const conhecidas = rowsOf(naCopia);
+      if (aoVivo || !conhecidas) return;
+      aoVivo = true;
+      const programaAqui = programaDaAba.current;
+      const nova = !costura;
+      const c = (costura ??= new Costura(conhecidas, (textos) => ondeComeca(textos, programaAqui)));
+      const vale = () => costura === c && !fechada && inCopyMode(naCopia);
+      const conta = (antes: number) => {
+        rowsCame(naCopia, { before: antes, top: c.topo, height: c.altura, reach: c.alcance });
+        if (arrasto) dragTo(naCopia, arrasto.x - arrasto.dx, arrasto.y - arrasto.dy);
+        setEstadoDaCopia(copyModeStatus(naCopia));
+      };
+      const le = (assim: boolean) => {
+        const r = c.le(readRows(term), assim);
+        if (r) conta(r.antes);
+        return r;
+      };
+      try {
+        if (nova) semNovidade = 0;
+        if (soltaARetida()) {
+          await assentou(RODA_MS);
+          if (!vale()) return;
+          le(true);
+        } else if (nova) le(true);
+        const r = el.getBoundingClientRect();
+        daRoda = true;
+        try {
+          giraARoda(para * Math.min(linhas, passoDaEscolha()), { x: r.left + r.width / 2, y: r.top + r.height / 4 });
+        } finally {
+          daRoda = false;
+        }
+        const fim = performance.now() + RODA_MS;
+        let andou = false;
+        while (!andou && performance.now() < fim && (await assentou(fim - performance.now()))) {
+          if (!vale()) return;
+          andou = !!le(false)?.andou;
+        }
+        if (!vale()) return;
+        if (!andou) andou = !!le(true)?.andou;
+        semNovidade = andou ? 0 : semNovidade + 1;
+        // Twice nothing: the conversation's end that way, where nothing lies over its last rows.
+        if (semNovidade >= 2 && !c.acabou[para]) {
+          c.acabou[para] = true;
+          conta(0);
+        }
+      } finally {
+        aoVivo = false;
+      }
+      if (vale() && Math.abs(roda) >= linha) mandaRoda();
     };
     const rodaPx = (px: number) => {
       if (mostraORestoDaGrade(px)) return;
@@ -1093,7 +1337,7 @@ export function TelaDaAba({
           }
         : null;
       if (dedo) {
-        tecladoNoToque = document.activeElement === term.textarea;
+        tecladoNoToque = comOTeclado();
         linha = term.element?.querySelector(".xterm-rows > div")?.getBoundingClientRect().height || 16;
         resto = 0;
         roda = 0;
@@ -1216,7 +1460,14 @@ export function TelaDaAba({
             placeCursor(naCopia, dedo.x, dedo.y);
             setEstadoDaCopia(copyModeStatus(naCopia));
           }
-        } else tocouNoCaminho(dedo.x, dedo.y);
+        } else {
+          tocouNoCaminho(dedo.x, dedo.y);
+          // A tap on a question or a window of the AI's, with something written in the box: what is typed next is its.
+          if (comCaixa && (lePergunta() || leCaixa(term, programaDaAba.current) === null)) {
+            direto = "janela";
+            decideACaixa();
+          }
+        }
       }
       if (dedo?.rolando && e.touches.length === 0) {
         const naRoda = term.buffer.active.type !== "normal";
@@ -1250,6 +1501,7 @@ export function TelaDaAba({
     return () => {
       paraAInercia();
       clearTimeout(passoDaPinca);
+      clearTimeout(relogioDaCaixa);
       cancelAnimationFrame(rodaQuadro);
       largaASegura();
       paraABorda();
@@ -1282,6 +1534,10 @@ export function TelaDaAba({
     };
   }, [computador, workspace, aba, tipografia]);
   useEffect(() => mudouVisibilidade.current?.(), [visivel]);
+  // The box came under the keys: the keyboard that was the tab's is its.
+  useLayoutEffect(() => {
+    if (naCaixa && document.activeElement && document.activeElement === terminal.current?.textarea) campoDaCaixa(chave)?.focus();
+  }, [naCaixa, focado]);
   // A line asked for with the tab already on the screen: shown now; else when its screen comes (above).
   useEffect(() => {
     if (!revelar || revelar.id === jaRevelada.current || !pintou.current || !terminal.current) return;
@@ -1400,11 +1656,23 @@ export function TelaDaAba({
       {focado && !compondo && <Envios chave={chave} computador={computador} />}
       {focado && (estadoDaCopia === null || copiaPeloToque) && (
         <BarraDeTeclas
-          anexa={() => void anexaArquivos(chave, computador, doSeletor, true)}
+          anexa={naCaixa ? undefined : () => void anexaArquivos(chave, computador, doSeletor, true)}
+          caixa={ia ? naCaixa : undefined}
           teclas={teclas}
           mods={mods}
           aperta={(t) => acoes.current?.aperta(t)}
           seta={(s) => acoes.current?.seta(s)}
+        />
+      )}
+      {focado && naCaixa && (
+        <CaixaFixa
+          chave={chave}
+          computador={computador}
+          envia={async (texto, insiste) =>
+            acoes.current ? acoes.current.enviaNaIa(texto, insiste) : { motivo: "A aba ainda abre: a mensagem continua aqui." }}
+          enter={() => acoes.current?.aperta({ tipo: "texto", rotulo: "Enviar", dados: "\r" })}
+          direto={(tecla) => acoes.current?.direto(tecla) ?? false}
+          comModificador={(letra) => acoes.current?.comModificador(letra) ?? false}
         />
       )}
       {focado && compondo && (
