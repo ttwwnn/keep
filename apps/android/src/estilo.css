@@ -1457,6 +1457,30 @@ button.perigo-cheio {
   overflow-wrap: anywhere;
 }
 
+/* The picture is still drawn, and read, out of sight: where the tab only declared its wait, its message stands there. */
+.resposta .paleta-previa.fora {
+  position: absolute;
+  inset: 16px 16px auto;
+  visibility: hidden;
+}
+
+/* The message with the questions, whole: rolled, chosen and copied as any text; it gives its room to the keyboard. */
+.mensagem-da-espera {
+  flex: 0 1 auto;
+  min-height: 88px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--vidro);
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* In the list, on a tab whose question waits: the sheet that answers it without opening the tab. */
 .linha-com-acoes .responder,
 .cabecalho-workspace .responder {

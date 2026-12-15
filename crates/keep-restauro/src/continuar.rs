@@ -377,9 +377,13 @@ fn linhas_que_cabem(altura: u16) -> usize {
     (usize::from(altura) / 2).saturating_sub(8).max(1)
 }
 
-/// As linhas que `texto` (de uma linha só) ocupa numa caixa de `largura` colunas, quebrado no espaço como o Claude
-/// Code quebra, e a palavra maior que a caixa partida.
+/// As linhas que `texto` ocupa numa caixa de `largura` colunas, quebrado no espaço como o Claude Code quebra, e a
+/// palavra maior que a caixa partida.
 fn linhas_na_caixa(texto: &str, largura: usize) -> usize {
+    texto.split('\n').map(|l| linhas_da_linha(l, largura)).sum()
+}
+
+fn linhas_da_linha(texto: &str, largura: usize) -> usize {
     let largura = largura.max(1);
     let (mut linhas, mut usado) = (1, 0);
     for palavra in texto.split(' ') {
@@ -787,8 +791,8 @@ pub(crate) fn manda(ws: &str, tab: u32, dados: &[u8]) -> bool {
 pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64) -> Result<(), String> {
     let enviar = || {
         let esperado = compacto(mensagem);
-        if esperado.is_empty() || mensagem.chars().any(char::is_control) {
-            return Err("a mensagem precisa ser texto de uma linha".into());
+        if esperado.is_empty() || mensagem.chars().any(|c| c.is_control() && c != '\n') {
+            return Err("a mensagem precisa ser texto".into());
         }
         let l = daemon::listar()?;
         let a = l.aba(ws, tab).ok_or("a aba sumiu")?;
@@ -867,6 +871,8 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
             if antes.colagem {
                 // Uma colagem fechada evita que a IA interprete o aviso como várias rajadas de teclado.
                 teclado.manda(format!("\x1b[200~{mensagem}\x1b[201~").as_bytes())?;
+            } else if mensagem.contains('\n') {
+                return Err("o programa da aba não recebe colagem: cada linha iria como uma mensagem".into());
             } else {
                 teclado.manda(mensagem.as_bytes())?;
             }

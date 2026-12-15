@@ -459,6 +459,35 @@ int main(void) {
   passo("numa aba de IA, o Enter do teclado quebra a linha (^[^M), o Enviar da barra envia (^M), e com uma pergunta na tela o Enter responde (^M); no shell, antes, o Enter rodou o comando");
 }
 
+/** A conversation of the real Claude Code (the test's script for it, with no account) in the configuration `casa`: one
+ *  message of the person's and its answer, as it keeps them. The script that opens it again, and what the Claude got
+ *  since. */
+function conversaDoClaude(casa, sid, pedido, resposta, ajustes = {}) {
+  const { CLAUDE_DE_VERDADE } = process.env;
+  const base = dirname(CLAUDE_DE_VERDADE);
+  const pasta = realpathSync(join(base, "pasta-claude"));
+  const projeto = join(casa, "projects", pasta.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(projeto, { recursive: true });
+  writeFileSync(join(casa, ".claude.json"), JSON.stringify({
+    theme: "dark", hasCompletedOnboarding: true, projects: { [pasta]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+  }));
+  writeFileSync(join(casa, "settings.json"), JSON.stringify(ajustes));
+  const transcrito = join(projeto, `${sid}.jsonl`);
+  const comum = { isSidechain: false, userType: "external", cwd: pasta, sessionId: sid, version: "2.1.347", gitBranch: "" };
+  const [a, b] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+  writeFileSync(transcrito, [
+    { ...comum, parentUuid: null, timestamp: "2026-12-01T10:00:00.000Z", type: "user", uuid: a, message: { role: "user", content: pedido } },
+    { ...comum, parentUuid: a, timestamp: "2026-12-01T10:00:05.000Z", type: "assistant", uuid: b, requestId: "req_1", message: {
+      id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: resposta }],
+      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const script = join(base, `claude-${sid.slice(0, 8)}.sh`);
+  writeFileSync(script, `${readFileSync(CLAUDE_DE_VERDADE, "utf8").trimEnd().replaceAll(join(base, "claude-real"), casa)} --resume ${sid} --effort xhigh --name conversa-e2e\n`);
+  const recebidas = () => readFileSync(transcrito, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+    .filter((l) => l.type === "user" && typeof l.message?.content === "string" && l.uuid !== a).map((l) => l.message.content);
+  return { script, recebidas };
+}
+
 /** A tab with the Claude Code of this Mac in its whole screen, a conversation made here in it (no account, no token):
  *  what is written goes in the box under the keys, a field of Android's, and is chosen, written over and erased there
  *  with the keyboard up, also after a tap on the screen (until 0.3.322 that tap made the long press choose the screen's
@@ -469,33 +498,11 @@ async function aCaixaDaIa(abreAAba) {
   if (!CLAUDE_DE_VERDADE) return console.log("    (sem o Claude Code neste Mac: a caixa da IA não é conferida)");
   if (adb("shell", "getprop", "ro.debuggable").trim() !== "1") return console.log("    (sem o inspetor: a caixa da IA não é conferida)");
   // The conversation: numbered lines, every seventh of them the same, one message.
-  const base = dirname(CLAUDE_DE_VERDADE);
-  const casa = join(base, "claude-conversa");
-  mkdirSync(casa, { recursive: true });
-  const pasta = realpathSync(join(base, "pasta-claude"));
-  writeFileSync(join(casa, ".claude.json"), JSON.stringify({
-    theme: "dark", hasCompletedOnboarding: true, projects: { [pasta]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
-  }));
   const sid = "11111111-2222-4333-8444-555555555555";
-  const projeto = join(casa, "projects", pasta.replace(/[^a-zA-Z0-9]/g, "-"));
-  mkdirSync(projeto, { recursive: true });
-  const transcrito = join(projeto, `${sid}.jsonl`);
   const verdade = Array.from({ length: 240 }, (_, i) => (i % 7 === 6 ? "igual" : `linha ${i + 1}`));
-  const comum = { isSidechain: false, userType: "external", cwd: pasta, sessionId: sid, version: "2.1.347", gitBranch: "" };
-  const [a, b] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
-  writeFileSync(transcrito, [
-    { ...comum, parentUuid: null, timestamp: "2026-12-01T10:00:00.000Z", type: "user", uuid: a, message: { role: "user", content: "conte as linhas" } },
-    { ...comum, parentUuid: a, timestamp: "2026-12-01T10:00:05.000Z", type: "assistant", uuid: b, requestId: "req_1", message: {
-      id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: verdade.join("\n") }],
-      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
-  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const script = join(base, "claude-conversa.sh");
-  writeFileSync(script, `${readFileSync(CLAUDE_DE_VERDADE, "utf8").trimEnd().replaceAll(join(base, "claude-real"), casa)} --resume ${sid} --effort xhigh --name conversa-e2e\n`);
+  const { script, recebidas } = conversaDoClaude(join(dirname(CLAUDE_DE_VERDADE), "claude-conversa"), sid, "conte as linhas", verdade.join("\n"));
   const aba = String(abaDoTeste().aba);
   const naAba = (...args) => execFileSync(KEEP, ["enviar", WORKSPACE, aba, ...args]);
-  /** The messages the Claude got, as it keeps them. */
-  const recebidas = () => readFileSync(transcrito, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
-    .filter((l) => l.type === "user" && typeof l.message?.content === "string" && l.uuid !== a).map((l) => l.message.content);
 
   let i = await inspetor();
   const avalia = async (expressao) => {
@@ -772,6 +779,98 @@ async function aCaixaDaIa(abreAAba) {
   await espera("a caixa fora, com o Claude fechado", async () => !abaDoTeste().ia?.programa && !(await avalia(`!!document.querySelector(".caixa-fixa")`)), 30);
   i.fecha();
   await dorme(1000);
+}
+
+/** The two waits "Responder" answers on the list, without opening the tab (docs/android.md, "Responder sem abrir a aba").
+ *  One only declared (`keep estado --nivel bloqueado`), the questions in the Claude's last message: the sheet shows what
+ *  the tab said and the message whole, and what is written goes to the conversation, with its line breaks; the wait goes
+ *  with the person's message, nobody changing the state. Answered on the computer with the sheet open, the sheet says so
+ *  and sends nothing. And a question on the screen, with its options, as ever. From the list. */
+async function asDuasEsperas() {
+  const { CLAUDE_DE_VERDADE, KEEP_IA_HOME } = process.env;
+  if (!CLAUDE_DE_VERDADE) return console.log("    (sem o Claude Code neste Mac: a espera declarada não é conferida)");
+  const nome = "espera-e2e";
+  const linhas = ["1. Com cor ou sem cor? Recomendo com cor.", ...Array.from({ length: 40 }, (_, i) => `motivo ${i + 1}`), "2. Uma coluna ou duas? Recomendo duas."];
+  // In the test's own home of the AI, where the keep there reads the conversations, with the Keep's hook as it installs it.
+  const ambiente = ["KEEP_SOCKET", "KEEP_IA_HOME", "KEEP_IA_SECURITY", "KEEP_RESTAURO_ESTADO", "KEEP_STATE_DIR"].map((v) => `${v}=${process.env[v]}`);
+  const gancho = { type: "command", command: ["env", ...ambiente, `KEEP_WORKSPACE=${WORKSPACE}`, KEEP, "ia conta-da-aba --gancho"].join(" "), timeout: 10 };
+  const sid = "22222222-2222-4333-8444-555555555555";
+  const { script, recebidas } = conversaDoClaude(join(KEEP_IA_HOME, ".claude"), sid, "comece", linhas.join("\n"),
+    { hooks: { UserPromptSubmit: [{ hooks: [gancho] }] } });
+  execFileSync(KEEP, ["aba", "nova", WORKSPACE, "--pasta", dirname(MARCA), "--nome", nome]);
+  const aba = () => JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE && a.nome === nome);
+  const id = String(aba().aba);
+  const espera = async (descricao, sim, segundos = 30) => {
+    for (const fim = Date.now() + segundos * 1000; Date.now() < fim; await dorme(250)) {
+      try {
+        if (sim()) return;
+      } catch {}
+    }
+    throw new Error(`${segundos} s sem ${descricao}; a aba: ${JSON.stringify(aba())}; a espera: ${JSON.stringify(doKeep())}; a tela dela:\n${execFileSync(KEEP, ["ver", WORKSPACE, id], { encoding: "utf8" }).trimEnd().slice(-1500)}`);
+  };
+  const doKeep = () => JSON.parse(execFileSync(KEEP, ["geral", "espera", "--workspace", WORKSPACE, "--aba", id], { encoding: "utf8" }));
+  const declara = (texto) => execFileSync(KEEP, ["estado", texto, "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", id]);
+  const responder = (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === `Responder a ${nome}`);
+  const campo = (ns) => ns.find((n) => n.classe === "android.widget.EditText");
+  const enviar = () => tocaParado("o Enviar da folha", (ns) => ns.find((n) => n.texto === "Enviar" && n.ativo));
+  const captura = (arquivo) => process.env.KEEP_E2E_CAPTURAS &&
+    writeFileSync(join(process.env.KEEP_E2E_CAPTURAS, arquivo), execFileSync(ADB, ["-s", SERIAL, "exec-out", "screencap", "-p"]));
+
+  execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", `sh ${script}`, "--tecla", "enter"]);
+  await espera("a conversa do Claude parada na aba", () => doKeep().impede === null, 60);
+  declara("com ou sem cor, e quantas colunas?");
+  await tocaParado("o Responder da aba que só declarou a espera", responder, 40);
+  await esperaTela("a pergunta declarada e a mensagem inteira na folha", (ns) =>
+    ns.some((n) => n.texto === "com ou sem cor, e quantas colunas?") && linhas.every((l) => ns.some((n) => n.texto.includes(l))) && campo(ns), 30);
+  captura("espera-declarada.png");
+  await tocaParado("a caixa da folha", campo);
+  await dorme(1500);
+  adb("shell", "input", "text", "com%scor");
+  adb("shell", "input", "keyevent", "66");
+  adb("shell", "input", "text", "duas%scolunas");
+  await esperaTela("as duas linhas na caixa", (ns) => campo(ns)?.texto === "com cor\nduas colunas");
+  captura("espera-declarada-teclado.png");
+  if (aba().clientes) throw new Error("a folha da espera entrou na aba");
+  await enviar();
+  await espera("a resposta com o Claude, em duas linhas", () => recebidas().length === 1 && recebidas()[0] === "com cor\nduas colunas");
+  await espera("a espera fora do estado da aba", () => aba().estadoDaAba === null, 10);
+  await esperaTela("a folha fechada e a lista sem o Responder", (ns) => ns.find(ehOWorkspace) && !campo(ns) && !responder(ns), 30);
+  passo("a espera só declarada abre a folha com o que a aba disse e a última mensagem inteira; a resposta foi à conversa em duas linhas, e o Responder saiu sem a aba trocar o estado");
+
+  await espera("o Claude parado de novo", () => doKeep().impede === null);
+  declara("e a fonte?");
+  await tocaParado("o Responder da segunda espera", responder, 40);
+  await esperaTela("a segunda pergunta na folha", (ns) => ns.some((n) => n.texto === "e a fonte?") && campo(ns), 30);
+  execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", "respondido no computador", "--tecla", "enter"]);
+  await esperaTela("a folha dizer que já foi respondida", (ns) => ns.some((n) => n.texto.includes("já foi respondida")), 30);
+  await tocaParado("a caixa da folha", campo);
+  await dorme(1500);
+  adb("shell", "input", "text", "tarde");
+  await enviar();
+  await dorme(3000);
+  if (recebidas().at(-1) !== "respondido no computador") throw new Error(`a resposta atrasada foi à aba: ${JSON.stringify(recebidas())}`);
+  await esperaTela("a resposta atrasada ainda na caixa", (ns) => campo(ns)?.texto === "tarde");
+  await voltar();
+  await esperaTela("a lista de volta", (ns) => ns.find(ehOWorkspace) && !campo(ns));
+  passo("respondida no computador com a folha aberta, ela diz isso e não envia: o texto fica na caixa");
+
+  try {
+    execFileSync("pkill", ["-f", `resume ${sid}`]);
+  } catch {}
+  await espera("o Claude fechado", () => !aba().ia?.programa && aba().estado === "idle");
+  execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", `bash ${scriptDaPergunta("espera")}`, "--tecla", "enter"]);
+  await esperaArquivo("o script da pergunta na aba", `${MARCA}.espera.iniciou`, "", 30);
+  declara("escolha");
+  await tocaParado("o Responder da aba com a pergunta na tela", responder, 40);
+  const opcao = (texto) => (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === texto);
+  await esperaTela("as opções na folha, sem a caixa", (ns) => opcao("Yes")(ns) && opcao("No")(ns) && !campo(ns), 30);
+  captura("espera-dialogo.png");
+  await dorme(1000);
+  await tocaParado("No", opcao("No"));
+  await esperaArquivo("o que a pergunta recebeu", `${MARCA}.espera`, "escolheu:^[[B", 30);
+  await esperaTela("a lista de volta, com a pergunta respondida", (ns) => ns.find(ehOWorkspace) && !opcao("No")(ns), 30);
+  passo("a pergunta na tela segue com as opções na folha, sem caixa de texto, e No foi como a seta e o Enter");
+  execFileSync(KEEP, ["aba", "fechar", WORKSPACE, id]);
 }
 
 /** The test's tab, as the keep here lists it. */
@@ -3912,6 +4011,11 @@ async function pelaAcessibilidade() {
 
   console.log("==> o rodapé num celular estreito");
   await oRodapeEstreito();
+
+  console.log("==> as duas esperas, respondidas pela lista");
+  await asDuasEsperas();
+  // KEEP_E2E_SO=espera: only this far.
+  if (process.env.KEEP_E2E_SO === "espera") return;
 
   console.log("==> a aba");
   const aba = nos().find((n) => n.classe.endsWith("Button") && n.ativo && n.y > titulo.y && !/^(Atualiza|Esquecer|Toque)/.test(n.texto));

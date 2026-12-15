@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALCANCE, type Pergunta, RECENTE, Vista, escolhe, perguntaNaTela } from "./pergunta";
+import { ALCANCE, type Pergunta, RECENTE, Vista, declaradaLida, escolhe, perguntaNaTela } from "./pergunta";
 import { seta } from "./teclas";
 
 const linhas = (t: string) => t.split("\n");
@@ -530,5 +530,23 @@ describe("a escolha pela tela", () => {
     // A key the computer did not take: no Enter after it.
     const recusada = tela(p);
     expect(await escolhe(p, 1, () => devagar(recusada.ve), () => devagar(() => false), pelaLista, ja)).toBe(false);
+  });
+});
+
+describe("a espera que a aba só declarou", () => {
+  const lida = { espera: { texto: "com ou sem?", desde: 7 }, mensagem: "1. Com ou sem?", impede: null };
+
+  it("respondida no computador, ou com a aba trabalhando, fica à vista e recusa o envio", () => {
+    const aberta = declaradaLida(null, lida);
+    expect(aberta).toEqual({ texto: "com ou sem?", desde: 7, mensagem: "1. Com ou sem?", recusa: null });
+    // A reading that failed keeps what is there; a tab that never declared one has none.
+    expect(declaradaLida(aberta, null)).toBe(aberta);
+    expect(declaradaLida(null, { ...lida, espera: null })).toBeNull();
+    expect(declaradaLida(aberta, { ...lida, impede: "a aba trabalha" })?.recusa).toContain("a aba trabalha");
+    expect(declaradaLida(aberta, { ...lida, espera: null, mensagem: "Feito." })).toMatchObject({
+      mensagem: "1. Com ou sem?", recusa: expect.stringContaining("já foi respondida"),
+    });
+    // Another one, declared since: that one.
+    expect(declaradaLida(aberta, { ...lida, espera: { texto: "agora outra?", desde: 9 } })).toMatchObject({ desde: 9, recusa: null });
   });
 });

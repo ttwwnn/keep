@@ -239,6 +239,24 @@ export function protege(dono: object, sim: boolean): Promise<void> {
 
 /** A question to the core there about the AI (`keep ia senha|email …`), `entrada` (a password) on its input. */
 export const ia = (id: string, args: string[], entrada?: string) => invoke<CoreAnswer>("ia", { id, args, entrada: entrada ?? null });
+/** The wait a tab declared there (`keep geral espera`): what it said it waits on the person for (`keep estado --nivel
+ *  bloqueado`) and since when, null when it waits for nothing or was answered; the Claude's last message in it, whole;
+ *  and what keeps an answer from going now. */
+export interface Espera {
+  espera: { texto: string; desde: number } | null;
+  mensagem: string | null;
+  impede: string | null;
+}
+const geral = async (id: string, args: string[]): Promise<CoreAnswer> => {
+  const r = await ia(id, ["geral", ...args]);
+  if (r.ok !== true) throw new Error(typeof r.erro === "string" ? r.erro : "o Keep de lá não respondeu");
+  return r;
+};
+export const espera = (id: string, workspace: string, aba: number) =>
+  geral(id, ["espera", "--workspace", workspace, "--aba", String(aba)]) as Promise<CoreAnswer & Espera>;
+/** `texto` sent in the tab's conversation as the answer to the wait declared at `desde`, and to no other. */
+export const respondeEspera = (id: string, workspace: string, aba: number, desde: number, texto: string) =>
+  geral(id, ["responder", "--workspace", workspace, "--aba", String(aba), "--espera", String(desde), "--texto", texto]);
 /** This device's key's fingerprint, as a computer it is paired with lists it. */
 export const impressaoDoAparelho = () => invoke<string>("impressao_do_aparelho");
 /** Android's clipboard: what is copied is marked sensitive, so the system's preview does not show it. */

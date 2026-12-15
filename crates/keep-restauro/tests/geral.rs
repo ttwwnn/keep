@@ -296,7 +296,8 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         ("gancho", "claude"),
     ] {
         let w = "Envio";
-        let a = daemon::nova_aba(w, Some(&raiz.to_string_lossy()), 220, 30).unwrap();
+        // O aviso comprido do "marcador" não cabe na caixa de uma aba de 30 linhas, onde é recusado (0.3.320).
+        let a = daemon::nova_aba(w, Some(&raiz.to_string_lossy()), 220, if modo == "marcador" { 60 } else { 30 }).unwrap();
         assert!(tela_tem(w, a, "$", 15));
         assert!(keep_ia::trocar::digita(w, a, &format!("FALSA_ENVIO={modo} {agente}"), true).unwrap());
         assert!(tela_tem(w, a, "Pronto.", 10));
@@ -335,6 +336,38 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         }
         daemon::fecha_aba(w, a).unwrap();
     }
+
+    // ---- a espera que a aba declarou (`keep estado --nivel bloqueado`, pedido de 15/12/2026): lida com a última
+    // mensagem inteira, e respondida com as quebras de linha só enquanto é a mesma e a aba está parada
+    let a = daemon::nova_aba("Espera", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
+    assert!(tela_tem("Espera", a, "$", 15));
+    assert!(keep_ia::trocar::digita("Espera", a, "FALSA_ENVIO=marcador claude", true).unwrap());
+    assert!(tela_tem("Espera", a, "Pronto.", 10));
+    continuar::digitar("Espera", a, "qual das duas", false, 0.0).unwrap();
+    assert!(tela_tem("Espera", a, "Feito: qual das duas", 10));
+    assert_eq!(geral::espera("Espera", a).unwrap()["espera"], serde_json::Value::Null);
+    let declara = |texto: &str| {
+        let mut s = keep_proto::net::connect(&sock).unwrap();
+        let estado = keep_proto::ClientMsg::SetState { workspace: "Espera".into(), tab: a, level: keep_proto::STATE_BLOCKED, text: texto.into() };
+        estado.write(&mut s).unwrap();
+        assert!(matches!(keep_proto::ServerMsg::read(&mut s), Ok(Some(keep_proto::ServerMsg::Ok))));
+        let e = geral::espera("Espera", a).unwrap();
+        assert_eq!((&e["espera"]["texto"], &e["impede"]), (&texto.into(), &serde_json::Value::Null), "{e:#}");
+        assert_eq!(e["mensagem"], "Feito: qual das duas", "{e:#}");
+        e["espera"]["desde"].as_u64().unwrap()
+    };
+    let velha = declara("a primeira ou a segunda?");
+    std::thread::sleep(Duration::from_millis(5));
+    let desde = declara("agora outra: com ou sem?");
+    assert!(geral::responder_espera("Espera", a, velha, "a primeira").unwrap_err().contains("já foi respondida"));
+    assert!(!daemon::tela("Espera", a).unwrap().contains("a primeira"), "nada digitado");
+    geral::responder_espera("Espera", a, desde, "1. com\n2. a segunda\n").unwrap();
+    assert!(tela_tem("Espera", a, "Feito: 1. com 2. a segunda", 10), "{}", daemon::tela("Espera", a).unwrap());
+    assert!(geral::espera("Espera", a).unwrap()["mensagem"].as_str().unwrap().contains("1. com\n2. a segunda"), "as linhas chegaram como linhas");
+    assert!(keep_ia::trocar::digita("Espera", a, "/trabalhar", true).unwrap());
+    assert!(tela_tem("Espera", a, "esc to interrupt", 3));
+    assert!(geral::responder_espera("Espera", a, desde, "cedo demais").is_err(), "a aba trabalha");
+    daemon::fecha_aba("Espera", a).unwrap();
 
     // ---- depois de um reinício (06/12/2026): a geral guardada noutro keepd não sai do registro nas rodadas de antes
     // da restauração, nem com o workspace dela ainda por recriar; volta a conversa, ela é achada no número novo.

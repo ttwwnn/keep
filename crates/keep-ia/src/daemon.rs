@@ -32,6 +32,18 @@ impl Retrato {
         self.abas.iter().find(|a| a.ws == ws && a.info.id == tab && !a.info.finished)
     }
 
+    /// A aba cujo shell é este processo ou o ancestral mais próximo dele que é shell de uma aba.
+    pub fn aba_do_processo(&self, pid: u32) -> Option<&Aba> {
+        let mut p = pid;
+        for _ in 0..128 {
+            if let Some(a) = self.abas.iter().find(|a| a.info.shell_pid == p && !a.info.finished) {
+                return Some(a);
+            }
+            p = crate::processos::pai(p).filter(|&x| x != 0 && x != p)?;
+        }
+        None
+    }
+
     /// A aba de que `tab` é painel, subindo pelos painéis; a própria, se é solta.
     pub fn raiz(&self, ws: &str, tab: u32) -> u32 {
         let mut atual = tab;
@@ -195,6 +207,14 @@ pub fn nova_aba(ws: &str, cwd: Option<&str>, cols: u16, rows: u16) -> Result<u32
         split_dir: keep_proto::SPLIT_NONE,
     })? {
         ServerMsg::TabCreated { tab } => Ok(tab),
+        _ => Err("resposta inesperada do Keep".into()),
+    }
+}
+
+/// Tira o estado que a aba declarou (`keep estado`).
+pub fn limpa_estado(ws: &str, tab: u32) -> Result<(), String> {
+    match pergunta(ClientMsg::SetState { workspace: ws.into(), tab, level: keep_proto::STATE_NONE, text: String::new() })? {
+        ServerMsg::Ok => Ok(()),
         _ => Err("resposta inesperada do Keep".into()),
     }
 }
