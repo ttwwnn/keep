@@ -301,14 +301,15 @@ final class BatteryIndicator: NSView {
 /// of "E-mail" (pedido de 05/12/2026), the sheet of the accounts the AI sends mail by (`Session.askEmail`). Always
 /// there, with the battery and the time or where they would be (`SidebarHost`, and `TabStripView` while the sidebar is
 /// shut). Made of what the sidebar toggle and the zoom beside it are made of — a well at rest that deepens under the
-/// pointer, a glyph that brightens — and no colour: they carry no state. The last, the microphone of voice dictation
-/// (pedido de 14/12/2026), does: red and beating while it listens.
+/// pointer, a glyph that brightens — and no colour: they carry no state. The microphone of voice dictation (pedidos de
+/// 14 e 15/12/2026), made of the same, is in the terminal, at the right end of Claude Code's prompt box
+/// (`TerminalSurfaceView.updateMicrophone`), and does: red and beating while it listens.
 @MainActor
 final class PasswordKey: NSView {
     /// The toggle's circle across.
     static let side: CGFloat = 26
     static let step = side + 6
-    static let clusterWidth = side + 3 * step
+    static let clusterWidth = side + 2 * step
     var onPress: (() -> Void)?
     private let symbol: String
     private let label: String
@@ -317,6 +318,8 @@ final class PasswordKey: NSView {
         cornerRadius: PasswordKey.side / 2, lightFill: NSColor.black.withAlphaComponent(0.06))
     private let button = NSButton()
     private var hovered = false
+    /// As big as the terminal's cells make it, glyph and all, instead of the toggle's size.
+    private var fitsCells = false
     private var observers: [NSObjectProtocol] = []
 
     /// The key of the passwords.
@@ -340,18 +343,19 @@ final class PasswordKey: NSView {
         return control
     }
 
-    /// The microphone of voice dictation (`Dictation`), for the tab with the keyboard.
-    static func microphone() -> PasswordKey {
+    /// The microphone of voice dictation (`Dictation`), in `surface`.
+    static func microphone(of surface: TerminalSurfaceView) -> PasswordKey {
         let control = PasswordKey(
             symbol: "mic", label: "Ditado por voz",
             tip: "Ditar: o que você fala é digitado na aba, sem enviar (⇧⌘Espaço)", identifier: "dictation")
-        control.onPress = { NSApp.sendAction(#selector(TerminalSurfaceView.toggleDictation(_:)), to: nil, from: nil) }
+        control.fitsCells = true
+        control.onPress = { [weak surface] in surface?.toggleDictation(nil) }
         control.observers.append(NotificationCenter.default.addObserver(
             forName: Dictation.didChange, object: nil, queue: .main
-        ) { [weak control] _ in
-            MainActor.assumeIsolated { control?.listening = Dictation.shared.isOn }
+        ) { [weak control, weak surface] _ in
+            MainActor.assumeIsolated { control?.listening = surface != nil && Dictation.shared.target === surface }
         })
-        control.listening = Dictation.shared.isOn
+        control.listening = Dictation.shared.target === surface
         return control
     }
 
@@ -410,13 +414,20 @@ final class PasswordKey: NSView {
         let palette = TabStripView.Palette.current
         let said = listening ? "\(label): ouvindo" : label
         button.image = NSImage(systemSymbolName: listening ? symbol + ".fill" : symbol, accessibilityDescription: said)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13 * GhosttyApp.shared.iconScale, weight: .regular))
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(
+                pointSize: fitsCells ? bounds.height * 0.7 : 13 * GhosttyApp.shared.iconScale, weight: .regular))
         button.setAccessibilityLabel(said)
         button.contentTintColor = listening ? .systemRed : hovered ? palette.text : palette.dimText
         ground.set(
-            cornerRadius: Self.side / 2,
+            cornerRadius: bounds.height / 2,
             tint: hovered ? palette.glassTint : nil,
             lightFill: NSColor.black.withAlphaComponent(hovered ? 0.12 : 0.06))
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let resized = newSize != frame.size
+        super.setFrameSize(newSize)
+        if resized { retint() }
     }
 
     override func layout() {

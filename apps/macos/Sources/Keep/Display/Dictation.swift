@@ -9,8 +9,9 @@ import Speech
 /// Portuguese model, the person is asked, each time, before Apple's servers hear anything. The sound goes from the
 /// microphone to the recognizer and nowhere else: nothing is written to disk.
 ///
-/// On and off by the microphone key at the top of the window, the palette's `dictation` or ⇧⌘Space. Also off when
-/// a key is typed in the tab, when the tab loses the keyboard, and after a minute of silence (`DictationText`).
+/// On and off by the microphone key at the right end of Claude Code's prompt box, and in any tab by the palette's
+/// `dictation` or ⇧⌘Space. Also off when a key is typed in the tab, when the tab loses the keyboard, and after a
+/// minute of silence (`DictationText`).
 @MainActor
 final class Dictation {
     static let shared = Dictation()

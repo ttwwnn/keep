@@ -91,4 +91,27 @@ check("left from a row's start: the end of the row above", stepped(1, 0, left: t
 check("right from a row's end: the start of the row below", stepped(0, 5, left: false), "1,0")
 check("left at the box's first character stays", stepped(0, 0, left: true), "0,0")
 check("right at the box's last character stays", stepped(1, 3, left: false), "1,3")
+
+// Voice dictation's key: on the `❯` row of Claude Code's prompt box, at its right end, and nowhere else.
+let wide = String(repeating: "─", count: 30)
+func keyRow(_ lines: [String], _ row: Int, _ column: Int = 2) -> String? {
+    CutSelection.dictationRow(height: lines.count + 1, columns: 30, cursor: (row, column)) {
+        $0 < lines.count ? lines[$0] : ""
+    }.map { String($0) }
+}
+let foot = "  ⏵⏵ bypass permissions on"
+let full = "❯\u{a0}" + String(repeating: "a", count: 26)
+check("the key on an empty box", keyRow(["● Pronto.", "", wide, "❯\u{a0}", wide, foot], 3), "3")
+check("the key on the ❯ row of a box that grew", keyRow(["● Pronto.", wide, "❯\u{a0}um", "", "  três", wide, foot], 4), "2")
+check("a list typed in the box is no menu", keyRow([wide, "❯\u{a0}1. um", wide, foot], 1, 7), "1")
+check("a row as full as Claude Code fills it keeps the key", keyRow([wide, full, "  b", wide, foot], 2, 3), "1")
+check("a row that reaches the key sends it away", keyRow([wide, full + "a", "  b", wide, foot], 2, 3), nil)
+check("so does one of wide characters",
+    keyRow([wide, "❯\u{a0}" + String(repeating: "漢", count: 14), "  b", wide], 2, 3), nil)
+check("so does the cursor", keyRow([wide, full, wide, foot], 1, 28), nil)
+check("no key in a shell", keyRow(["~ % ls", "a  b", "~ % "], 2, 4), nil)
+check("no key in a shell whose prompt is ❯", keyRow(["~/Projetos", "❯ ls", "a", wide], 1, 4), nil)
+check("no key in a menu", keyRow([wide, "❯ 1. Sim", "  2. Não", wide, foot], 1, 0), nil)
+check("no key in a question", keyRow([wide, " Continuar?", " ❯ 1. Sim", "   2. Não", wide], 2, 1), nil)
+check("no key with the rule below still to come", keyRow([wide, "❯\u{a0}"], 1), nil)
 exit(failures == 0 ? 0 : 1)
