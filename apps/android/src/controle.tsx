@@ -35,7 +35,7 @@ export function faltas(c: Controle, pareados: Computador[]): Passo[] {
 
 const TEXTO: Record<Passo, string> = {
   computador: "Escolher o computador que vai controlar este celular: ele recebe a chave pela conexão já pareada.",
-  avisos: "Permitir as notificações do Keep: sem o aviso fixo de que o controle está aberto, ele não abre.",
+  avisos: "Permitir as notificações do Keep: sem o aviso de que o computador está usando o celular, o controle não abre.",
   tailscale: "Ligar a Tailscale neste celular: o controle só vai por ela.",
   localizacao:
     "Permitir a localização precisa, durante o uso do app: o Android só diz o nome do Wi-Fi assim, e sem o nome o controle abre só nos dados móveis.",
@@ -163,8 +163,9 @@ export function PainelDoControle() {
       </p>
       <p class="detalhe">
         O controle só abre pela Tailscale, nos dados móveis ou num Wi-Fi que você marcar abaixo como privado; num Wi-Fi
-        público, fica fechado. Com o celular travado, ele só lê a tela. Enquanto estiver aberto, uma notificação fixa
-        avisa, com o botão Desligar.
+        público, fica fechado. Com o celular travado, ele só lê a tela. Aberto sem uso, nada avisa: é aqui que se vê e se
+        desliga. Enquanto o computador lê a tela ou toca nela, uma notificação sem som avisa, com o botão Desligar, e some
+        1 minuto depois.
       </p>
       {escolhendo && (
         <>

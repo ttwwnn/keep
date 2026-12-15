@@ -393,8 +393,9 @@ function Avisos() {
         <span class="trilho" aria-hidden="true" />
       </button>
       <p class="detalhe">
-        Avisa só quando uma aba pede você (uma pergunta ou uma ação) ou quando a aba geral de um workspace conclui o
-        trabalho. Ligado, um aviso fixo mostra que o Keep acompanha as abas, e o celular gasta mais bateria.
+        Avisa só quando uma aba pede você (uma pergunta ou uma ação) ou entrega o link ou o arquivo que você pediu.
+        Ligado, o celular gasta mais bateria, e o Android exige um aviso sem som de que o Keep acompanha as abas: arraste-o
+        para o lado, e os avisos seguem ligados.
       </p>
       {erro && <p class="erro">{erro}</p>}
     </section>

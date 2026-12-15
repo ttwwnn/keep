@@ -20,9 +20,9 @@ import java.util.UUID
 /**
  * Keeps the app's process, and the watching in it (src-tauri/src/lib.rs, `vigia`), alive while the app is out of
  * sight, for the notifications of what happens in the tabs: a foreground service keeps its connections to the
- * computers open, Doze or not. A notification of its own says so for as long as it runs. The CPU is not held: the
- * computers tell what changes over those connections, and a line that comes wakes the phone (Acordado holds it
- * awake while the line is read); the round (Ronda) wakes it now and then to see a computer gone quiet. It does
+ * computers open, Doze or not. A notification of its own says so, until the person takes it away. The CPU is not
+ * held: the computers tell what changes over those connections, and a line that comes wakes the phone (Acordado holds
+ * it awake while the line is read); the round (Ronda) wakes it now and then to see a computer gone quiet. It does
  * nothing else.
  */
 class VigiaServico : Service() {
@@ -37,8 +37,9 @@ class VigiaServico : Service() {
             .setSmallIcon(R.drawable.ic_aviso)
             .setContentTitle("Avisos das abas ligados")
             .setContentText("O Keep acompanha as abas dos computadores pareados.")
+            // Not ongoing: from Android 13 on the person may take it off the drawer, and the service goes on. Android
+            // itself raises a foreground service's channel from MIN to LOW, with its icon in the status bar.
             .setContentIntent(abre)
-            .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
         val tipo = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
@@ -152,7 +153,7 @@ internal object Avisos {
         val gerente = contexto.getSystemService(NotificationManager::class.java)
         gerente.createNotificationChannel(
             NotificationChannel(CANAL_ABAS, "Avisos das abas", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Uma aba espera você, terminou o turno, terminou um comando longo ou disse que concluiu."
+                description = "Uma aba espera você, entregou o que você pediu ou pede o uso de uma senha."
             }
         )
         gerente.createNotificationChannel(
