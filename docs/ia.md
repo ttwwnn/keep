@@ -1525,7 +1525,10 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   não acompanha a troca a quente. Com `--gancho` é o `UserPromptSubmit` do Claude Code
   (`~/.claude/settings.json`): devolve o aviso como `additionalContext` quando a conta da aba não é a
   global, ou quando mudou desde o último aviso na conversa (`<estado>/avisos-de-conta/<sessão>`). Num aviso
-  automático (tarefa em segundo plano, mensagem de outra sessão), só quando mudou.
+  automático (tarefa em segundo plano, mensagem de outra sessão), só quando mudou. Em toda aba do Keep
+  (`KEEP_WORKSPACE`), de qualquer workspace, leva também a regra curta de economia de testes e revisões
+  (`economia.rs`, pedido de 14/12/2026): uma vez por conversa e de novo quando o transcript ganha um
+  `compact_boundary` (`<estado>/avisos-de-economia/<sessão>` guarda até onde o transcript foi lido).
 - `trocar` → `{"feito": texto}` (a quente: "passou para a IA-2 sem sair do Claude"). Recusas:
   `ocupada` (o app pergunta "Interromper e trocar agora" e repete com `--interromper`),
   `precisa-login` (com `ws_login` e `aba_login`: a aba do login, aberta pelo Keep; a troca acontece
