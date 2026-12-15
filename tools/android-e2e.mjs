@@ -123,7 +123,7 @@ async function oAvisoAbreAAba(abriu) {
   const nome = [ocupada.nome, ocupada.titulo, ocupada.comando].map((t) => (t ?? "").trim()).find(Boolean) ?? `aba ${aba.aba}`;
   execFileSync(KEEP, ["estado", "aprovar o plano", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
   adb("shell", "cmd", "statusbar", "expand-notifications");
-  const aviso = await esperaTela("a notificação da aba", (ns) => ns.find((n) => n.texto === "Espera você."), 60);
+  const aviso = await esperaTela("a notificação da aba", (ns) => ns.find((n) => n.texto === "Espera você."), 150);
   const textos = nos().map((n) => n.texto);
   if (textos.some((t) => t.includes("aprovar o plano"))) throw new Error("a notificação mostrou o que a aba disse");
   if (!textos.includes(nome)) throw new Error(`a notificação não tem o nome da aba (${nome}): ${JSON.stringify(textos)}`);
@@ -154,7 +154,7 @@ async function oResponderDoAviso(abriu) {
   execFileSync(KEEP, ["estado", "escolha", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
   adb("shell", "cmd", "statusbar", "expand-notifications");
   const responder = await esperaTela("o Responder na notificação da aba",
-    (ns) => ns.some((n) => n.texto === nome) && ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^responder$/i.test(n.texto)), 60);
+    (ns) => ns.some((n) => n.texto === nome) && ns.find((n) => n.classe.endsWith("Button") && n.ativo && /^responder$/i.test(n.texto)), 150);
   if (nos().some((n) => n.texto.includes("Do you want to proceed?"))) throw new Error("a notificação mostrou o que a aba disse");
   tocaEm(responder);
   await esperaFrente("o app pelo Responder da notificação", "MainActivity");
@@ -302,9 +302,10 @@ async function oAvisoComOAndroidEmRepouso() {
     if (presas.length) throw new Error(`o processador ficou seguro sem nada chegar: ${presas.map((t) => t.linha).join(" | ")}`);
     if (!adb("shell", "dumpsys", "alarm").includes(`${PACOTE}/.RondaReceptor`)) throw new Error("a ronda dos avisos não está marcada");
     execFileSync(KEEP, ["estado", "repouso", "--nivel", "bloqueado", "--workspace", WORKSPACE, "--aba", String(aba.aba)]);
-    const fim = Date.now() + 40_000;
+    // The wait is told once it stands for 90 s (nucleo/src/vigia.rs, PRAZO_DA_ESPERA).
+    const fim = Date.now() + 130_000;
     while (!notificacaoDaAba(aba.aba)) {
-      if (Date.now() > fim) throw new Error("em repouso, a aba que espera não virou notificação em 40 s");
+      if (Date.now() > fim) throw new Error("em repouso, a aba que espera não virou notificação em 130 s");
       await dorme(500);
     }
     if (adb("shell", "dumpsys", "deviceidle", "get", "deep").trim() !== "IDLE") throw new Error("o Android saiu do repouso antes do aviso");

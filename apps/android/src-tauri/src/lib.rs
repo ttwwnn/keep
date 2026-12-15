@@ -636,14 +636,30 @@ async fn segue(app: AppHandle, c: Conexao, vigia: Arc<Mutex<Vigia>>, ouvido: Arc
     loop {
         if let Ok(mut seguindo) = c.segue().await {
             let mut disse = false;
-            while let Some(linha) = seguindo.proxima().await {
-                disse = true;
-                acorda(&app, ACORDADO_POR_LINHA).await;
-                *ouvido.lock().unwrap() = SystemTime::now();
-                retoma = Duration::from_secs(2);
-                // A daemon not running there, or a line this app does not read: no news, and the stream goes on.
-                if let Ok((lista, gerais)) = keep_android_nucleo::le_seguida(&c.computador().nome, &linha) {
-                    avisa_novidades(&app, &c, &id, &vigia, &lista.abas, &gerais, &lista.senhas).await;
+            let mut olhada = None;
+            loop {
+                // A wait not told yet is looked at again once it has stood long enough, with the CPU awake until then:
+                // nothing changing there, the next line would come only after minutes.
+                let falta = olhada.as_ref().and_then(|_| vigia.lock().unwrap().falta(Instant::now()));
+                let linha = if let Some(falta) = falta {
+                    // A second at least: Android not reached, the wait stays untold, and is not asked again at once.
+                    let falta = falta.max(Duration::from_secs(1));
+                    acorda(&app, falta + ACORDADO_POR_LINHA).await;
+                    tokio::time::timeout(falta, seguindo.proxima()).await
+                } else {
+                    Ok(seguindo.proxima().await)
+                };
+                if let Ok(linha) = linha {
+                    let Some(linha) = linha else { break };
+                    disse = true;
+                    acorda(&app, ACORDADO_POR_LINHA).await;
+                    *ouvido.lock().unwrap() = SystemTime::now();
+                    retoma = Duration::from_secs(2);
+                    // A daemon not running there, or a line this app does not read: no news, and the stream goes on.
+                    olhada = keep_android_nucleo::le_seguida(&c.computador().nome, &linha).ok();
+                }
+                if let Some((lista, gerais)) = &olhada {
+                    avisa_novidades(&app, &c, &id, &vigia, &lista.abas, gerais, &lista.senhas).await;
                 }
             }
             if seguindo.codigo.is_some() && !disse {
