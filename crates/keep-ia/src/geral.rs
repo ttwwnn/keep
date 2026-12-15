@@ -121,8 +121,9 @@ const ESTADO_DA_GERAL: &str = concat!(
     "Ao iniciar trabalho, diga «keep estado \"Em andamento\" --nivel trabalhando». ",
     "Só depois de verificar que todo o pedido terminou e que nenhuma aba trabalha ou espera ação, diga ",
     "«keep estado \"Workspace concluído\" --nivel concluido». ",
-    "Se o pedido entrega à pessoa um link ou um arquivo, ponha-o no lugar do texto ",
-    "(«keep estado \"<link ou caminho>\" --nivel concluido»): só a entrega e o que espera a pessoa nesta aba tocam o celular dela. ",
+    "O link ou o arquivo que a pessoa pediu, feito aqui ou em outra aba, é você quem entrega, no fim do turno em que fica pronto, ",
+    "mesmo com outras abas trabalhando («keep estado \"<link ou caminho>\" --nivel concluido»); o arquivo de trabalho de uma aba não é entrega. ",
+    "Só essa entrega e o que espera a pessoa nesta aba tocam o celular dela. ",
     "Um erro, uma espera ou o fim de uma aba isolada não conclui o workspace.",
 );
 

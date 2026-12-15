@@ -325,10 +325,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   agir ou recebe o que pediu; o resto vai à aba geral do workspace, lá. Só dois gatilhos enviam avisos de abas:
   - **Espera você.** Pergunta ou autorização do Claude ou do Codex, ou pendência declarada com
     `keep estado --nivel bloqueado`, na aba geral do workspace (o que ela não resolveu e mandou à pessoa) ou numa
-    aba de workspace sem aba geral. A pergunta de outra aba vai à aba geral, que responde, e não ao celular.
-  - **Entregou o que você pediu.** Uma aba confirma `keep estado "<link ou caminho>" --nivel concluido`, com um
-    link (`https://…`) ou um arquivo (`/…`, `~/…`, `C:\…`) no texto, ao fim do turno. O anfitrião inclui essa
-    instrução no contexto da conversa da aba geral; o fim sem link nem arquivo («Workspace concluído») não avisa.
+    aba de workspace sem aba geral. A pergunta de outra aba vai à aba geral, que responde, e não ao celular. Só a
+    espera que dura 90 s avisa: a que o Jev, a geral ou o próprio Keep resolvem antes não chega. Enquanto uma conta
+    esse prazo, o app fica acordado e olha de novo ao fim dele, sem esperar a linha seguinte do computador.
+  - **Entregou o que você pediu.** A aba geral (ou uma aba de workspace sem ela) confirma
+    `keep estado "<link ou caminho>" --nivel concluido`, com um link (`https://…`) ou um arquivo (`/…`, `~/…`,
+    `C:\…`) no texto, ao fim do turno. O arquivo ou o link de outra aba vai à geral, que entrega à pessoa o que ela
+    pediu: o anfitrião inclui essa instrução no contexto da conversa da aba geral. O fim sem link nem arquivo
+    («Workspace concluído») não avisa.
 
   Turno ou comando encerrado, progresso, erro rotineiro e troca de estado sem ação não geram aviso.
   Ociosidade da aba geral sozinha não é confirmação de sucesso. A notificação fixa do serviço não é aviso de aba.
@@ -841,6 +845,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    núcleo recusava excluir uma conta do Claude assim; agora o `keep ia contas excluir` que vê o Chaveiro trancado pede
    ao servidor que o app mantém (o mesmo dos Downloads, só para quem veio pelo SSH) que rode o mesmo comando na sessão
    do app. Essa parte é do `keep` e do app do computador: vale quando eles forem atualizados.
+58. **Só a entrega da aba geral e a espera que dura avisam** (0.3.322, pedido de 15/12): com a regra do item 55, o
+   celular ainda tocava «Entregou o que você pediu.» a cada relatório que uma aba deixava em arquivo para a aba geral,
+   de novo a cada vez que ela o declarava. Agora só a geral entrega, como só ela espera a pessoa (ou qualquer aba, num
+   workspace sem geral), e a espera só avisa depois de 90 s de pé. A instrução da geral e a skill do `keep` dizem que
+   quem entrega à pessoa é ela: essa parte é do `keep` do computador.
 
 ## Compilar e instalar
 
@@ -887,8 +896,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   nada para um texto que nenhuma tem; a prévia de uma aba, com a cor em que ela escreveu e a grade dela (e vazia para
   uma que não existe); e as pastas do zoxide de lá (`keep pastas`, num banco do zoxide só do teste), as mais visitadas
   primeiro. As regras do vigia têm testes de unidade (a primeira olhada, o
-  turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o que a aba disse, o comando longo, a aba na
-  tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, os erros da senha (conhecidos pelas palavras que o núcleo diz), as teclas
+  turno, a pergunta, a tela que não sabe dizer, o silêncio de 20 s, o prazo da espera, o que a aba disse, o comando
+  longo, a aba na tela). Depois, a página: o TypeScript e os testes dela (os quadros do canal da aba, a detecção de pedido de senha, os erros da senha (conhecidos pelas palavras que o núcleo diz), as teclas
   da barra e o que cada uma manda, a fonte da pinça, o nome do arquivo lá e onde o caminho entra no texto, também com a
   caixa fechada no meio do envio, quando a caixa avisa que o texto iria linha a linha, o ponto e a linha de cada aba
   na lista (também a do turno que acabou com trabalho deixado rodando), e a pergunta no pé da tela: a permissão do Claude, a mesma pergunta com a tela mais curta (o topo dela no

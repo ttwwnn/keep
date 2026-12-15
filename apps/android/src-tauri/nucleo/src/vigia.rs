@@ -1,6 +1,6 @@
 //! What the tabs of a computer are doing, as `keep ls --json` there tells it. On Android only what the person alone
-//! can answer (the general tab waiting on them, or any tab of a workspace with no general tab to answer it) and the
-//! link or file a tab delivers are notification-worthy: the rest goes to the workspace's general tab, there.
+//! can answer and the link or file they asked for are notification-worthy, and only the general tab tells either (or
+//! any tab of a workspace with none): the rest goes to the workspace's general tab, there.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -20,6 +20,10 @@ const LISTA_MAX: usize = 8 << 20;
 /// The same news about the same tab once in a while: a turn read as over, at work and over again within moments is
 /// the screen read mid-redraw, not three turns.
 pub const SILENCIO: Duration = Duration::from_secs(20);
+
+/// How long a wait stands before it is told: one answered there sooner (by the Jev, by the general tab, by the Keep
+/// itself as a conversation comes back) never needed the person.
+pub const PRAZO_DA_ESPERA: Duration = Duration::from_secs(90);
 
 /// A tab as `keep ls --json` there tells it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -342,10 +346,12 @@ fn le_lista_e_gerais(nome: &str, saida: &[u8], codigo: Option<u32>) -> Result<Ol
 /// What happened in a tab: never what it says, only what kind of thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Novidade {
-    /// A Claude or Codex question, permission or dialog waits on the person, or the tab said it is blocked: in the
-    /// general tab, or in a workspace with none (the general tab answers the others' there).
+    /// A Claude or Codex question, permission or dialog waits on the person, or the tab said it is blocked, for
+    /// `PRAZO_DA_ESPERA`: in the general tab, or in a workspace with none (the general tab answers the others' there).
     EsperaVoce,
-    /// The tab said it is done with a link or a file in what it said (`keep estado "<link>" --nivel concluido`).
+    /// The tab said it is done with a link or a file in what it said (`keep estado "<link>" --nivel concluido`): the
+    /// general tab, or one of a workspace with none (the others' files go to the general tab, which hands the person
+    /// what they asked for).
     Entregou,
 }
 
@@ -374,6 +380,14 @@ enum Espera {
     Declarada(u64),
 }
 
+/// A wait the phone may be told of: since when it stands, and whether it was told, or needs no telling.
+#[derive(Debug, Clone, Copy)]
+struct Esperando {
+    espera: Espera,
+    desde: Instant,
+    contada: bool,
+}
+
 type Chave = (String, u32);
 
 /// The news in a computer's tabs from one look to the next. The first look tells nothing: the watching has just
@@ -381,7 +395,7 @@ type Chave = (String, u32);
 #[derive(Default)]
 pub struct Vigia {
     leu: bool,
-    esperas: HashMap<Chave, Espera>,
+    esperas: HashMap<Chave, Esperando>,
     /// The last delivery confirmed by each observed tab. Idle alone is not a successful finish.
     entregas: HashMap<Chave, Option<u64>>,
     /// The last news told of each tab, and when.
@@ -401,6 +415,12 @@ impl Vigia {
         let novos = atuais.iter().filter(|p| !self.senhas.contains(&p.id)).cloned().collect();
         self.senhas = agora;
         (novos, idos)
+    }
+
+    /// How long until a wait of the last look has stood long enough to be told; none waiting for that. The computer
+    /// says nothing while nothing changes there: whoever looks must look again by then.
+    pub fn falta(&self, agora: Instant) -> Option<Duration> {
+        self.esperas.values().filter(|e| !e.contada).map(|e| PRAZO_DA_ESPERA.saturating_sub(agora.duration_since(e.desde))).min()
     }
 
     /// The news since the last look, in the tabs' order. `vendo` is the tab on the screen while the app is in front:
@@ -423,6 +443,8 @@ impl Vigia {
             let c = chave(a);
             let dita = a.estado_da_aba.as_ref();
             let turno = turno_de(a);
+            // The workspace's general tab answers for the others, and hands the person what they asked for.
+            let toca = e_geral(a) || !com_geral.contains(a.workspace.as_str());
             let antes = self.esperas.get(&c).copied();
             let espera = if a.acabou() || a.pausada.is_some() {
                 None
@@ -431,23 +453,27 @@ impl Vigia {
             } else {
                 match turno {
                     Some("esperando") => Some(Espera::Dialogo),
-                    Some("desconhecido") if antes == Some(Espera::Dialogo) => antes,
+                    Some("desconhecido") if antes.is_some_and(|e| e.espera == Espera::Dialogo) => Some(Espera::Dialogo),
                     _ => None,
                 }
             };
             let mut noticia = None;
-            if let Some(espera) = espera {
-                esperas.insert(c.clone(), espera);
-                if self.leu && antes != Some(espera) && (e_geral(a) || !com_geral.contains(a.workspace.as_str())) {
+            if let Some(espera) = espera.filter(|_| toca) {
+                let mut e = antes.filter(|e| e.espera == espera).unwrap_or(Esperando { espera, desde: agora, contada: !self.leu });
+                // Seen on the phone's screen, it needs no telling later.
+                e.contada |= vendo == Some((c.0.as_str(), c.1));
+                if !e.contada && agora.duration_since(e.desde) >= PRAZO_DA_ESPERA {
+                    e.contada = true;
                     noticia = Some(Novidade::EsperaVoce);
                 }
+                esperas.insert(c.clone(), e);
             }
             let ja_entregue = self.entregas.get(&c);
             let entregou = dita.filter(|d| d.nivel == "concluido" && entrega(&d.texto))
                 .filter(|_| espera.is_none() && turno != Some("trabalhando"))
                 .filter(|_| !a.acabou() || a.codigo_de_saida.is_none_or(|codigo| codigo == 0))
                 .map(|d| d.desde_ms);
-            if entregou.is_some() && ja_entregue.is_some_and(|antes| *antes != entregou) {
+            if toca && entregou.is_some() && ja_entregue.is_some_and(|antes| *antes != entregou) {
                 noticia = Some(Novidade::Entregou);
             }
             entregas.insert(c.clone(), entregou.or(ja_entregue.copied().flatten()));
@@ -555,10 +581,31 @@ mod testes {
             ..aba(2, "running")
         };
         v.olha(&[com_ia(1, "trabalhando"), codex("trabalhando")], &sem_geral, t, None);
-        let avisos = v.olha(&[com_ia(1, "esperando"), codex("esperando")], &sem_geral, em(t, 15), None);
+        assert!(v.olha(&[com_ia(1, "esperando"), codex("esperando")], &sem_geral, em(t, 15), None).is_empty());
+        let avisos = v.olha(&[com_ia(1, "desconhecido"), codex("esperando")], &sem_geral, em(t, 105), None);
         assert_eq!(novidades(avisos), [(1, Novidade::EsperaVoce), (2, Novidade::EsperaVoce)]);
-        assert!(v.olha(&[com_ia(1, "desconhecido"), codex("esperando")], &sem_geral, em(t, 30), None).is_empty());
-        assert!(v.olha(&[com_ia(1, "esperando"), codex("esperando")], &sem_geral, em(t, 45), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "desconhecido"), codex("esperando")], &sem_geral, em(t, 200), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "esperando"), codex("esperando")], &sem_geral, em(t, 300), None).is_empty());
+    }
+
+    #[test]
+    fn a_espera_respondida_antes_do_prazo_nao_avisa_e_a_que_fica_avisa_uma_vez() {
+        let t = Instant::now();
+        let mut v = Vigia::default();
+        let gerais = HashMap::from([("w".to_string(), 1)]);
+        v.olha(&[com_ia(1, "trabalhando")], &gerais, t, None);
+        assert_eq!(v.falta(t), None);
+        // Answered there within the time: never told, and nothing left to look at again.
+        assert!(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 10), None).is_empty());
+        assert_eq!(v.falta(em(t, 40)), Some(PRAZO_DA_ESPERA - Duration::from_secs(30)));
+        assert!(v.olha(&[com_ia(1, "trabalhando")], &gerais, em(t, 99), None).is_empty());
+        assert_eq!(v.falta(em(t, 99)), None);
+        // Another one counts from its own start, and is told once.
+        assert!(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 110), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 199), None).is_empty());
+        assert_eq!(novidades(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 200), None)), [(1, Novidade::EsperaVoce)]);
+        assert_eq!(v.falta(em(t, 200)), None);
+        assert!(v.olha(&[com_ia(1, "esperando")], &gerais, em(t, 400), None).is_empty());
     }
 
     #[test]
@@ -568,12 +615,14 @@ mod testes {
         let sem_geral = HashMap::new();
         v.olha(&[aba(1, "idle")], &sem_geral, t, None);
         let bloqueada = disse(1, "bloqueado", 50);
-        let avisos = v.olha(&[bloqueada.clone()], &sem_geral, em(t, 10), None);
+        assert!(v.olha(&[bloqueada.clone()], &sem_geral, em(t, 10), None).is_empty());
+        let avisos = v.olha(&[bloqueada.clone()], &sem_geral, em(t, 100), None);
         assert_eq!(avisos, [Aviso {
             workspace: "w".into(), aba: 1, nome: "nome 1".into(), novidade: Novidade::EsperaVoce,
         }]);
-        assert!(v.olha(&[bloqueada], &sem_geral, em(t, 35), None).is_empty());
-        assert_eq!(novidades(v.olha(&[disse(1, "bloqueado", 150)], &sem_geral, em(t, 50), None)),
+        assert!(v.olha(&[bloqueada], &sem_geral, em(t, 200), None).is_empty());
+        assert!(v.olha(&[disse(1, "bloqueado", 150)], &sem_geral, em(t, 210), None).is_empty());
+        assert_eq!(novidades(v.olha(&[disse(1, "bloqueado", 150)], &sem_geral, em(t, 300), None)),
             [(1, Novidade::EsperaVoce)]);
     }
 
@@ -586,12 +635,14 @@ mod testes {
         v.olha(&[com_ia(1, "trabalhando"), com_ia(7, "trabalhando"), outro(2, "trabalhando")], &gerais, t, None);
         // The general tab answers the others' questions and blocks: only its own, and those of a workspace with none,
         // reach the phone.
-        let avisos = v.olha(&[com_ia(1, "esperando"), com_ia(7, "esperando"), outro(2, "esperando")], &gerais, em(t, 15), None);
-        assert_eq!(novidades(avisos), [(7, Novidade::EsperaVoce), (2, Novidade::EsperaVoce)]);
-        assert!(v.olha(&[disse(1, "bloqueado", 50), com_ia(7, "esperando"), outro(2, "esperando")], &gerais, em(t, 30), None)
-            .is_empty());
-        // The general tab gone, no one there answers the others.
-        assert_eq!(novidades(v.olha(&[disse(1, "bloqueado", 60)], &gerais, em(t, 45), None)), [(1, Novidade::EsperaVoce)]);
+        let esperam = [com_ia(1, "esperando"), com_ia(7, "esperando"), outro(2, "esperando")];
+        assert!(v.olha(&esperam, &gerais, em(t, 15), None).is_empty());
+        assert_eq!(novidades(v.olha(&esperam, &gerais, em(t, 105), None)), [(7, Novidade::EsperaVoce), (2, Novidade::EsperaVoce)]);
+        let bloqueada = disse(1, "bloqueado", 50);
+        assert!(v.olha(&[bloqueada.clone(), com_ia(7, "esperando"), outro(2, "esperando")], &gerais, em(t, 200), None).is_empty());
+        // The general tab gone, no one there answers the others: told once it stays gone, not while another takes over.
+        assert!(v.olha(&[bloqueada.clone()], &gerais, em(t, 300), None).is_empty());
+        assert_eq!(novidades(v.olha(&[bloqueada], &gerais, em(t, 390), None)), [(1, Novidade::EsperaVoce)]);
     }
 
     #[test]
@@ -604,15 +655,32 @@ mod testes {
         let geral = disse_com(7, "concluido", "Workspace concluído", 100);
         assert!(v.olha(&[com_ia(1, "parado"), geral.clone()], &gerais, em(t, 15), None).is_empty());
         // Said mid-turn, the delivery waits for the turn's end, where the link is.
-        let no_turno = AbaVista { ia: com_ia(1, "trabalhando").ia, ..disse_com(1, "concluido", "«/tmp/relatorio.pdf»", 200) };
-        assert!(v.olha(&[no_turno, geral.clone()], &gerais, em(t, 30), None).is_empty());
-        let entregue = disse_com(1, "concluido", "«/tmp/relatorio.pdf»", 200);
-        assert_eq!(v.olha(&[entregue.clone(), geral.clone()], &gerais, em(t, 45), None), [Aviso {
-            workspace: "w".into(), aba: 1, nome: "nome 1".into(), novidade: Novidade::Entregou,
+        let no_turno = AbaVista { ia: com_ia(7, "trabalhando").ia, ..disse_com(7, "concluido", "«/tmp/relatorio.pdf»", 200) };
+        assert!(v.olha(&[com_ia(1, "parado"), no_turno], &gerais, em(t, 30), None).is_empty());
+        let entregue = disse_com(7, "concluido", "«/tmp/relatorio.pdf»", 200);
+        assert_eq!(v.olha(&[com_ia(1, "parado"), entregue.clone()], &gerais, em(t, 45), None), [Aviso {
+            workspace: "w".into(), aba: 7, nome: "nome 7".into(), novidade: Novidade::Entregou,
         }]);
-        assert!(v.olha(&[entregue.clone(), geral], &gerais, em(t, 60), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "parado"), entregue], &gerais, em(t, 60), None).is_empty());
         let link = disse_com(7, "concluido", "https://example.com/pr/1", 300);
-        assert_eq!(novidades(v.olha(&[entregue, link], &gerais, em(t, 75), None)), [(7, Novidade::Entregou)]);
+        assert_eq!(novidades(v.olha(&[com_ia(1, "parado"), link], &gerais, em(t, 75), None)), [(7, Novidade::Entregou)]);
+    }
+
+    #[test]
+    fn o_arquivo_de_uma_aba_comum_vai_a_geral_e_nao_ao_celular() {
+        let t = Instant::now();
+        let mut v = Vigia::default();
+        let gerais = HashMap::from([("w".to_string(), 7)]);
+        let outro = |id, ms| AbaVista { workspace: "outro".into(), ..disse_com(id, "concluido", "/tmp/a.md", ms) };
+        v.olha(&[com_ia(1, "trabalhando"), com_ia(7, "parado"), outro(2, 10)], &gerais, t, None);
+        // A report one tab leaves for the general tab, said again and again; the same in a workspace with no general
+        // tab, where no one else hands it over.
+        let relatorio = |ms| disse_com(1, "concluido", "/tmp/abas/resultado.md", ms);
+        let avisos = v.olha(&[relatorio(100), com_ia(7, "parado"), outro(2, 100)], &gerais, em(t, 30), None);
+        assert_eq!(avisos.iter().map(|a| (a.workspace.as_str(), a.aba, a.novidade)).collect::<Vec<_>>(), [("outro", 2, Novidade::Entregou)]);
+        assert!(v.olha(&[relatorio(200), com_ia(7, "parado"), outro(2, 100)], &gerais, em(t, 60), None).is_empty());
+        // The general tab gone: what was said before is no news.
+        assert!(v.olha(&[relatorio(200), outro(2, 100)], &gerais, em(t, 90), None).is_empty());
     }
 
     #[test]
@@ -645,7 +713,7 @@ mod testes {
         assert!(v.olha(&[com_ia(1, "esperando"), fim.clone()], &gerais, t, None).is_empty());
         assert!(v.olha(&[com_ia(1, "trabalhando"), fim.clone()], &gerais, em(t, 20), None).is_empty());
         assert!(v.olha(&[com_ia(1, "esperando"), fim.clone()], &gerais, em(t, 35), Some(("w", 1))).is_empty());
-        assert!(v.olha(&[com_ia(1, "esperando"), fim], &gerais, em(t, 60), None).is_empty());
+        assert!(v.olha(&[com_ia(1, "esperando"), fim], &gerais, em(t, 160), None).is_empty());
     }
 
     #[test]

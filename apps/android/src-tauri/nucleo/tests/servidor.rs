@@ -817,7 +817,8 @@ async fn o_vigia_le_as_abas_de_la() {
         .unwrap();
     assert!(feito.status.success());
     let abas = conexao.abas().await.expect("a lista depois do pedido de ação");
-    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(25), None);
+    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(25), None).is_empty());
+    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(115), None);
     assert_eq!(avisos.iter().map(|a| (a.workspace.as_str(), a.aba, a.novidade)).collect::<Vec<_>>(), [(
         workspace.as_str(),
         aba,
@@ -834,12 +835,12 @@ async fn o_vigia_le_as_abas_de_la() {
     }).to_string()).unwrap();
     let gerais = conexao.gerais().await;
     assert_eq!(gerais.get(&workspace), Some(&aba));
-    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(40), None).is_empty());
+    assert!(vigia.olha(&abas, &gerais, agora + Duration::from_secs(130), None).is_empty());
     assert!(servidor
         .keep(&["estado", "entregue em /tmp/relatorio.pdf", "--nivel", "concluido", "--workspace", &workspace, "--aba", &aba_texto])
         .output().unwrap().status.success());
     let abas = conexao.abas().await.expect("a lista após a conclusão da aba geral");
-    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(55), None);
+    let avisos = vigia.olha(&abas, &gerais, agora + Duration::from_secs(145), None);
     assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::Entregou)]);
 }
 
@@ -875,14 +876,14 @@ async fn o_vigia_segue_as_abas_de_la() {
     assert!(servidor
         .keep(&["estado", "autorizar", "--nivel", "bloqueado", "--workspace", &workspace, "--aba", &aba_texto])
         .output().unwrap().status.success());
-    let mut avisos = Vec::new();
     let lista = loop {
         let (lista, gerais) = le_seguida("computador-de-teste", &proxima_linha(&mut seguindo, "o pedido de ação").await).unwrap();
-        avisos.extend(vigia.olha(&lista.abas, &gerais, agora + Duration::from_secs(25), None));
+        assert!(vigia.olha(&lista.abas, &gerais, agora + Duration::from_secs(25), None).is_empty());
         if na_lista(&lista.abas, &workspace, aba).and_then(|a| a.estado_da_aba.as_ref()).is_some_and(|d| d.nivel == "bloqueado") {
             break lista;
         }
     };
+    let avisos = vigia.olha(&lista.abas, &gerais, agora + Duration::from_secs(115), None);
     assert_eq!(avisos.iter().map(|a| (a.aba, a.novidade)).collect::<Vec<_>>(), [(aba, Novidade::EsperaVoce)]);
 
     // A name given to the tab is nothing the watching reads: no line.
