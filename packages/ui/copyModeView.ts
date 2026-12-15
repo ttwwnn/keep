@@ -25,6 +25,9 @@ export interface CopyOptions {
   /** Where the cells are while the screen's rows are not a grid (a computer's lines flowing at a phone's width);
    *  null, or without it, the grid. */
   cells?: () => CellMap | null;
+  /** A program that rolls its own screen (a phone's tab with the Claude Code, whose alternate screen has no history),
+   *  asked for `rows` more of it, up (`way` -1) or down: true when it takes it, the rows that come told by `rowsCame`. */
+  roll?: (way: -1 | 1, rows: number) => boolean;
 }
 
 /** A box in the window's pixels. */
@@ -53,6 +56,8 @@ interface Session {
   heldY?: number;
   /** The word the held finger chose (`holdAt`): moved on, the finger takes the stretch from it, the word kept whole. */
   word?: { start: Point; end: Point };
+  /** The rows a finger can choose now, of a program that rolls its own screen (`rowsCame`). */
+  reach?: [number, number];
   /** A finger takes an end along (`holdAt`, `grabHandle`) until `letGo`: the bar over the stretch is out of its way. */
   dragging?: boolean;
   /** A phone's: the handles at the stretch's start and end, and the bar with Copiar and Selecionar tudo. Made once,
@@ -95,6 +100,24 @@ export function readRows(term: Terminal): Row[] {
   return rows;
 }
 
+/** The mode's rows, for the app that pieces more of them together (`CopyOptions.roll`), in place. */
+export const rowsOf = (view: TermView): Row[] | null => sessions.get(view)?.mode.rows ?? null;
+
+/** The rows (`rowsOf`) changed by the app: `before` new ones over the first, the screen now at `top` with `height` of
+ *  its rows the text's, and the ones a finger can choose (`reach`). The selection stays on the text it is on. */
+export function rowsCame(view: TermView, came: { before: number; top: number; height: number; reach: [number, number] }): void {
+  const session = sessions.get(view);
+  if (!session) return;
+  const { mode } = session;
+  const moved = (p: Point): Point => ({ row: Math.min(p.row + came.before, mode.rows.length - 1), col: p.col });
+  mode.cursor = moved(mode.cursor);
+  if (mode.anchor) mode.anchor = moved(mode.anchor);
+  if (session.word) session.word = { start: moved(session.word.start), end: moved(session.word.end) };
+  session.reach = came.reach;
+  mode.scrolled(came.top, came.height);
+  draw(view, session);
+}
+
 export function startCopyMode(view: TermView, options: CopyOptions): void {
   const term = view.term;
   const screen = view.element.querySelector<HTMLElement>(".xterm-screen");
@@ -127,6 +150,8 @@ export function startCopyMode(view: TermView, options: CopyOptions): void {
   // drawn on the rows there are now. Other columns rewrap the text under it, and it ends (a computer's: any size).
   const resized = term.onResize(({ cols, rows }) => {
     if (!options.touch || cols !== session.mode.columns) return endCopyMode(view);
+    // Its own screen rolled by the program: where its rows went is told with the next ones (`rowsCame`).
+    if (session.reach) return;
     session.mode.scrolled(term.buffer.active.viewportY, rows);
     draw(view, session);
   });
@@ -255,13 +280,17 @@ export function placeCursor(view: TermView, clientX: number, clientY: number): v
 
 /** The cell under a point: where the app's map says, while the rows flow, else the grid's. */
 function cellUnder(view: TermView, session: Session, screen: HTMLElement, x: number, y: number): Point {
-  const { mode } = session;
+  const { mode, reach } = session;
   const rows = view.term.rows;
   const map = session.options.cells?.();
-  if (!map) return cellAt(x, y, screen.getBoundingClientRect(), mode.columns, rows, mode.top, mode.rows.length);
-  const at = map.at(x, y);
-  const last = Math.max(mode.top, Math.min(mode.rows.length, mode.top + rows) - 1);
-  return { row: Math.max(mode.top, Math.min(last, mode.top + at.row)), col: Math.max(0, Math.min(mode.columns - 1, at.col)) };
+  let cell: Point;
+  if (!map) cell = cellAt(x, y, screen.getBoundingClientRect(), mode.columns, rows, mode.top, mode.rows.length);
+  else {
+    const at = map.at(x, y);
+    const last = Math.max(mode.top, Math.min(mode.rows.length, mode.top + rows) - 1);
+    cell = { row: Math.max(mode.top, Math.min(last, mode.top + at.row)), col: Math.max(0, Math.min(mode.columns - 1, at.col)) };
+  }
+  return reach ? { row: Math.max(reach[0], Math.min(reach[1], cell.row)), col: cell.col } : cell;
 }
 
 /** Where a row's cells `from` to `to` are drawn, in the screen's own pixels: one box in the grid, one a line they flow
@@ -411,6 +440,7 @@ export function rollHeld(view: TermView, way: -1 | 1, clientX: number, clientY: 
       return true;
     }
   }
+  if (session.options.roll?.(way, rows)) return true;
   const top = Math.min(Math.max(0, mode.top + way * rows), Math.max(0, mode.rows.length - mode.height));
   if (top === mode.top) return false;
   mode.scrolled(top, view.term.rows);

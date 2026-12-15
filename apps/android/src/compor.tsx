@@ -1,10 +1,13 @@
 // The compose box over a tab (docs/android.md, "Caixa de composição"): a prompt written with all of Android's keyboard
 // (suggestions, voice, emoji, which the terminal turns off), and files of the phone sent to the computer as `keep cp`
 // sends them, each one's path put in the text. Enviar pastes the text into the tab and presses Enter. And the files
-// sent from the keys bar's clip, whose path goes straight into the tab, with what is said of them (`Envios`).
+// sent from the keys bar's clip, whose path goes straight into the tab, with what is said of them (`Envios`). In a tab
+// with the Claude or the Codex, the same text in a box that stays under the keys (`CaixaFixa`), as WhatsApp's: a field
+// of Android's own, so choosing in it, its handles, Selecionar tudo and writing over what is chosen are Android's.
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Escolhido, enviaArquivo, escolheArquivos, tiraFoto } from "./api";
+import { AviaoIcon, ClipeIcon } from "./barra";
 import {
   type Arquivo, aEnviar, comCaminho, linhaALinha, muda, nomeNoComputador, ouve, ouveTodos, rascunho, todosOsArquivos,
 } from "./composicao";
@@ -98,12 +101,16 @@ async function enviaUm(chave: string, computador: string, escolhido: Escolhido, 
   const campo = campos.get(chave);
   if (naAba && !campo && abas.get(chave)?.(caminho)) return tira(chave, id);
   const texto = rascunho(chave).texto;
+  const naFixa = campo?.dataset.fixa !== undefined;
   const r = campo
     ? comCaminho(texto, campo.selectionStart, campo.selectionEnd, caminho)
     : comCaminho(texto, texto.length, texto.length, caminho);
   muda(chave, (x) => ({
     texto: r.texto,
-    arquivos: x.arquivos.map((a) => (a.id === id ? { ...a, estado: "enviado" } : a)),
+    // In the box that stays, the path in sight says it: nothing more to say over the keys.
+    arquivos: naFixa
+      ? x.arquivos.filter((a) => a.id !== id)
+      : x.arquivos.map((a) => (a.id === id ? { ...a, estado: "enviado" } : a)),
   }));
   if (campo) {
     requestAnimationFrame(() => {
@@ -182,6 +189,107 @@ export function Envios({ chave, computador }: { chave?: string; computador?: str
         </li>
       )}
     </ul>
+  );
+}
+
+/** `texto` put in the box over the tab `chave` where its cursor is, over what is chosen there, as a paste; false with no
+ *  box open there. */
+export function poeNaCaixa(chave: string, texto: string): boolean {
+  const campo = campos.get(chave);
+  if (!campo) return false;
+  const { selectionStart: de, selectionEnd: ate } = campo;
+  muda(chave, (r) => ({ ...r, texto: r.texto.slice(0, de) + texto + r.texto.slice(ate) }));
+  requestAnimationFrame(() => {
+    campo.focus();
+    campo.setSelectionRange(de + texto.length, de + texto.length);
+  });
+  return true;
+}
+
+/** The box that stays, over the tab `chave`, if it is there. */
+export const campoDaCaixa = (chave: string) => campos.get(chave) ?? null;
+
+/** Why a text did not go from the box that stays, and whether a second tap sends it all the same. */
+export interface Recusa {
+  motivo: string;
+  insiste?: boolean;
+}
+
+/** The text box of a tab with the Claude or the Codex, under the keys bar: what is written stays in it, and on the
+ *  phone, until Enviar. Enter breaks the line. With nothing written, Enviar is the tab's Enter. */
+export function CaixaFixa({ chave, computador, envia, enter, direto, comModificador }: {
+  chave: string;
+  computador: string;
+  /** Null once it went; else why not, the text staying. */
+  envia: (texto: string, insiste: boolean) => Promise<Recusa | null>;
+  enter: () => void;
+  /** "/" or "!" first thing in an empty box: true when the tab takes it, and what comes next, as typed there (the
+   *  Claude's list of commands follows each letter). */
+  direto: (tecla: string) => boolean;
+  /** A letter typed with the bar's Ctrl or Alt lit: true when it went to the tab. */
+  comModificador: (letra: string) => boolean;
+}) {
+  const [, redesenha] = useState(0);
+  const [recusa, setRecusa] = useState<Recusa | null>(null);
+  const [indo, setIndo] = useState(false);
+  useEffect(() => ouve(chave, () => redesenha((n) => n + 1)), [chave]);
+  const { texto, arquivos } = rascunho(chave);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const t = campo.current!;
+    campos.set(chave, t);
+    t.setSelectionRange(t.value.length, t.value.length);
+    return () => {
+      if (campos.get(chave) === t) campos.delete(chave);
+    };
+  }, [chave]);
+  const pronto = aEnviar(texto);
+  const manda = async () => {
+    if (pronto === "") return enter();
+    setIndo(true);
+    const r = await envia(pronto, recusa?.insiste ?? false).catch((e): Recusa => ({ motivo: String(e) }));
+    setIndo(false);
+    setRecusa(r);
+    // What was written meanwhile stays.
+    if (!r) muda(chave, (x) => ({ ...x, texto: x.texto.startsWith(pronto) ? x.texto.slice(pronto.length).trimStart() : x.texto }));
+  };
+  return (
+    <div class="caixa-fixa">
+      {recusa && <p class="linhas" role="alert">{recusa.motivo}</p>}
+      <div class="linha-da-caixa">
+        <button type="button" tabIndex={-1} class="tecla anexar" aria-label="Anexar arquivo"
+          onMouseDown={(e) => e.preventDefault()} onClick={() => void anexa(chave, computador, doSeletor, true)}>
+          <ClipeIcon />
+        </button>
+        <textarea
+          ref={campo}
+          data-fixa=""
+          rows={1}
+          value={texto}
+          placeholder="Mensagem"
+          aria-label="Mensagem para a aba"
+          onInput={(e) => {
+            const t = e.currentTarget;
+            const novo = t.value;
+            const fim = t.selectionStart;
+            const entrou = novo.length > texto.length ? novo.slice(Math.max(0, fim - (novo.length - texto.length)), fim) : "";
+            // Not the text's: the field back as it was, the keyboard's composition with it.
+            if (([...entrou].length === 1 && comModificador(entrou)) || (texto === "" && /^[/!]$/.test(novo) && direto(novo))) {
+              t.value = texto;
+              t.setSelectionRange(fim - entrou.length, fim - entrou.length);
+              return;
+            }
+            muda(chave, (r) => ({ ...r, texto: novo }));
+            setRecusa(null);
+          }}
+        />
+        <button type="button" tabIndex={-1} class="tecla enviar" aria-label={recusa?.insiste ? "Enviar assim mesmo" : "Enviar"}
+          disabled={indo || arquivos.some((a) => a.estado === "enviando")}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => void manda()}>
+          <AviaoIcon />
+        </button>
+      </div>
+    </div>
   );
 }
 
