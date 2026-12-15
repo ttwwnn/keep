@@ -643,7 +643,14 @@ pub(crate) fn arquivos(e: &Value) -> Resposta {
         keep_conversa::downloads_folder(),
         &keep_conversa::home(),
     );
-    let lidos = leitor.read();
+    let mut lidos = leitor.read();
+    // Pelo SSH o macOS não deixa listar os Downloads, só ver cada arquivo: os nomes vêm do app do Keep.
+    if lidos.downloads_denied {
+        if let (Some(pasta), Some(nomes)) = (keep_conversa::downloads_folder(), keep_ia::aprovacao::downloads()) {
+            lidos.downloads = nomes.iter().map(|n| keep_conversa::Item::of(&pasta.join(n))).collect();
+            lidos.downloads_denied = false;
+        }
+    }
     let itens = |l: &[keep_conversa::Item]| l.iter().map(arquivo_json).collect::<Vec<_>>();
     Ok((
         json!({
