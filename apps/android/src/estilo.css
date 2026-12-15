@@ -458,9 +458,8 @@ button.perigo {
 }
 
 /* The workspace's name is never cut, as on the Mac (`keptWhole`, WorkspaceSidebar.swift): where the header runs out of
-   room, the dots give it up first, then the state's last words. In 0.3.285 the dots cut a short name to one letter;
-   up to 0.3.300 a cap of 65% of the header cut a three-word name on the Galaxy with the state beside it. Only a name
-   wider than the whole header is cut. */
+   room, the dots give it up. In 0.3.285 the dots cut a short name to one letter; up to 0.3.300 a cap of 65% of the
+   header cut a three-word name on the Galaxy. Only a name wider than the whole header is cut. */
 :is(.geral-workspace, .dobra-workspace) .nome {
   flex: none;
   max-width: 100%;
@@ -486,20 +485,6 @@ button.perigo {
   margin: 0 8px 8px auto;
 }
 
-.estado-geral {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 11px;
-}
-
-/* The workspace's state and its tabs' dots, in each tab's colour as the Mac paints it (estado.ts, tinta). */
-.estado-geral[data-tinta="terminou"] {
-  color: var(--anexado);
-}
-
 .pontinhos {
   display: flex;
   flex: 0 1 auto;
@@ -519,23 +504,25 @@ button.perigo {
   border-radius: 50%;
 }
 
-:is(.estado-geral, .pontinho, .ponto) {
+/* A workspace's and a tab's name, and the dots, in the tab's colour as the Mac paints it (estado.ts, tinta and
+   corDoNome). */
+:is(.pontinho, .ponto) {
   --cor: var(--ocupado);
 }
 
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="esperando"], .esperando) { --cor: var(--esperando); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="segundo-plano"], .segundo-plano) { --cor: var(--segundo-plano); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="claude"], .claude) { --cor: var(--claude); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="codex"], .codex) { --cor: var(--codex); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-plan"], .modo-plan) { --cor: var(--modo-plan); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-acceptEdits"], .modo-acceptEdits) { --cor: var(--modo-acceptEdits); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-bypass"], .modo-bypass) { --cor: var(--modo-bypass); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="modo-auto"], .modo-auto) { --cor: var(--modo-auto); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="turno-encerrado"], .turno-encerrado) { --cor: var(--turno-encerrado); }
-:is(.estado-geral, .pontinho, .ponto):is([data-tinta="pausada"], .pausada) { --cor: var(--pausada); }
+:is(.nome, .pontinho, .ponto).esperando { --cor: var(--esperando); }
+:is(.nome, .pontinho, .ponto).segundo-plano { --cor: var(--segundo-plano); }
+:is(.nome, .pontinho, .ponto).claude { --cor: var(--claude); }
+:is(.nome, .pontinho, .ponto).codex { --cor: var(--codex); }
+:is(.nome, .pontinho, .ponto).modo-plan { --cor: var(--modo-plan); }
+:is(.nome, .pontinho, .ponto).modo-acceptEdits { --cor: var(--modo-acceptEdits); }
+:is(.nome, .pontinho, .ponto).modo-bypass { --cor: var(--modo-bypass); }
+:is(.nome, .pontinho, .ponto).modo-auto { --cor: var(--modo-auto); }
+:is(.nome, .pontinho, .ponto).turno-encerrado { --cor: var(--turno-encerrado); }
+:is(.nome, .pontinho, .ponto).pausada { --cor: var(--pausada); }
 
-.estado-geral[data-tinta]:not([data-tinta="terminou"]) {
-  color: var(--cor);
+.workspace .nome {
+  color: var(--cor, inherit);
 }
 
 .pontinho,

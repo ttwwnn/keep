@@ -141,6 +141,36 @@ pub fn transcrito_claude(id: &str) -> Option<PathBuf> {
     transcritos_claude(id).into_iter().max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
+/// O modo de permissão que a conversa `id` do Claude gravou por último no transcrito, com os nomes de
+/// `tela::modo_no_rodape`: para a aba cuja tela não o mostra.
+pub fn modo_claude(id: &str) -> Option<&'static str> {
+    modo_no_transcrito(&transcrito_claude(id)?)
+}
+
+fn modo_no_transcrito(caminho: &Path) -> Option<&'static str> {
+    const TIPO: &[u8] = b"\"type\":\"permission-mode\"";
+    let mut modo = None;
+    linhas_de_tras(caminho, |linha| {
+        if !linha.windows(TIPO.len()).any(|w| w == TIPO) {
+            return true;
+        }
+        // Uma fala pode citar a linha: só vale a que é dela mesma.
+        let Ok(d) = serde_json::from_slice::<Value>(linha) else { return true };
+        if d.get("type").and_then(Value::as_str) != Some("permission-mode") {
+            return true;
+        }
+        modo = match d.get("permissionMode").and_then(Value::as_str) {
+            Some("plan") => Some("plan"),
+            Some("acceptEdits") => Some("acceptEdits"),
+            Some("bypassPermissions" | "dontAsk") => Some("bypass"),
+            Some("auto") => Some("auto"),
+            _ => None,
+        };
+        false
+    });
+    modo
+}
+
 /// O que se lê de trás para a frente, por vez, e no máximo.
 const BLOCO: u64 = 64 << 10;
 const TETO_LEITURA: u64 = 16 << 20;
@@ -640,6 +670,21 @@ mod testes {
         let a: Vec<String> =
             ["claude", "-r", "9e2fff2d-f449-4d5f-998f-1b3495689c61"].iter().map(|s| s.to_string()).collect();
         assert_eq!(id_claude_do_argv(&a).as_deref(), Some("9e2fff2d-f449-4d5f-998f-1b3495689c61"));
+    }
+
+    #[test]
+    fn o_modo_da_conversa_e_o_ultimo_gravado_no_transcrito() {
+        let arquivo = std::env::temp_dir().join(format!("keep-modo-{}.jsonl", std::process::id()));
+        let linha = |modo: &str| format!("{{\"type\":\"permission-mode\",\"permissionMode\":\"{modo}\",\"sessionId\":\"x\"}}\n");
+        let fala = "{\"type\":\"user\",\"message\":{\"content\":\"oi\"}}\n";
+        let le = |texto: String| {
+            std::fs::write(&arquivo, texto).unwrap();
+            modo_no_transcrito(&arquivo)
+        };
+        assert_eq!(le(format!("{}{}{fala}", linha("plan"), linha("bypassPermissions"))), Some("bypass"));
+        assert_eq!(le(format!("{}{}{fala}", linha("bypassPermissions"), linha("default"))), None);
+        assert_eq!(le(fala.into()), None);
+        std::fs::remove_file(&arquivo).unwrap();
     }
 
     #[test]

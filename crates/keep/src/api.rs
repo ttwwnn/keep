@@ -149,6 +149,10 @@ fn aba_da_lista() -> Value {
                         "items": { "type": "string" },
                         "description": "O trabalho que o turno do Claude deixou rodando, como o rodapé da caixa dele conta (`1 shell`, `2 monitors`): com ele, `estado` é `trabalhando`, mas o turno acabou. Ausente quando não há.",
                     },
+                    "modo": {
+                        "enum": ["plan", "acceptEdits", "bypass", "auto"],
+                        "description": "O modo de permissão do Claude, com o turno rodando. Ausente no modo manual.",
+                    },
                 },
                 "required": ["programa", "estado"],
                 "additionalProperties": false,

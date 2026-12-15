@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Aba } from "./api";
-import { abaDoAviso, atividade, comNumero, detalhe, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, tinta } from "./estado";
+import {
+  abaDoAviso, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, temPontinho, tinta,
+} from "./estado";
 
 it("o número da aba vai entre a marca da IA e o nome", () => {
   expect(comNumero(15, "APK: pinça muda a fonte", false)).toBe("15 APK: pinça muda a fonte");
@@ -33,8 +35,8 @@ describe("a aba geral no cabeçalho", () => {
   });
 
   it("mostra o trabalho e a espera da geral", () => {
-    expect(estadoDoWorkspace({ ...geral, ia: "trabalhando" }, [])).toEqual({ texto: "trabalhando", tinta: "ocupado" });
-    expect(estadoDoWorkspace({ ...geral, nivel: "bloqueado" }, [])).toEqual({ texto: "espera você", tinta: "esperando" });
+    expect(estadoDoWorkspace({ ...geral, ia: "trabalhando" }, [])).toBe("trabalhando");
+    expect(estadoDoWorkspace({ ...geral, nivel: "bloqueado" }, [])).toBe("espera você");
     expect(estadoDoWorkspace(geral, [])).toBeUndefined();
   });
 
@@ -42,16 +44,16 @@ describe("a aba geral no cabeçalho", () => {
     const terminou = { ...geral, nivel: "concluido" };
     // Pedido de 11/12/2026: the general tab over said "turno encerrado" with the others at work.
     expect(estadoDoWorkspace(terminou, [aba({ ocupada: true, comando: "claude", ia: "trabalhando", modo: "bypass" })]))
-      .toEqual({ texto: "trabalhando", tinta: "modo-bypass" });
-    expect(estadoDoWorkspace(terminou, [aba({ ia: "esperando" })])).toEqual({ texto: "espera você", tinta: "esperando" });
+      .toBe("trabalhando");
+    expect(estadoDoWorkspace(terminou, [aba({ ia: "esperando" })])).toBe("espera você");
     expect(estadoDoWorkspace({ ...geral, ia: "esperando" }, [aba({ ia: "esperando" }), aba({ ia: "trabalhando" })]))
-      .toEqual({ texto: "2 esperam você", tinta: "esperando" });
+      .toBe("2 esperam você");
     expect(estadoDoWorkspace(terminou, [aba({ ia: "trabalhando", segundo_plano: ["1 shell"] })]))
-      .toEqual({ texto: "em segundo plano", tinta: "segundo-plano" });
-    expect(estadoDoWorkspace(terminou, [aba({ acabou: true, ocupada: true })])).toEqual({ texto: "terminou", tinta: "terminou" });
-    expect(estadoDoWorkspace(terminou, [aba({ ia: "parado" })])).toEqual({ texto: "terminou", tinta: "terminou" });
+      .toBe("em segundo plano");
+    expect(estadoDoWorkspace(terminou, [aba({ acabou: true, ocupada: true })])).toBe("terminou");
+    expect(estadoDoWorkspace(terminou, [aba({ ia: "parado" })])).toBe("terminou");
     // A workspace without a general tab: its tabs say it all the same.
-    expect(estadoDoWorkspace(undefined, [aba({ ocupada: true })])).toEqual({ texto: "trabalhando", tinta: "ocupado" });
+    expect(estadoDoWorkspace(undefined, [aba({ ocupada: true })])).toBe("trabalhando");
     expect(estadoDoWorkspace(undefined, [aba({ ia: "parado" })])).toBeUndefined();
   });
 });
@@ -97,6 +99,27 @@ describe("o estado de uma aba na lista", () => {
     expect(tinta(aba({ acabou: true, ocupada: true }))).toBeNull();
   });
 
+  it("o nome da aba, e o do workspace pela geral, na cor do estado como no Mac; sem cor própria, o cinza da lista", () => {
+    expect(corDoNome(aba({ ocupada: true, comando: "claude", ia: "trabalhando", modo: "bypass" }))).toBe("modo-bypass");
+    expect(corDoNome(aba({ ia: "esperando", modo: "bypass" }))).toBe("esperando");
+    expect(corDoNome(aba({ ia: "trabalhando", segundo_plano: ["1 shell"] }))).toBe("segundo-plano");
+    expect(corDoNome(aba({ pausada: true }))).toBe("pausada");
+    // The Mac's title has no colour of its own here: only the mark before it, the phone's dot.
+    expect(corDoNome(aba({ ocupada: true, comando: "claude", ia: "trabalhando" }))).toBeUndefined();
+    expect(corDoNome(aba({ ocupada: true, comando: "npm" }))).toBeUndefined();
+    expect(corDoNome(aba({ ia: "parado" }))).toBeUndefined();
+    expect(corDoNome(aba({}))).toBeUndefined();
+  });
+
+  it("a aba que espera a pessoa entra nos pontinhos do cabeçalho, em laranja", () => {
+    const espera = aba({ ocupada: true, ia: "esperando" });
+    expect(temPontinho(espera)).toBe(true);
+    expect(tinta(espera)).toBe("esperando");
+    expect(temPontinho(aba({ ia: "trabalhando" }))).toBe(true);
+    expect(temPontinho(aba({ ia: "parado" }))).toBe(false);
+    expect(temPontinho(aba({ acabou: true, nivel: "bloqueado" }))).toBe(false);
+  });
+
   it("no trabalho é o que o Mac põe de pontinho no cabeçalho", () => {
     expect(noTrabalho(aba({ ia: "trabalhando" }))).toBe(true);
     expect(noTrabalho(aba({ ia: "trabalhando", segundo_plano: ["1 shell"] }))).toBe(true);
@@ -111,23 +134,22 @@ describe("o estado de uma aba na lista", () => {
     const fundo = aba({ ia: "trabalhando", segundo_plano: ["1 shell", "1 monitor"] });
     expect(atividade(fundo)).toBe("segundo plano");
     expect(ponto(fundo)).toBe("ponto segundo-plano");
-    expect(detalhe(fundo)).toBe("em segundo plano: 1 shell, 1 monitor");
+    expect(estadoDaAba(fundo)).toBe("em segundo plano: 1 shell, 1 monitor");
     // What the tab said of itself comes first, as always.
     expect(atividade({ ...fundo, nivel: "bloqueado" })).toBe("esperando");
     // The general tab's own, and another tab's: not over yet.
-    expect(estadoDoWorkspace(fundo, [])?.texto).toBe("em segundo plano");
+    expect(estadoDoWorkspace(fundo, [])).toBe("em segundo plano");
     const terminou = aba({ nivel: "concluido" });
-    expect(estadoDoWorkspace(terminou, [fundo])?.texto).toBe("em segundo plano");
-    expect(estadoDoWorkspace(terminou, [aba({ ia: "parado" })])?.texto).toBe("terminou");
+    expect(estadoDoWorkspace(terminou, [fundo])).toBe("em segundo plano");
+    expect(estadoDoWorkspace(terminou, [aba({ ia: "parado" })])).toBe("terminou");
   });
 
-  it("a linha sob o nome", () => {
+  it("a linha sob o nome é o que a aba disse ou a pasta; o estado em palavras fica para o leitor de tela", () => {
     expect(detalhe(aba({ estado_texto: "revisando o PR", ia: "esperando" }))).toBe("revisando o PR");
-    expect(detalhe(aba({ ia: "esperando" }))).toBe("espera você");
-    expect(detalhe(aba({ ia: "trabalhando" }))).toBe("trabalhando");
-    expect(detalhe(aba({ ia: "parado" }))).toBe("turno encerrado");
-    expect(detalhe(aba({ ia: "desconhecido" }))).toBe("/p");
-    expect(detalhe(aba({}))).toBe("/p");
+    for (const [ia, dito] of [["esperando", "espera você"], ["trabalhando", "trabalhando"], ["parado", "turno encerrado"], ["desconhecido", undefined]] as const) {
+      expect(detalhe(aba({ ia }))).toBe("/p");
+      expect(estadoDaAba(aba({ ia }))).toBe(dito);
+    }
   });
 });
 
@@ -137,8 +159,9 @@ it("a aba pausada tem cor própria, não trabalha nem espera, e o workspace todo
   expect(ponto(pausada)).toBe("ponto pausada");
   expect(noTrabalho(pausada)).toBe(false);
   expect(atividade(pausada)).toBeUndefined();
-  expect(detalhe(pausada)).toBe("pausada por você");
-  expect(estadoDoWorkspace(undefined, [pausada])).toEqual({ texto: "pausado", tinta: "pausada" });
+  expect(estadoDaAba(pausada)).toBe("pausada por você");
+  expect(detalhe({ ...pausada, estado_texto: "de antes da pausa" })).toBe("/p");
+  expect(estadoDoWorkspace(undefined, [pausada])).toBe("pausado");
   // Uma só pausada não esconde a outra que espera.
-  expect(estadoDoWorkspace(undefined, [pausada, aba({ id: 3, ia: "esperando" })])).toEqual({ texto: "espera você", tinta: "esperando" });
+  expect(estadoDoWorkspace(undefined, [pausada, aba({ id: 3, ia: "esperando" })])).toBe("espera você");
 });
