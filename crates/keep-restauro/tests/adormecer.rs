@@ -230,11 +230,15 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     dormem.sort();
     assert_eq!(dormem, vec![parada as u64, recente as u64]);
     // enquanto acorda ela segue na lista: sem a entrada, com o shell ainda parado, a limpeza das abas a fecharia
+    let marcas = raiz.join("restauro/acordadas.json");
     let acordando = std::thread::spawn(move || adormecer::acordar("A", recente).unwrap());
     while !acordando.is_finished() {
         let na_lista = adormecer::do_keepd(&k1).iter().any(|a| a.aba == recente);
         let rodando = daemon::listar().unwrap().aba("A", recente).unwrap().info.busy;
         assert!(na_lista || rodando, "fora da lista com o shell parado");
+        // e, com o Claude de volta, já está marcada: a rodada que o pegasse parado desde antes a hibernaria de novo
+        let marcada = std::fs::read_to_string(&marcas).unwrap_or_default().contains(&format!("\"aba\": {recente},"));
+        assert!(marcada || !rodando, "o Claude de volta sem a marca de acordada");
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(acordando.join().unwrap()["acordadas"], 1);
@@ -352,12 +356,12 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert!(situacao(&r, parada).starts_with("acordada há ") && situacao(&r, parada).ends_with("min, à espera da mensagem que a acordou"), "{r:#}");
     // Acordada há 2 h (a marca do acordar, para trás), sem mensagem: a parada conta do acordar, e ela dorme.
-    let marcas = raiz.join("restauro/acordadas.json");
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&marcas).unwrap()).unwrap();
     for x in m["abas"].as_array_mut().unwrap() {
         x["em_ms"] = (x["em_ms"].as_u64().unwrap() - 2 * 3600 * 1000).into();
     }
     std::fs::write(&marcas, m.to_string()).unwrap();
+    let _ = std::fs::remove_file(raiz.join("restauro/vistas.json"));
     let r = adormecer::adormecer(&HashSet::new(), false).unwrap();
     assert_eq!(r["adormecidas"], 1, "{r:#}");
     assert!(tela_tem("A", parada, "Resume this session", 10));

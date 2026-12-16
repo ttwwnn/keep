@@ -8,7 +8,8 @@
 //! - **Adormecer** (`keep restauro adormecer`, o app a cada minuto): a aba do
 //!   Claude fora de vista, livre (caixa vazia, nada rodando, nenhuma pergunta,
 //!   nada em segundo plano: nem comando que ele deixou rodando, nem tarefa
-//!   agendada só da sessão) e sem fala na conversa há `PARADA`, sai do Claude
+//!   agendada só da sessão; nem a espera que a aba declarou,
+//!   `keep estado --nivel bloqueado`) e sem fala na conversa há `PARADA`, sai do Claude
 //!   pelo SIGTERM ao processo dele (`keep_ia::trocar::sai_do_claude`; no
 //!   Windows, pelo `/exit` digitado), sem nada na caixa. A conversa, a conta e
 //!   as opções ficam em `adormecidas.json` (por keepd) antes da saída.
@@ -183,11 +184,20 @@ fn marcar(arquivo: &str, k: &Keepd, abas: &[(String, u32)]) {
     let _ = crate::gravar(&pasta.join(arquivo), &Marcas { keepd: k.clone(), abas: lista });
 }
 
-/// As abas que o app mostrou há pouco (nas rodadas e ao mostrar cada uma): o que se poupa ao abrir lugar na memória
-/// para uma aba nova, sem as vistas da hora, que só o app sabe.
+/// As abas mostradas há pouco (pelo app, nas rodadas e ao mostrar cada uma, e pelo celular): o que se poupa nas rodadas,
+/// que não sabem do celular, e ao abrir lugar na memória para uma aba nova, sem as vistas da hora, que só o app sabe.
 fn vistas_recentes(k: &Keepd) -> HashSet<(String, u32)> {
     let agora = crate::agora_ms();
     marcas(VISTAS, k).into_iter().filter(|m| agora.saturating_sub(m.em_ms) < VISTA_MS).map(|m| (m.workspace, m.aba)).collect()
+}
+
+/// A aba `aba` de `ws` está na tela do celular (`keep ponte`), de que a rodada do app não sabe: conta como vista há
+/// pouco. Só a marca: a que a pessoa hibernou dali não acorda.
+pub fn a_vista(ws: &str, aba: u32) -> Result<(), String> {
+    let lista = daemon::listar()?;
+    let keepd = crate::retrato::keepd_da_lista(&lista, &Ambiente::do_sistema());
+    marcar(VISTAS, &keepd, &[(ws.to_string(), raiz(&lista, ws, aba))]);
+    Ok(())
 }
 
 /// O título que o Claude deu à aba, sem a marca de estado da frente (`✳`, o pião).
@@ -429,10 +439,6 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
     let contas = keep_ia::contas::listar(false);
     let ias = keep_ia::abas::das_abas(&lista, &contas);
     let nomes = keep_ia::worktrees::abas::nomes_do_app(&amb, keepd.socket_nasceu);
-    let vistas = match modo {
-        Modo::Vaga(_) => vistas_recentes(&keepd),
-        _ => vistas_do_app.clone(),
-    };
     if !seco {
         // A que fechou, ou em que a IA voltou por outro caminho, sai da lista.
         mudar(&keepd, |abas| {
@@ -442,9 +448,10 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         });
         // As abas que o app mostra: quem abre lugar para uma aba nova as poupa.
         if modo == Modo::Rodada {
-            marcar(VISTAS, &keepd, &vistas.iter().cloned().collect::<Vec<_>>());
+            marcar(VISTAS, &keepd, &vistas_do_app.iter().cloned().collect::<Vec<_>>());
         }
     }
+    let recentes = vistas_recentes(&keepd);
     let c = Contexto { lista: &lista, amb: &amb, keepd: &keepd, nomes: &nomes };
     let acordadas = marcas(ACORDADAS, &keepd);
     let da_fila = marcas(DA_FILA, &keepd);
@@ -470,7 +477,7 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         let Some(aba) = lista.aba(&i.workspace, i.aba) else { continue };
         let rotulo = format!("{}#{}", i.workspace, i.aba);
         let mae = raiz(&lista, &i.workspace, i.aba);
-        if vistas.contains(&(i.workspace.clone(), mae)) {
+        if vistas_do_app.contains(&(i.workspace.clone(), mae)) {
             relato.diz(&rotulo, "à vista".into());
             continue;
         }
@@ -489,10 +496,20 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         let acordada = acordadas.iter().find(|m| m.workspace == i.workspace && m.aba == i.aba).map(|m| m.em_ms);
         let parada_ha = agora.saturating_sub(ultima.max(acordada.unwrap_or(0)));
         if so_do.is_none() {
+            // O que ela declarou que espera da pessoa acaba com o Claude (o keepd o tira com o shell no prompt): hibernada,
+            // a pergunta e os botões dela sumiam do celular antes da resposta (16/12/2026).
+            if aba.info.state == keep_proto::STATE_BLOCKED {
+                relato.diz(&rotulo, "esperando uma resposta sua".into());
+                continue;
+            }
             // Acordada para uma mensagem que ainda não chegou (a aba geral acorda e manda em seguida; sem isto, a
             // rodada das 12 h a fazia dormir de novo antes de o pedido entrar): fica no Claude até ela chegar.
             if let Some(em) = acordada.filter(|em| ultima < *em && agora.saturating_sub(*em) < ESPERA_MENSAGEM_MS) {
                 relato.diz(&rotulo, format!("acordada há {} min, à espera da mensagem que a acordou", agora.saturating_sub(em) / 60_000));
+                continue;
+            }
+            if recentes.contains(&(i.workspace.clone(), mae)) {
+                relato.diz(&rotulo, "vista há pouco".into());
                 continue;
             }
             if matches!(modo, Modo::Vaga(_)) || parada_ha < parada {
@@ -652,6 +669,9 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     // fecharia no meio (uma aba em 16/12/2026), ou a conversa ficaria sem dono se este processo caísse.
     let alvos: Vec<Adormecida> = do_keepd(&keepd).into_iter().filter(|a| e_alvo(a)).collect();
     let sai_da_lista = |a: &Adormecida| mudar(&keepd, |abas| abas.retain(|x| x != a));
+    // A que acorda não volta a dormir antes da mensagem que a acordou, e a parada dela conta daqui: marcada antes de a
+    // conversa voltar, ou a rodada que pegasse o Claude recém-aberto a hibernaria no meio (16/12/2026).
+    marcar(ACORDADAS, &keepd, &alvos.iter().map(|a| (a.workspace.clone(), a.aba)).collect::<Vec<_>>());
     let contas = keep_ia::contas::listar(false);
     let mut feitas = 0;
     let mut acordou = Vec::new();
@@ -697,8 +717,6 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
             }
         }
     }
-    // A que acordou não volta a dormir antes da mensagem que a acordou, e a parada dela conta daqui.
-    marcar(ACORDADAS, &keepd, &acordou);
     if pela_fila {
         marcar(DA_FILA, &keepd, &acordou);
     }

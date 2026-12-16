@@ -362,8 +362,12 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
 
 - **Adormecer** (`keep restauro adormecer`, o app 20 s depois de abrir e a cada
   minuto): sai do Claude a aba que está fora de vista em todas as
-  janelas (o app passa as que mostra em `--vista W/N`), livre (caixa vazia,
-  nada rodando, nenhuma pergunta, nada em segundo plano) e cuja
+  janelas (o app passa as que mostra em `--vista W/N`) e não foi mostrada nos
+  últimos 5 min (`vistas.json`: a ponte do celular marca nele, a cada 2 min, a
+  aba que está na tela dele), livre (caixa vazia,
+  nada rodando, nenhuma pergunta, nada em segundo plano), sem espera declarada
+  (`keep estado --nivel bloqueado`: ela acaba com o Claude, e a pergunta sumia
+  do celular antes da resposta) e cuja
   última fala (da pessoa ou do Claude) no transcrito tem mais de 12 h. O
   tráfego da aba e a data do arquivo não servem: o app redesenha a aba e o
   Remote Control grava no transcrito sem conversa nenhuma.
@@ -478,7 +482,7 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   enquanto a fila via pouca).
 - **Hibernar pela memória**: apertada, a rodada do adormecer (o app, a cada
   minuto) tira do Claude as paradas há 10 min (turno encerrado, sem esperar a pessoa, sem trabalho em segundo plano,
-  fora de vista), a parada há mais tempo primeiro e a aba geral por último, uma por vez, medindo de novo entre elas,
+  fora de vista no Mac e no celular), a parada há mais tempo primeiro e a aba geral por último, uma por vez, medindo de novo entre elas,
   até aliviar. As guardas de sempre valem (rascunho de feedback, worktree, conversa sem fala, a recém-acordada). A
   resposta traz `memoria` (`aperto`, o que ainda `falta` e o `resumo`), e cada aba diz `adormecida pela memória (…)`.
 - **De volta pela fila** (pedido de 27/11/2026): a conversa que saiu pela memória (a rodada ou o `abrir_vaga`) não
