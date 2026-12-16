@@ -8,15 +8,14 @@
 //! - **Adormecer** (`keep restauro adormecer`, o app a cada minuto): a aba do
 //!   Claude fora de vista, livre (caixa vazia, nada rodando, nenhuma pergunta,
 //!   nada em segundo plano: nem comando que ele deixou rodando, nem tarefa
-//!   agendada só da sessão; nem a espera que a aba declarou,
-//!   `keep estado --nivel bloqueado`) e sem fala na conversa há `PARADA`, sai do Claude
+//!   agendada só da sessão) e sem fala na conversa há `PARADA`, sai do Claude
 //!   pelo SIGTERM ao processo dele (`keep_ia::trocar::sai_do_claude`; no
 //!   Windows, pelo `/exit` digitado), sem nada na caixa. A conversa, a conta e
 //!   as opções ficam em `adormecidas.json` (por keepd) antes da saída.
 //! - **Memória** (pedido de 25/11/2026): com a memória apertada (`memoria`),
 //!   a mesma rodada tira também
-//!   as paradas há 10 min, a parada há mais tempo primeiro (a aba geral por
-//!   último), uma por vez, medindo de novo entre elas, até aliviar.
+//!   as paradas há 10 min, a parada há mais tempo primeiro, uma por vez,
+//!   medindo de novo entre elas, até aliviar.
 //!   `abrir_vaga` faz só isso, para uma aba nova (`keep nova`, a fila), poupando
 //!   as abas que o app mostrou há pouco (`vistas.json`), e só quando hibernar
 //!   abre o lugar (a memória disponível, que volta com elas; a pressão sozinha não).
@@ -24,10 +23,9 @@
 //!   memória não tinha terminado, até onde o Keep sabe; ela entra na fila de
 //!   memória (`fila`) e acorda quando chegar a vez dela. Uma volta só: a que a
 //!   fila acordou e ninguém falou com ela desde então não volta de novo.
-//! - **A aba geral** (pedido de 27/11/2026) não hiberna sozinha, nem pelas
-//!   12 h nem pela memória, enquanto outra aba do workspace tiver conversa viva
-//!   (do Claude ou do Codex; a aba só com terminal não conta): sai depois que
-//!   todas as outras hibernaram. O zzz da pessoa vale para ela como para as outras.
+//! - **A aba geral** é o workspace, e só hiberna quando a pessoa manda, pelo
+//!   zzz (pedido de 16/12/2026): nem as 12 h nem a memória a tiram. As outras
+//!   abas hibernam sozinhas, também a que declarou que espera a pessoa.
 //! - **Agora** (`keep restauro adormecer --agora W [--aba N]`, o zzz da aba na
 //!   barra lateral): o mesmo, para a aba N (ou as livres do workspace W), sem
 //!   esperar as 12 h.
@@ -390,30 +388,6 @@ impl Relato {
     }
 }
 
-/// Por que a aba geral `mae` de `ws` não hiberna sozinha: as outras abas do workspace com conversa viva (do Claude ou
-/// do Codex; a aba só com terminal não conta), fora as que saíram nesta rodada (`saiu`). `None` se todas já hibernam.
-fn geral_segura(lista: &daemon::Retrato, ias: &[IaAba], ws: &str, mae: u32, saiu: &HashSet<(String, u32)>) -> Option<String> {
-    let mut vivas: Vec<u32> = ias
-        .iter()
-        .filter(|o| o.workspace == ws && !saiu.contains(&(o.workspace.clone(), o.aba)))
-        .map(|o| raiz(lista, ws, o.aba))
-        .filter(|r| *r != mae)
-        .collect();
-    vivas.sort_unstable();
-    vivas.dedup();
-    match vivas.as_slice() {
-        [] => None,
-        [n] => Some(format!("geral: a aba {n} ainda tem conversa viva")),
-        v => Some(format!("geral: as abas {} ainda têm conversa viva", v.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))),
-    }
-}
-
-/// A ordem de saída pela memória: a parada há mais tempo primeiro, e a aba geral do workspace por último (é ela que
-/// conduz as outras, e o que pede a ela a acorda de novo).
-fn ordem_da_memoria(candidatas: &mut [(u64, bool, &IaAba, String, bool)]) {
-    candidatas.sort_by_key(|(parada_ha, geral, ..)| (*geral, Reverse(*parada_ha)));
-}
-
 /// A rodada, e as abas que saíram pela memória e voltam pela fila.
 fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Result<(Value, Vec<(String, u32)>), String> {
     let so_do = match modo {
@@ -461,16 +435,11 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
     let agora = crate::agora_ms();
     let mut relato = Relato::default();
     let mut feitas = 0;
-    // As abas que saíram (ou, no seco, sairiam) nesta rodada: já não seguram a aba geral.
-    let mut saiu: HashSet<(String, u32)> = HashSet::new();
-    // As que podem sair se a memória apertar: (parada há, é a aba geral, a IA, a conversa, volta pela fila).
-    let mut pela_memoria: Vec<(u64, bool, &IaAba, String, bool)> = Vec::new();
+    // As que podem sair se a memória apertar: (parada há, a IA, a conversa, volta pela fila).
+    let mut pela_memoria: Vec<(u64, &IaAba, String, bool)> = Vec::new();
     let mut voltam: Vec<(String, u32)> = Vec::new();
     let e_geral = |i: &IaAba| gerais.iter().any(|(w, a)| *w == i.workspace && *a == raiz(&lista, &i.workspace, i.aba));
-    let mut claudes: Vec<&IaAba> = ias.iter().filter(|i| i.agente == "claude").collect();
-    // A aba geral por último: as outras do workspace que saem nesta rodada já não a seguram.
-    claudes.sort_by_key(|i| e_geral(i));
-    for i in claudes {
+    for i in ias.iter().filter(|i| i.agente == "claude") {
         if so_do.is_some_and(|(w, a)| w != i.workspace || a.is_some_and(|a| a != raiz(&lista, w, i.aba))) {
             continue;
         }
@@ -479,6 +448,11 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         let mae = raiz(&lista, &i.workspace, i.aba);
         if vistas_do_app.contains(&(i.workspace.clone(), mae)) {
             relato.diz(&rotulo, "à vista".into());
+            continue;
+        }
+        // A aba geral é o workspace: hibernada sozinha, o que ela perguntava sumia do celular antes da resposta.
+        if so_do.is_none() && e_geral(i) {
+            relato.diz(&rotulo, "geral: só hiberna quando você manda".into());
             continue;
         }
         let Some(conversa) = i.conversa.as_deref().map(keep_ia::sessoes::continuacao) else {
@@ -496,12 +470,6 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         let acordada = acordadas.iter().find(|m| m.workspace == i.workspace && m.aba == i.aba).map(|m| m.em_ms);
         let parada_ha = agora.saturating_sub(ultima.max(acordada.unwrap_or(0)));
         if so_do.is_none() {
-            // O que ela declarou que espera da pessoa acaba com o Claude (o keepd o tira com o shell no prompt): hibernada,
-            // a pergunta e os botões dela sumiam do celular antes da resposta (16/12/2026).
-            if aba.info.state == keep_proto::STATE_BLOCKED {
-                relato.diz(&rotulo, "esperando uma resposta sua".into());
-                continue;
-            }
             // Acordada para uma mensagem que ainda não chegou (a aba geral acorda e manda em seguida; sem isto, a
             // rodada das 12 h a fazia dormir de novo antes de o pedido entrar): fica no Claude até ela chegar.
             if let Some(em) = acordada.filter(|em| ultima < *em && agora.saturating_sub(*em) < ESPERA_MENSAGEM_MS) {
@@ -516,33 +484,23 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
                 if parada_ha >= parada_aperto {
                     // Uma volta só: a que a fila já acordou e ninguém falou com ela desde então terminou.
                     let volta = !da_fila.iter().any(|m| m.workspace == i.workspace && m.aba == i.aba && ultima < m.em_ms);
-                    pela_memoria.push((parada_ha, e_geral(i), i, conversa, volta));
+                    pela_memoria.push((parada_ha, i, conversa, volta));
                 }
                 relato.diz(&rotulo, format!("parada há {} min", parada_ha / 60_000));
                 continue;
             }
         }
         let horas = parada_ha / 3_600_000;
-        if so_do.is_none() && e_geral(i) {
-            if let Some(porque) = geral_segura(&lista, &ias, &i.workspace, mae, &saiu) {
-                relato.diz(&rotulo, format!("{porque} (parada há {horas} h)"));
-                continue;
-            }
-        }
         match hibernar(&c, i, aba, &conversa, seco) {
             Fim::Saiu => {
                 feitas += 1;
-                saiu.insert((i.workspace.clone(), i.aba));
                 // A pedida volta pela fila se quem pediu quiser (`adormecer_agora`); as 12 h, nunca.
                 if so_do.is_some() {
                     voltam.push((i.workspace.clone(), i.aba));
                 }
                 relato.diz(&rotulo, format!("adormecida (parada há {horas} h)"));
             }
-            Fim::Seco => {
-                saiu.insert((i.workspace.clone(), i.aba));
-                relato.diz(&rotulo, format!("adormeceria (parada há {horas} h)"));
-            }
+            Fim::Seco => relato.diz(&rotulo, format!("adormeceria (parada há {horas} h)")),
             // Pedida pela pessoa, o motivo vai sozinho: "parada há 0 h" não explica nada.
             Fim::Impede(motivo) if so_do.is_some() => relato.diz(&rotulo, motivo),
             Fim::Impede(motivo) => relato.diz(&rotulo, format!("parada há {horas} h, mas {motivo}")),
@@ -568,8 +526,8 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
             s.leitura = memoria::ler();
         }
         if let Some(porque) = &antes.as_ref().and(s.falta(mais)) {
-            ordem_da_memoria(&mut pela_memoria);
-            for (parada_ha, geral, i, conversa, volta) in &pela_memoria {
+            pela_memoria.sort_by_key(|(parada_ha, ..)| Reverse(*parada_ha));
+            for (parada_ha, i, conversa, volta) in &pela_memoria {
                 // Para uma aba nova, só enquanto hibernar abre o lugar: a pressão sozinha não baixa na hora.
                 if matches!(modo, Modo::Vaga(_)) && !s.hibernar_resolve(mais) {
                     break;
@@ -577,16 +535,9 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
                 let Some(aba) = lista.aba(&i.workspace, i.aba) else { continue };
                 let rotulo = format!("{}#{}", i.workspace, i.aba);
                 let min = parada_ha / 60_000;
-                if *geral {
-                    if let Some(porque) = geral_segura(&lista, &ias, &i.workspace, raiz(&lista, &i.workspace, i.aba), &saiu) {
-                        relato.diz(&rotulo, format!("{porque} (parada há {min} min)"));
-                        continue;
-                    }
-                }
                 match hibernar(&c, i, aba, conversa, seco) {
                     Fim::Saiu => {
                         feitas += 1;
-                        saiu.insert((i.workspace.clone(), i.aba));
                         s.vivas = s.vivas.saturating_sub(1);
                         let fila = if *volta {
                             voltam.push((i.workspace.clone(), i.aba));
@@ -602,10 +553,7 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
                             break;
                         }
                     }
-                    Fim::Seco => {
-                        saiu.insert((i.workspace.clone(), i.aba));
-                        relato.diz(&rotulo, format!("adormeceria pela memória ({porque}; parada há {min} min)"));
-                    }
+                    Fim::Seco => relato.diz(&rotulo, format!("adormeceria pela memória ({porque}; parada há {min} min)")),
                     Fim::Impede(motivo) => relato.diz(&rotulo, format!("parada há {min} min, mas {motivo}")),
                     Fim::Falhou(motivo) => relato.diz(&rotulo, motivo),
                 }
@@ -733,29 +681,5 @@ mod testes {
         assert_eq!(vista("a/b/12"), Some(("a/b".into(), 12)));
         assert_eq!(vista("sem-numero"), None);
         assert_eq!(vista("W/x"), None);
-    }
-
-    #[test]
-    fn pela_memoria_sai_primeiro_a_parada_ha_mais_tempo_e_a_geral_por_ultimo() {
-        let ia = |aba: u32| IaAba {
-            workspace: "W".into(),
-            aba,
-            agente: "claude".into(),
-            conta: String::new(),
-            atual: None,
-            vinculo: "exato".into(),
-            pid: aba,
-            conversa: None,
-            provada: None,
-        };
-        let (a, b, g, d) = (ia(1), ia(2), ia(3), ia(4));
-        let mut c = vec![
-            (20, false, &a, String::new(), true),
-            (90, true, &g, String::new(), true),
-            (50, false, &b, String::new(), true),
-            (70, false, &d, String::new(), true),
-        ];
-        ordem_da_memoria(&mut c);
-        assert_eq!(c.iter().map(|x| x.2.aba).collect::<Vec<_>>(), vec![4, 2, 1, 3]);
     }
 }

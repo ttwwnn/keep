@@ -151,7 +151,7 @@ fn aba_da_lista() -> Value {
                     },
                     "modo": {
                         "enum": ["plan", "acceptEdits", "bypass", "auto"],
-                        "description": "O modo de permissão do Claude, com o turno rodando. Ausente no modo manual.",
+                        "description": "O modo de permissão do Claude, com o turno rodando ou a aba dizendo que trabalha (`keep estado`). Ausente no modo manual.",
                     },
                 },
                 "required": ["programa", "estado"],
