@@ -982,6 +982,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    versão instalada e a mais nova dos Releases do GitHub (`android-v…`), baixa o APK, confere o SHA-256 que o GitHub dá
    para ele e o entrega ao instalador do Android, que pede a confirmação da pessoa e, na primeira vez, a permissão de
    instalar apps vindos do Keep. O Android recusa um APK de outra chave de assinatura.
+66. **A rolagem sem lugar** (0.3.338, pedido de 16/12): a roda do dedo que chegava ao terminal já fora da tela ia à aba
+   como `\x1b[<64;NaN;NaNM`, e o resto, "aN;NaNM", ficava escrito na caixa da IA. Esse relato não sai mais do celular.
 
 ## Compilar e instalar
 

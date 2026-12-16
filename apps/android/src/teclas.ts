@@ -100,6 +100,10 @@ export function fonteNaGrade(fonte: number, cabe: [number, number], grade: [numb
  *  (`?1004`) and the mouse (`?1000` to `?1003`) in the SGR and URXVT encodings; the X10 one goes by onBinary. */
 export const ehAviso = (dados: string) => /^\x1b\[(?:[IO]|<?\d+;\d+;\d+[Mm])$/.test(dados);
 
+/** A mouse report with no cell (`\x1b[<64;NaN;NaNM`): xterm.js counts it from the style of a screen that is no longer on
+ *  the page. The Claude Code took its tail for typed text, and "aN;NaNM" stood in its box (pedido de 16/12/2026). */
+export const ehMouseSemLugar = (dados: string) => /^\x1b\[<?\d+;(?:NaN;.*|.*;NaN)[Mm]$/.test(dados);
+
 /** The font a pinch gives: the size it started at times how far the fingers went, within 8 and 32. */
 export function fontePincada(inicio: number, distanciaInicio: number, distancia: number): number {
   if (distanciaInicio <= 0) return inicio;

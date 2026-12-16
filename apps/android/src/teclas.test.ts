@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PADRAO, comModificadores, ehAviso, fonteNaGrade, fontePincada, guardadas, lidas, seta } from "./teclas";
+import { PADRAO, comModificadores, ehAviso, ehMouseSemLugar, fonteNaGrade, fontePincada, guardadas, lidas, seta } from "./teclas";
 
 describe("a barra de teclas", () => {
   it("lê os nomes em qualquer caixa e o resto como texto", () => {
@@ -77,6 +77,11 @@ describe("a barra de teclas", () => {
 });
 
 describe("os avisos do terminal", () => {
+  it("o relato do mouse sem lugar não vai à aba; o com lugar e o que se digita vão", () => {
+    for (const ruim of ["\x1b[<64;NaN;NaNM", "\x1b[<0;NaN;3m", "\x1b[<0;3;NaNM", "\x1b[32;NaN;NaNM"]) expect(ehMouseSemLugar(ruim)).toBe(true);
+    for (const bom of ["\x1b[<64;7;21M", "NaN;NaNM", "\x1b[200~NaN;NaNM\x1b[201~", "\x1b[A"]) expect(ehMouseSemLugar(bom)).toBe(false);
+  });
+
   it("separa o foco e o mouse que o xterm.js relata do que se digita", () => {
     // Read off the Galaxy, a long press on the Claude Code's tab: focus out and in, a move with no button.
     for (const aviso of ["\x1b[O", "\x1b[I", "\x1b[<35;7;21M", "\x1b[<0;10;3m", "\x1b[32;10;3M"]) expect(ehAviso(aviso)).toBe(true);
