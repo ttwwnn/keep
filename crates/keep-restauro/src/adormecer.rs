@@ -648,11 +648,10 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
     let pasta = crate::pasta();
     let trava = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(pasta.join(".acordar.lock"));
     let _trava = trava.ok().filter(|f| f.lock().is_ok());
-    let alvos: Vec<Adormecida> = mudar(&keepd, |abas| {
-        let (sim, nao): (Vec<_>, Vec<_>) = abas.drain(..).partition(|a| e_alvo(a));
-        *abas = nao;
-        sim
-    });
+    // Cada uma fica na lista até a conversa voltar: sem a entrada, a aba passaria por um shell parado, e a limpeza a
+    // fecharia no meio (uma aba em 16/12/2026), ou a conversa ficaria sem dono se este processo caísse.
+    let alvos: Vec<Adormecida> = do_keepd(&keepd).into_iter().filter(|a| e_alvo(a)).collect();
+    let sai_da_lista = |a: &Adormecida| mudar(&keepd, |abas| abas.retain(|x| x != a));
     let contas = keep_ia::contas::listar(false);
     let mut feitas = 0;
     let mut acordou = Vec::new();
@@ -663,22 +662,27 @@ fn acordar_de(ws: &str, tab: u32, pela_fila: bool) -> Result<Value, String> {
         if let Some(s) = keep_ia::sessoes::sessao_viva(&a.ia.conversa) {
             if viva.as_ref().is_some_and(|v| v.info.pid == s.pid) {
                 // O Claude ainda está saindo desta mesma aba (o zzz e o mostrar a aba quase juntos): ela segue
-                // adormecida, e a conversa, sem entrada, não ficaria com ninguém.
-                devolver(&keepd, a.clone());
+                // adormecida.
                 falhas.push(format!("{rotulo}: a conversa ainda está saindo desta aba"));
             } else {
+                sai_da_lista(a);
                 falhas.push(format!("{rotulo}: a conversa já roda em outro lugar"));
             }
             continue;
         }
-        let Some(viva) = viva else { continue };
+        let Some(viva) = viva else {
+            sai_da_lista(a);
+            continue;
+        };
         if !matches!(tela::programa(&viva.info.command), Programa::Shell(_)) {
+            sai_da_lista(a);
             falhas.push(format!("{rotulo}: a aba roda {}", viva.info.command));
             continue;
         }
         let geral = crate::geral::e_geral(&keepd, &a.workspace, a.aba, &a.ia.conversa);
         match crate::restaurar::retoma(&a.workspace, a.aba, &a.ia, &contas, geral, "acordar da aba hibernada (keep restauro)") {
             Ok(()) => {
+                sai_da_lista(a);
                 feitas += 1;
                 acordou.push((a.workspace.clone(), a.aba));
                 // O Claude de volta diz o título de novo.

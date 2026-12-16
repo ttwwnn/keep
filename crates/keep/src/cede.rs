@@ -103,6 +103,24 @@ fn anotadas(pasta: &Path, workspace: &str, tab: u32) -> Vec<Olhar> {
         .collect()
 }
 
+/// The tab came in the phone's sight: its conversation, if it hibernates, comes back by itself, as when the app of a
+/// computer shows the tab (`keep restauro acordar`, which leaves alone what does not hibernate). In a process of its
+/// own: this bridge ends with the phone's screen, and the conversation must not be left half way.
+fn acorda(workspace: &str, tab: u32) {
+    use std::os::unix::process::CommandExt;
+    let Ok(keep) = std::env::current_exe() else { return };
+    let filho = std::process::Command::new(keep)
+        .args(["restauro", "acordar", "--workspace", workspace, "--aba", &tab.to_string()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn();
+    if let Ok(mut filho) = filho {
+        std::thread::spawn(move || filho.wait());
+    }
+}
+
 /// Whether the size is the computer's: `outros` clients besides the phone, the ones written down among them. A window
 /// that shows the tab keeps its size, whoever uses what.
 fn cede(outros: usize, anotadas: &[Olhar]) -> bool {
@@ -196,6 +214,9 @@ impl Estado {
                 self.olha(0);
                 self.cede = cols > 0 && self.deve_ceder();
                 self.anexou = Instant::now();
+                if cols > 0 {
+                    acorda(&workspace, tab);
+                }
                 let (cols, rows) = if self.cede { (0, 0) } else { (cols, rows) };
                 ClientMsg::Attach { workspace, tab, cols, rows }.write(&mut self.daemon)
             }
@@ -210,6 +231,9 @@ impl Estado {
                     self.olha(1);
                     let cede = self.deve_ceder();
                     self.troca(cede);
+                    if let Some((workspace, tab)) = &self.aba {
+                        acorda(workspace, *tab);
+                    }
                 } else if !self.cede {
                     ClientMsg::Resize { cols, rows }.write(&mut self.daemon)?;
                     self.grade = self.celular;

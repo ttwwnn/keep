@@ -756,7 +756,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    IA·N, ou seguindo a ordem de prioridade) e a troca para outra conta ligada ou para a ordem (`keep ia trocar`),
    sempre perguntada antes; se a aba está trabalhando, o celular pergunta de novo antes de interromper. A conversa
    também adormece e acorda (`keep restauro adormecer --agora`, `acordar`) pelas regras do computador, que diz por que
-   não adormeceu (sem Claude na aba, trabalhando). O núcleo do app só deixa passar essas formas, com o workspace, o
+   não adormeceu (sem Claude na aba, trabalhando); a que dorme acorda sozinha quando a aba aparece na tela (`keep`
+   0.3.332 ou mais novo no computador, sem APK novo). O núcleo do app só deixa passar essas formas, com o workspace, o
    número da aba e a chave da conta conferidos.
 16. **Personalização, parte 1** (0.3.204): a tela **Aparência** (na tela inicial e na paleta). O tema do terminal sai
    do catálogo dos computadores (os temas do Ghostty, os mesmos do app do Windows, agora em `packages/ui/themes`),

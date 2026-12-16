@@ -229,7 +229,15 @@ fn so_a_aba_parada_e_livre_fora_de_vista_adormece_e_volta_ao_ser_mostrada() {
     let mut dormem: Vec<u64> = adormecer::listar().unwrap()["abas"].as_array().unwrap().iter().map(|a| a["aba"].as_u64().unwrap()).collect();
     dormem.sort();
     assert_eq!(dormem, vec![parada as u64, recente as u64]);
-    assert_eq!(adormecer::acordar("A", recente).unwrap()["acordadas"], 1);
+    // enquanto acorda ela segue na lista: sem a entrada, com o shell ainda parado, a limpeza das abas a fecharia
+    let acordando = std::thread::spawn(move || adormecer::acordar("A", recente).unwrap());
+    while !acordando.is_finished() {
+        let na_lista = adormecer::do_keepd(&k1).iter().any(|a| a.aba == recente);
+        let rodando = daemon::listar().unwrap().aba("A", recente).unwrap().info.busy;
+        assert!(na_lista || rodando, "fora da lista com o shell parado");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(acordando.join().unwrap()["acordadas"], 1);
     assert_eq!(adormecer::listar().unwrap()["abas"].as_array().unwrap().len(), 1, "a que acordou sai da lista");
     assert!(tela_tem("A", recente, "Pronto.", 15));
     // a corrida: mostrar a aba enquanto o Claude ainda sai dela (a entrada já gravada, o Claude vivo) não perde a conversa

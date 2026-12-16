@@ -276,11 +276,24 @@ fn a_janela_do_mac_nao_muda_com_o_celular_na_aba() {
     std::fs::write(&mostra, "1").unwrap();
     std::fs::write(vistas.join(std::process::id().to_string()), format!("cede\n{tab}\n{}\n", mostra.display())).unwrap();
 
+    // What `keep restauro acordar` writes of each tab it is called for, hibernating or not.
+    let restauro = std::env::temp_dir().join(format!("keep-cede-restauro-{}", std::process::id()));
+    let acordou = |o_que: &str| {
+        let mostradas = restauro.join("vistas.json");
+        let fim = Instant::now() + Duration::from_secs(10);
+        while !std::fs::read_to_string(&mostradas).is_ok_and(|t| t.contains("\"cede\"")) {
+            assert!(Instant::now() < fim, "{o_que}: a conversation that hibernates there would not come back");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::fs::remove_file(&mostradas).unwrap();
+    };
+
     // The phone's bridge, with this Mac left alone for an hour: it attaches at 40×30.
     let mut ponte = Command::new(keep_bin())
         .args(["ponte", "--cede=0"])
         .env("KEEP_SOCKET", &socket)
         .env("KEEP_CONTINUAR_OCIOSO_S", "3600")
+        .env("KEEP_RESTAURO_ESTADO", &restauro)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -302,6 +315,7 @@ fn a_janela_do_mac_nao_muda_com_o_celular_na_aba() {
         }
     });
     ClientMsg::Attach { workspace: "cede".into(), tab, cols: 40, rows: 30 }.write(&mut celular).unwrap();
+    acordou("the tab opened on the phone");
     // The window here keeps its size, and the phone draws its grid.
     let fim = Instant::now() + Duration::from_secs(3);
     while Instant::now() < fim {
@@ -326,6 +340,7 @@ fn a_janela_do_mac_nao_muda_com_o_celular_na_aba() {
     // The phone away (another screen, the screen off) and back: the Mac's still.
     ClientMsg::Resize { cols: 0, rows: 0 }.write(&mut celular).unwrap();
     ClientMsg::Resize { cols: 40, rows: 30 }.write(&mut celular).unwrap();
+    acordou("the phone back on the tab");
     let fim = Instant::now() + Duration::from_secs(2);
     while Instant::now() < fim {
         assert_eq!(grade(), Some((120, 40)), "the phone back on the tab narrowed the Mac's window");
@@ -333,5 +348,6 @@ fn a_janela_do_mac_nao_muda_com_o_celular_na_aba() {
     }
     drop(celular);
     std::fs::remove_dir_all(&vistas).ok();
+    std::fs::remove_dir_all(&restauro).ok();
     std::fs::remove_file(&socket).ok();
 }
