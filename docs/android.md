@@ -545,6 +545,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     mesmos números. Fechar o workspace fecha todas as abas dele num grupo só, e Reabrir traz o workspace inteiro. A
     tela de uma aba fechada sai sozinha, de volta à lista. Reabrir traz a última fechada no computador, também a que
     o Mac fechou, como o ⇧⌘T de lá.
+  - **Hibernar o workspace** (desde a 0.3.334), na folha dele, logo abaixo de Pausar: o zzz da barra lateral do Mac
+    (`keep restauro adormecer --agora W`), sem a pergunta de lá. A aba geral e as abas dele saem da memória, cada uma
+    volta quando é aberta, e a que trabalha ou espera você fica; sem nenhuma que hiberne, a folha diz o porquê do
+    computador. Na folha da aba, "Hibernar a conversa" (antes "Adormecer a conversa") faz o mesmo para ela.
   - Renomear o workspace grava o nome que os apps de lá mostram (`keep workspace renomear`, no `names.json` de lá); o
     workspace guarda o nome dele, que os comandos usam. **Novo workspace**, no fim da lista, pede o nome e a pasta da
     primeira aba (vazia: a pasta pessoal de lá).

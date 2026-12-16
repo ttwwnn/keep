@@ -67,7 +67,9 @@ pub fn prazo(args: &[String], com_entrada: bool) -> Option<Duration> {
         ("ia", "contas") if exclusao(args) == Some(true) => 30,
         ("ia", "contas") if exclusao(args) == Some(false) => 300,
         // A tab's AI: which account each tab runs on, a tab moved to another (asked first on the phone), and a
-        // conversation put to sleep or woken, under the computer's own rules.
+        // conversation put to sleep or woken, under the computer's own rules. A whole workspace's, as long as the
+        // computer gives its own (the zzz of its sidebar): every conversation in it leaving memory, one after another.
+        ("restauro", "adormecer") if args.len() == 4 && da_aba(args) => 300,
         ("ia", "abas" | "trocar") | ("restauro", "adormecer" | "adormecidas" | "acordar") if da_aba(args) => 60,
         // A tab paused or resumed (`keep pausar W N`), or the whole workspace without the number, as the computer's
         // sidebar asks it; the waits are the computer's (a turn cut by the Esc, an account switch under way).
@@ -146,7 +148,8 @@ fn numero(n: &str) -> bool {
     !n.is_empty() && n.len() <= 9 && n.chars().all(|c| c.is_ascii_digit())
 }
 
-/// A tab's AI asked about, moved, put to sleep or woken, in the shape the computer's apps ask it, and nothing else.
+/// A tab's AI asked about, moved, put to sleep or woken, or a workspace's put to sleep, in the shape the computer's apps
+/// ask it, and nothing else.
 fn da_aba(args: &[String]) -> bool {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let troca = |ws: &str, aba: &str, para: &str| {
@@ -160,6 +163,7 @@ fn da_aba(args: &[String]) -> bool {
         ["restauro", "adormecer", "--agora", w, "--aba", n] | ["restauro", "acordar", "--workspace", w, "--aba", n] => {
             nome_de_workspace(w) && numero(n)
         }
+        ["restauro", "adormecer", "--agora", w] => nome_de_workspace(w),
         _ => false,
     }
 }
@@ -276,6 +280,7 @@ mod tests {
             "ia trocar --ws=meu --aba=3 --para=claude:conta --por=menu",
             "ia trocar --ws=meu --aba=3 --para=claude:ordem --interromper --por=menu",
             "restauro adormecer --agora meu --aba 3",
+            "restauro adormecer --agora meu",
             "restauro adormecidas",
             "restauro acordar --workspace meu --aba 3",
             "pausar meu 3",
@@ -294,7 +299,8 @@ mod tests {
             "ia trocar --ws=-x --aba=3 --para=claude:conta --por=menu",
             "ia trocar --ws=meu --aba=3 --para=rm --por=menu",
             "restauro adormecer",
-            "restauro adormecer --agora meu",
+            "restauro adormecer --agora -meu",
+            "restauro adormecer --agora meu --volta",
             "restauro adormecer --agora -meu --aba 3",
             "restauro acordar --workspace meu --aba tres",
             "restauro restaurar",
