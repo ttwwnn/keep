@@ -43,7 +43,7 @@ import { guardaOFundo } from "./encolher";
 import { ehRegua, mapaDaGrade, recuo } from "./reflui";
 import { ALCANCE, type Pergunta, Vista, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
-import { FONTE_MIN, comModificadores, ehAviso, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
+import { FONTE_MIN, comModificadores, ehAviso, ehMouseSemLugar, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { espelhaOTeclado, trocaDoEnter } from "./teclado";
 import { MUDOU, coresDoTema, fonteAtual, fonteDaAba, guardaFonteDaAba, temaEscolhido } from "./aparencia";
 import { abreSobreposta, esqueceSobreposta, temSobreposta } from "./voltar";
@@ -849,6 +849,7 @@ export function TelaDaAba({
       if (presas.ctrl || presas.alt) prende({ ctrl: false, alt: false });
     };
     term.onData((d) => {
+      if (ehMouseSemLugar(d)) return;
       // In copy mode nothing typed reaches the program (the phone's keyboard hands text, not keys); over text a finger
       // chose, a paste (Compor, a path) leaves the text and goes on. What xterm.js reports by itself is not typed:
       // Chromium's long press moves the focus and the mouse, and a program that asked for them (the Claude Code) took
