@@ -178,6 +178,8 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     assert!(keep_ia::trocar::digita("A", a, "oi de novo", true).unwrap());
     assert!(tela_tem("A", a, "Feito: oi de novo", 10));
     std::thread::sleep(Duration::from_secs(3));
+    // Vista há mais de 5 min.
+    let _ = std::fs::remove_file(restauro.join("vistas.json"));
     let r = adormecer::adormecer(&vistas, false).unwrap();
     assert!(situacao(&r, a).starts_with("adormecida pela memória (pressão de memória em alerta; parada há 0 min"), "{r:#}");
     assert!(dormindo(a));

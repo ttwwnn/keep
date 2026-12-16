@@ -194,6 +194,7 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     envelhece(&casa, &id_g, 120);
     envelhece(&casa, &id_o, 120);
     envelhece_acordar(&restauro, 120);
+    let _ = std::fs::remove_file(restauro.join("vistas.json"));
     let r = adormecer::adormecer(&ninguem, false).unwrap();
     assert_eq!(r["adormecidas"], 2, "{r:#}");
     assert!(situacao(&r, g).starts_with("adormecida (parada há 2 h)"), "{r:#}");
@@ -210,12 +211,12 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     assert!(tela_tem("A", o, "esc to interrupt", 10));
     std::thread::sleep(Duration::from_secs(3));
     std::fs::write(&leituras, APERTADA).unwrap();
+    // As mostradas há pouco ficam (o acordar as marca): aqui, nenhuma, na rodada e no lugar para uma aba nova.
+    let _ = std::fs::remove_file(restauro.join("vistas.json"));
     let r = adormecer::adormecer(&ninguem, false).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert!(situacao(&r, o).contains("trabalhando"), "{r:#}");
     assert_eq!(situacao(&r, g), format!("geral: a aba {o} ainda tem conversa viva (parada há 0 min)"), "{r:#}");
-    // O lugar para uma aba nova poupa as abas que o app mostrou há pouco (o acordar as marca): aqui, nenhuma.
-    let _ = std::fs::remove_file(restauro.join("vistas.json"));
     let (r, _) = adormecer::abrir_vaga(1).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     assert_eq!(situacao(&r, g), format!("geral: a aba {o} ainda tem conversa viva (parada há 0 min)"), "{r:#}");

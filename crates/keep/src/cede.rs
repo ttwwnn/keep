@@ -24,6 +24,9 @@ const OLHA: Duration = Duration::from_secs(2);
 /// The rows of a tab the phone left with its keyboard up. As short as it was then, an AI draws only a part of what it
 /// asks (the Claude's trust in the folder, one option at a time), for who answers it without opening the tab.
 const ALTURA: u16 = 30;
+/// How often a tab on the phone's screen is said to be in sight: what puts the idle conversations to sleep hears of the
+/// tabs the Mac's app shows, not of the phone's.
+const A_VISTA: Duration = Duration::from_secs(120);
 /// How long after this bridge attached its place among the tab's clients is sure: the one before may still be counted.
 const ASSENTA: Duration = Duration::from_secs(1);
 
@@ -300,8 +303,20 @@ pub fn ponte(daemon: Stream) -> i32 {
     // Whose the size is, looked at while the tab is on the phone's screen.
     let (vigia, dizer) = (Arc::clone(&estado), Arc::clone(&saida));
     std::thread::spawn(move || {
+        // Coming in sight said it already (`acorda`).
+        let mut dito_em = Instant::now();
         loop {
             std::thread::sleep(PASSO);
+            if dito_em.elapsed() >= A_VISTA {
+                dito_em = Instant::now();
+                let na_tela = {
+                    let e = vigia.lock().unwrap();
+                    e.aba.clone().filter(|_| e.celular.0 > 0)
+                };
+                if let Some((workspace, tab)) = na_tela {
+                    let _ = keep_restauro::adormecer::a_vista(&workspace, tab);
+                }
+            }
             {
                 let mut e = vigia.lock().unwrap();
                 // Nothing told yet: the first screen, on its way, says it.
