@@ -963,6 +963,12 @@ async fn abre_link(url: String, app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::abre_link(&app, &url)).await.map_err(|e| e.to_string())?
 }
 
+/// The app's own update, from the project's Releases (docs/android.md, "Compilar e instalar").
+#[tauri::command]
+async fn atualiza(baixa: bool, app: AppHandle) -> Result<aparelho::Versoes, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::atualiza(&app, baixa)).await.map_err(|e| e.to_string())?
+}
+
 /// The file the picker copied to `caminho` sent to the computer `id` as `nome` (docs/android.md, "Caixa de
 /// composição"): its path there. The copy goes either way.
 #[tauri::command]
@@ -1041,6 +1047,7 @@ pub fn run() {
             baixa_arquivo,
             entrega_arquivo,
             abre_link,
+            atualiza,
             envia_arquivo,
             pede_avisos,
             controle,

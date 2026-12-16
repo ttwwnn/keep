@@ -215,6 +215,23 @@ pub fn abre_link(app: &AppHandle, url: &str) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
+struct Atualiza {
+    baixa: bool,
+}
+
+/// The version here, and the newest published when it is another.
+#[derive(Deserialize, Serialize)]
+pub struct Versoes {
+    pub atual: String,
+    pub nova: Option<String>,
+}
+
+/// Whether the project's Releases have a newer APK; with `baixa`, it is fetched and handed to Android's installer.
+pub fn atualiza(app: &AppHandle, baixa: bool) -> Result<Versoes, String> {
+    chama::<Versoes>(app, "atualiza", Atualiza { baixa })
+}
+
+#[derive(Serialize)]
 struct Protege {
     sim: bool,
 }
