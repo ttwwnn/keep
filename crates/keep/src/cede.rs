@@ -21,6 +21,9 @@ use keep_proto::{CEDE_DA_PONTE, ClientMsg, MARCA_DA_PONTE, ServerMsg};
 const PASSO: Duration = Duration::from_millis(250);
 /// How often the tab's grid and its clients are asked of the daemon.
 const OLHA: Duration = Duration::from_secs(2);
+/// The rows of a tab the phone left with its keyboard up. As short as it was then, an AI draws only a part of what it
+/// asks (the Claude's trust in the folder, one option at a time), for who answers it without opening the tab.
+const ALTURA: u16 = 30;
 /// How long after this bridge attached its place among the tab's clients is sure: the one before may still be counted.
 const ASSENTA: Duration = Duration::from_secs(1);
 
@@ -204,6 +207,14 @@ impl Estado {
         (self.dita.replace(agora) != Some(agora)).then_some(ServerMsg::Fit { cols: agora.0, rows: agora.1 })
     }
 
+    /// The phone leaves the tab, at the phone's size: not at the keyboard's.
+    fn sai(&mut self) {
+        let (cols, rows) = self.celular;
+        if cols > 0 && rows < ALTURA && !self.cede {
+            let _ = ClientMsg::Resize { cols, rows: ALTURA }.write(&mut self.daemon);
+        }
+    }
+
     /// What the phone sent, on its way to the daemon.
     fn do_celular(&mut self, msg: ClientMsg) -> io::Result<()> {
         match msg {
@@ -221,6 +232,9 @@ impl Estado {
                 ClientMsg::Attach { workspace, tab, cols, rows }.write(&mut self.daemon)
             }
             ClientMsg::Resize { cols, rows } => {
+                if cols == 0 {
+                    self.sai();
+                }
                 let escondida = self.celular.0 == 0;
                 self.celular = (cols, rows);
                 if cols == 0 {
@@ -278,6 +292,7 @@ pub fn ponte(daemon: Stream) -> i32 {
             }
         }
         let mut e = dele.lock().unwrap();
+        e.sai();
         e.aba = None;
         let _ = e.daemon.shutdown(std::net::Shutdown::Both);
     });

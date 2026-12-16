@@ -346,7 +346,13 @@ fn a_janela_do_mac_nao_muda_com_o_celular_na_aba() {
         assert_eq!(grade(), Some((120, 40)), "the phone back on the tab narrowed the Mac's window");
         std::thread::sleep(Duration::from_millis(100));
     }
+    // The phone leaves with its keyboard up, the Mac on another tab: the tab does not stay as short as the keyboard left it.
+    std::fs::write(&mostra, "0").unwrap();
+    ClientMsg::Resize { cols: 0, rows: 0 }.write(&mut mac).unwrap();
+    ClientMsg::Resize { cols: 40, rows: 9 }.write(&mut celular).unwrap();
+    espera((40, 9), "the keyboard up on the phone");
     drop(celular);
+    espera((40, 30), "the tab the phone left with its keyboard up");
     std::fs::remove_dir_all(&vistas).ok();
     std::fs::remove_dir_all(&restauro).ok();
     std::fs::remove_file(&socket).ok();

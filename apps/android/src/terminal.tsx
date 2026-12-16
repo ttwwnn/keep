@@ -41,7 +41,7 @@ import { Costura } from "./costura";
 import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
 import { ehRegua, mapaDaGrade, recuo } from "./reflui";
-import { ALCANCE, type Pergunta, Vista, escolhe, perguntaNaTela } from "./pergunta";
+import { ALCANCE, type Pergunta, Vista, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
 import { FONTE_MIN, comModificadores, ehAviso, fonteNaGrade, fontePincada, seta, type Seta, type Tecla } from "./teclas";
 import { espelhaOTeclado, trocaDoEnter } from "./teclado";
@@ -574,6 +574,8 @@ export function TelaDaAba({
         setPergunta(p);
       }
       decideACaixa(p);
+      // The keyboard's room goes to the options, which come with it.
+      if (p === null && comOTeclado() && faltaAltura(linhasDaTela(term))) (document.activeElement as HTMLElement).blur();
     };
     // Why typing goes to the tab with an AI in it: a command of its ("/", whose list follows each letter) until its box
     // is empty again; a question or a window of its, tapped or answered by a button, until it goes.

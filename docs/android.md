@@ -215,7 +215,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   mais novo). Os clientes da aba se anotam ao lado do socket do keepd: o do app do Mac, com o arquivo que diz se a aba
   está na tela; o de outro computador. Um `keep` que não se anotou (num terminal deste Mac) conta como janela na tela.
   A ponte só passa ao keepd o tamanho do celular quando nenhuma janela daqui mostra a aba, e diz ao app a grade a
-  desenhar (`Fit`). Com uma ponte que não cuida disso (um `keep` antes da 0.3.257, outro sistema), o núcleo pergunta
+  desenhar (`Fit`). Desde a 0.3.333, a aba que o celular deixa com o teclado aberto volta a ter 30 linhas: na altura
+  que o teclado deixava, o Claude desenha só parte do que pergunta, e quem responde pela lista não a veria. Com uma
+  ponte que não cuida disso (um `keep` antes da 0.3.257, outro sistema), o núcleo pergunta
   pelos clientes da aba a cada 3 s e, com o computador olhando, não diz o tamanho do celular.
   Na 0.3.261 a 0.3.265, o celular sempre ficava com a largura dele, e a janela do Mac na mesma aba estreitava junto.
   Na 0.3.257 a 0.3.260, o tamanho ia a quem foi tocado por último: o Mac parado por 15 s, a aba ia ao celular e a
@@ -505,6 +507,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - A tela é lida de novo a cada 2 s e antes de cada toque: a pergunta que mudou desde que os botões apareceram não é
     respondida, nem a desenhada há menos de meio segundo. Respondida, a folha fecha; "Abrir a aba" leva à aba, para o
     que a folha não responde.
+  - **A confiança na pasta numa tela baixa** (desde a 0.3.333). Sem linhas para a pergunta inteira, o Claude Code 2.1.348
+    escreve a pasta embaixo da dica ("Folder: …"): ela faz parte da pergunta, dá o título aos botões, e não a encerra
+    como qualquer outra linha ali. Com menos de 10 linhas, ele desenha só a opção do ponteiro: na aba aberta, o teclado
+    se recolhe e as opções vêm; na folha, uma linha diz que a tela está baixa e manda abrir a aba.
   - **A espera só declarada** (desde a 0.3.328): a aba que disse esperar você sem pergunta na tela (a aba geral que
     escreveu as perguntas numa mensagem e deu `keep estado --nivel bloqueado`) abre a folha com o que ela disse que
     espera e a última mensagem do Claude inteira, em texto que rola e se copia, e a caixa de texto da IA (a mesma

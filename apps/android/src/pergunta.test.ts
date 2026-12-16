@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALCANCE, type Pergunta, RECENTE, Vista, declaradaLida, escolhe, perguntaNaTela } from "./pergunta";
+import { ALCANCE, type Pergunta, RECENTE, Vista, declaradaLida, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
 import { seta } from "./teclas";
 
 const linhas = (t: string) => t.split("\n");
@@ -82,6 +82,43 @@ describe("a pergunta no pé da tela", () => {
     expect(perguntaNaTela(outra)).toMatchObject({ titulo: "Do you want to proceed?", opcoes: [{ texto: "Yes" }, { texto: "No" }] });
     // A line under a whole hint is not its piece: the question was answered.
     expect(perguntaNaTela(linhas("Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEnter to confirm · Esc to cancel\ncancel"))).toBeNull();
+  });
+
+  it("a confiança na pasta numa tela baixa, com a pasta embaixo da dica", () => {
+    // The Claude Code 2.1.348's, read in tmux (16/12/2026): short of rows, it leaves the folder's lines out of the top
+    // and draws the folder under the hint. No option had a button on the phone, with the keyboard up or in the sheet.
+    const baixa = (ponteiro: number) =>
+      linhas(
+        [
+          " Files here can run code and",
+          " change settings without asking.",
+          " Security guide",
+          "",
+          ponteiro === 0 ? " ❯ No, exit" : "   No, exit",
+          ponteiro === 1 ? " ❯ Yes, I trust this folder" : "   Yes, I trust this folder",
+          "",
+          " enter to confirm · esc to cancel",
+          " Folder: /Users/ana",
+          "",
+        ].join("\n"),
+      );
+    const inteira = [{ texto: "No, exit" }, { texto: "Yes, I trust this folder" }];
+    const p = perguntaNaTela(baixa(0), [], 35);
+    expect(p).toMatchObject({ titulo: "Folder: /Users/ana", opcoes: inteira, ponteiro: 0 });
+    // The arrow moves the pointer, and the question is the same one.
+    expect(perguntaNaTela(baixa(1), [], 35)).toEqual({ ...p, ponteiro: 1 });
+    // In 24 columns the hint wraps, and "folder" goes to another line; in a repository, its lines touch the options.
+    const estreita = linhas(
+      " Trust the whole repos…\n [+34 chars] …nfia/repo\n ❯ No, exit\n   Yes, I trust this\n   folder\n enter to confirm · esc\n to cancel\n Folder: /Us…fia/arvore\n",
+    );
+    expect(perguntaNaTela(estreita, [], 24)).toMatchObject({ titulo: "Folder: /Us…fia/arvore", opcoes: inteira, ponteiro: 0 });
+    // Answered, with the shell's prompt under it: no question.
+    expect(perguntaNaTela([...baixa(0).slice(0, -1), "$ "], [], 35)).toBeNull();
+    // Under 10 rows only the option under the pointer is drawn: none to choose from, and the screen is what is short.
+    const curta = linhas(" Security guide\n\n ❯ No, exit\n\n enter to confirm · esc to cancel\n Folder: /Users/ana\n");
+    expect(perguntaNaTela(curta, [], 35)).toBeNull();
+    expect(faltaAltura(curta)).toBe(true);
+    expect(faltaAltura(linhas("● Pronto.\n\n────────\n❯ \n────────\n  ⏵⏵ bypass permissions on"))).toBe(false);
   });
 
   it("a opção comprida que quebrou na tela estreita vai inteira no botão", () => {
