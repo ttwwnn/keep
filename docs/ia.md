@@ -1531,7 +1531,8 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   resposta; tarefa executada, uma mensagem no fim com o resultado e as pendências; fora do `claude -p`, cuja saída é de
   outro programa): uma vez por conversa e de novo quando o transcript ganha um `compact_boundary` ou o texto muda de uma
   versão do Keep para outra (`<estado>/avisos-de-economia/<sessão>` guarda até onde o transcript foi lido e o resumo do
-  texto entregue).
+  texto entregue). A de economia tem tetos desde 16/12/2026 (teste lento, como o emulador: uma volta por PR, e a segunda
+  só por defeito do que se entrega) e volta num lembrete de uma linha em cada pedido e aviso de tarefa.
 - `trocar` → `{"feito": texto}` (a quente: "passou para a IA-2 sem sair do Claude"). Recusas:
   `ocupada` (o app pergunta "Interromper e trocar agora" e repete com `--interromper`),
   `precisa-login` (com `ws_login` e `aba_login`: a aba do login, aberta pelo Keep; a troca acontece

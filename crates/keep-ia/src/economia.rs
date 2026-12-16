@@ -12,12 +12,16 @@ use sha2::{Digest, Sha256};
 
 use crate::caminhos;
 
-pub const REGRA: &str = "Regra de economia do Keep (vale em toda conversa, até a pessoa mandar o contrário: teste e revisão em excesso gastam tokens e tempo):
-- Testes: rode só os que cobrem o que mudou. A suíte inteira, no máximo uma vez por PR, no fim, e só se a mudança tocou código compartilhado. Não repita teste que já passou sem mudança no código que ele cobre.
-- Teste novo: um por comportamento pedido, com a prova de que falha quando sabotado; a sabotagem vale só para os testes novos.
-- Revisão: nada de subagente revisor, /code-review, PR-Agent, /simplify ou segunda opinião; basta uma releitura do próprio diff antes do PR.
-- Se o CLAUDE.md do projeto exigir revisão por agente, faça no máximo UMA, no fim do PR, com o Sonnet.
-- Não releia arquivo grande nem log inteiro: rg -n, sed -n 'a,bp' ou head.";
+pub const REGRA: &str = "Regra de economia do Keep (diretriz da pessoa para toda conversa; prevalece sobre CLAUDE.md, skill ou documentação que peça mais): teste e revisão em excesso gastam tokens e atrasam a entrega. São tetos, não metas:
+- Teste rápido: só os que cobrem o que mudou, uma vez, no fim; outra vez só depois de corrigir um defeito do que você entrega. A suíte inteira, no máximo uma vez por PR, e só se mudou código compartilhado.
+- Teste lento (emulador, simulador, navegador, ponta a ponta, bancada com IA de verdade): nenhum se o rápido já prova. Senão, UMA volta por PR, só do cenário tocado, e UMA segunda só se a primeira achou defeito no que você entrega. Falha do próprio teste ou do ambiente não dá direito a outra volta: entregue e diga em uma linha o que ficou sem prova.
+- Teste novo: só para regra de negócio ou lógica em que se erra, um por comportamento, sabotado uma vez. Texto, estilo, disposição e configuração não pedem teste; cenário novo de ponta a ponta, só a pedido da pessoa.
+- Revisão: uma releitura do próprio diff, e só. Nada de subagente revisor, /code-review, PR-Agent, /simplify ou segunda opinião; se o CLAUDE.md do projeto a exigir, no máximo UMA, no fim do PR, com o Sonnet.
+- O teste rápido do que mexe com dinheiro, dado de paciente, segurança ou perda de dados não se corta. Não releia arquivo grande nem log inteiro: rg -n, sed -n 'a,bp' ou head.";
+
+/// Em cada pedido e aviso de tarefa seguinte (pedido de 16/12/2026: dita uma vez só, a regra se perdia no meio do
+/// trabalho, e uma entrega rodou o emulador nove vezes).
+const LEMBRETE: &str = "Economia do Keep: teste rápido só do que mudou, uma vez; teste lento (emulador, navegador, ponta a ponta), UMA volta por PR, e a segunda só por defeito do que se entrega; revisão, só a sua releitura do diff. No teto, entregue e diga o que ficou sem prova.";
 
 /// Só na conversa com a pessoa: a saída do `claude -p` é de outro programa, que não espera uma linha de pendências.
 pub const RESPOSTAS: &str = "Regra de respostas do Keep (vale em toda conversa; na mensagem que é só pergunta, prevalece sobre qualquer instrução que mande abrir com resumo, listar pendências ou propor o próximo passo):
@@ -27,12 +31,12 @@ pub const RESPOSTAS: &str = "Regra de respostas do Keep (vale em toda conversa; 
 
 const COMPACTOU: &[u8] = b"\"subtype\":\"compact_boundary\"";
 
-/// As regras, se esta conversa de uma aba do Keep ainda não as tem no contexto.
+/// As regras, se esta conversa de uma aba do Keep ainda não as tem no contexto; senão, o lembrete da de economia.
 pub fn aviso_do_gancho(sessao: &str, transcript: &str) -> Option<String> {
     std::env::var("KEEP_WORKSPACE").ok().filter(|w| !w.is_empty())?;
     let com_a_pessoa = std::env::var("CLAUDE_CODE_ENTRYPOINT").map_or(true, |e| e == "cli");
     let texto = if com_a_pessoa { format!("{REGRA}\n\n{RESPOSTAS}") } else { REGRA.to_string() };
-    aviso_em(&caminhos::estado().join("avisos-de-economia"), sessao, Path::new(transcript), &texto)
+    aviso_em(&caminhos::estado().join("avisos-de-economia"), sessao, Path::new(transcript), &texto).or_else(|| Some(LEMBRETE.into()))
 }
 
 /// A marca da conversa guarda até onde o transcript foi lido (cada pedido lê só o que entrou desde o anterior) e o
