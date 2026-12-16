@@ -11,7 +11,7 @@
 //! - anota o que a pessoa pediu em cada outra aba e o que ela respondeu ao terminar (`geral-eventos.jsonl`), que a
 //!   aba geral recebe pelo gancho na mensagem seguinte;
 //! - a aba aberta depois da aba geral que terminou e ficou parada (10 min sem a pessoa voltar a ela) é levada à
-//!   aba geral, digitada na caixa dela quando ela está parada e de caixa vazia e a pessoa há 20 s sem teclado nem
+//!   aba geral, digitada na caixa dela quando ela está parada e a pessoa há 20 s sem teclado nem
 //!   mouse, para que ela confira e feche a que
 //!   ficou sem pendências (`keep geral fechar`);
 //! - a aba aberta depois da aba geral que terminou e ficou parada 3 min fecha sozinha quando o Jev, lendo o pedido e
@@ -26,7 +26,7 @@
 //! keep geral                                         → {"abas":[{workspace, aba}]}  (as gerais deste keepd)
 //! keep geral rodada [--seco]                         → o que a rodada fez (ou faria)
 //! keep geral abas --workspace W                      → as abas de W: número, nome, programa, situação
-//! keep geral mandar --workspace W --aba N --texto T  → digita T na aba parada de caixa vazia, e Enter
+//! keep geral mandar --workspace W --aba N --texto T  → digita T na aba parada, e Enter (o rascunho da caixa volta depois)
 //! keep geral fechar --workspace W --aba N            → fecha a aba (nunca a geral, nem a que trabalha)
 //! keep geral iniciar --workspace W --aba N           → a única aba do workspace novo vira a geral, já no Claude
 //!                                                      (sem memória, quando houver: a fila de memória)
@@ -498,17 +498,17 @@ fn arquivo() -> std::path::PathBuf {
     crate::pasta().join(ARQUIVO)
 }
 
-/// Pode digitar na conversa `c`? A sessão parada, a tela na conversa, a caixa à vista e vazia.
+/// A conversa `c` está parada e de caixa vazia: nada se perde ao fechá-la.
 fn livre(c: &Conversa) -> Result<(), String> {
-    let t = continuar::tela_da_aba(&c.ws, c.tab).ok_or("não li a tela da aba")?;
-    match keep_ia::sessoes::sessao_claude(c.pid).map(|s| s.status) {
-        Some(s) if s == "idle" => {}
-        // `busy` com o turno parado e um workflow ou shell em segundo plano: a tela decide.
-        Some(s) if s == "busy" && continuar::turno_parado_na_tela(&t) => {}
-        Some(s) if s == "busy" => return Err("a aba trabalha".into()),
-        Some(s) => return Err(format!("a aba não está parada ({s})")),
-        None => return Err("sem a sessão do Claude da aba".into()),
+    match parada(c)?.digitado.as_str() {
+        "" => Ok(()),
+        _ => Err("a caixa tem texto".into()),
     }
+}
+
+/// A conversa `c` recebe uma mensagem: a tela nela, a caixa à vista. Se a aba trabalha, o Claude a põe na fila.
+fn recebe(c: &Conversa) -> Result<continuar::Tela, String> {
+    let t = continuar::tela_da_aba(&c.ws, c.tab).ok_or("não li a tela da aba")?;
     if let Some((oque, _)) = continuar::vista_desviada(&t) {
         return Err(format!("a vista está {oque}"));
     }
@@ -519,13 +519,25 @@ fn livre(c: &Conversa) -> Result<(), String> {
     if keep_ia::tela::rodape_do_limite(&t.linhas) {
         return Err("aguardando o limite de uso".into());
     }
+    Ok(t)
+}
+
+/// Pode digitar na conversa `c`? A sessão parada, e ela recebe a mensagem. O texto que está nela o
+/// `continuar::digitar` guarda e devolve.
+fn parada(c: &Conversa) -> Result<continuar::Tela, String> {
+    let t = recebe(c)?;
+    match keep_ia::sessoes::sessao_claude(c.pid).map(|s| s.status) {
+        Some(s) if s == "idle" => {}
+        // `busy` com o turno parado e um workflow ou shell em segundo plano: a tela decide.
+        Some(s) if s == "busy" && continuar::turno_parado_na_tela(&t) => {}
+        Some(s) if s == "busy" => return Err("a aba trabalha".into()),
+        Some(s) => return Err(format!("a aba não está parada ({s})")),
+        None => return Err("sem a sessão do Claude da aba".into()),
+    }
     if t.linhas[t.rodape.min(t.linhas.len())..].join("\n").contains("esc to interrupt") {
         return Err("a aba trabalha".into());
     }
-    if !t.digitado.is_empty() {
-        return Err("a caixa tem texto".into());
-    }
-    Ok(())
+    Ok(t)
 }
 
 fn conversa_na(ws: &str, aba: u32) -> Result<Conversa, String> {
@@ -833,7 +845,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
             relato.push(json!({ "workspace": ws, "situacao": "abas a conferir; espero a pessoa parar de digitar" }));
             continue;
         }
-        if let Err(porque) = livre(c) {
+        if let Err(porque) = parada(c) {
             relato.push(json!({ "workspace": ws, "situacao": format!("abas a conferir; a aba geral espera: {porque}") }));
             continue;
         }
@@ -997,14 +1009,14 @@ pub fn abas(ws: &str) -> Result<Value, String> {
     Ok(json!({ "versao": crate::VERSAO, "workspace": ws, "geral": geral, "abas": lista }))
 }
 
-/// Digita `texto` na conversa da aba, parada e de caixa vazia, e aperta Enter.
+/// Digita `texto` na conversa da aba, parada, e aperta Enter.
 pub fn mandar(ws: &str, aba: u32, texto: &str) -> Result<Value, String> {
     let texto = uma_linha(texto);
     if texto.is_empty() {
         return Err("texto vazio".into());
     }
     let c = conversa_na(ws, aba)?;
-    livre(&c).map_err(|e| format!("não digito na aba {aba}: {e}"))?;
+    parada(&c).map_err(|e| format!("não digito na aba {aba}: {e}"))?;
     continuar::digitar(ws, aba, &texto, false, 0.0)?;
     Ok(json!({ "versao": crate::VERSAO, "ok": true, "workspace": ws, "aba": aba }))
 }
@@ -1052,7 +1064,7 @@ pub fn espera(ws: &str, aba: u32) -> Result<Value, String> {
     let c = conversa_na(ws, aba);
     let mensagem = c.as_ref().ok().and_then(|c| transcrito_claude(&c.sid)).and_then(|t| ultimas(&t).1).map(|(_, _, texto)| texto);
     let impede = match &c {
-        Ok(c) => livre(c).err(),
+        Ok(c) => recebe(c).err(),
         Err(e) => Some(e.clone()),
     };
     Ok(json!({ "versao": crate::VERSAO, "ok": true, "espera": declarada, "mensagem": mensagem, "impede": impede }))
@@ -1067,7 +1079,7 @@ pub fn responder_espera(ws: &str, aba: u32, desde: u64, texto: &str) -> Result<V
     if (a.info.state, a.info.state_since) != (keep_proto::STATE_BLOCKED, desde) {
         return Err("a pergunta já foi respondida, ou a aba espera outra coisa agora".into());
     }
-    livre(&conversa_na(ws, aba)?)?;
+    recebe(&conversa_na(ws, aba)?)?;
     let texto: String = texto.trim().chars().map(|c| if c.is_control() && c != '\n' { ' ' } else { c }).collect();
     continuar::digitar(ws, aba, &texto, false, 0.0)?;
     registrar(&format!("{ws}: respondi a espera da aba {aba}"));

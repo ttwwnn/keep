@@ -8,13 +8,15 @@
 //
 // A tab that only declared that it waits (`keep estado --nivel bloqueado`, the general tab's questions written in a
 // message) has no question on its screen: the sheet shows what it said it waits for and the Claude's last message,
-// whole, and takes the answer in the text box of a tab with an AI (compor.tsx), with the same draft as the tab's.
+// whole, the questions of it with their options as buttons (perguntasEscritas.ts). With one question, the tap answers;
+// with more, Enviar sends what was chosen. The text box of a tab with an AI (compor.tsx) takes any other answer.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import { CaixaFixa, type Recusa } from "./compor";
 import { comNumero } from "./estado";
 import { type Declarada, type Pergunta, Vista, declaradaLida, escolhe, perguntaNaTela } from "./pergunta";
+import { ehPergunta, partesDaMensagem, respostaDe } from "./perguntasEscritas";
 import { useRetrato } from "./previaDaAba";
 
 /** How often the screen is read again while the sheet is up: answered on the computer, the question goes from the
@@ -48,6 +50,8 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
   const [erroDeLeitura, setErroDeLeitura] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [respondendo, setRespondendo] = useState(false);
+  // The options tapped in the message's questions, and of which message: another one starts with none.
+  const [escolhas, setEscolhas] = useState<{ de: string | null; quais: Record<number, number> }>({ de: null, quais: {} });
   const ocupada = useRef(false);
   const vista = useRef(new Vista());
 
@@ -135,6 +139,22 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
   };
   // A question on the screen comes first: it is what the tab takes now.
   const espera = pergunta === null ? declarada : null;
+  const partes = partesDaMensagem(espera?.mensagem ?? "");
+  const quais = escolhas.de === espera?.mensagem ? escolhas.quais : {};
+  const umaSo = partes.filter(ehPergunta).length === 1 && !partes.some((p) => !ehPergunta(p) && /^\d{1,2}[.)]\s/m.test(p.texto));
+  const escolheEscrita = (parte: number, opcao: number) => {
+    if (!umaSo) {
+      const { [parte]: antes, ...outras } = quais;
+      return setEscolhas({ de: espera!.mensagem, quais: antes === opcao ? outras : { ...outras, [parte]: opcao } });
+    }
+    if (ocupada.current) return;
+    setRespondendo(true);
+    setAviso(null);
+    void envia(respostaDe(partes, { [parte]: opcao }, "")).then((r) => {
+      setRespondendo(false);
+      if (r) setAviso(r.motivo);
+    });
+  };
 
   return (
     <>
@@ -150,10 +170,28 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
           <>
             <p class="titulo-da-pergunta">{espera.texto}</p>
             {/* With no name of its own: a name there is read by TalkBack in place of the message. */}
-            {espera.mensagem && <div class="mensagem-da-espera">{espera.mensagem}</div>}
+            {espera.mensagem && (
+              <div class="mensagem-da-espera">
+                {partes.map((p, i) => (ehPergunta(p) ? (
+                  <div key={i} class="pergunta-da-folha" role="group" aria-label={p.titulo || p.texto}>
+                    {p.titulo && <p class="titulo-da-pergunta">{p.numero === null ? "" : `${p.numero}. `}{p.titulo}</p>}
+                    {p.texto && <p>{p.titulo || p.numero === null ? "" : `${p.numero}. `}{p.texto}</p>}
+                    {p.opcoes.map((o, n) => (
+                      <button key={n} type="button" class={quais[i] === n ? "opcao atual" : "opcao"} aria-pressed={umaSo ? undefined : quais[i] === n}
+                        disabled={respondendo || !!espera.recusa} onClick={() => escolheEscrita(i, n)}>
+                        {o.nome}{o.recomendada && " (recomendado)"}
+                        {o.efeito && <span class="detalhe">{o.efeito}</span>}
+                      </button>
+                    ))}
+                  </div>
+                ) : <p key={i}>{p.texto}</p>))}
+              </div>
+            )}
             {espera.recusa && <p class="detalhe" role="status">{espera.recusa}</p>}
             {(espera.mensagem || !espera.recusa) && (
-              <CaixaFixa chave={`${computador}\n${workspace}\n${aba}`} computador={computador} envia={envia} enter={() => {}}
+              // A draft of its own: the tab's may be what is in the AI's box (composicao.ts, `espelha`).
+              <CaixaFixa chave={`${computador}\n${workspace}\n${aba}\nresposta`} computador={computador} enter={() => {}}
+                envia={(texto) => envia(respostaDe(partes, quais, texto))} pronta={Object.keys(quais).length > 0}
                 direto={() => false} comModificador={() => false} />
             )}
           </>

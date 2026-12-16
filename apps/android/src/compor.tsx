@@ -106,6 +106,7 @@ async function enviaUm(chave: string, computador: string, escolhido: Escolhido, 
     ? comCaminho(texto, campo.selectionStart, campo.selectionEnd, caminho)
     : comCaminho(texto, texto.length, texto.length, caminho);
   muda(chave, (x) => ({
+    ...x,
     texto: r.texto,
     // In the box that stays, the path in sight says it: nothing more to say over the keys.
     arquivos: naFixa
@@ -161,7 +162,7 @@ export function Envios({ chave, computador }: { chave?: string; computador?: str
     <ul class={chave ? "envios sobre-as-teclas" : "envios na-lista"} aria-live="polite" onMouseDown={(e) => e.preventDefault()}>
       {arquivos.map((x) => (
         <ItemEnviado key={x.arquivo.id} {...x} deOutra={x.chave === chave ? undefined : x.chave.split("\n")[1]}>
-          {x.arquivo.estado === "enviando" ? "enviando…" : "no computador; o caminho está em Compor"}
+          {x.arquivo.estado === "enviando" ? "enviando…" : "no computador; o caminho está na caixa de texto"}
         </ItemEnviado>
       ))}
       {naoLidoAqui && (
@@ -216,13 +217,16 @@ export interface Recusa {
 }
 
 /** The text box of a tab with the Claude or the Codex, under the keys bar: what is written stays in it, and on the
- *  phone, until Enviar. Enter breaks the line. With nothing written, Enviar is the tab's Enter. */
-export function CaixaFixa({ chave, computador, envia, enter, direto, comModificador }: {
+ *  phone, until Enviar. Enter breaks the line. With nothing written, Enviar is the tab's Enter. What is in the AI's own
+ *  box shows here too (composicao.ts, `espelha`). */
+export function CaixaFixa({ chave, computador, envia, enter, pronta = false, direto, comModificador }: {
   chave: string;
   computador: string;
   /** Null once it went; else why not, the text staying. */
   envia: (texto: string, insiste: boolean) => Promise<Recusa | null>;
   enter: () => void;
+  /** Whether there is something to send with nothing written (the options tapped in the sheet). */
+  pronta?: boolean;
   /** "/" or "!" first thing in an empty box: true when the tab takes it, and what comes next, as typed there (the
    *  Claude's list of commands follows each letter). */
   direto: (tecla: string) => boolean;
@@ -245,13 +249,13 @@ export function CaixaFixa({ chave, computador, envia, enter, direto, comModifica
   }, [chave]);
   const pronto = aEnviar(texto);
   const manda = async () => {
-    if (pronto === "") return enter();
+    if (pronto === "" && !pronta) return enter();
     setIndo(true);
     const r = await envia(pronto, recusa?.insiste ?? false).catch((e): Recusa => ({ motivo: String(e) }));
     setIndo(false);
     setRecusa(r);
     // What was written meanwhile stays.
-    if (!r) muda(chave, (x) => ({ ...x, texto: x.texto.startsWith(pronto) ? x.texto.slice(pronto.length).trimStart() : x.texto }));
+    if (!r) muda(chave, (x) => ({ ...x, daIa: undefined, texto: x.texto.startsWith(pronto) ? x.texto.slice(pronto.length).trimStart() : x.texto }));
   };
   return (
     <div class="caixa-fixa">

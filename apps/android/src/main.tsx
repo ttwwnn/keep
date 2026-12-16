@@ -9,7 +9,7 @@ import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import {
-  abaDoAviso, abasDoWorkspace, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
+  abaDoAviso, abasDoWorkspace, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
 } from "./estado";
 import { PAINEIS_NO_APK, type Ordem, antesDe, emArvore, naOrdem, ordemLida, posta, raiz, raizesNaOrdem, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type DoArrasto, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
@@ -415,8 +415,8 @@ function Teclas({ volta }: { volta: () => void }) {
       <main>
         <p>
           As teclas que ficam sobre o teclado numa aba, na ordem, separadas por espaço. Nomes: Esc, Tab, Ctrl, Alt, ←,
-          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor (mostra ou esconde a
-          caixa de texto), Buscar (a busca no painel) e Seleção (o modo de cópia). O resto vai como está escrito.
+          ↑, ↓, →, Home, End, PgUp, PgDn, Del, F1 a F12, Joy (o joystick), Colar, Copiar, Compor (uma caixa de
+          texto, nas abas sem IA), Buscar (a busca no painel) e Seleção (o modo de cópia). O resto vai como está escrito.
         </p>
         <p class="detalhe">
           Ctrl e Alt valem para a tecla seguinte, da barra ou do teclado. O joystick manda setas enquanto o dedo fica
@@ -1478,7 +1478,7 @@ function DoComputador({
                         </span>
                       )}
                     </button>
-                    {!a.acabou && atividade(a) === "esperando" && (
+                    {aceitaResposta(a) && (
                       <button class="responder" aria-label={`Responder a ${rotulo(a)}`} aria-haspopup="dialog"
                         onClick={() => abreResposta(w.nome, a.id, rotulo(a))}>
                         Responder
@@ -1587,6 +1587,7 @@ function DoComputador({
           foca={foca}
           mudou={() => recarrega.current()}
           avisa={(texto) => setLembrete(novoLembrete(texto, false))}
+          responde={(a) => abreResposta(ativa.workspace, a.id, rotulo(a))}
           teclas={lidas(guardadas())}
           visivel={!sobreposta}
           largo={!compacto}

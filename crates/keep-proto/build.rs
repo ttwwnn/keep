@@ -3,7 +3,9 @@
 //! repository, the crate's own version stands in.
 
 fn main() {
-    let manifesto = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/windows/package.json");
+    // Read as it runs: a target folder shared by two worktrees keeps the script compiled in the other one.
+    let crate_aqui = std::env::var("CARGO_MANIFEST_DIR").expect("o cargo diz a pasta");
+    let manifesto = std::path::Path::new(&crate_aqui).join("../../apps/windows/package.json");
     println!("cargo:rerun-if-changed={}", manifesto.display());
     let versao = std::fs::read_to_string(&manifesto)
         .ok()

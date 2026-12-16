@@ -276,7 +276,7 @@ pub(crate) fn metodos() -> Vec<Metodo> {
         },
         Metodo {
             nome: "enviar",
-            resumo: "Digita numa aba, na ordem dada, como um teclado: texto e teclas. Enter só quando pedido.",
+            resumo: "Digita numa aba, na ordem dada, como um teclado: texto e teclas. O texto para uma IA vai com o Enter; nas outras, Enter só quando pedido.",
             linha: "keep enviar W A [--texto T] [--tecla K]...",
             posicoes: &["workspace", "aba"],
             entrada: objeto(
@@ -309,7 +309,10 @@ pub(crate) fn metodos() -> Vec<Metodo> {
             ),
             pedido: json!({ "workspace": "keep", "aba": 1, "sequencia": [{ "texto": "make test" }, { "tecla": "enter" }] }),
             resposta: json!({ "ok": true, "workspace": "keep", "aba": 1, "bytes": 10 }),
-            notas: &["Nada é executado neste computador: os bytes vão para o programa da aba, seja ele qual for."],
+            notas: &[
+                "Nada é executado neste computador: os bytes vão para o programa da aba, seja ele qual for.",
+                "Numa aba com o Claude ou o Codex, um texto é uma mensagem: o Keep espera vê-lo na caixa e aperta Enter até ele sair dela, com `--tecla enter` ou sem. O rascunho que estava na caixa do Claude volta depois. Com uma pergunta na tela, o texto sozinho é digitado sem Enter.",
+            ],
             faz: controle::enviar,
             texto: nada,
         },

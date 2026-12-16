@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { FLOAT_SHOWN, HALF, clampShare, firstLeaf, floatFrame, shareAt } from "@keep/ui/panes";
 import * as api from "./api";
 import type { Aba } from "./api";
+import { aceitaResposta } from "./estado";
 import { DIVISORIA, type Divisoria, type Medida, type Quadro, TUDO, abaDesenhada, baseNoCelular, dispoe } from "./paineis";
 import { type Revelar, TelaDaAba } from "./terminal";
 import type { Tecla } from "./teclas";
@@ -26,6 +27,8 @@ interface Props {
   mudou: () => Promise<void> | void;
   /** A change made here that did not go (the computer refused it, or did not answer), said where the palette's are. */
   avisa: (texto: string) => void;
+  /** Opens the sheet that answers what the tab waits for. */
+  responde: (a: Aba) => void;
   teclas: Tecla[];
   visivel: boolean;
   /** Room for the split side by side. */
@@ -81,8 +84,9 @@ export function VistaDaAba(p: Props) {
     if (varios && era.id === p.focado && era.modo === "mostrado" && modoDoFocado === "guardado") p.foca(paraADivisao());
   }, [p.focado, modoDoFocado]);
 
-  const painel = (id: number) => (
-    <TelaDaAba
+  const painel = (id: number) => {
+    const a = p.doWorkspace?.find((a) => a.id === id);
+    return <TelaDaAba
       key={id}
       computador={p.computador}
       nomeDoComputador={p.nomeDoComputador}
@@ -93,10 +97,11 @@ export function VistaDaAba(p: Props) {
       focado={id === p.focado}
       revelar={p.revelar?.aba === id ? p.revelar.linha : null}
       revelou={p.revelou}
-      pasta={p.doWorkspace?.find((a) => a.id === id)?.pasta ?? ""}
-      programa={p.doWorkspace?.find((a) => a.id === id)?.programa ?? null}
-    />
-  );
+      pasta={a?.pasta ?? ""}
+      programa={a?.programa ?? null}
+      responde={a && aceitaResposta(a) ? () => p.responde(a) : undefined}
+    />;
+  };
 
   /** The list read again whatever came of a change, and a change that did not go said. */
   const depois = (feita: Promise<unknown>) =>

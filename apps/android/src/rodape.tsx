@@ -236,8 +236,8 @@ export function Rodape({ computador }: { computador: string }) {
   const [vez, setVez] = useState(0);
   /** The arrow of "Consumo de IA": each account's details (its note, its bars, its Fable), folded as on the computer. */
   const [aberto, setAberto] = useState(false);
-  /** And the arrow of "Skills", open: their switches are what the person comes for. */
-  const [comSkills, setComSkills] = useState(true);
+  /** And the arrow of "Skills", folded too (pedido de 16/12/2026). */
+  const [comSkills, setComSkills] = useState(false);
   useEffect(() => {
     let vivo = true;
     let vezes = 0;

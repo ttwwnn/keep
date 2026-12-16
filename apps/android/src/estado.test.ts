@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Aba } from "./api";
 import {
-  abaDoAviso, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, nomeDaPasta, subDaAba, temPontinho, tinta,
+  abaDoAviso, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, nomeDaPasta, subDaAba, temPontinho, tinta,
 } from "./estado";
 
 it("o número da aba vai entre a marca da IA e o nome", () => {
@@ -17,6 +17,14 @@ it("a aba geral do workspace vai sem número", () => {
 });
 
 const aba = (mais: Partial<Aba>): Aba => ({ ...abaDoAviso(1, "aba"), pasta: "/p", ...mais });
+
+it("o Responder é só da aba com IA: o alerta de um script pinta a linha e não pede resposta", () => {
+  expect(aceitaResposta(aba({ nivel: "bloqueado", estado_texto: "um alerta" }))).toBe(false);
+  expect(aceitaResposta(aba({ nivel: "bloqueado", ia: "parado" }))).toBe(true);
+  expect(aceitaResposta(aba({ ia: "esperando" }))).toBe(true);
+  expect(aceitaResposta(aba({ ia: "esperando", acabou: true }))).toBe(false);
+  expect(aceitaResposta(aba({ ia: "trabalhando" }))).toBe(false);
+});
 
 describe("a aba geral no cabeçalho", () => {
   const primeira = aba({ id: 1, titulo: "Geral" });

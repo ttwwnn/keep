@@ -36,7 +36,7 @@ import {
   CaixaDeComposicao, CaixaFixa, Envios, type Recusa, anexa as anexaArquivos, campoDaCaixa, doSeletor, poeNaCaixa, recebeCaminhos,
 } from "./compor";
 import { fileirasDaCaixa, leCaixa, linhasDaTela, ondeComeca } from "./caixaDaIa";
-import { linhaALinha, rascunho } from "./composicao";
+import { escritoAqui, espelha, inteiro, linhaALinha, mesmoTexto, muda, ouve, rascunho } from "./composicao";
 import { Costura } from "./costura";
 import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
@@ -167,8 +167,12 @@ const PINCA_MS = 150;
 const LINHAS_DA_IA = 10;
 /** How long the AI's own box is off the screen before typing goes to the tab: it draws its screen in steps. */
 const SEM_A_CAIXA_MS = 400;
-/** How long a text stays in the AI's own box before that box shows: a message on its way only passes by it. */
+/** How long a text stands in the AI's own box before it is brought to the one under the keys, or that box shows: a
+ *  message on its way only passes by it. */
 const PASSAGEM_MS = 500;
+/** How long a text brought from the AI's box stays erased here before it is erased there: one chosen whole to be
+ *  written over is empty for a moment. */
+const APAGADO_MS = 1000;
 /** How long the rows the AI's own box takes stay another number before the tab's size changes with them. */
 const FILEIRAS_MS = 300;
 /** How long a program has to answer a turn of the wheel while text is chosen, and how long its output stops before
@@ -216,6 +220,8 @@ interface Props {
   pasta?: string;
   /** The AI the computer found in the tab (`ia.programa`: claude, codex), as its list says; null with none. */
   programa?: string | null;
+  /** Opens the sheet that answers what the tab declared it waits for; undefined with nothing to answer. */
+  responde?: () => void;
 }
 
 /** What the bar over the terminal says: nothing while the tab is live. */
@@ -246,7 +252,7 @@ function mostraLinha(term: Terminal, ir: Revelar) {
 
 export function TelaDaAba({
   computador, nomeDoComputador, workspace, aba, teclas, visivel, focado = true, revelar = null, revelou, pasta = "",
-  programa = null,
+  programa = null, responde,
 }: Props) {
   const pastaDaAba = useRef(pasta);
   pastaDaAba.current = pasta;
@@ -570,8 +576,8 @@ export function TelaDaAba({
       decideACaixa(p);
     };
     // Why typing goes to the tab with an AI in it: a command of its ("/", whose list follows each letter) until its box
-    // is empty again; a question or a window of its, tapped or answered by a button, until it goes; or Compor, put away.
-    let direto: "comando" | "janela" | "pedido" | null = null;
+    // is empty again; a question or a window of its, tapped or answered by a button, until it goes.
+    let direto: "comando" | "janela" | null = null;
     // When the command began, until its first letter is seen in the AI's box.
     let comandoDesde = 0;
     let semCaixaDesde = 0;
@@ -591,7 +597,7 @@ export function TelaDaAba({
         else relogioDaCaixa = window.setTimeout(decideACaixa, 5100);
       } else if (direto === "janela" && !janela) direto = null;
       const podia = temIa && !protegida && direto === null;
-      const quer = podia && (!janela || rascunho(chave).texto !== "");
+      const quer = podia && (!janela || escritoAqui(rascunho(chave)));
       if (quer || !podia) semCaixaDesde = 0;
       else if (comCaixa && agora - (semCaixaDesde ||= agora) < SEM_A_CAIXA_MS) {
         relogioDaCaixa = window.setTimeout(decideACaixa, SEM_A_CAIXA_MS);
@@ -606,10 +612,14 @@ export function TelaDaAba({
     };
     // With the box under the keys there, the one the AI draws is not (pedido de 15/12/2026: "uma caixa de texto só"):
     // its rows (caixaDaIa.ts) are left out of the drawing here, and the grid gets as many more, which go to the
-    // conversation. Only while nothing is written in it: what was typed on the computer shows.
+    // conversation. What is written in it, on the computer or by another tab, is brought to the one under the keys once
+    // it stands still (`espelha`); only over a text of the phone's own does that box show, with its text.
     let semADela = false;
     let enviando = false;
     let escritoDesde = 0;
+    let lido: string | null = null;
+    let lidoDesde = 0;
+    let apagadoDesde = 0;
     /** The screen's rows left out. */
     let fora: number[] = [];
     /** How many rows more than fit the grid has for them, and how many it is to have. */
@@ -626,7 +636,18 @@ export function TelaDaAba({
         clearTimeout(relogioDaDela);
         const dentro = comCaixa ? leCaixa(term, programa) : null;
         const agora = performance.now();
-        if (!dentro || enviando) escritoDesde = 0;
+        if (dentro !== lido) [lido, lidoDesde] = [dentro, agora];
+        if (dentro !== null && !enviando) {
+          if (agora - lidoDesde < PASSAGEM_MS) relogioDaDela = window.setTimeout(escondeADela, PASSAGEM_MS);
+          else espelha(chave, dentro);
+        }
+        const r = rascunho(chave);
+        const trazido = r.daIa !== undefined && dentro !== null && mesmoTexto(dentro, r.daIa);
+        // Brought here and erased here: erased there.
+        if (!trazido || r.texto !== "" || enviando) apagadoDesde = 0;
+        else if (agora - (apagadoDesde ||= agora) < APAGADO_MS) relogioDaDela = window.setTimeout(escondeADela, PASSAGEM_MS);
+        else void apagaADela();
+        if (!dentro || enviando || trazido || !escritoAqui(r)) escritoDesde = 0;
         else if (agora - (escritoDesde ||= agora) < PASSAGEM_MS) relogioDaDela = window.setTimeout(escondeADela, PASSAGEM_MS);
         semADela = dentro !== null && (escritoDesde === 0 || agora - escritoDesde < PASSAGEM_MS);
         caixa.current?.classList.toggle("sem-a-dela", semADela);
@@ -652,6 +673,7 @@ export function TelaDaAba({
       }, FILEIRAS_MS);
     };
     term.onRender(() => escondeADela());
+    const naoOuveORascunho = ouve(chave, () => escondeADela());
     /** The text held where it is drawn while it is chosen: the keyboard that goes makes the room taller under it. */
     const paraOTexto = (para: boolean) => {
       const el = caixa.current;
@@ -873,14 +895,26 @@ export function TelaDaAba({
       while (!sim() && performance.now() < fim) await new Promise((ok) => setTimeout(ok, 30));
       return sim();
     };
+    /** The AI's own box emptied with Backspace, as the person would there. */
+    const apagaADela = async () => {
+      const ha = () => leCaixa(term, programaDaAba.current);
+      enviando = true;
+      for (let i = 0; i < 5 && viva && ha(); i++) {
+        manda("\x7f".repeat(inteiro(ha()!) ? ha()!.length + 1 : 4000));
+        await ate(() => ha() === "", 1500);
+      }
+      enviando = false;
+      muda(chave, (r) => ({ ...r, daIa: undefined }));
+    };
     /** The text of the box under the keys sent to the AI: pasted whole in its own box, seen there, and then the Enter.
-     *  Never with what is already in that one (typed on the computer, or a message a hook gave back): the Claude puts
-     *  it aside (Ctrl+S) and back after the message goes; in the Codex, which has no such key, it is said. */
+     *  Brought from that one (`espelha`), it goes from there: as it stands, only the Enter; with more written at its
+     *  end, that much; rewritten, in its place. Never with what else is in it (typed on the computer, or a message a
+     *  hook gave back): the Claude puts it aside (Ctrl+S) and back after the message goes; in the Codex, which has no
+     *  such key, it is said. */
     const enviaNaIa = async (texto: string, insiste: boolean): Promise<Recusa | null> => {
       const nome = programaDaAba.current === "codex" ? "Codex" : "Claude";
       const semResposta = { motivo: `Sem resposta de ${nomeDoComputador}: a mensagem continua aqui.` };
       const dentro = () => leCaixa(term, programaDaAba.current);
-      const junto = (t: string) => t.replace(/\s+/g, "");
       largaOToque();
       solta();
       if (!viva) return semResposta;
@@ -888,21 +922,31 @@ export function TelaDaAba({
       if (dentro() === null && !insiste) {
         return { motivo: `A caixa do ${nome} não está à vista. Feche o que está aberto nele (Esc), ou envie de novo assim mesmo.`, insiste: true };
       }
-      if (linhaALinha(texto, term.modes.bracketedPasteMode) && !insiste) {
+      const { daIa } = rascunho(chave);
+      // What is still to be pasted; null when it is all the text.
+      let cola = texto === daIa ? "" : daIa !== undefined && texto.startsWith(daIa) && mesmoTexto(dentro() ?? "", daIa) ? texto.slice(daIa.length) : null;
+      if (cola !== "" && linhaALinha(texto, term.modes.bracketedPasteMode) && !insiste) {
         return { motivo: "O programa da aba não recebe colagem: cada linha iria como uma mensagem. Envie de novo para mandar assim mesmo.", insiste: true };
       }
+      // Sent on the computer since it was brought here.
+      if (texto === daIa && dentro() === "") return null;
       // A hook of the Claude's looks at the message before this one, and may give it back to the box.
       await ate(() => !linhasDaTela(term).some((l) => l.includes("running UserPromptSubmit hook")), 30000);
       // Pasted by a try before this one whose answer came late: only the Enter is missing.
-      if (junto(dentro() ?? "") !== junto(texto)) {
+      if (mesmoTexto(dentro() ?? "", texto)) cola = "";
+      if (cola === null && daIa !== undefined && inteiro(daIa) && dentro() && mesmoTexto(dentro()!, daIa)) await apagaADela();
+      if (cola === null) {
         if (dentro() && nome === "Claude") {
           manda("\x13");
           await ate(() => dentro() === "", 3000);
         }
-        if (dentro()) return { motivo: `A caixa do ${nome} já tem outro texto. Toque em Esconder caixa para enviá-lo ou apagá-lo, e envie depois.` };
+        if (dentro()) return { motivo: `A caixa do ${nome} já tem outro texto. Recorte este e toque em Enviar, que manda o de lá; depois, cole e envie o seu.` };
+        cola = daIa?.startsWith("…") ? texto.replace(/^…/, "") : texto;
+      }
+      enviando = true;
+      if (cola !== "") {
         const antes = dentro();
-        enviando = true;
-        term.paste(texto);
+        term.paste(cola);
         if (!(await ate(() => dentro() !== antes, 4000)) && antes !== null) {
           enviando = false;
           return semResposta;
@@ -918,6 +962,7 @@ export function TelaDaAba({
       void ate(() => dentro() !== colado, 2500).then((foi) => {
         enviando = false;
         if (!foi && colado && viva && !fechada && !lePergunta()) manda("\r");
+        escondeADela();
       });
       return null;
     };
@@ -992,11 +1037,6 @@ export function TelaDaAba({
               abreACopia();
             } else if (t.acao === "compor") {
               solta();
-              // In an AI's tab, the box under the keys put away or brought back; the box over the tab only without it.
-              const tinha = comCaixa;
-              direto = tinha ? "pedido" : null;
-              decideACaixa();
-              if (tinha || comCaixa) break;
               const abriu = sobrepoe(() => {
                 setCompondo(false);
                 if (comFoco.current) term.focus();
@@ -1602,6 +1642,7 @@ export function TelaDaAba({
       window.removeEventListener(MODO_DE_COPIA, abreACopiaPelaPaleta);
       window.removeEventListener(POR_NA_ABA, poe);
       naoRecebeCaminhos();
+      naoOuveORascunho();
       if (inCopyMode(naCopia)) endCopyMode(naCopia);
       vistaDaCopia.current = null;
       document.removeEventListener("visibilitychange", reajusta);
@@ -1720,6 +1761,19 @@ export function TelaDaAba({
           ))}
         </div>
       )}
+      {focado && !pergunta && responde && (
+        // The tab wrote its questions in a message (perguntasEscritas.ts): their options as buttons, in the sheet.
+        <div class="pergunta" onMouseDown={(e) => e.preventDefault()}>
+          <button type="button" tabIndex={-1} class="opcao atual" aria-haspopup="dialog"
+            onClick={() => {
+              // The keyboard's room goes to the options.
+              (document.activeElement as HTMLElement | null)?.blur();
+              responde();
+            }}>
+            Responder
+          </button>
+        </div>
+      )}
       {focado && estadoDaCopia !== null && !copiaPeloToque && (
         // Copy mode's keys, where the keys bar is: the vim keys the mode reads, as buttons.
         <div class="teclas teclas-da-copia" role="toolbar" aria-label={`Modo de cópia: ${estadoDaCopia}`}
@@ -1742,8 +1796,8 @@ export function TelaDaAba({
       {focado && (estadoDaCopia === null || copiaPeloToque) && (
         <BarraDeTeclas
           anexa={naCaixa ? undefined : () => void anexaArquivos(chave, computador, doSeletor, true)}
-          caixa={ia ? naCaixa : undefined}
-          teclas={teclas}
+          // An AI's tab has its box under the keys, always (pedido de 16/12/2026): no Compor there.
+          teclas={ia ? teclas.filter((t) => t.tipo !== "acao" || t.acao !== "compor") : teclas}
           mods={mods}
           aperta={(t) => acoes.current?.aperta(t)}
           seta={(s) => acoes.current?.seta(s)}

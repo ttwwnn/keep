@@ -68,6 +68,9 @@ impl Programa {
 /// A tela em VT (`PreviewVt`) em linhas, com o SGR guardado e o resto das
 /// sequências fora. As linhas vêm separadas por `\r\n`.
 pub fn linhas_vt(vt: &str) -> Vec<String> {
+    // Depois das linhas, o keepd reescreve cada link sobre ele mesmo (`keep_vt`, `hyperlinks`): não é texto a mais.
+    static LINKS: OnceLock<Regex> = OnceLock::new();
+    let vt = re(r"\x1b\[\d+;\d+H\x1b\[0m\x1b\]8;;", &LINKS).find(vt).map_or(vt, |m| &vt[..m.start()]);
     let mut saida = String::with_capacity(vt.len());
     let mut it = vt.chars().peekable();
     while let Some(c) = it.next() {
@@ -796,6 +799,9 @@ mod testes {
     fn o_vt_vira_linhas_com_o_sgr() {
         let vt = "\x1b[?1049h\x1b[>4m\x1b[1mOi\x1b[0m\r\n\x1b]0;título\x07linha 2\x1b[37;3H\x1b[=5;1u";
         assert_eq!(linhas_vt(vt), ["\x1b[1mOi\x1b[0m", "linha 2"]);
+        // O link à vista, reescrito no fim, não se cola à última linha.
+        let vt = "veja http://a.b\r\n❯ oi\x1b[1;6H\x1b[0m\x1b]8;;http://a.b\x1b\\http://a.b\x1b]8;;\x1b\\\x1b[2;5H";
+        assert_eq!(linhas_vt(vt), ["veja http://a.b", "❯ oi"]);
     }
 
     #[test]

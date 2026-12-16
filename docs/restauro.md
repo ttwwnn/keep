@@ -667,9 +667,11 @@ arquivos e o que o gancho entrega).
   trabalha com os workspaces recolhidos, e responde na aba (`keep geral responder`).
 - **Espera declarada** (pedido de 15/12/2026): a aba que escreve as perguntas numa mensagem e diz esperar a pessoa
   (`keep estado "<a pergunta>" --nivel bloqueado`), sem diálogo na tela. `keep geral espera` dá ao celular o que ela
-  disse, a última mensagem inteira e o que impede de responder agora (a aba trabalha, a caixa tem texto); `keep geral
+  disse, a última mensagem inteira e o que impede de responder agora (a caixa do Claude fora da vista, o limite de uso); `keep geral
   responder --espera D --texto T` digita a resposta, com as quebras de linha, só se a espera ainda é a declarada em D.
-  O papel e o lembrete mandam a geral dizer a pergunta no estado e repetir cada uma inteira na última mensagem. Quem
+  O papel e o lembrete mandam a geral dizer a pergunta no estado e escrever todas, inteiras, na última mensagem, com as
+  opções numa lista que o celular mostra como botões. Uma pergunta do próprio Claude na tela (AskUserQuestion) a deixaria
+  sem cuidar das outras abas até a pessoa responder. Quem
   tira a espera é o gancho da mensagem da pessoa (`keep ia conta-da-aba --gancho`): nem o aviso automático, nem o que
   o próprio Keep digita ("[Keep] …", "continue: …") a tiram. O Codex, sem esse gancho, a tira quando troca o estado.
 - **Erros**: a aba parada num erro da API (rede, servidor, limite, o que for) que o `keep continuar` não curou em
@@ -680,7 +682,7 @@ arquivos e o que o gancho entrega).
 keep geral                                         as gerais deste keepd (para o app)
 keep geral rodada [--seco]                         a rodada (o --seco só diz o que faria)
 keep geral abas --workspace W                      número (o do título da aba), nome, programa e situação de cada aba de W
-keep geral mandar --workspace W --aba N --texto T  digita T na aba parada de caixa vazia, e Enter
+keep geral mandar --workspace W --aba N --texto T  digita T na aba parada, e Enter (o rascunho da caixa volta depois)
 keep geral fechar --workspace W --aba N            sai do Claude e fecha a aba (nunca a geral, a ocupada ou a com rascunho de feedback)
 keep geral iniciar --workspace W --aba N           a única aba do workspace novo vira a geral, já no Claude
                                                    (sem memória, hiberna as paradas e sobe do mesmo jeito)

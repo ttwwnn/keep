@@ -79,6 +79,12 @@ export function temPontinho(a: Aba): boolean {
   return noTrabalho(a) || (!a.acabou && atividade(a) === "esperando");
 }
 
+/** A tab the list's "Responder" answers: one that waits on the person with an AI in it. A script's wait (the alert of a
+ *  panel, by `keep estado`) only paints it: nobody there takes an answer. */
+export function aceitaResposta(a: Aba): boolean {
+  return !a.acabou && a.ia !== null && atividade(a) === "esperando";
+}
+
 /** The workspace as a whole in words, for a screen reader, every tab of it (pedido de 11/12/2026: the general tab alone
  *  said "turno encerrado" with the others at work), in the Mac's order of what calls loudest: a tab waiting on the
  *  person, then one at work, then work left running, then the general tab's turn over. */
