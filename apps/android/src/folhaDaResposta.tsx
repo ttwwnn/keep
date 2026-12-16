@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import { CaixaFixa, type Recusa } from "./compor";
 import { comNumero } from "./estado";
-import { type Declarada, type Pergunta, Vista, declaradaLida, escolhe, perguntaNaTela } from "./pergunta";
+import { type Declarada, type Pergunta, Vista, declaradaLida, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
 import { ehPergunta, partesDaMensagem, respostaDe } from "./perguntasEscritas";
 import { useRetrato } from "./previaDaAba";
 
@@ -197,7 +197,11 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
           </>
         )}
         {pergunta === null && !espera && !respondendo && (
-          <p class="detalhe" role="status">Nenhuma pergunta com opções na tela desta aba agora.</p>
+          <p class="detalhe" role="status">
+            {faltaAltura(texto.split("\n"))
+              ? "A tela desta aba está baixa demais para as opções. Toque em Abrir a aba para vê-las."
+              : "Nenhuma pergunta com opções na tela desta aba agora."}
+          </p>
         )}
         {pergunta && (
           <div class="pergunta-da-folha" role="group" aria-label={pergunta.titulo || "Pergunta da aba"}>

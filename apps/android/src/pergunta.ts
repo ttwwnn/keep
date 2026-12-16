@@ -30,6 +30,10 @@ const DICAS = ["esc to cancel", "enter to confirm", "enter continue", "esc back"
  *  lines of the history over the screen the terminal hands with it (perguntaNaTela). */
 export const ALCANCE = 24;
 
+/** What the Claude Code 2.1.348 draws under the hint of its trust in the folder on a screen too short for the whole
+ *  question: the folder it asks about, in one line, cut in the middle. */
+const PASTA = /^\s*Folder: \S/;
+
 /** Whether a line is the question's hint ("Esc to cancel", "Enter to confirm · Esc to cancel"). */
 const ehDica = (l: string) => DICAS.some((d) => l.toLowerCase().includes(d));
 
@@ -67,7 +71,8 @@ function opcao(l: string): { ponteiro: boolean; texto: string } | null {
 export function perguntaNaTela(linhas: string[], historia: string[] = [], colunas?: number): Pergunta | null {
   const fim = [...historia, ...linhas].map(semMoldura);
   while (fim.length > historia.length && fim[fim.length - 1].trim() === "") fim.pop();
-  if (fim.length === historia.length) return null;
+  const pasta = PASTA.test(fim[fim.length - 1] ?? "") ? fim.pop()!.trim() : "";
+  if (fim.length <= historia.length) return null;
   const baixo = fim.slice(-ALCANCE);
   // The hint closes the question, on the screen's last line (a hint of two lines, on the last two): a question with
   // anything under it was answered already, as one the Claude left on the screen under the shell's prompt.
@@ -131,9 +136,10 @@ export function perguntaNaTela(linhas: string[], historia: string[] = [], coluna
   const inicio = i + 1 + primeira;
   let t = inicio - 1;
   while (t >= 0 && baixo[t].trim() === "") t--;
-  const titulo = t >= 0 && !ehRegua(baixo[t]) && !PONTEIROS.some((p) => baixo[t].trimStart().startsWith(p)) ? baixo[t].trim() : "";
+  const acima = t >= 0 && !ehRegua(baixo[t]) && !PONTEIROS.some((p) => baixo[t].trimStart().startsWith(p)) ? baixo[t].trim() : "";
+  const titulo = pasta || acima;
   let contexto = "";
-  for (let c = titulo ? t - 1 : t; c >= 0 && !ehRegua(baixo[c]); c--) {
+  for (let c = acima && !pasta ? t - 1 : t; c >= 0 && !ehRegua(baixo[c]); c--) {
     const letras = baixo[c].replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
     if (letras) contexto = contexto ? `${letras} ${contexto}` : letras;
   }
@@ -143,6 +149,13 @@ export function perguntaNaTela(linhas: string[], historia: string[] = [], coluna
     opcoes: opcoes.map((o) => ({ texto: o.texto })),
     ponteiro: opcoes.findIndex((o) => o.ponteiro),
   };
+}
+
+/** With no question read on these lines: whether it is the trust in the folder on a screen too short for its options
+ *  (under 10 rows), where the Claude draws only the one under the pointer. */
+export function faltaAltura(linhas: string[]): boolean {
+  const cheias = linhas.filter((l) => l.trim() !== "");
+  return PASTA.test(cheias.pop() ?? "") && cheias.slice(-2).some(ehDica);
 }
 
 /** The wait a tab declared (`keep estado --nivel bloqueado`), as the sheet shows it. */
