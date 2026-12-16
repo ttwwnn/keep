@@ -6,7 +6,7 @@
 //! - uma volta só: a que a fila acordou e ninguém falou com ela desde então não volta de novo; a que falou, volta;
 //! - a hibernação das 12 h e o zzz da pessoa ficam de fora (o pedido com `--volta`, da aba geral que abre lugar, entra),
 //!   e a que a pessoa já acordou sai da fila calada;
-//! - a que espera a pessoa (`keep estado --nivel bloqueado`) e a que o celular mostra ficam, com a memória apertada;
+//! - a que o celular mostra fica, com a memória apertada;
 //! - a pressão sozinha não hiberna ninguém para abrir lugar, e o swap usado não segura a fila.
 #![cfg(unix)]
 
@@ -164,19 +164,12 @@ fn a_hibernada_pela_memoria_volta_pela_fila_quando_chega_a_vez_dela() {
         std::fs::write(&arq, f.to_string()).unwrap();
     };
 
-    // ---- a que espera a pessoa e a que está na tela do celular ficam (16/12/2026: a pergunta sumia com a conversa)
+    // ---- a que está na tela do celular fica
     memoria(APERTADA);
-    let mut s = keep_proto::net::connect(&sock).unwrap();
-    let espera = keep_proto::ClientMsg::SetState { workspace: "A".into(), tab: a, level: keep_proto::STATE_BLOCKED, text: "qual?".into() };
-    espera.write(&mut s).unwrap();
-    daemon::espera(Duration::from_secs(5), Duration::from_millis(50), || {
-        (daemon::listar().ok()?.aba("A", a)?.info.state == keep_proto::STATE_BLOCKED).then_some(())
-    })
-    .expect("a espera declarada");
     adormecer::a_vista("A", b).unwrap();
     let r = adormecer::adormecer(&ninguem, true).unwrap();
-    assert_eq!((situacao(&r, a).as_str(), situacao(&r, b).as_str()), ("esperando uma resposta sua", "vista há pouco"), "{r:#}");
-    daemon::limpa_estado("A", a).unwrap();
+    assert!(situacao(&r, a).starts_with("adormeceria pela memória"), "{r:#}");
+    assert_eq!(situacao(&r, b), "vista há pouco", "{r:#}");
     std::fs::remove_file(restauro.join("vistas.json")).unwrap();
 
     // ---- a rodada que hiberna pela memória põe a aba na fila

@@ -365,9 +365,8 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   janelas (o app passa as que mostra em `--vista W/N`) e não foi mostrada nos
   últimos 5 min (`vistas.json`: a ponte do celular marca nele, a cada 2 min, a
   aba que está na tela dele), livre (caixa vazia,
-  nada rodando, nenhuma pergunta, nada em segundo plano), sem espera declarada
-  (`keep estado --nivel bloqueado`: ela acaba com o Claude, e a pergunta sumia
-  do celular antes da resposta) e cuja
+  nada rodando, nenhuma pergunta na tela, nada em segundo plano), que não é a
+  aba geral, e cuja
   última fala (da pessoa ou do Claude) no transcrito tem mais de 12 h. O
   tráfego da aba e a data do arquivo não servem: o app redesenha a aba e o
   Remote Control grava no transcrito sem conversa nenhuma.
@@ -436,10 +435,10 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   aba, na barra lateral e na faixa de abas. Vale só para o keepd em uso.
 - **Só o Claude**: o Codex fica de pé. A conversa que nunca falou (sem transcrito, como a aba geral recém-aberta)
   também fica: não haveria o que retomar.
-- **A aba geral por último** (pedido de 27/11/2026): nem as 12 h nem a memória a hibernam enquanto outra aba do
-  workspace tiver conversa viva, do Claude ou do Codex (a aba só com terminal, que nunca hiberna, não conta). A
-  rodada a deixa (`geral: a aba N ainda tem conversa viva (parada há …)`) e a hiberna na mesma rodada em que a última
-  outra sair. O zzz da pessoa (`--agora`) vale para ela como para as outras.
+- **O workspace espera a pessoa** (pedido de 16/12/2026): a aba geral é o workspace, e só hiberna quando a pessoa manda,
+  pelo zzz; nem as 12 h nem a memória a tiram, mesmo sem outra aba viva (`geral: só hiberna quando você manda`).
+  Hibernada sozinha, a pergunta que ela fez (`keep estado --nivel bloqueado`, que acaba com o Claude) sumia do celular
+  antes da resposta. As outras abas hibernam sozinhas, também a que declarou que espera a pessoa.
 - **A aba geral não sai sozinha do Claude** (pedido de 06/12/2026): ao acordar e na restauração, ela volta numa conta
   do Claude ligada que ainda tenha cota, qualquer que seja o resto: acima do teto da semanal, sem a reserva de ritmo
   ou no último 1%. Sem medição, a conta não conta como esgotada. O Codex só a recebe com todas as contas do Claude
@@ -481,9 +480,9 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   `falta` no JSON): "2 na fila: pressão de memória em alerta" (pedido de 11/12/2026: a barra parecia ter RAM de sobra
   enquanto a fila via pouca).
 - **Hibernar pela memória**: apertada, a rodada do adormecer (o app, a cada
-  minuto) tira do Claude as paradas há 10 min (turno encerrado, sem esperar a pessoa, sem trabalho em segundo plano,
-  fora de vista no Mac e no celular), a parada há mais tempo primeiro e a aba geral por último, uma por vez, medindo de novo entre elas,
-  até aliviar. As guardas de sempre valem (rascunho de feedback, worktree, conversa sem fala, a recém-acordada). A
+  minuto) tira do Claude as paradas há 10 min (turno encerrado, sem pergunta na tela, sem trabalho em segundo plano,
+  fora de vista no Mac e no celular), a parada há mais tempo primeiro, uma por vez, medindo de novo entre elas,
+  até aliviar; a aba geral, nunca. As guardas de sempre valem (rascunho de feedback, worktree, conversa sem fala, a recém-acordada). A
   resposta traz `memoria` (`aperto`, o que ainda `falta` e o `resumo`), e cada aba diz `adormecida pela memória (…)`.
 - **De volta pela fila** (pedido de 27/11/2026): a conversa que saiu pela memória (a rodada ou o `abrir_vaga`) não
   tinha terminado, até onde o Keep sabe. Ela entra na fila, no lugar dela na barra lateral (`… ; volta pela fila de memória)`) e, quando chega
@@ -536,7 +535,7 @@ keep restauro fila       os pedidos de aba nova e as abas hibernadas pela memór
 
 Testes: `cargo test -p keep-restauro --lib memoria` (os gatilhos, o peso medido, a leitura do sistema e a de teste) e
 `cargo build -p keep-ia --examples && cargo test -p keep-restauro --test memoria` (daemon do teste, IA falsa em quatro
-abas: folgada, nada; apertada, a parada há mais tempo primeiro e a geral por último, até aliviar; a recém-acordada fica
+abas: folgada, nada; apertada, a parada há mais tempo primeiro, até aliviar; a geral, nunca; a recém-acordada fica
 até a mensagem e dorme depois dela; `keep nova` sem memória vai para a fila, que abre quando há memória e avisa a aba
 geral; sem disponível para o peso de mais uma, o mesmo) e `--test fila_acorda` (a hibernada pela memória entra na fila, não acorda
 antes de caber, acorda pela ordem, volta uma vez só; as 12 h e o zzz ficam de fora; a pressão sozinha não hiberna

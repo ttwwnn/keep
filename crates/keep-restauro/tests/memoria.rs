@@ -1,8 +1,7 @@
 //! O controle da memória de verdade, num daemon do próprio teste, com a IA falsa do keep-ia (`cargo build -p keep-ia
 //! --examples`) como `claude` e a leitura da memória num arquivo (`KEEP_MEMORIA_TESTE`):
 //! - com a memória folgada, as paradas há pouco ficam; apertada, a rodada as hiberna, a parada há mais tempo primeiro
-//!   e a aba geral por último (só depois das outras: `geral_hiberna`), uma por vez, medindo de novo entre elas, até
-//!   aliviar;
+//!   e a aba geral nunca (`geral_hiberna`), uma por vez, medindo de novo entre elas, até aliviar;
 //! - a aba acordada não volta a dormir antes da mensagem que a acordou; depois dela, sim;
 //! - `keep nova` sem memória, e sem parada a hibernar, põe o pedido na fila e diz por quê; a fila abre a aba quando
 //!   houver memória, e a aba geral fica sabendo; sem disponível para o peso medido de mais uma conversa, o mesmo;
@@ -136,7 +135,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     envelhece(&casa, &id_a, 50);
     envelhece(&casa, &id_b, 30);
     envelhece(&casa, &id_g, 55);
-    // A `g` é a aba geral do workspace: com a memória apertada, sai por último.
+    // A `g` é a aba geral do workspace: nem com a memória apertada ela sai.
     let l = daemon::listar().unwrap();
     let keepd = retrato::keepd_da_lista(&l, &keep_ia::worktrees::ambiente::Ambiente::do_sistema());
     let geral = serde_json::json!({ "keepd": keepd, "abas": [{ "workspace": "A", "aba": g, "conversa": id_g }] });
@@ -150,14 +149,14 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     assert_eq!(situacao(&r, v), "à vista", "{r:#}");
     assert!(r["memoria"]["aperto"].is_null(), "{r:#}");
 
-    // ---- apertada: a parada há mais tempo primeiro (a geral por último), uma por vez, medindo de novo, até aliviar
+    // ---- apertada: a parada há mais tempo primeiro, uma por vez, medindo de novo, até aliviar
     memoria(&leituras, &[APERTADA, APERTADA, FOLGADA]);
     let r = adormecer::adormecer(&vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 2, "{r:#}");
     // Saem pela memória sem ter terminado, até onde o Keep sabe: voltam pela fila (tests/fila_acorda.rs).
     assert_eq!(situacao(&r, a), "adormecida pela memória (pressão de memória em alerta; parada há 50 min; volta pela fila de memória)", "{r:#}");
     assert_eq!(situacao(&r, b), "adormecida pela memória (pressão de memória em alerta; parada há 30 min; volta pela fila de memória)", "{r:#}");
-    assert_eq!(situacao(&r, g), "parada há 55 min", "a geral fica: aliviou antes dela: {r:#}");
+    assert_eq!(situacao(&r, g), "geral: só hiberna quando você manda", "{r:#}");
     assert_eq!(situacao(&r, v), "à vista", "{r:#}");
     assert!(tela_tem("A", a, &format!("--resume {id_a}"), 10), "saiu pelo sinal");
     assert!(dormindo(a) && dormindo(b) && !dormindo(g));
@@ -171,8 +170,6 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     let r = adormecer::adormecer(&vistas, false).unwrap();
     assert!(situacao(&r, a).starts_with("acordada há 0 min, à espera da mensagem que a acordou"), "{r:#}");
     assert!(!dormindo(a), "{r:#}");
-    // A geral, a única parada que sobrou, fica: a acordada e a que está à vista têm conversa viva.
-    assert!(situacao(&r, g).starts_with(&format!("geral: as abas {a}, {v} ainda têm conversa viva")), "{r:#}");
     assert!(!dormindo(g));
     // A mensagem chega: a parada conta dela, e passada a parada a aba volta a poder dormir.
     assert!(keep_ia::trocar::digita("A", a, "oi de novo", true).unwrap());
@@ -199,7 +196,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     match fila::nova(&pedido("Tarefa Y")).unwrap() {
         fila::Desfecho::NaFila { porque, resumo, posicao } => {
             assert_eq!(porque, "pressão de memória em alerta");
-            assert_eq!(resumo, "7,7 GB / 8,0 GB em uso, 0,3 GB livres, 2 conversas vivas", "a que está à vista e a geral, que ela segura");
+            assert_eq!(resumo, "7,7 GB / 8,0 GB em uso, 0,3 GB livres, 2 conversas vivas", "a que está à vista e a geral");
             assert_eq!(posicao, 1);
         }
         fila::Desfecho::Aberta(..) => panic!("abriu sem memória"),

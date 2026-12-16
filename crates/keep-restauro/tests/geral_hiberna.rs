@@ -1,11 +1,9 @@
-//! A aba geral só hiberna sozinha quando as outras abas do workspace com conversa já hibernaram (pedido de
-//! 27/11/2026), num daemon do próprio teste, com a IA falsa do keep-ia (`cargo build -p keep-ia --examples`) como
-//! `claude` e como `codex`:
-//! - pelas 12 h (aqui, 1 h): a geral parada fica enquanto outra aba tem conversa viva, do Claude ou do Codex; a aba só
-//!   com terminal não a segura; parada a outra também, as duas saem na mesma rodada, a geral por último;
-//! - pela memória (a rodada e o lugar para uma aba nova): o mesmo;
-//! - o zzz da pessoa vale para a geral como para as outras;
-//! - acordada com a conta do Claude no último 1% e o GPT livre, a geral volta no Claude (pedido de 06/12/2026).
+//! A aba geral é o workspace, e só hiberna quando a pessoa manda (pedido de 16/12/2026), num daemon do próprio teste,
+//! com a IA falsa do keep-ia (`cargo build -p keep-ia --examples`) como `claude` e como `codex`:
+//! - nem as 12 h (aqui, 1 h), nem a memória (a rodada e o lugar para uma aba nova) a hibernam, também sozinha no
+//!   workspace; a outra aba sai, mesmo à espera da pessoa;
+//! - o zzz da pessoa vale para ela como para as outras;
+//! - acordada com a conta do Claude no último 1% e o GPT livre, ela volta no Claude (pedido de 06/12/2026).
 #![cfg(unix)]
 
 mod contas;
@@ -53,16 +51,6 @@ fn envelhece(casa: &Path, conversa: &str, min: u64) {
     f.set_modified(SystemTime::now() - Duration::from_secs(min * 60)).unwrap();
 }
 
-/// O acordar de cada aba fica `min` minutos para trás: a parada conta dele.
-fn envelhece_acordar(restauro: &Path, min: u64) {
-    let arq = restauro.join("acordadas.json");
-    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&arq).unwrap()).unwrap();
-    for x in m["abas"].as_array_mut().unwrap() {
-        x["em_ms"] = (x["em_ms"].as_u64().unwrap() - min * 60_000).into();
-    }
-    std::fs::write(&arq, m.to_string()).unwrap();
-}
-
 fn situacao(r: &serde_json::Value, aba: u32) -> String {
     let rotulo = format!("A#{aba}");
     r["abas"].as_array().unwrap().iter().find(|a| a["aba"] == rotulo.as_str()).and_then(|a| a["situacao"].as_str()).unwrap_or("(não vista)").into()
@@ -75,7 +63,7 @@ fn dormindo(aba: u32) -> bool {
 }
 
 #[test]
-fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
+fn a_geral_so_hiberna_quando_a_pessoa_manda() {
     let Some(falsa) = falsa() else {
         eprintln!("sem a IA falsa (cargo build -p keep-ia --examples): pulado");
         return;
@@ -142,36 +130,38 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     let id_g = conversa_da_aba(g);
     let o = abre("claude");
     let id_o = conversa_da_aba(o);
-    // Uma aba só com terminal, que o Keep nunca hiberna: não segura a geral.
-    let _terminal = nova();
     let l = daemon::listar().unwrap();
     let keepd = retrato::keepd_da_lista(&l, &keep_ia::worktrees::ambiente::Ambiente::do_sistema());
     let geral = serde_json::json!({ "keepd": keepd, "abas": [{ "workspace": "A", "aba": g, "conversa": id_g }] });
     std::fs::write(restauro.join("geral.json"), geral.to_string()).unwrap();
     let ninguem = HashSet::new();
 
-    // ---- pelas 12 h: a geral parada há 2 h fica, porque a outra ainda tem conversa viva
+    // ---- pelas 12 h: a outra sai, à espera da pessoa e tudo; a geral fica
     envelhece(&casa, &id_g, 120);
-    let r = adormecer::adormecer(&ninguem, false).unwrap();
-    assert_eq!(r["adormecidas"], 0, "{r:#}");
-    assert_eq!(situacao(&r, g), format!("geral: a aba {o} ainda tem conversa viva (parada há 2 h)"), "{r:#}");
-    assert!(!dormindo(g));
-
-    // ---- uma conversa viva do Codex também a segura
     envelhece(&casa, &id_o, 120);
-    let codex = abre("codex");
+    let mut s = keep_proto::net::connect(&sock).unwrap();
+    let espera = keep_proto::ClientMsg::SetState { workspace: "A".into(), tab: o, level: keep_proto::STATE_BLOCKED, text: "qual?".into() };
+    espera.write(&mut s).unwrap();
+    daemon::espera(Duration::from_secs(5), Duration::from_millis(50), || {
+        (daemon::listar().ok()?.aba("A", o)?.info.state == keep_proto::STATE_BLOCKED).then_some(())
+    })
+    .expect("a espera declarada");
     let r = adormecer::adormecer(&ninguem, false).unwrap();
     assert_eq!(r["adormecidas"], 1, "só a outra: {r:#}");
     assert!(situacao(&r, o).starts_with("adormecida (parada há 2 h)"), "{r:#}");
-    assert_eq!(situacao(&r, g), format!("geral: a aba {codex} ainda tem conversa viva (parada há 2 h)"), "{r:#}");
-    assert!(dormindo(o) && !dormindo(g));
-    daemon::fecha_aba("A", codex).unwrap();
-    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(situacao(&r, g), "geral: só hiberna quando você manda", "{r:#}");
 
-    // ---- todas as outras hibernadas (a aba só com terminal não conta): a geral sai
+    // ---- pela memória, sozinha no workspace: fica, na rodada e no lugar para uma aba nova
+    std::fs::write(&leituras, APERTADA).unwrap();
     let r = adormecer::adormecer(&ninguem, false).unwrap();
-    assert_eq!(r["adormecidas"], 1, "{r:#}");
-    assert!(situacao(&r, g).starts_with("adormecida (parada há 2 h)"), "{r:#}");
+    assert_eq!(r["adormecidas"], 0, "{r:#}");
+    let (r, _) = adormecer::abrir_vaga(1).unwrap();
+    assert_eq!(r["adormecidas"], 0, "{r:#}");
+    assert!(!dormindo(g));
+    std::fs::write(&leituras, FOLGADA).unwrap();
+
+    // ---- o zzz da pessoa vale para ela
+    assert_eq!(adormecer::adormecer_agora("A", Some(g), &ninguem, false).unwrap()["adormecidas"], 1);
     assert!(dormindo(g));
 
     // ---- a geral acorda no Claude no último 1% da conta, com o GPT livre (pedido de 06/12/2026): outra aba, sem
@@ -181,64 +171,4 @@ fn a_geral_fica_enquanto_outra_aba_tem_conversa_viva_e_sai_depois_delas() {
     assert_eq!(adormecer::acordar("A", g).unwrap()["acordadas"], 1);
     assert!(tela_tem("A", g, &format!(r#""--resume", "{id_g}""#), 15), "a geral volta no Claude, na mesma conversa");
     assert!(tela_tem("A", g, "Pronto.", 15) && !tela_tem("A", g, "FALSO codex", 1));
-    contas::uso("claude:dono-principal", 20.0, 24.0);
-    assert_eq!(adormecer::adormecer_agora("A", Some(g), &ninguem, false).unwrap()["adormecidas"], 1);
-    assert!(dormindo(g));
-
-    // ---- na mesma rodada: paradas as duas, a outra sai primeiro e a geral logo depois
-    for aba in [g, o] {
-        assert_eq!(adormecer::acordar("A", aba).unwrap()["acordadas"], 1);
-        assert!(tela_tem("A", aba, "--resume", 15) && tela_tem("A", aba, "Pronto.", 15));
-    }
-    // Acordadas há 2 h, sem fala desde então: a parada conta do acordar.
-    envelhece(&casa, &id_g, 120);
-    envelhece(&casa, &id_o, 120);
-    envelhece_acordar(&restauro, 120);
-    let _ = std::fs::remove_file(restauro.join("vistas.json"));
-    let r = adormecer::adormecer(&ninguem, false).unwrap();
-    assert_eq!(r["adormecidas"], 2, "{r:#}");
-    assert!(situacao(&r, g).starts_with("adormecida (parada há 2 h)"), "{r:#}");
-    assert!(dormindo(g) && dormindo(o));
-
-    // ---- pela memória: a outra trabalhando segura a geral, na rodada e no lugar para uma aba nova
-    for aba in [g, o] {
-        assert_eq!(adormecer::acordar("A", aba).unwrap()["acordadas"], 1);
-        assert!(tela_tem("A", aba, "--resume", 15) && tela_tem("A", aba, "Pronto.", 15));
-        assert!(keep_ia::trocar::digita("A", aba, "de novo", true).unwrap());
-        assert!(tela_tem("A", aba, "Feito: de novo", 10));
-    }
-    assert!(keep_ia::trocar::digita("A", o, "/trabalhar", true).unwrap());
-    assert!(tela_tem("A", o, "esc to interrupt", 10));
-    std::thread::sleep(Duration::from_secs(3));
-    std::fs::write(&leituras, APERTADA).unwrap();
-    // As mostradas há pouco ficam (o acordar as marca): aqui, nenhuma, na rodada e no lugar para uma aba nova.
-    let _ = std::fs::remove_file(restauro.join("vistas.json"));
-    let r = adormecer::adormecer(&ninguem, false).unwrap();
-    assert_eq!(r["adormecidas"], 0, "{r:#}");
-    assert!(situacao(&r, o).contains("trabalhando"), "{r:#}");
-    assert_eq!(situacao(&r, g), format!("geral: a aba {o} ainda tem conversa viva (parada há 0 min)"), "{r:#}");
-    let (r, _) = adormecer::abrir_vaga(1).unwrap();
-    assert_eq!(r["adormecidas"], 0, "{r:#}");
-    assert_eq!(situacao(&r, g), format!("geral: a aba {o} ainda tem conversa viva (parada há 0 min)"), "{r:#}");
-    assert!(!dormindo(g));
-
-    // ---- o zzz da pessoa vale para a geral, com a outra viva
-    let r = adormecer::adormecer_agora("A", Some(g), &ninguem, false).unwrap();
-    assert_eq!(r["adormecidas"], 1, "{r:#}");
-    assert!(dormindo(g));
-
-    // ---- a outra termina e para: pela memória saem as duas, a geral por último
-    assert_eq!(adormecer::acordar("A", g).unwrap()["acordadas"], 1);
-    assert!(tela_tem("A", g, "Pronto.", 15));
-    assert!(keep_ia::trocar::digita("A", g, "mais uma", true).unwrap());
-    assert!(tela_tem("A", g, "Feito: mais uma", 10));
-    keep_ia::trocar::tecla("A", o, b"\x1b").unwrap();
-    assert!(tela_tem("A", o, "Interrompido.", 10));
-    std::thread::sleep(Duration::from_secs(3));
-    let _ = std::fs::remove_file(restauro.join("vistas.json"));
-    let r = adormecer::adormecer(&ninguem, false).unwrap();
-    assert_eq!(r["adormecidas"], 2, "{r:#}");
-    assert!(situacao(&r, o).starts_with("adormecida pela memória"), "{r:#}");
-    assert!(situacao(&r, g).starts_with("adormecida pela memória"), "{r:#}");
-    assert!(dormindo(g) && dormindo(o));
 }

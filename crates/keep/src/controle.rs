@@ -291,13 +291,14 @@ fn nivel_de(nome: &str) -> Option<u8> {
 }
 
 /// A tab's AI as `keep ls --json` says it: the turn, the work the turn left running, and the Claude's permission mode
-/// while its turn runs, read off the foot of its box as the Mac reads it (`keep_ia::tela::modo_no_rodape`): the colour
-/// of a turn at work on the Mac's sidebar, and so on the phone's list (pedido de 11/12/2026). The screen is asked for
-/// the mode only then; where it does not show it (a tab as low as the phone's with the keyboard up), the conversation's
+/// while its turn runs or the tab says of itself that it is at work (`disse`, `keep estado`), read off the foot of its
+/// box as the Mac reads it (`keep_ia::tela::modo_no_rodape`): the colour of a tab at work on the Mac's sidebar, and so
+/// on the phone's list (pedido de 11/12/2026). A tab that said so keeps that colour with its turn over and shells
+/// running, where the phone had none to paint (pedido de 16/12/2026). The screen is asked for the mode only then; where it does not show it (a tab as low as the phone's with the keyboard up), the conversation's
 /// own record says it, as the Mac keeps the last one it read.
-fn ia_da_aba(ws: &str, aba: u32, agente: &str, pid: u32) -> (&'static str, Vec<String>, Option<&'static str>) {
+fn ia_da_aba(ws: &str, aba: u32, agente: &str, pid: u32, disse: u8) -> (&'static str, Vec<String>, Option<&'static str>) {
     let (estado, fundo) = estado_da_ia(ws, aba, agente, pid);
-    let modo = (agente == "claude" && estado == "trabalhando" && fundo.is_empty())
+    let modo = (agente == "claude" && (estado == "trabalhando" || disse == STATE_WORKING))
         .then(|| {
             let na_tela = keep_ia::daemon::tela_vt(ws, aba).ok().map(|vt| keep_ia::tela::as_duas(&vt).0);
             na_tela
@@ -413,8 +414,9 @@ pub(crate) fn ls(_: &Value) -> Resposta {
     let ias: std::collections::HashMap<(String, u32), (&str, &str, Vec<String>, Option<&str>)> = keep_ia::abas::agentes(&retrato)
         .into_iter()
         .map(|(ws, aba, agente, pid)| {
+            let disse = retrato.aba(&ws, aba).map_or(STATE_NONE, |a| a.info.state);
             let (estado, fundo, modo) =
-                if pausa(&ws, aba).is_some() { ("pausada", Vec::new(), None) } else { ia_da_aba(&ws, aba, agente, pid) };
+                if pausa(&ws, aba).is_some() { ("pausada", Vec::new(), None) } else { ia_da_aba(&ws, aba, agente, pid, disse) };
             ((ws, aba), (agente, estado, fundo, modo))
         })
         .collect();
