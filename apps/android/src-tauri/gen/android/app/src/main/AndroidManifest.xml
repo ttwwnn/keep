@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The app's own update (AparelhoPlugin.atualiza): Android still asks the person, each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The control by a computer (docs/android.md, "Controle pelo computador"): the networks the phone is on, its
          Tailscale address, and the Wi-Fi's name, which Android tells only with the precise location; and the apps the
          launcher shows, to open one by its name. -->

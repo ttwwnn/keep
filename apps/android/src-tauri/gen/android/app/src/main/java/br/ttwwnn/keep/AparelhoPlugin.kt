@@ -77,6 +77,11 @@ class LinkArgs {
 }
 
 @InvokeArg
+class AtualizaArgs {
+    var baixa: Boolean = false
+}
+
+@InvokeArg
 class ProtegeArgs {
     var sim: Boolean = false
 }
@@ -581,6 +586,59 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("nenhum navegador deste celular abre esse link")
             }
         }
+    }
+
+    private fun abreNaWeb(url: String) = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 15_000
+        readTimeout = 30_000
+        setRequestProperty("User-Agent", "Keep-Android")
+        if (responseCode != 200) throw java.io.IOException("o GitHub respondeu $responseCode")
+    }
+
+    /** The version here and the newest one on the project's Releases (`nova`, null when this is it). With `baixa`, that
+     *  APK is also fetched, checked against the SHA-256 GitHub gives for it, and handed to Android's installer, which
+     *  asks the person and refuses an APK signed with another key. */
+    @Command
+    fun atualiza(invoke: Invoke) {
+        val baixa = invoke.parseArgs(AtualizaArgs::class.java).baixa
+        Thread {
+            try {
+                val atual = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0.0.0"
+                val numero = { v: String -> v.split('.').fold(0L) { n, p -> n * 100_000 + p.toLong() } }
+                val lista = org.json.JSONArray(
+                    abreNaWeb("https://api.github.com/repos/ttwwnn/keep/releases?per_page=50").inputStream.bufferedReader().use { it.readText() },
+                )
+                val nome = Regex("""Keep-(\d+\.\d+\.\d+)\.apk""")
+                val apk = (0 until lista.length()).map { lista.getJSONObject(it) }
+                    .filter { it.getString("tag_name").startsWith("android-v") }
+                    .flatMap { r -> r.getJSONArray("assets").let { a -> (0 until a.length()).map(a::getJSONObject) } }
+                    .mapNotNull { a -> nome.matchEntire(a.getString("name"))?.let { it.groupValues[1] to a } }
+                    .maxByOrNull { numero(it.first) }
+                    ?.takeIf { numero(it.first) > numero(atual) }
+                if (apk != null && baixa) instala(apk.second)
+                invoke.resolve(JSObject().put("atual", atual).put("nova", apk?.first))
+            } catch (e: Exception) {
+                invoke.reject("Não deu para atualizar: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }.start()
+    }
+
+    private fun instala(asset: org.json.JSONObject) {
+        val arquivo = File(baixados().apply { mkdirs() }, "Keep.apk")
+        abreNaWeb(asset.getString("browser_download_url")).inputStream.use { de ->
+            arquivo.outputStream().use { copiaAte(de, it, 200L shl 20) }
+        }
+        val soma = java.security.MessageDigest.getInstance("SHA-256")
+        arquivo.forEachBlock { bloco, n -> soma.update(bloco, 0, n) }
+        if (asset.optString("digest") != "sha256:" + soma.digest().joinToString("") { "%02x".format(it) }) {
+            arquivo.delete()
+            throw java.io.IOException("o arquivo chegou diferente do publicado")
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", arquivo)
+        activity.startActivity(
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     /** Where the files brought from a computer wait to be opened or shared. */

@@ -978,6 +978,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    digita numa IA vai sempre com o Enter (`docs/ia.md`, "Envio confirmado na caixa de uma IA"). As
    perguntas que a aba geral escreve numa mensagem têm as opções em botões, na folha do "Responder", que abre também de
    dentro da aba. Na tela do computador, as Skills vêm dobradas, e as setas das contas ficam mais juntas, com mais lugar para os nomes.
+65. **O app se atualiza** (0.3.337, pedido de 16/12): na primeira tela, a dos computadores, "Atualizar o Keep" diz a
+   versão instalada e a mais nova dos Releases do GitHub (`android-v…`), baixa o APK, confere o SHA-256 que o GitHub dá
+   para ele e o entrega ao instalador do Android, que pede a confirmação da pessoa e, na primeira vez, a permissão de
+   instalar apps vindos do Keep. O Android recusa um APK de outra chave de assinatura.
 
 ## Compilar e instalar
 
@@ -996,7 +1000,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 - `tools/android-abis.sh <apk> <abi>...` lê a biblioteca de cada ABI como o Android vai carregá-la: a classe e a
   máquina certas, os 16 KB nos 64 bits e no zip, e só as bibliotecas do NDK como dependências. O `android-build.sh` o
   roda em todo APK que faz.
-- Instalar: baixar `Keep-<versão>.apk` dos Releases, conferir o SHA-256 publicado junto e abrir no celular (o
+- Instalar: pelo "Atualizar o Keep" do app (item 65), ou baixar `Keep-<versão>.apk` dos Releases, conferir o SHA-256 publicado junto e abrir no celular (o
   Android pede para permitir a instalação vinda do navegador ou do gerenciador de arquivos). Um APK novo instala por
   cima do anterior enquanto a chave de assinatura for a mesma.
 

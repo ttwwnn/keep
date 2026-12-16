@@ -347,6 +347,9 @@ export const baixaArquivo = (id: string, caminho: string, nome: string) => invok
 /** A file brought from a computer opened by the app the person picks (`ver`), or shared with one. */
 export const entregaArquivo = (caminho: string, ver: boolean) => invoke<void>("entrega_arquivo", { caminho, ver });
 /** An address of the web opened in the phone's browser. */
+/** The app's version and the newest published, null when this is it; with `baixa`, that one goes to Android's installer. */
+export const atualiza = (baixa: boolean) => invoke<{ atual: string; nova: string | null }>("atualiza", { baixa });
+
 export const abreLink = (url: string) => invoke<void>("abre_link", { url });
 /** A one-use code to pair another device with a computer (`keep host parear --pela-janela` there) and its QR: `lado`
  *  by `lado` modules, row by row, `1` dark. */

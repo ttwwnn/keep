@@ -359,9 +359,44 @@ function Inicio({ abre, parear, teclas, aparencia, controle }: {
         <button onClick={teclas}>Teclas da barra</button>
         <button onClick={aparencia}>Aparência</button>
         <button onClick={controle}>Controle pelo computador</button>
+        <Atualizacao />
         <Avisos />
       </main>
     </div>
+  );
+}
+
+/** The app's own update: looked up when the screen opens, fetched and handed to Android's installer by the tap. */
+function Atualizacao() {
+  const [versoes, setVersoes] = useState<{ atual: string; nova: string | null } | null>(null);
+  const [fazendo, setFazendo] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    void api.atualiza(false).then(setVersoes, () => {});
+  }, []);
+  const atualiza = async () => {
+    setFazendo(true);
+    setErro(null);
+    try {
+      setVersoes(await api.atualiza(true));
+    } catch (e) {
+      setErro(String(e));
+    }
+    setFazendo(false);
+  };
+  return (
+    <section class="avisos">
+      <button class={versoes?.nova ? "principal" : ""} disabled={fazendo} onClick={atualiza}>
+        {fazendo ? "Baixando…" : versoes?.nova ? `Atualizar o Keep para a ${versoes.nova}` : "Atualizar o Keep"}
+      </button>
+      {versoes && (
+        <p class="detalhe" role="status">
+          Versão {versoes.atual}
+          {versoes.nova ? " neste celular." : ": é a mais nova."}
+        </p>
+      )}
+      {erro && <p class="erro">{erro}</p>}
+    </section>
   );
 }
 
