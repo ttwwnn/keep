@@ -314,6 +314,20 @@ export function FolhaDeTrabalho({
             {pausado ? "Retomar o workspace" : "Pausar o workspace"}
           </button>
         </li>
+        <li>
+          <button disabled={fazendo}
+            onClick={() => faz(async () => {
+              // The zzz of the computer's sidebar on the workspace: the general tab and the ones under it leave memory,
+              // each back once it is opened; one at work or waiting for you stays.
+              const r = await api.ia(id, ["restauro", "adormecer", "--agora", workspace.nome]);
+              if (typeof r.erro === "string") throw new Error(r.erro);
+              if (Number(r.adormecidas) > 0) return { tipo: "mudou" };
+              const dita = Array.isArray(r.abas) ? (r.abas as { situacao?: unknown }[]).map((a) => a?.situacao).find((s) => typeof s === "string") : null;
+              throw new Error(`Não deu para hibernar: ${typeof dita === "string" ? dita : "nenhuma conversa a hibernar neste workspace"}.`);
+            })}>
+            Hibernar o workspace
+          </button>
+        </li>
         {acoesDoWorkspace(em, ordemDosWorkspaces.length).map((acao) => (
           <li key={acao}>
             <button

@@ -117,7 +117,7 @@ export function IaDaAba({ computador, workspace, aba }: { computador: string; wo
           {conta.conta === FOLLOW_ORDER ? ", seguindo a ordem de prioridade" : ""}.
         </p>
       )}
-      {dorme && <p class="detalhe">A conversa está adormecida.</p>}
+      {dorme && <p class="detalhe">A conversa está hibernada.</p>}
       {aviso && (
         <p class="detalhe" role="status">
           {aviso}
@@ -164,9 +164,9 @@ export function IaDaAba({ computador, workspace, aba }: { computador: string; wo
               <button disabled={fazendo}
                 onClick={() => void pede(["restauro", "adormecer", "--agora", workspace, "--aba", String(aba)], (r) => {
                   const dita = Array.isArray(r.abas) ? (r.abas as { situacao?: unknown }[])[0]?.situacao : null;
-                  setAviso(Number(r.adormecidas) > 0 ? "A conversa adormeceu." : typeof dita === "string" ? dita : "O Keep de lá não adormeceu a conversa.");
+                  setAviso(Number(r.adormecidas) > 0 ? "A conversa hibernou." : typeof dita === "string" ? dita : "O Keep de lá não hibernou a conversa.");
                 })}>
-                Adormecer a conversa
+                Hibernar a conversa
               </button>
             )}
           </li>
