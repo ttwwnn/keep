@@ -25,7 +25,7 @@ W é o workspace e A a aba ou painel (o número de `keep ls --json`, ou o nome).
 
 - `keep ls --json`: todas as abas, com estado (`idle`, `running`, `exited`), pasta, comando e a IA que roda nelas.
 - `keep ver W A [--linhas N]`: a tela da aba, em texto.
-- `keep enviar W A --texto "..." --tecla enter`: digita, na ordem dada; Enter só com `--tecla enter`.
+- `keep enviar W A --texto "..." --tecla enter`: digita, na ordem dada; Enter só com `--tecla enter`, menos numa aba com uma IA: ali o texto é uma mensagem e vai com o Enter.
 - `keep esperar W A [--tempo S] [--ate TEXTO]`: espera o comando acabar (e dá o código de saída) ou o texto aparecer.
 - `keep rodar W A --esperar [--tempo S] -- COMANDO`: digita o comando no prompt, espera e sai com o código dele.
 - `keep dividir W A [--abaixo]`: um painel novo ao lado (ou abaixo); devolve o número dele.

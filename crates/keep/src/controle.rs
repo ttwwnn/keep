@@ -782,18 +782,26 @@ pub(crate) fn enviar(e: &Value) -> Resposta {
         return Err(falha(USO, "uso", format!("mais de {} KiB de uma vez", ENVIO_MAX / 1024)));
     }
     let (ws, t) = alvo(e)?;
-    let texto_com_enter = e["sequencia"].as_array().and_then(|s| match s.as_slice() {
-        [texto, _] if dados.last() == Some(&b'\r') => texto["texto"].as_str(),
+    // A message to an AI goes with its Enter, named or not: one left in the box waited on the person (16/12/2026).
+    let mensagem = e["sequencia"].as_array().and_then(|s| match s.as_slice() {
+        [texto, _] if dados.last() == Some(&b'\r') => Some((texto["texto"].as_str()?, true)),
+        [texto] => Some((texto["texto"].as_str()?, false)),
         _ => None,
     });
-    if let Some(texto) = texto_com_enter.filter(|texto| !texto.trim().is_empty()) {
+    if let Some((texto, com_enter)) = mensagem.filter(|(texto, _)| !texto.trim().is_empty()) {
         let ia = keep_ia::tela::programa(&t.command).agente().is_some()
             || (t.busy && keep_ia::daemon::listar().ok().is_some_and(|lista| {
                 keep_ia::abas::agentes(&lista).iter().any(|(w, id, _, _)| w == &ws && *id == t.id)
             }));
         if ia {
-            keep_restauro::continuar::digitar(&ws, t.id, texto, false, 0.0).map_err(|e| falha(FALHA, "envio", e))?;
-            return Ok((json!({ "ok": true, "workspace": ws, "aba": t.id, "bytes": dados.len() }), 0));
+            match keep_restauro::continuar::digitar(&ws, t.id, texto, false, 0.0) {
+                // A question or a window of the AI's: a letter alone is an answer to it, typed as it is.
+                Err(e) if e == keep_restauro::continuar::SEM_CAIXA && !com_enter => {}
+                r => {
+                    r.map_err(|e| falha(FALHA, "envio", e))?;
+                    return Ok((json!({ "ok": true, "workspace": ws, "aba": t.id, "bytes": dados.len() }), 0));
+                }
+            }
         }
     }
     digita(&ws, &t, &dados)?;

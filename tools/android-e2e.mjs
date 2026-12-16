@@ -7,7 +7,7 @@
 // shows by what it does on the computer: a file written by the tab.
 
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -392,6 +392,18 @@ function scriptDaPergunta(nome = "pergunta") {
   return script;
 }
 
+/** A bash named claude, which makes its tab one with an AI to the computer's keep: "Responder" is only for those. A copy
+ *  of a system program keeps its signature for its old place, and the Mac kills it: signed again. */
+function bashComoClaude() {
+  const copia = join(dirname(MARCA), "como-ia", "claude");
+  if (!existsSync(copia)) {
+    mkdirSync(dirname(copia), { recursive: true });
+    copyFileSync("/bin/bash", copia);
+    execFileSync("codesign", ["-f", "-s", "-", copia], { stdio: "ignore" });
+  }
+  return copia;
+}
+
 /** The question's script run in the tab, typed with Android's keyboard as a person types. Right after the
  *  composition box closes, the keyboard starts over with the terminal and can drop what is typed, also part of it
  *  ("bash /", and no Enter): typed again, over the line erased with Ctrl-U, while the script does not start. */
@@ -484,8 +496,15 @@ function conversaDoClaude(casa, sid, pedido, resposta, ajustes = {}) {
   const script = join(base, `claude-${sid.slice(0, 8)}.sh`);
   writeFileSync(script, `${readFileSync(CLAUDE_DE_VERDADE, "utf8").trimEnd().replaceAll(join(base, "claude-real"), casa)} --resume ${sid} --effort xhigh --name conversa-e2e\n`);
   const recebidas = () => readFileSync(transcrito, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
-    .filter((l) => l.type === "user" && typeof l.message?.content === "string" && l.uuid !== a).map((l) => l.message.content);
-  return { script, recebidas };
+    .filter((l) => l.type === "user" && typeof l.message?.content === "string" && l.uuid !== a)
+    // The Claude wraps in a tag what comes as a paste of many lines: 2.1.348.
+    .map((l) => l.message.content.replace(/^\s*<pasted_content[^>]*>\n([\s\S]*)\n<\/pasted_content[^>]*>\s*$/, "$1"));
+  /** What the Claude would say last, with no account to say it: what `keep geral espera` reads. */
+  const fala = (texto) => appendFileSync(transcrito, JSON.stringify({ ...comum, parentUuid: b, timestamp: new Date().toISOString(),
+    type: "assistant", uuid: crypto.randomUUID(), requestId: "req_2", message: { id: "msg_2", type: "message", role: "assistant",
+      model: "claude-opus-5-5", content: [{ type: "text", text: texto }], stop_reason: "end_turn", stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 } } }) + "\n");
+  return { script, recebidas, fala };
 }
 
 /** A tab with the Claude Code of this Mac in its whole screen, a conversation made here in it (no account, no token):
@@ -503,6 +522,8 @@ async function aCaixaDaIa(abreAAba) {
   const { script, recebidas } = conversaDoClaude(join(dirname(CLAUDE_DE_VERDADE), "claude-conversa"), sid, "conte as linhas", verdade.join("\n"));
   const aba = String(abaDoTeste().aba);
   const naAba = (...args) => execFileSync(KEEP, ["enviar", WORKSPACE, aba, ...args]);
+  // Left in the Claude's box, as typed on the computer: `keep enviar` presses Enter after a text for an AI.
+  const noComputador = (texto) => execFileSync(KEEP, ["ia", "aba", "digitar", `--ws=${WORKSPACE}`, `--aba=${aba}`], { input: texto });
 
   let i = await inspetor();
   const avalia = async (expressao) => {
@@ -603,7 +624,6 @@ async function aCaixaDaIa(abreAAba) {
     if (tecladoNaTela()) adb("shell", "input", "keyevent", "4");
     await espera("o teclado fechado", async () => !tecladoNaTela());
   };
-  const daCaixaDela = async () => /❯/.test((await tela()).split("\n").slice(-6).join("\n"));
   if (!process.env.KEEP_E2E_SEM_CAIXA) {
     await fechaOTeclado();
     const fechado = await soUma("com o teclado fechado");
@@ -615,16 +635,9 @@ async function aCaixaDaIa(abreAAba) {
     const aberto = await soUma("com o teclado aberto");
     await fechaOTeclado();
     await soUma("fechado o teclado de novo");
-    // Put away, the Claude's own comes back, and goes when it is.
-    const caixaDaBarra = (nome) => avalia(`(() => { const b = [...document.querySelectorAll(".teclas .tecla")].find((b) => b.textContent === ${JSON.stringify(nome)}); b.scrollIntoView(); b.click(); return true; })()`);
-    await caixaDaBarra("Esconder caixa");
-    await espera("a caixa do Claude à vista sem a de baixo", async () => !(await avalia(`!!document.querySelector(".caixa-fixa")`)) && (await daCaixaDela()));
-    await caixaDaBarra("Mostrar caixa");
-    await avalia(`document.querySelector(".teclas").scrollLeft = 0`);
-    // The keyboard may come up with the box, a moment later: a hold aimed before would land on it.
-    await dorme(1500);
-    await fechaOTeclado();
-    await soUma("posta de volta a caixa de baixo");
+    // The box is always there: no key of the bar's puts it away (pedido de 16/12/2026).
+    const daBarra = await avalia(`[...document.querySelectorAll(".teclas .tecla")].map((b) => b.textContent)`);
+    if (!daBarra.includes("Copiar") || daBarra.some((t) => /caixa|Compor/i.test(t))) throw new Error(`a barra da aba do Claude: ${JSON.stringify(daBarra)}`);
     // Everything chosen on the screen: the rows not drawn are not in it.
     await seguraEmP(await ondeNaConversa("linha"));
     await avalia(`[...document.querySelectorAll(".copy-mode-toolbar button")].find((b) => b.textContent === "Selecionar tudo").click()`);
@@ -680,7 +693,7 @@ async function aCaixaDaIa(abreAAba) {
   c = await campo();
   if (c.valor !== "manda aquilo agora") throw new Error(`escrito por cima do escolhido, ficou ${JSON.stringify(c.valor)}`);
   // Enter breaks the line; what was typed on the computer, in the Claude's own box, is not sent with it and comes back.
-  naAba("--texto", "do computador");
+  noComputador("do computador");
   await espera("o texto do computador na caixa do Claude", async () => /❯.do computador/.test(await tela()));
   await avalia(`(() => { const c = ${CAMPO}; c.focus(); c.setSelectionRange(c.value.length, c.value.length); })()`);
   adb("shell", "input", "keyevent", "66");
@@ -692,11 +705,56 @@ async function aCaixaDaIa(abreAAba) {
   await enviar();
   await espera("a mensagem com o Claude", async () => recebidas().length === 1);
   if (recebidas()[0] !== "manda aquilo agora\nsegunda linha") throw new Error(`o Claude recebeu ${JSON.stringify(recebidas())}`);
-  await espera("o texto do computador de volta na caixa do Claude", async () => /❯.do computador/.test(await tela()));
-  await espera("a caixa vazia depois de Enviar", async () => (await campo()).valor === "");
-  naAba("--tecla", "ctrl-u");
-  if (!process.env.KEEP_E2E_SEM_CAIXA) await soUma("apagado o texto do computador");
-  passo("parte do texto escolhida e trocada pelo que se escreve; o Enter quebra a linha; e o Enviar manda só a mensagem, sem o que estava na caixa do Claude, que volta a ela");
+  const trazido = (texto) => espera(`no campo, o que está na caixa do Claude (${JSON.stringify(texto.slice(0, 30))})`, async () => (await campo()).valor === texto);
+  await trazido("do computador");
+  if (!process.env.KEEP_E2E_SEM_CAIXA) await soUma("com o texto do computador trazido ao campo");
+  passo("parte do texto escolhida e trocada pelo que se escreve; o Enter quebra a linha; e o Enviar manda só a mensagem, sem o que estava na caixa do Claude, que volta e aparece no campo");
+
+  // What is in the Claude's box, whoever wrote it, is in the field (pedido de 16/12/2026): as it stands, gone on with or
+  // rewritten, what goes is what the field shows, once; erased here or sent there, it leaves the other too.
+  const mandou = async (texto) => {
+    await enviar();
+    await espera(`com o Claude, ${JSON.stringify(texto.slice(0, 30))}`, async () => recebidas().at(-1) === texto);
+    await trazido("");
+  };
+  const noFim = (de = "c.value.length") => avalia(`(() => { const c = ${CAMPO}; c.focus(); c.setSelectionRange(${de}, c.value.length); })()`);
+  const antes = recebidas().length;
+  await mandou("do computador");
+  noComputador("recado de outra aba que ficou preso");
+  await trazido("recado de outra aba que ficou preso");
+  await noFim();
+  // By the keyboard's keys, as "segunda linha" above: it composes the word the cursor is on.
+  adb("shell", "input", "text", ",%se%ssegue");
+  await espera("o texto continuado no campo", async () => (await campo()).valor === "recado de outra aba que ficou preso, e segue", 10);
+  await mandou("recado de outra aba que ficou preso, e segue");
+  noComputador("texto para trocar");
+  await trazido("texto para trocar");
+  await noFim("0");
+  await escreve("outro no lugar dele");
+  await mandou("outro no lugar dele");
+  // Taller than the Claude's box with the keyboard up: whatever of it is in sight, all of it goes.
+  const longo = Array.from({ length: 24 }, (_, n) => `palavra${n + 1}`).join(" ");
+  noComputador(longo);
+  await espera("o fim do texto comprido no campo", async () => (await campo()).valor.endsWith("palavra24"));
+  const visto = (await campo()).valor;
+  await mandou(longo);
+  noComputador("para apagar");
+  await trazido("para apagar");
+  await noFim("0");
+  adb("shell", "input", "keyevent", "67");
+  await trazido("");
+  await espera("apagado no campo, o texto fora da caixa do Claude", async () => !execFileSync(KEEP, ["ver", WORKSPACE, aba], { encoding: "utf8" }).includes("para apagar"), 10);
+  noComputador("vai pelo computador");
+  await trazido("vai pelo computador");
+  naAba("--tecla", "enter");
+  await trazido("");
+  await dorme(1500);
+  if (recebidas().length !== antes + 5 || (await campo()).valor !== "") throw new Error(`cada texto da caixa do Claude devia ir uma vez: ${JSON.stringify(recebidas().slice(antes))}`);
+  // Between tabs, the Enter goes with the text, also when it is not asked for.
+  naAba("--texto", "recado entre abas");
+  await espera("o recado entre abas com o Claude, com o Enter", async () => recebidas().at(-1) === "recado entre abas");
+  if (!process.env.KEEP_E2E_SEM_CAIXA) await soUma("enviado tudo");
+  passo(`o que está na caixa do Claude aparece no campo do celular, e o Enviar manda: como está, continuado, trocado e mais alto que a caixa (no campo, ${visto === longo ? "inteiro" : "o fim dele"}); apagado no campo, sai de lá; enviado no computador, sai do campo; e o keep enviar sem tecla aperta o Enter`);
 
   // A command of the Claude's is typed in the tab, its window takes the bar's keys, and the box comes back after.
   await dorme(1000);
@@ -741,6 +799,15 @@ async function aCaixaDaIa(abreAAba) {
     }
   };
   const visiveis = await avalia(`${fileiras}.length`);
+  // What was sent above stands under the numbered lines: the finger rolls back to them.
+  for (let n = 0; n < 15 && (await avalia(`${fileiras}.filter((d) => /^\\s*linha \\d+\\s*$/.test(d.textContent)).length`)) < visiveis / 2; n++) {
+    const t = await avalia(`(() => { const t = document.querySelector(".terminal").getBoundingClientRect(); return { x: t.x + t.width / 2, y: t.top + 20, alto: t.height - 60 }; })()`);
+    const dedo = (f) => [{ x: t.x, y: t.y + t.alto * f, id: 0 }];
+    await i.manda("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: dedo(0) });
+    for (const f of [0.2, 0.4, 0.6, 0.8, 1]) await i.manda("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: dedo(f) });
+    await i.manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await dorme(1000);
+  }
   await levaABorda(-1);
   await espera("a conversa rolada até perto do começo pelo dedo na borda", async () => /linha 1?\d\n/.test(await tela()), 40);
   await i.manda("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -790,12 +857,16 @@ async function asDuasEsperas() {
   const { CLAUDE_DE_VERDADE, KEEP_IA_HOME } = process.env;
   if (!CLAUDE_DE_VERDADE) return console.log("    (sem o Claude Code neste Mac: a espera declarada não é conferida)");
   const nome = "espera-e2e";
-  const linhas = ["1. Com cor ou sem cor? Recomendo com cor.", ...Array.from({ length: 40 }, (_, i) => `motivo ${i + 1}`), "2. Uma coluna ou duas? Recomendo duas."];
+  // Two of its questions with options, as keep_ia::geral tells a general tab to write them: buttons in the sheet.
+  const linhas = ["1. Com cor ou sem cor? Recomendo com cor.", "2. **Colunas:** quantas na folha?", "   - **Duas (recomendado):** cabem na tela.",
+    "   - **Uma:** mais larga.", "3. **Borda:** de que jeito?", "   - **Fina (recomendada):** some no fundo.", "   - **Grossa:** aparece mais.",
+    "", ...Array.from({ length: 40 }, (_, i) => `motivo ${i + 1}`)];
+  const naFolha = ["1. Com cor ou sem cor? Recomendo com cor.", "2. Colunas", "quantas na folha?", "3. Borda", "de que jeito?", "motivo 1", "motivo 40"];
   // In the test's own home of the AI, where the keep there reads the conversations, with the Keep's hook as it installs it.
   const ambiente = ["KEEP_SOCKET", "KEEP_IA_HOME", "KEEP_IA_SECURITY", "KEEP_RESTAURO_ESTADO", "KEEP_STATE_DIR"].map((v) => `${v}=${process.env[v]}`);
   const gancho = { type: "command", command: ["env", ...ambiente, `KEEP_WORKSPACE=${WORKSPACE}`, KEEP, "ia conta-da-aba --gancho"].join(" "), timeout: 10 };
   const sid = "22222222-2222-4333-8444-555555555555";
-  const { script, recebidas } = conversaDoClaude(join(KEEP_IA_HOME, ".claude"), sid, "comece", linhas.join("\n"),
+  const { script, recebidas, fala } = conversaDoClaude(join(KEEP_IA_HOME, ".claude"), sid, "comece", linhas.join("\n"),
     { hooks: { UserPromptSubmit: [{ hooks: [gancho] }] } });
   execFileSync(KEEP, ["aba", "nova", WORKSPACE, "--pasta", dirname(MARCA), "--nome", nome]);
   const aba = () => JSON.parse(execFileSync(KEEP, ["ls", "--json"], { encoding: "utf8" })).abas.find((a) => a.workspace === WORKSPACE && a.nome === nome);
@@ -816,13 +887,27 @@ async function asDuasEsperas() {
   const captura = (arquivo) => process.env.KEEP_E2E_CAPTURAS &&
     writeFileSync(join(process.env.KEEP_E2E_CAPTURAS, arquivo), execFileSync(ADB, ["-s", SERIAL, "exec-out", "screencap", "-p"]));
 
+  // A script's wait, with no AI in the tab: the line says it, and there is nothing to answer (pedido de 16/12/2026).
+  declara("um alerta do script");
+  await esperaTela("o alerta na linha da aba", (ns) => ns.some((n) => n.texto.includes("um alerta do script")), 40);
+  if (responder(nos())) throw new Error("a aba sem IA tem Responder");
+  captura("espera-sem-ia.png");
+  passo("a aba sem IA que se diz à espera mostra o alerta, sem o Responder");
+
   execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", `sh ${script}`, "--tecla", "enter"]);
   await espera("a conversa do Claude parada na aba", () => doKeep().impede === null, 60);
   declara("com ou sem cor, e quantas colunas?");
   await tocaParado("o Responder da aba que só declarou a espera", responder, 40);
   await esperaTela("a pergunta declarada e a mensagem inteira na folha", (ns) =>
-    ns.some((n) => n.texto === "com ou sem cor, e quantas colunas?") && linhas.every((l) => ns.some((n) => n.texto.includes(l))) && campo(ns), 30);
+    ns.some((n) => n.texto === "com ou sem cor, e quantas colunas?") && naFolha.every((l) => ns.some((n) => n.texto.includes(l))) && campo(ns), 30);
   captura("espera-declarada.png");
+  // The options are tapped, nothing to write: one a question, the last one tapped.
+  const daPergunta = (texto) => (ns) => ns.find((n) => n.ativo && /Button$/.test(n.classe) && n.texto.startsWith(texto));
+  await tocaParado("a opção Uma", daPergunta("Uma"));
+  await tocaParado("a opção Duas", daPergunta("Duas (recomendado)"));
+  await tocaParado("a opção Grossa", daPergunta("Grossa"));
+  await dorme(500);
+  captura("espera-opcoes.png");
   await tocaParado("a caixa da folha", campo);
   await dorme(1500);
   adb("shell", "input", "text", "com%scor");
@@ -832,12 +917,26 @@ async function asDuasEsperas() {
   captura("espera-declarada-teclado.png");
   if (aba().clientes) throw new Error("a folha da espera entrou na aba");
   await enviar();
-  await espera("a resposta com o Claude, em duas linhas", () => recebidas().length === 1 && recebidas()[0] === "com cor\nduas colunas");
+  await espera("a resposta com o Claude, as opções tocadas e as duas linhas escritas", () => recebidas().length === 1 && recebidas()[0] === "Pergunta 2, Colunas: Duas\nPergunta 3, Borda: Grossa\ncom cor\nduas colunas");
   await espera("a espera fora do estado da aba", () => aba().estadoDaAba === null, 10);
   await esperaTela("a folha fechada e a lista sem o Responder", (ns) => ns.find(ehOWorkspace) && !campo(ns) && !responder(ns), 30);
-  passo("a espera só declarada abre a folha com o que a aba disse e a última mensagem inteira; a resposta foi à conversa em duas linhas, e o Responder saiu sem a aba trocar o estado");
+  passo("a espera só declarada abre a folha com o que a aba disse e a última mensagem inteira, cada opção dela um botão; as opções tocadas e as duas linhas escritas foram à conversa, e o Responder saiu sem a aba trocar o estado");
 
   await espera("o Claude parado de novo", () => doKeep().impede === null);
+  fala("Feito.\n\n**Fonte:** de que tipo?\n\n- **Com serifa (recomendada):** lê-se melhor no papel.\n- **Sem serifa:** mais limpa.");
+  declara("e a fonte?");
+  // In the tab itself, over its keys: the same sheet, and with one question the tap is the answer.
+  await tocaParado("a aba da espera", (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes(nome) && !n.texto.startsWith("Responder") && !n.texto.startsWith("Ações")), 40);
+  await tocaParado("o Responder dentro da aba", (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === "Responder"), 40);
+  await esperaTela("a pergunta na folha, sobre a aba", (ns) => ns.some((n) => n.texto === "e a fonte?") && campo(ns), 30);
+  captura("espera-na-aba.png");
+  await tocaParado("a opção Sem serifa", daPergunta("Sem serifa"));
+  await espera("a opção com o Claude, de um toque só", () => recebidas().at(-1) === "Fonte: Sem serifa");
+  await esperaTela("a aba de volta, sem o Responder", (ns) => !ns.some((n) => n.texto === "e a fonte?" || n.texto === "Responder"), 30);
+  await voltar();
+  await esperaTela("a lista de volta", (ns) => ns.find(ehOWorkspace), 30);
+  passo("dentro da aba que declarou a espera, o Responder abre a mesma folha; com uma pergunta só, o toque na opção já respondeu");
+  await espera("o Claude parado outra vez", () => doKeep().impede === null);
   declara("e a fonte?");
   await tocaParado("o Responder da segunda espera", responder, 40);
   await esperaTela("a segunda pergunta na folha", (ns) => ns.some((n) => n.texto === "e a fonte?") && campo(ns), 30);
@@ -858,7 +957,7 @@ async function asDuasEsperas() {
     execFileSync("pkill", ["-f", `resume ${sid}`]);
   } catch {}
   await espera("o Claude fechado", () => !aba().ia?.programa && aba().estado === "idle");
-  execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", `bash ${scriptDaPergunta("espera")}`, "--tecla", "enter"]);
+  execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", `${bashComoClaude()} ${scriptDaPergunta("espera")}`, "--tecla", "enter"]);
   await esperaArquivo("o script da pergunta na aba", `${MARCA}.espera.iniciou`, "", 30);
   declara("escolha");
   await tocaParado("o Responder da aba com a pergunta na tela", responder, 40);
@@ -867,7 +966,11 @@ async function asDuasEsperas() {
   captura("espera-dialogo.png");
   await dorme(1000);
   await tocaParado("No", opcao("No"));
-  await esperaArquivo("o que a pergunta recebeu", `${MARCA}.espera`, "escolheu:^[[B", 30);
+  await esperaArquivo("o que a pergunta recebeu", `${MARCA}.espera`, "escolheu:^[[B", 30).catch((e) => {
+    captura("espera-dialogo-falhou.png");
+    throw new Error(`${e.message}; na folha: ${JSON.stringify(nos().map((n) => n.texto).filter(Boolean)).slice(-700)}; a aba:\n${
+      execFileSync(KEEP, ["ver", WORKSPACE, id], { encoding: "utf8" }).trimEnd().slice(-400)}`);
+  });
   await esperaTela("a lista de volta, com a pergunta respondida", (ns) => ns.find(ehOWorkspace) && !opcao("No")(ns), 30);
   passo("a pergunta na tela segue com as opções na folha, sem caixa de texto, e No foi como a seta e o Enter");
   execFileSync(KEEP, ["aba", "fechar", WORKSPACE, id]);
@@ -2892,7 +2995,7 @@ int main(void) { printf("\\033[?1049htela-do-claude"); for (int i = 0; i < 100; 
     // chosen there, goes to the tab as the arrow and the Enter, by the computer's `keep enviar`, without the phone
     // ever attaching to the tab (which would make it the phone's size).
     const daLista = criada.aba;
-    execFileSync(KEEP, ["enviar", terceiro, String(daLista), "--texto", `bash ${scriptDaPergunta("lista")}`, "--tecla", "enter"]);
+    execFileSync(KEEP, ["enviar", terceiro, String(daLista), "--texto", `${bashComoClaude()} ${scriptDaPergunta("lista")}`, "--tecla", "enter"]);
     await esperaArquivo("o script da pergunta na aba da lista", `${MARCA}.lista.iniciou`, "", 30);
     execFileSync(KEEP, ["estado", "escolha", "--nivel", "bloqueado", "--workspace", terceiro, "--aba", String(daLista)]);
     const responderNaLista = `${secao(terceiro)}?.querySelector('button.responder')`;

@@ -1702,19 +1702,27 @@ O que fica diferente, e por quê:
 
 ## Envio confirmado na caixa de uma IA
 
-`keep enviar W A --texto T --tecla enter`, no Claude Code ou no Codex, usa a mesma confirmação de `keep geral mandar`,
-do aviso da aba geral e de `keep continuar` (`keep geral responder --texto` digita no campo de um diálogo e fica
-fora). O Keep preserva rascunhos da pessoa, lê o texto em todas as linhas da caixa e reconhece o marcador de uma
-colagem feita por ele. Dá até 3 s para a IA mostrar a mensagem (8 s ocupada) e até 1 s após cada Enter (3 s ocupada).
-Só repete o Enter uma vez se a mesma mensagem ainda estiver na caixa. Se a caixa passa a mostrar outro texto sem a
-mensagem (o Claude devolve à caixa o pedido que um gancho bloqueou, como o do Jev), o envio conta e esse texto fica.
-Se desistir, limpa apenas o texto reconhecido como seu e registra o motivo em `continuar.log`.
+`keep enviar W A --texto T`, no Claude Code ou no Codex, com `--tecla enter` ou sem, usa a mesma confirmação de
+`keep geral mandar`, do aviso da aba geral, do Responder do celular e de `keep continuar` (`keep geral responder --texto`
+digita no campo de um diálogo e fica fora). O que o Keep digita não fica na caixa esperando alguém apertar Enter (0.3.330,
+pedido de 16/12/2026):
+
+- O rascunho que já estava na caixa do Claude é guardado (Ctrl+S) e volta depois do envio. No Codex, que não tem isso, o
+  envio é recusado ("a caixa já tem texto").
+- O Keep espera até 30 s para ver o texto na caixa e aperta Enter; repete, até dez vezes, enquanto o texto estiver nela.
+  Texto a mais (a pessoa digitou junto) vai também, depois de 3 s parado.
+- Numa aba baixa, como a do celular, o texto mais alto que a caixa tira dela a régua de baixo e depois o começo, com o ❯
+  ("─── ↑ 2 more ─"): o fim à vista basta, e o Enter manda o texto inteiro. Até a 0.3.329 essa mensagem era recusada.
+- Sem a caixa à vista (uma pergunta, um pedido de permissão, o menu do limite), nada é digitado e nenhum Enter sai. Só o
+  `keep enviar` de um texto sozinho o digita nela, sem Enter, como resposta à pergunta.
+- Se a caixa passa a mostrar outro texto sem a mensagem (o Claude devolve à caixa o pedido que um gancho bloqueou, como o
+  do Jev), o envio conta e esse texto fica.
+- Se desistir, limpa apenas o texto reconhecido como seu e registra o motivo em `continuar.log`.
 
 Enquanto um gancho do Claude examina o pedido que acabou de sair da caixa (a linha do turno diz "running
 UserPromptSubmit hooks"), a caixa fica vazia por uns segundos, mas não está livre: se o gancho bloquear o pedido, ele
-volta a ela. O Keep espera o gancho terminar (até 30 s) antes de digitar, e o pedido devolvido conta como texto da
-pessoa ("a caixa já tem texto"). Antes de 0.3.213, o aviso da aba geral entrava nesse vão e se misturava ao pedido que
+volta a ela. O Keep espera o gancho terminar (até 30 s) antes de digitar, e o pedido devolvido conta como rascunho da
+pessoa. Antes de 0.3.213, o aviso da aba geral entrava nesse vão e se misturava ao pedido que
 o Jev segurava; nenhum dos dois era enviado. O aviso não digitado fica para a rodada seguinte.
 
-`keep enviar --texto` sem Enter continua só digitando. Em um shell ou com outras sequências de teclas, `keep enviar`
-continua executando a sequência pedida.
+Em um shell ou com outras sequências de teclas, `keep enviar` continua executando a sequência pedida.

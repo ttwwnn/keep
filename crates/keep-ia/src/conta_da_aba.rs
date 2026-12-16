@@ -119,8 +119,11 @@ pub fn automatico(prompt: &str) -> bool {
 
 /// O que o próprio Keep digita na aba: o aviso à aba geral e o "continue" depois de uma queda, de um limite ou de uma
 /// troca de conta (`keep_restauro::continuar` e `pausa`). Não responde o que a aba espera da pessoa.
+/// O Claude Code 2.1.348 põe o texto longo, ou de muitas linhas, entre `<pasted_content>`, também o que o Keep digita.
 pub fn do_keep(prompt: &str) -> bool {
     let p = prompt.trim();
+    let colado = p.strip_prefix("<pasted_content").and_then(|r| r.split_once('>')).and_then(|(_, r)| r.rsplit_once("</pasted_content"));
+    let p = colado.map_or(p, |(dentro, _)| dentro.trim());
     p.starts_with("[Keep] ")
         || p.starts_with("Na troca de conta, o trabalho em segundo plano desta conversa")
         || (p.starts_with("continue: ") && p.ends_with("siga exatamente de onde parou."))
@@ -273,11 +276,12 @@ mod testes {
             "<task-notification>\n<task-id>b1</task-id>",
             "[Keep] Pedem sua ação: aba 3 terminou (confira e feche se resolvida). Detalhes nas novidades.",
             "continue: a conexão com a API caiu e já voltou; siga exatamente de onde parou.",
+            "\n\n<pasted_content id=\"b02e\">\n[Keep] Pedem sua ação: aba 3 terminou.\n</pasted_content id=\"b02e\">\n",
         ] {
             solta_a_espera(dentro, outro);
             assert_eq!(aba().state, STATE_BLOCKED, "{outro}");
         }
-        solta_a_espera(dentro, "com");
+        solta_a_espera(dentro, "<pasted_content id=\"b02e\">\n1. Cor: com\n</pasted_content id=\"b02e\">");
         assert_eq!((aba().state, aba().state_text), (STATE_NONE, String::new()));
         declara(STATE_DONE);
         solta_a_espera(dentro, "e mais isto");

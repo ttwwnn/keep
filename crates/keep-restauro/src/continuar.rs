@@ -336,6 +336,8 @@ pub struct Tela {
     pub digitado: String,
     pub rodape: usize,
     colagem: bool,
+    /// O rascunho é mais alto que a caixa: só o fim dele está à vista ("─── ↑ 2 more ─"), em `digitado`.
+    cheia: bool,
 }
 
 pub fn ler_tela(vt: &str) -> Tela {
@@ -357,9 +359,33 @@ pub fn ler_tela(vt: &str) -> Tela {
         t.digitado = partes.flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
         t.caixa = Some(i);
         t.rodape = fim + 1;
+    } else if let Some((i, cheia)) = caixa_sem_pe(&linhas) {
+        let primeira = if cheia { "" } else { limpas[i].split_once('❯').map_or("", |(_, d)| d) };
+        t.digitado = std::iter::once(primeira).chain(limpas[i + 1..].iter().map(String::as_str))
+            .take_while(|l| !keep_ia::tela::e_regua(l)).flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
+        // Sem texto, o ❯ no fim da tela é o prompt de um shell.
+        if !t.digitado.is_empty() {
+            (t.caixa, t.cheia) = (Some(i), cheia);
+        }
     }
     t.linhas = linhas;
     t
+}
+
+/// A caixa do Claude numa aba baixa demais para o rascunho (medido no 2.1.348, com 11 linhas): a régua de baixo sai da
+/// tela e, com mais texto, o começo dele também, com o ❯ ("─── ↑ 2 more ─── nome ─"). A linha do ❯, ou a da régua que
+/// diz quanto falta, e se falta.
+fn caixa_sem_pe(linhas: &[String]) -> Option<(usize, bool)> {
+    static CHEIA: OnceLock<Regex> = OnceLock::new();
+    if let Some(i) = linhas.iter().rposition(|l| re(r"^─+ ↑ \d+ more ─", &CHEIA).is_match(l)) {
+        return Some((i, true));
+    }
+    static OPCAO: OnceLock<Regex> = OnceLock::new();
+    let i = linhas.iter().rposition(|l| l.starts_with('❯')).filter(|i| *i > 0)?;
+    // A régua com o nome da conversa é sempre a da caixa. Sob uma sem nome, "❯ 1. Yes" pode ser a opção de uma pergunta
+    // cortada pela tela, que o Enter responderia.
+    let (nomeada, opcao) = (linhas[i - 1].trim_end().ends_with(" ─"), re(r"^❯\s*\d+[.)]\s", &OPCAO).is_match(&linhas[i]));
+    (nomeada || (keep_ia::tela::e_regua(&linhas[i - 1]) && !opcao)).then_some((i, false))
 }
 
 impl Tela {
@@ -367,40 +393,6 @@ impl Tela {
     pub fn estreita(&self) -> bool {
         self.caixa.is_some_and(|i| self.linhas[i].starts_with('❯') && !keep_ia::tela::e_regua(&self.linhas[i - 1]))
     }
-}
-
-/// As linhas de rascunho que a caixa do Claude Code mostra inteiras, com a régua de baixo, numa aba de `altura` linhas.
-/// Medido no 2.1.347: 1 em 11, 2 em 15, 3 em 18, 4 em 20, 5 em 23, 8 em 30, 11 em 36; aqui, uma a menos de folga, e
-/// no mínimo uma.
-/// Mais que isso, ele rola o rascunho dentro da caixa ("─── ↑ 2 more"), e o ❯ sai da tela, ou a régua de baixo sai.
-fn linhas_que_cabem(altura: u16) -> usize {
-    (usize::from(altura) / 2).saturating_sub(8).max(1)
-}
-
-/// As linhas que `texto` ocupa numa caixa de `largura` colunas, quebrado no espaço como o Claude Code quebra, e a
-/// palavra maior que a caixa partida.
-fn linhas_na_caixa(texto: &str, largura: usize) -> usize {
-    texto.split('\n').map(|l| linhas_da_linha(l, largura)).sum()
-}
-
-fn linhas_da_linha(texto: &str, largura: usize) -> usize {
-    let largura = largura.max(1);
-    let (mut linhas, mut usado) = (1, 0);
-    for palavra in texto.split(' ') {
-        let n = palavra.chars().count();
-        if usado > 0 && usado + 1 + n > largura {
-            linhas += 1;
-            usado = 0;
-        } else if usado > 0 {
-            usado += 1;
-        }
-        usado += n;
-        while usado > largura {
-            linhas += 1;
-            usado -= largura;
-        }
-    }
-    linhas
 }
 
 /// A vista não mostra a conversa ao vivo: (o que é, as teclas que voltam a ela).
@@ -433,7 +425,7 @@ pub fn vista_desviada(t: &Tela) -> Option<(&'static str, &'static [u8])> {
 pub fn turno_parado_na_tela(t: &Tela) -> bool {
     static SPINNER: OnceLock<Regex> = OnceLock::new();
     let Some(caixa) = t.caixa else { return false };
-    if t.estreita() {
+    if t.estreita() || t.cheia {
         return false;
     }
     if t.linhas[t.rodape.min(t.linhas.len())..].join("\n").contains("esc to interrupt") {
@@ -787,7 +779,12 @@ pub(crate) fn manda(ws: &str, tab: u32, dados: &[u8]) -> bool {
     ok
 }
 
-/// Digita numa caixa vazia, confirma o conteúdo antes do Enter e só repete a tecla se ele ainda estiver lá.
+/// Nada foi digitado: a tela mostra uma pergunta, uma janela ou outra vista.
+pub const SEM_CAIXA: &str = "sem caixa de entrada à vista";
+
+/// Digita na caixa da conversa, espera ver o texto nela e aperta Enter até ela soltar o texto: o que o Keep digita não
+/// fica preso na caixa (pedido de 16/12/2026). Nunca aperta Enter sem ver a caixa, que pode ser uma pergunta. O rascunho
+/// que já estava nela o Claude guarda (Ctrl+S) e devolve depois do envio.
 pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64) -> Result<(), String> {
     let enviar = || {
         let esperado = compacto(mensagem);
@@ -805,10 +802,10 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
         let ler = || {
             let t = tela_da_aba(ws, tab)?;
             let i = t.caixa?;
-            let prog = if t.linhas[i].trim_start_matches([' ', '│']).starts_with('❯') {
-                keep_ia::tela::Programa::Claude
-            } else {
+            let prog = if matches!(keep_ia::tela::marca(&t.linhas[i]), Some('›' | '»')) {
                 keep_ia::tela::Programa::Codex
+            } else {
+                keep_ia::tela::Programa::Claude
             };
             // Só a caixa da conversa, nunca o seletor de uma pergunta ou a do histórico.
             // Nem a da espera do limite de uso, que o Claude não lê até o limite voltar.
@@ -820,7 +817,7 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
         if !ociosa() {
             return Err("a pessoa voltou ao teclado".into());
         }
-        let mut antes = ler().ok_or("sem caixa de entrada à vista")?;
+        let mut antes = ler().ok_or(SEM_CAIXA)?;
         if !so_enter && gancho_do_pedido(&antes) {
             // O que se digitasse agora se misturaria ao pedido que o gancho bloquear (08/12/2026: o aviso da aba geral
             // entrou enquanto o Jev examinava o pedido da pessoa, e os dois ficaram juntos na caixa, nenhum enviado).
@@ -832,43 +829,39 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
                     return Err("um gancho do Claude ainda examina o pedido anterior".into());
                 }
                 std::thread::sleep(Duration::from_millis(400));
-                antes = ler().ok_or("sem caixa de entrada à vista")?;
+                antes = ler().ok_or(SEM_CAIXA)?;
                 livres = if gancho_do_pedido(&antes) { 0 } else { livres + 1 };
             }
         }
         let trabalhando = !turno_parado_na_tela(&antes);
-        let prazo_caixa = Duration::from_secs(if trabalhando { 8 } else { 3 });
         let prazo_enter = Duration::from_secs(if trabalhando { 3 } else { 1 });
         let passo = Duration::from_millis(200);
-        let pronto = |texto: &str| {
+        let colagem = antes.colagem;
+        let pronto = |t: &Tela| {
             static COLADO: OnceLock<Regex> = OnceLock::new();
-            compacto(texto) == esperado
-                || (!so_enter && antes.colagem && (
-                    re(r"^\[Pasted text #\d+(?: \+\d+ lines?)?\]$", &COLADO).is_match(texto)
-                    || texto == format!("[Pasted Content {} chars]", mensagem.chars().count())
+            let lido = compacto(&t.digitado);
+            lido == esperado
+                || (t.cheia && esperado.ends_with(&lido))
+                || (!so_enter && colagem && (
+                    re(r"^\[Pasted text #\d+(?: \+\d+ lines?)?\]$", &COLADO).is_match(&t.digitado)
+                    || t.digitado == format!("[Pasted Content {} chars]", mensagem.chars().count())
                 ))
         };
 
         if so_enter {
-            if compacto(&antes.digitado) != esperado {
+            if !pronto(&antes) {
                 return Err("a mensagem já não está na caixa".into());
             }
         } else {
             if !antes.digitado.is_empty() {
-                return Err("a caixa já tem texto".into());
+                if antes.caixa.is_some_and(|i| matches!(keep_ia::tela::marca(&antes.linhas[i]), Some('›' | '»'))) {
+                    return Err("a caixa já tem texto".into());
+                }
+                teclado.manda(b"\x13")?;
+                daemon::espera(Duration::from_secs(5), passo, || ler().filter(|t| t.digitado.is_empty()))
+                    .ok_or("a caixa já tem texto, e o Claude não o guardou")?;
             }
-            // A mensagem maior que a caixa do Claude numa aba baixa (a do celular, de qualquer nome) não se confirmaria
-            // nem se apagaria, e ficaria nela.
-            let cabem = linhas_que_cabem(a.info.rows);
-            let precisa = linhas_na_caixa(mensagem, usize::from(a.info.cols).saturating_sub(4));
-            let claude = antes.caixa.is_some_and(|i| keep_ia::tela::marca(&antes.linhas[i]) == Some('❯'));
-            if claude && precisa > cabem {
-                return Err(format!(
-                    "a mensagem ocupa {precisa} linhas da caixa, e numa aba de {} linhas cabem {cabem}: encurte-a ou espere a aba crescer",
-                    a.info.rows
-                ));
-            }
-            if antes.colagem {
+            if colagem {
                 // Uma colagem fechada evita que a IA interprete o aviso como várias rajadas de teclado.
                 teclado.manda(format!("\x1b[200~{mensagem}\x1b[201~").as_bytes())?;
             } else if mensagem.contains('\n') {
@@ -879,44 +872,46 @@ pub fn digitar(ws: &str, tab: u32, mensagem: &str, so_enter: bool, ociosa_s: f64
         }
         std::thread::sleep(passo);
         let mut ultima = None;
-        let destaque = daemon::espera(prazo_caixa, passo, || {
+        // O Mac carregado demora a desenhar a caixa. O texto que não é só o nosso (a pessoa digitou junto) vai depois de
+        // 3 s parado.
+        let mut parado: Option<(String, std::time::Instant)> = None;
+        let destaque = daemon::espera(Duration::from_secs(30), passo, || {
             ultima = ler();
-            ultima.as_ref().filter(|t| pronto(&t.digitado)).map(|t| t.digitado.clone())
+            let t = ultima.as_ref().filter(|t| !t.digitado.is_empty())?;
+            let desde = match &parado {
+                Some((d, desde)) if *d == t.digitado => *desde,
+                _ => parado.insert((t.digitado.clone(), std::time::Instant::now())).1,
+            };
+            (pronto(t) || desde.elapsed() >= Duration::from_secs(3)).then(|| t.digitado.clone())
         });
         let motivo = if let Some(destaque) = destaque {
-            for _ in 0..2 {
-                if !ociosa() {
-                    return Err("a pessoa voltou ao teclado antes do Enter".into());
-                }
+            for _ in 0..10 {
                 teclado.manda(b"\r")?;
                 std::thread::sleep(passo);
-                if daemon::espera(prazo_enter, passo, || {
+                // A caixa pode sumir quando o turno começa. Só repita a tecla com o texto ainda nela; outro no lugar é um
+                // rascunho guardado que o Claude devolveu.
+                let solta = |t: &Tela| !(pronto(t) || t.digitado == destaque || compacto(&t.digitado).contains(&esperado));
+                daemon::espera(prazo_enter, passo, || {
                     ultima = ler();
-                    ultima.as_ref().filter(|t| t.digitado.is_empty()).map(|_| ())
-                })
-                .is_some()
-                {
+                    ultima.as_ref().filter(|t| solta(t)).map(|_| ())
+                });
+                if ultima.as_ref().is_none_or(solta) {
                     return Ok(());
                 }
-                // A caixa pode sumir quando o turno começa. Só repita a tecla se o mesmo rascunho ainda estiver lá.
-                match ultima.as_ref() {
-                    Some(t) if t.digitado == destaque => {}
-                    // A nossa saiu e o Claude devolveu à caixa um rascunho guardado (o pedido que um gancho
-                    // bloqueou): a mensagem foi, e o rascunho fica como está.
-                    Some(t) if !compacto(&t.digitado).contains(&compacto(&destaque)) => return Ok(()),
-                    Some(_) => return Err("a caixa mudou depois do Enter; preservei o texto".into()),
-                    None => return Ok(()),
-                }
             }
-            "a mensagem ficou na caixa depois de dois Enter"
+            "a mensagem ficou na caixa depois de dez Enter"
         } else {
-            "a caixa não confirmou a mensagem inteira"
+            // Com a caixa à vista e vazia, o Enter nada faz, ou manda o texto que ela ainda vai desenhar.
+            if ultima.is_some() {
+                teclado.manda(b"\r")?;
+            }
+            "a caixa não mostrou a mensagem"
         };
 
-        if !so_enter && ociosa() && ultima.zip(ler()).is_some_and(|(ultima, atual)| {
+        if !so_enter && ultima.zip(ler()).is_some_and(|(ultima, atual)| {
             let lido = compacto(&atual.digitado);
             !lido.is_empty() && ultima.digitado == atual.digitado
-                && (pronto(&atual.digitado) || esperado.starts_with(&lido))
+                && (pronto(&atual) || esperado.starts_with(&lido))
         }) {
             // Começamos com a caixa vazia e só apagamos texto reconhecido como nosso.
             teclado.manda(&vec![0x7f; mensagem.chars().count()])?;
@@ -1390,23 +1385,18 @@ mod testes {
     }
 
     #[test]
-    fn a_mensagem_se_mede_pelas_linhas_da_caixa() {
-        assert_eq!(linhas_na_caixa("palavra palavra palavra palavra", 31), 1);
-        assert_eq!(linhas_na_caixa("palavra palavra palavra palavra palavra", 31), 2);
-        // A palavra que não cabe vai inteira à linha de baixo; a maior que a caixa se parte.
-        assert_eq!(linhas_na_caixa(&format!("um {}", "x".repeat(30)), 31), 2);
-        assert_eq!(linhas_na_caixa(&"x".repeat(70), 31), 3);
-        assert_eq!(linhas_na_caixa("abcdef abcdef abcdef", 10), 3);
-    }
-
-    #[test]
-    fn na_aba_baixa_cabe_na_caixa_so_o_que_o_claude_mostra_inteiro() {
-        // As linhas que o Claude Code 2.1.347 mostrou inteiras, com a régua de baixo, em 35 colunas.
-        for (altura, medido) in [(11, 1), (12, 2), (13, 2), (15, 2), (18, 3), (20, 4), (23, 5), (26, 7), (30, 8), (36, 11)] {
-            let cabem = linhas_que_cabem(altura);
-            assert!((1..=medido).contains(&cabem), "{altura} linhas: {cabem}, e o Claude mostra {medido}");
-        }
-        assert!(linhas_que_cabem(60) >= 20, "a aba alta não perde a mensagem longa");
+    fn o_rascunho_mais_alto_que_a_caixa_se_le_pelo_fim() {
+        // O Claude Code 2.1.348 numa aba de 31x11: três linhas tiram a régua de baixo, e com cinco o ❯ também sai.
+        let topo = "▎ en/permission-modes\n           ◐ medium · /effort\n";
+        let tres = ler_tela(&format!("{topo}──────────────── conversa-e2e ─\n❯ um dois\n  três\n  quatro "));
+        assert!(tres.caixa.is_some() && !tres.cheia && tres.digitado == "um dois três quatro", "{tres:?}");
+        let cinco = ler_tela(&format!("{topo}─── ↑ 2 more ─── conversa-e2e ─\n  três\n  quatro\n  cinco "));
+        assert!(cinco.caixa.is_some() && cinco.cheia && cinco.digitado == "três quatro cinco", "{cinco:?}");
+        assert!(!turno_parado_na_tela(&cinco), "a tela baixa não diz se o turno parou");
+        // Uma pergunta cortada não é a caixa: o Enter a responderia.
+        assert!(ler_tela(&format!("{topo}────────────────\n❯ 1. Yes\n  2. No")).caixa.is_none());
+        let lista = ler_tela(&format!("{topo}──────────────── conversa-e2e ─\n❯ 1. com\n  2. a segunda"));
+        assert_eq!(lista.digitado, "1. com 2. a segunda", "o que a pessoa respondeu em lista é da caixa");
     }
 
     #[test]

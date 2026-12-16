@@ -56,4 +56,45 @@ describe("o rascunho guardado no aparelho", () => {
     expect([app.rascunho("pc\nw\n1").texto, app.rascunho("pc\nw\n2").texto]).toEqual(["", "outra aba"]);
     vi.unstubAllGlobals();
   });
+
+  it("o que está na caixa da IA aparece no texto da aba, e some daqui quando sai de lá; o que a pessoa escreve aqui fica", async () => {
+    const guardado = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (c: string) => guardado.get(c) ?? null,
+      setItem: (c: string, v: string) => void guardado.set(c, v),
+      removeItem: (c: string) => void guardado.delete(c),
+    });
+    vi.resetModules();
+    const app = await import("./composicao");
+    const aba = "pc\nw\n1";
+    const escreve = (texto: string) => app.muda(aba, (r) => ({ ...r, texto }));
+    app.espelha(aba, "recado preso");
+    expect(app.rascunho(aba).texto).toBe("recado preso");
+    // Only the AI's: not kept on the phone, where it would come back after it went.
+    expect(guardado.size).toBe(0);
+    // The end of the same text, in a tab made lower by the keyboard, does not take its place; the whole takes the end's.
+    app.espelha(aba, "…preso");
+    expect(app.rascunho(aba).texto).toBe("recado preso");
+    app.espelha(aba, "");
+    expect(app.rascunho(aba).texto).toBe("");
+    app.espelha(aba, "…preso");
+    app.espelha(aba, "recado preso");
+    expect(app.rascunho(aba).texto).toBe("recado preso");
+    // Gone on with here: it stays, known to come from there while that box has it, and the phone's own after.
+    escreve("recado preso, com mais");
+    app.espelha(aba, "recado preso");
+    expect(app.rascunho(aba)).toMatchObject({ texto: "recado preso, com mais", daIa: "recado preso" });
+    app.espelha(aba, "");
+    expect(app.rascunho(aba)).toMatchObject({ texto: "recado preso, com mais", daIa: undefined });
+    app.espelha(aba, "outro");
+    expect(app.rascunho(aba).texto).toBe("recado preso, com mais");
+    expect(guardado.size).toBe(1);
+    // Erased here, it is not brought again until it is gone from there.
+    escreve("");
+    app.espelha(aba, "outro");
+    escreve("");
+    app.espelha(aba, "outro");
+    expect(app.rascunho(aba).texto).toBe("");
+    vi.unstubAllGlobals();
+  });
 });

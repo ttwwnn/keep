@@ -43,6 +43,9 @@ export interface Arquivo {
 export interface Rascunho {
   texto: string;
   arquivos: Arquivo[];
+  /** What was in the AI's own box (caixaDaIa.ts) when the text was brought from it: the text as it stands, or as the
+   *  person went on from there. */
+  daIa?: string;
 }
 
 const VAZIO: Rascunho = { texto: "", arquivos: [] };
@@ -72,14 +75,42 @@ export function rascunho(chave: string): Rascunho {
   return guardados().get(chave) ?? VAZIO;
 }
 
+/** Whether the tab has a text of the phone's own: not one that is only in the AI's box, shown here. */
+export const escritoAqui = (r: Rascunho): boolean => r.texto !== "" && r.texto !== r.daIa;
+
+/** Whether two readings of the AI's box are of the same text: its rows break with the tab's width, and of one taller
+ *  than the box only the end is in sight ("…" before it). */
+export function mesmoTexto(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((t) => t.replace(/\s+/g, ""));
+  if (x.startsWith("…") && x.length > 1) return y.endsWith(x.slice(1)) || (y.startsWith("…") && x.endsWith(y.slice(1)));
+  return x === y || (y.startsWith("…") && y.length > 1 && x.endsWith(y.slice(1)));
+}
+
+/** Whether the text of the AI's box is all there, with no part out of sight or in a tag of its ("[Pasted text #1]"). */
+export const inteiro = (daIa: string): boolean => !/^…|\[(Pasted |Image #)/.test(daIa);
+
+/** What is in the AI's own box (`lido`), whoever wrote it there, brought to the tab's text: there is one box on the
+ *  phone, and nothing stays out of sight in the other one (pedido de 16/12/2026). It follows that one until the person
+ *  writes here; a text of the phone's own stays as it is. */
+export function espelha(chave: string, lido: string): void {
+  const r = rascunho(chave);
+  if (r.texto !== (r.daIa ?? "")) {
+    // Sent, erased or changed there meanwhile: what is here is the phone's own from now on.
+    if (r.daIa !== undefined && !mesmoTexto(lido, r.daIa)) muda(chave, (x) => ({ ...x, daIa: undefined }));
+    return;
+  }
+  if (lido === r.texto || (r.texto !== "" && !r.texto.startsWith("…") && mesmoTexto(lido, r.texto))) return;
+  muda(chave, (x) => ({ ...x, texto: lido, daIa: lido || undefined }));
+}
+
 export function muda(chave: string, f: (r: Rascunho) => Rascunho): void {
   const antes = rascunho(chave).texto;
   const novo = f(rascunho(chave));
   const todos = guardados();
   todos.delete(chave);
-  if (novo.texto !== "" || novo.arquivos.length > 0) todos.set(chave, novo);
+  if (novo.texto !== "" || novo.arquivos.length > 0 || novo.daIa !== undefined) todos.set(chave, novo);
   if (novo.texto !== antes) {
-    const textos = [...todos].filter(([, r]) => r.texto !== "").map(([c, r]) => [c, r.texto]);
+    const textos = [...todos].filter(([, r]) => escritoAqui(r)).map(([c, r]) => [c, r.texto]);
     if (globalThis.localStorage) guarda(RASCUNHOS, textos.length > 0 ? JSON.stringify(textos.slice(-QUANTOS)) : null);
   }
   for (const o of [...(ouvintes.get(chave) ?? []), ...ouvintesDeTodos]) o();

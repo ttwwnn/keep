@@ -129,13 +129,19 @@ if [ ! -f "$DADOS" ]; then
     MKE2FS_CONFIG="$ANDROID_HOME/platform-tools/mke2fs.conf" "$ANDROID_HOME/platform-tools/mke2fs" -q -t ext4 \
         -L data "$DADOS" 6G
 fi
-SERIAL=$("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1; exit}')
+# The one of this test's own AVD: another project's emulator may be up on this Mac.
+nosso_emulador() {
+    for s in $("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1}'); do
+        if [ "$("$ADB" -s "$s" emu avd name 2>/dev/null | head -1 | tr -d '\r')" = "$AVD" ]; then echo "$s"; return; fi
+    done
+}
+SERIAL=$(nosso_emulador)
 if [ -z "$SERIAL" ]; then
     "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot \
         -gpu "${KEEP_E2E_GPU:-host}" >"$T/emulador.log" 2>&1 &
     EMULADOR_PID=$!
     for _ in $(seq 120); do
-        SERIAL=$("$ADB" devices | awk '/^emulator-[0-9]+\tdevice/ {print $1; exit}')
+        SERIAL=$(nosso_emulador)
         [ -n "$SERIAL" ] && break
         sleep 1
     done

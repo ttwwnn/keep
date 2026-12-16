@@ -124,8 +124,11 @@ const ESTADO_DA_GERAL: &str = concat!(
     "O link ou o arquivo que a pessoa pediu, feito aqui ou em outra aba, é você quem entrega, no fim do turno em que fica pronto, ",
     "mesmo com outras abas trabalhando («keep estado \"<link ou caminho>\" --nivel concluido»); o arquivo de trabalho de uma aba não é entrega. ",
     "Só essa entrega e o que espera a pessoa nesta aba tocam o celular dela. ",
-    "Ao esperar a pessoa («--nivel bloqueado»), o estado diz a pergunta, e a última mensagem traz cada pergunta inteira, com opções e ",
-    "recomendação, sem remeter a outra. ",
+    "Ao esperar a pessoa («--nivel bloqueado»), o estado diz a pergunta, e a última mensagem traz todas, inteiras, sem remeter a outra: no ",
+    "celular, cada opção vira um botão que ela toca. Escreva-as assim: «1. **Assunto:** pergunta» e, embaixo, recuadas, as opções, ",
+    "«   - **Nome curto (recomendado):** efeito», «   - **Nome curto:** efeito». ",
+    "Nunca peça que ela escreva uma frase pronta: a opção é a frase. A pergunta que outra aba só aceita da própria pessoa, mande a aba fazer ",
+    "(AskUserQuestion). ",
     "Um erro, uma espera ou o fim de uma aba isolada não conclui o workspace.",
 );
 
@@ -147,7 +150,7 @@ pub fn papel(ws: &str, nome: &str) -> String {
          - As abas do workspace: `keep geral abas --workspace \"{ws}\"`. A tela de uma: `keep ia aba tela --ws=\"{ws}\" --aba=N`.\n\
          - Aba nova, quando for o caso: `keep nova --workspace \"{ws}\" --pasta <pasta do projeto> \
          --nome \"<rótulo curto>\" --pedido \"<o pedido completo>\"`.\n\
-         - Mensagem a uma aba: `keep geral mandar --workspace \"{ws}\" --aba N --texto \"…\"` (entra só com a aba parada e a caixa vazia).\n\
+         - Mensagem a uma aba: `keep geral mandar --workspace \"{ws}\" --aba N --texto \"…\"` (entra só com a aba parada; o rascunho da caixa volta depois).\n\
          - Aba resolvida e sem pendências: feche com `keep geral fechar --workspace \"{ws}\" --aba N`. Antes, confira que nada \
          ficou por fazer nem espera volta (resposta de terceiro, teste ou conferência marcada): a que só espera terceiro \
          fica aberta ou hiberna (`keep restauro adormecer --agora \"{ws}\" --aba N`). Na dúvida, não feche.\n\
@@ -306,7 +309,7 @@ mod testes {
         assert!(segunda.starts_with("Aba geral do workspace «W»") && !segunda.contains("faça X"), "{segunda}");
         assert!(segunda.contains("--nivel concluido"));
         // a espera da pessoa chega inteira ao celular, que mostra o estado e a última mensagem
-        assert!(segunda.contains("o estado diz a pergunta") && segunda.contains("a última mensagem traz cada pergunta inteira"), "{segunda}");
+        assert!(segunda.contains("o estado diz a pergunta") && segunda.contains("cada opção vira um botão que ela toca"), "{segunda}");
         // as gerais já abertas só recebem o lembrete: ele também traz a regra da tarefa única
         assert!(segunda.contains("tarefa única, faça você mesma") && segunda.contains("só com mais de uma coisa a fazer ao mesmo tempo"), "{segunda}");
         // as perguntas que o Jev não respondeu: a geral responde; à pessoa, só o que nenhum dos dois sabe

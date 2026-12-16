@@ -1481,6 +1481,27 @@ button.perigo-cheio {
   -webkit-user-select: text;
 }
 
+.mensagem-da-espera > * + * {
+  margin-top: 14px;
+}
+
+.mensagem-da-espera .opcao {
+  min-height: 44px;
+  border-color: var(--vidro);
+  background: var(--fundo);
+  white-space: normal;
+}
+
+.mensagem-da-espera .opcao.atual {
+  border-color: var(--esperando);
+  background: color-mix(in srgb, var(--esperando) 14%, var(--fundo));
+}
+
+.mensagem-da-espera .opcao .detalhe {
+  display: block;
+  font-weight: 400;
+}
+
 /* In the list, on a tab whose question waits: the sheet that answers it without opening the tab. */
 .linha-com-acoes .responder,
 .cabecalho-workspace .responder {
@@ -1928,6 +1949,11 @@ button.parear-outro {
   min-height: 44px;
   padding: 0;
   background: none;
+}
+
+/* The arrows close to each other, so the switches go to the right and the names get the room (pedido de 16/12/2026). */
+.rodape .linha-da-conta .mover {
+  min-width: 28px;
 }
 
 /* An account's bin (rodape.tsx), faint, beside its address, or beside its name without one. */

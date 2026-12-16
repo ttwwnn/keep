@@ -299,7 +299,8 @@ keep ls --json --seguir                 # uma linha de novo a cada mudança no q
                                         # 4 min sem mudança; sai quando o leitor vai embora
 keep ver W A [--vt] [--linhas N]        # a tela e o histórico, em texto puro
 keep enviar W A --texto 'make test' --tecla enter
-                                        # digita na ordem dada; Enter só se pedido
+                                        # digita na ordem dada; o texto para uma IA vai com o
+                                        # Enter, e nas outras abas, Enter só se pedido
 keep esperar W A [--tempo S] [--ate TEXTO]
                                         # até o comando terminar, ou o texto aparecer na tela
 keep rodar W A --esperar [--tempo S] -- make test

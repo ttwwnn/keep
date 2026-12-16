@@ -92,7 +92,22 @@ export function leCaixa(term: Terminal, programa: string | null): string | null 
   if (!onde) return null;
   const textos = linhas.slice(onde.de, onde.ate).map((_, i) => semEsmaecido(term, onde.de + i));
   textos[0] = textos[0].replace(/^[│ ]*[❯›»]/u, "");
-  const texto = textos.map((l) => l.trim()).join("\n").trim();
+  const texto = semAsQuebras(textos.map((l) => l.trim()), term.cols - MARGENS);
   // Its first lines above the room left: it has text, whatever is in sight of it.
-  return texto || (REGUA_CHEIA.test(linhas[onde.de - 1] ?? "") ? "…" : "");
+  return programa !== "codex" && REGUA_CHEIA.test(linhas[onde.de - 1] ?? "") ? `…${texto}` : texto;
+}
+
+/** The columns of the tab the box leaves out of its text: the ❯ and the space after it, and two at the other side. */
+const MARGENS = 4;
+/** The rows as the text was written: a row that ends only because the next word did not fit goes on in the next one;
+ *  one that is all a piece of a word larger than the row, with nothing in between. */
+function semAsQuebras(linhas: string[], largura: number): string {
+  let texto = linhas[0] ?? "";
+  for (let i = 1; i < linhas.length; i++) {
+    const palavra = linhas[i].split(" ", 1)[0].length;
+    const quebrada = palavra > 0 && linhas[i - 1].length + 1 + palavra > largura;
+    const pedaco = linhas[i - 1].length >= largura && !linhas[i - 1].includes(" ");
+    texto += (quebrada ? (pedaco ? "" : " ") : "\n") + linhas[i];
+  }
+  return texto.trim();
 }

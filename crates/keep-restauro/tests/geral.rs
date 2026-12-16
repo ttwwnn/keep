@@ -296,7 +296,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         ("gancho", "claude"),
     ] {
         let w = "Envio";
-        // O aviso comprido do "marcador" não cabe na caixa de uma aba de 30 linhas, onde é recusado (0.3.320).
+        // Esta IA falsa não rola a caixa, como a de verdade faz com o aviso comprido do "marcador" numa aba baixa.
         let a = daemon::nova_aba(w, Some(&raiz.to_string_lossy()), 220, if modo == "marcador" { 60 } else { 30 }).unwrap();
         assert!(tela_tem(w, a, "$", 15));
         assert!(keep_ia::trocar::digita(w, a, &format!("FALSA_ENVIO={modo} {agente}"), true).unwrap());
@@ -323,11 +323,11 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
         }
         let r = continuar::digitar(w, a, &mensagem, false, 0.0);
         if modo == "recusa" {
-            assert!(r.unwrap_err().contains("dois Enter"));
+            assert!(r.unwrap_err().contains("dez Enter"));
             let vt = daemon::tela_vt(w, a).unwrap();
             let tela = continuar::ler_tela(&vt);
             assert!(tela.caixa.is_some() && tela.digitado.is_empty(), "{vt:?}");
-            assert!(std::fs::read_to_string(restauro.join("continuar.log")).unwrap().contains("dois Enter"));
+            assert!(std::fs::read_to_string(restauro.join("continuar.log")).unwrap().contains("dez Enter"));
         } else {
             assert!(r.is_ok(), "{agente} / {modo}: {r:?}\n{}", daemon::tela(w, a).unwrap());
             assert!(tela_tem(w, a, if agente == "codex" { "● Feito." } else { "● Feito:" }, 3), "{agente} / {modo}");
@@ -338,7 +338,7 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     }
 
     // ---- a espera que a aba declarou (`keep estado --nivel bloqueado`, pedido de 15/12/2026): lida com a última
-    // mensagem inteira, e respondida com as quebras de linha só enquanto é a mesma e a aba está parada
+    // mensagem inteira, e respondida com as quebras de linha só enquanto é a mesma
     let a = daemon::nova_aba("Espera", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
     assert!(tela_tem("Espera", a, "$", 15));
     assert!(keep_ia::trocar::digita("Espera", a, "FALSA_ENVIO=marcador claude", true).unwrap());
@@ -366,7 +366,8 @@ fn a_aba_geral_abre_sabe_das_outras_confere_as_novas_e_fecha_as_resolvidas() {
     assert!(geral::espera("Espera", a).unwrap()["mensagem"].as_str().unwrap().contains("1. com\n2. a segunda"), "as linhas chegaram como linhas");
     assert!(keep_ia::trocar::digita("Espera", a, "/trabalhar", true).unwrap());
     assert!(tela_tem("Espera", a, "esc to interrupt", 3));
-    assert!(geral::responder_espera("Espera", a, desde, "cedo demais").is_err(), "a aba trabalha");
+    // Com a aba trabalhando também vai: a IA a põe na fila (pedido de 16/12/2026).
+    geral::responder_espera("Espera", a, desde, "a resposta na fila").unwrap();
     daemon::fecha_aba("Espera", a).unwrap();
 
     // ---- depois de um reinício (06/12/2026): a geral guardada noutro keepd não sai do registro nas rodadas de antes
