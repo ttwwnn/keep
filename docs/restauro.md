@@ -396,6 +396,10 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
   parâmetros, a conta, a pasta presa). Não volta se a conversa já roda em
   outro lugar ou se a aba roda outra coisa: a pessoa tomou a aba. Uma aba
   posta na tela durante a rodada é acordada no fim dela.
+  No celular, quem acorda é a ponte da aba no Mac (`keep ponte --cede`), quando a aba aparece na tela dele: aberta, ou
+  de volta depois de a tela apagar (16/12/2026: só o botão da folha da IA acordava, e a aba aberta ficava no prompt).
+  Enquanto a conversa não volta, a aba segue em `adormecidas.json`: fora dela, passaria por um shell parado, e a
+  limpeza das abas a fecharia no meio do acordar (também em 16/12/2026).
   A acordada não volta a dormir antes da mensagem que a acordou (a aba geral acorda uma aba para mandar um pedido;
   sem isto, a rodada das 12 h a hibernava de novo antes de o pedido entrar): sem fala nenhuma depois do
   acordar, a rodada a deixa (`acordada há N min, à espera da mensagem que a acordou`) por até 30 min; e a parada dela
