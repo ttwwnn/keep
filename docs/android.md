@@ -363,10 +363,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   rodapé da caixa conta. Ele segura o workspace como trabalho em andamento, também para o aviso de que terminou.
 - **Avisos.** "Avisos das abas", na tela inicial, pede a permissão de notificar (Android 13 e mais novos) e liga um
   serviço em primeiro plano (`specialUse`), com um aviso dele: sem o serviço, com a tela apagada, o Android congela o
-  app e fecha as conexões dele. O app pede a importância mínima para esse aviso, e o próprio Android a sobe para baixa
-  (sem som, com o ícone na barra), como faz com todo serviço em primeiro plano. Ele é posto uma vez a cada abertura do
-  app; desde a 0.3.326, a pessoa o arrasta para fora da gaveta (Android 13 e mais novos), ou desliga a categoria
-  "Avisos ligados" nos ajustes do Android, e o serviço segue. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
+  app e fecha as conexões dele. Desde a 0.3.340 a categoria desse aviso, "Avisos ligados", nasce desligada (pedido de
+  16/12: "não quero mais receber essa notificação"): o Android exige o aviso para o serviço, não que ele apareça, e o
+  serviço segue. A categoria antiga, de importância mínima, que o Android subia para baixa e mostrava, é apagada. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
   rodando lá, por computador, um `keep ls --json --seguir`, que escreve uma linha (a lista, com as abas gerais) quando
   muda o que os avisos leem (o lugar e o estado de cada aba, o código de saída, o nível do que ela disse, o turno da
   IA; as abas gerais; o daemon) e fica assim por mais uma olhada de 3 s, e a mesma linha de novo a cada 4 min sem
