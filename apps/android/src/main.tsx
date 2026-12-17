@@ -429,8 +429,7 @@ function Avisos() {
       </button>
       <p class="detalhe">
         Avisa só quando uma aba pede você (uma pergunta ou uma ação) ou entrega o link ou o arquivo que você pediu.
-        Ligado, o celular gasta mais bateria, e o Android exige um aviso sem som de que o Keep acompanha as abas: arraste-o
-        para o lado, e os avisos seguem ligados.
+        Ligado, o celular gasta mais bateria. O aviso fixo de que o Keep acompanha as abas não aparece.
       </p>
       {erro && <p class="erro">{erro}</p>}
     </section>

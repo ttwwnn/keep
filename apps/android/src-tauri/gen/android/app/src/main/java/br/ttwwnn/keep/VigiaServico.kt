@@ -37,8 +37,7 @@ class VigiaServico : Service() {
             .setSmallIcon(R.drawable.ic_aviso)
             .setContentTitle("Avisos das abas ligados")
             .setContentText("O Keep acompanha as abas dos computadores pareados.")
-            // Not ongoing: from Android 13 on the person may take it off the drawer, and the service goes on. Android
-            // itself raises a foreground service's channel from MIN to LOW, with its icon in the status bar.
+            // Its channel is born off (Avisos.canais): Android needs the notification for the service, not on show.
             .setContentIntent(abre)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
@@ -143,7 +142,7 @@ class RondaReceptor : BroadcastReceiver() {
 /** The notifications' channels, and what a tapped one carries to open its tab. */
 internal object Avisos {
     const val CANAL_ABAS = "abas"
-    const val CANAL_VIGIA = "vigia"
+    const val CANAL_VIGIA = "vigia-mudo"
 
     /** The action of the intent a tapped notification sends to MainActivity. */
     const val ABRE = "br.ttwwnn.keep.ABRE"
@@ -156,9 +155,12 @@ internal object Avisos {
                 description = "Uma aba espera você, entregou o que você pediu ou pede o uso de uma senha."
             }
         )
+        // Off from birth (pedido de 16/12/2026: "não quero mais receber essa notificação"); the service runs the same.
+        // The old channel, MIN, which Android raised to LOW and showed, goes: an app cannot lower one it made.
+        gerente.deleteNotificationChannel("vigia")
         gerente.createNotificationChannel(
-            NotificationChannel(CANAL_VIGIA, "Avisos ligados", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "O aviso fixo de que o Keep acompanha as abas."
+            NotificationChannel(CANAL_VIGIA, "Avisos ligados", NotificationManager.IMPORTANCE_NONE).apply {
+                description = "O aviso fixo de que o Keep acompanha as abas: desligado, e o Keep segue acompanhando."
             }
         )
     }
