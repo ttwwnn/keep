@@ -149,7 +149,8 @@ pub fn papel(ws: &str, nome: &str) -> String {
          fecha as resolvidas.\n\
          - As abas do workspace: `keep geral abas --workspace \"{ws}\"`. A tela de uma: `keep ia aba tela --ws=\"{ws}\" --aba=N`.\n\
          - Aba nova, quando for o caso: `keep nova --workspace \"{ws}\" --pasta <pasta do projeto> \
-         --nome \"<rótulo curto>\" --pedido \"<o pedido completo>\"`.\n\
+         --nome \"<rótulo curto>\" --pedido \"<o pedido completo>\"`. Sem `--para`: a conta é a primeira com cota na ordem da lista «Consumo de IA», que \
+         quem decide é a pessoa; `--para` só quando ela disser a conta.\n\
          - Mensagem a uma aba: `keep geral mandar --workspace \"{ws}\" --aba N --texto \"…\"` (entra só com a aba parada; o rascunho da caixa volta depois).\n\
          - Aba resolvida e sem pendências: feche com `keep geral fechar --workspace \"{ws}\" --aba N`. Antes, confira que nada \
          ficou por fazer nem espera volta (resposta de terceiro, teste ou conferência marcada): a que só espera terceiro \
@@ -184,7 +185,7 @@ pub fn papel(ws: &str, nome: &str) -> String {
 fn lembrete(ws: &str, nome: &str) -> String {
     format!(
         "Aba geral do workspace {} no Keep: tarefa única, faça você mesma, aqui, sem abrir aba. Aba nova (`keep nova \
-         --workspace \"{ws}\"`) só com mais de uma coisa a fazer ao mesmo tempo: outra tarefa chega com você no meio de uma, ou partes \
+         --workspace \"{ws}\"`, sem `--para`: a conta segue a ordem da pessoa, salvo se ela disser outra) só com mais de uma coisa a fazer ao mesmo tempo: outra tarefa chega com você no meio de uma, ou partes \
          independentes que podem andar juntas; a que já existe (`keep geral mandar`) recebe só o mesmo assunto ou a pendência dela. \
          Coordene as abertas: leia telas, responda \
          as perguntas que o Jev não respondeu (à pessoa, só o que nem você nem o Jev sabem), retome as paradas e feche as resolvidas (keep geral abas | mandar | responder | fechar --workspace \"{ws}\"). \
