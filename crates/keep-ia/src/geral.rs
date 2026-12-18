@@ -129,6 +129,8 @@ const ESTADO_DA_GERAL: &str = concat!(
     "«   - **Nome curto (recomendado):** efeito», «   - **Nome curto:** efeito». ",
     "Nunca peça que ela escreva uma frase pronta: a opção é a frase. A pergunta que outra aba só aceita da própria pessoa, mande a aba fazer ",
     "(AskUserQuestion). ",
+    "O comando que só a pessoa pode rodar (o que pede a senha dela) vai inteiro numa linha só, «! comando», num bloco de código: ",
+    "no celular, ele vira o botão «Rodar no terminal», e ela digita a senha numa aba à parte. ",
     "Um erro, uma espera ou o fim de uma aba isolada não conclui o workspace.",
 );
 

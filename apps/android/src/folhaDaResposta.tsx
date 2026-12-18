@@ -9,10 +9,13 @@
 // A tab that only declared that it waits (`keep estado --nivel bloqueado`, the general tab's questions written in a
 // message) has no question on its screen: the sheet shows what it said it waits for and the Claude's last message,
 // whole, the questions of it with their options as buttons (perguntasEscritas.ts). With one question, the tap answers;
-// with more, Enviar sends what was chosen. The text box of a tab with an AI (compor.tsx) takes any other answer.
+// with more, Enviar sends what was chosen. The text box of a tab with an AI (compor.tsx) takes any other answer. A
+// command left in it for the person (comando.ts) is a button: it runs in a tab of its own, which opens, and the
+// waiting tab is told where to follow it.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
+import { avisoDoComando, comandosParaRodar } from "./comando";
 import { CaixaFixa, type Recusa } from "./compor";
 import { comNumero } from "./estado";
 import { type Declarada, type Pergunta, Vista, declaradaLida, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
@@ -29,7 +32,7 @@ const FONTE = 11;
 const tecla = (t: string) => (t === "\r" ? "enter" : t);
 const seta = (s: "A" | "B") => (s === "B" ? "baixo" : "cima");
 
-export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre, fecha }: {
+export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre, abreAba, fecha }: {
   computador: string;
   workspace: string;
   aba: number;
@@ -39,6 +42,8 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
   geral: boolean;
   /** Opens the tab itself, for what the sheet cannot answer. */
   abre: () => void;
+  /** Opens another tab of the workspace: where a command runs. */
+  abreAba: (aba: number) => void;
   fecha: () => void;
 }) {
   const { quadro, tela, desenha } = useRetrato(FONTE);
@@ -137,9 +142,30 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
     fecha();
     return null;
   };
+  /** `comando` run in a new tab of the workspace, opened for what it asks; the waiting tab told where it runs. */
+  const roda = async (comando: string) => {
+    if (ocupada.current) return;
+    ocupada.current = true;
+    setRespondendo(true);
+    setAviso(null);
+    try {
+      const nova = await api.novaAba(computador, workspace, undefined, "Comando");
+      await api.digita(computador, workspace, nova.aba, comando);
+      // Answered already, the tab is not told: the command runs all the same.
+      if (declarada && !declarada.recusa) {
+        await api.respondeEspera(computador, workspace, aba, declarada.desde, avisoDoComando(workspace, nova.aba)).catch(() => {});
+      }
+      abreAba(nova.aba);
+    } catch (e) {
+      ocupada.current = false;
+      setRespondendo(false);
+      setAviso(`Não rodei o comando: ${e instanceof Error ? e.message : String(e)}.`);
+    }
+  };
   // A question on the screen comes first: it is what the tab takes now.
   const espera = pergunta === null ? declarada : null;
   const partes = partesDaMensagem(espera?.mensagem ?? "");
+  const comandos = comandosParaRodar(espera?.mensagem ?? "");
   const quais = escolhas.de === espera?.mensagem ? escolhas.quais : {};
   const umaSo = partes.filter(ehPergunta).length === 1 && !partes.some((p) => !ehPergunta(p) && /^\d{1,2}[.)]\s/m.test(p.texto));
   const escolheEscrita = (parte: number, opcao: number) => {
@@ -187,6 +213,15 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
                 ) : <p key={i}>{p.texto}</p>))}
               </div>
             )}
+            {comandos.map((c) => (
+              <div key={c} class="comando-da-espera" role="group" aria-label="Comando para você rodar">
+                <code>{c}</code>
+                <button type="button" class="principal" disabled={respondendo} onClick={() => void roda(c)}>
+                  Rodar no terminal
+                  <span class="detalhe">Abre numa aba à parte; o que ele pedir, como a senha, você digita lá.</span>
+                </button>
+              </div>
+            ))}
             {espera.recusa && <p class="detalhe" role="status">{espera.recusa}</p>}
             {(espera.mensagem || !espera.recusa) && (
               // A draft of its own: the tab's may be what is in the AI's box (composicao.ts, `espelha`).

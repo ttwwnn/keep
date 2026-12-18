@@ -994,6 +994,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    na aba estreita do celular, não mostra o "1 shell": o `keep` de lá conta o status `shell` da sessão como trabalho em
    segundo plano ("tarefa"). O turno que acabou com a aba fora da vista fica verde-limão, tinta preta, até ela ser
    aberta no celular; a geral só depois que nenhuma outra do workspace trabalha ou espera (estado.ts, marcaNaoVistas).
+68. **O comando que a aba deixa para você** (0.3.344, pedido de 18/12): a aba que espera a pessoa para um comando que só
+   ela pode rodar (o que pede a senha) escreve-o numa linha «! comando». A folha que responde mostra-o inteiro, com o
+   botão «Rodar no terminal»: ele abre uma aba à parte no workspace, digita o comando com o Enter e a abre, para a pessoa
+   digitar a senha ali, sem que ela passe pela IA; a aba que esperava fica sabendo onde acompanhá-lo (`keep ver`).
+   Copiado do celular, o comando quebrado pela tela chegava ao servidor com um pedaço repetido (comando.ts).
 
 ## Compilar e instalar
 
