@@ -758,6 +758,12 @@ async fn pede_avisos(app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || aparelho::pede_avisos(&app)).await.map_err(|e| e.to_string())?
 }
 
+/// Whether the fixed notification of the notices shows: Android may raise its channel, born off.
+#[tauri::command]
+async fn aviso_fixo(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || aparelho::aviso_fixo(&app)).await.map_err(|e| e.to_string())?
+}
+
 /// The control of this phone by a paired computer (docs/android.md, "Controle pelo computador"), as Android has it
 /// now (ControleServico.kt): passed to the page as the plugin says it.
 #[tauri::command]
@@ -1050,6 +1056,7 @@ pub fn run() {
             atualiza,
             envia_arquivo,
             pede_avisos,
+            aviso_fixo,
             controle,
             pede_localizacao,
             abre_ajustes,

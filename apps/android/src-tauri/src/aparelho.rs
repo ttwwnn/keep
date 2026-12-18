@@ -392,6 +392,16 @@ pub fn pede_avisos(app: &AppHandle) -> Result<bool, String> {
     chama::<Permitido>(app, "pedeAvisos", ()).map(|p| p.permitido)
 }
 
+#[derive(Deserialize)]
+struct Visivel {
+    visivel: bool,
+}
+
+/// Whether the fixed notification of the notices shows (AparelhoPlugin.avisoFixo).
+pub fn aviso_fixo(app: &AppHandle) -> Result<bool, String> {
+    chama::<Visivel>(app, "avisoFixo", ()).map(|v| v.visivel)
+}
+
 // ------------------------------------------------------------------------------------ the control by a computer
 
 /// The control by a computer (ControleServico.kt), as the plugin tells it to the page: passed as it is.

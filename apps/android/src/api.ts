@@ -268,6 +268,8 @@ export const cola = () => invoke<{ texto: string; arquivos: Escolhido[] }>("cola
 export const pedeAvisos = () => invoke<boolean>("pede_avisos");
 /** The notifications of the tabs on or off: on, a foreground service keeps the app watching out of sight. */
 export const vigia = (liga: boolean) => invoke<void>("vigia", { liga });
+/** Whether the fixed notification of the notices shows: Android may raise its channel, born off. */
+export const avisoFixo = () => invoke<boolean>("aviso_fixo");
 
 /** The control of this phone by a paired computer (ControleServico.kt), as Android has it now. */
 export interface Controle {
@@ -303,7 +305,7 @@ export const controle = () => invoke<Controle>("controle");
 /** Android's permission to the precise location, for the Wi-Fi's name: whether it is given. */
 export const pedeLocalizacao = () => invoke<boolean>("pede_localizacao");
 /** A page of Android's settings: the control's service, the location, or this app's. */
-export const abreAjustes = (qual: "acessibilidade" | "localizacao" | "app") => invoke<void>("abre_ajustes", { qual });
+export const abreAjustes = (qual: "acessibilidade" | "localizacao" | "app" | "avisoFixo") => invoke<void>("abre_ajustes", { qual });
 /** The control off: whether it was on. */
 export const desligaControle = () => invoke<boolean>("desliga_controle");
 export const privadosDoControle = (privados: string[]) => invoke<void>("privados_do_controle", { privados });
