@@ -365,7 +365,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   serviço em primeiro plano (`specialUse`), com um aviso dele: sem o serviço, com a tela apagada, o Android congela o
   app e fecha as conexões dele. Desde a 0.3.340 a categoria desse aviso, "Avisos ligados", nasce desligada (pedido de
   16/12: "não quero mais receber essa notificação"): o Android exige o aviso para o serviço, não que ele apareça, e o
-  serviço segue. A categoria antiga, de importância mínima, que o Android subia para baixa e mostrava, é apagada. Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
+  serviço segue. A categoria antiga, de importância mínima, que o Android subia para baixa e mostrava, é apagada.
+  Como o Android pode subir também a nova ao primeiro aviso do serviço, desde a 0.3.341 a tela inicial confere a
+  categoria e, se ela não estiver desligada, mostra "Esconder o aviso fixo", que abre o ajuste dela: desligada pela
+  pessoa, o Android não a sobe mais (pedido de 17/12: "essa notificação inútil eu não quero mais vê-la"). Desde a 0.3.244 o app não pergunta: cada computador pareado diz o que muda. O app deixa
   rodando lá, por computador, um `keep ls --json --seguir`, que escreve uma linha (a lista, com as abas gerais) quando
   muda o que os avisos leem (o lugar e o estado de cada aba, o código de saída, o nível do que ela disse, o turno da
   IA; as abas gerais; o daemon) e fica assim por mais uma olhada de 3 s, e a mesma linha de novo a cada 4 min sem

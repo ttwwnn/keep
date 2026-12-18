@@ -405,6 +405,16 @@ function Avisos() {
   const [ligado, setLigado] = useState(avisosLigados());
   const [fazendo, setFazendo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // Looked at again when the app comes back to the front: from Android's setting, the fixed notification off.
+  const [fixo, setFixo] = useState(false);
+  useEffect(() => {
+    const olha = () => {
+      if (document.visibilityState === "visible") void api.avisoFixo().then(setFixo, () => setFixo(false));
+    };
+    olha();
+    document.addEventListener("visibilitychange", olha);
+    return () => document.removeEventListener("visibilitychange", olha);
+  }, [ligado]);
   const alterna = async () => {
     setFazendo(true);
     setErro(null);
@@ -429,8 +439,19 @@ function Avisos() {
       </button>
       <p class="detalhe">
         Avisa só quando uma aba pede você (uma pergunta ou uma ação) ou entrega o link ou o arquivo que você pediu.
-        Ligado, o celular gasta mais bateria. O aviso fixo de que o Keep acompanha as abas não aparece.
+        Ligado, o celular gasta mais bateria.
       </p>
+      {ligado && fixo && (
+        <>
+          <p class="detalhe">
+            O Android ainda mostra o aviso fixo «Avisos das abas ligados». Toque abaixo e desligue «Avisos ligados»: os
+            avisos das abas continuam chegando.
+          </p>
+          <button class="principal" onClick={() => void api.abreAjustes("avisoFixo").catch((e) => setErro(String(e)))}>
+            Esconder o aviso fixo
+          </button>
+        </>
+      )}
       {erro && <p class="erro">{erro}</p>}
     </section>
   );

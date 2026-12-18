@@ -3,6 +3,7 @@ package br.ttwwnn.keep
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -701,6 +702,18 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** Whether the service's fixed notification shows (VigiaServico.kt): its channel is born off, but Android may raise
+     *  a channel a foreground service posts in; one the person turns off stays off. */
+    @Command
+    fun avisoFixo(invoke: Invoke) {
+        val canal = if (Build.VERSION.SDK_INT >= 26) {
+            activity.getSystemService(NotificationManager::class.java).getNotificationChannel(Avisos.CANAL_VIGIA)
+        } else null
+        val visivel = canal != null && canal.importance != NotificationManager.IMPORTANCE_NONE &&
+            NotificationManagerCompat.from(activity).areNotificationsEnabled()
+        invoke.resolve(JSObject().put("visivel", visivel))
+    }
+
     /** Whether the notices are on, and whether the app is in front: the tab on its screen then has no news. */
     @Command
     fun vigiando(invoke: Invoke) {
@@ -1028,6 +1041,11 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                         }
                     }
                     "localizacao" -> activity.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    "avisoFixo" -> activity.startActivity(
+                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, Avisos.CANAL_VIGIA)
+                    )
                     "app" -> activity.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
                     )
