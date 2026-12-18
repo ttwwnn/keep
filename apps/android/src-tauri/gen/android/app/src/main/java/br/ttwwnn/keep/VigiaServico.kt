@@ -159,7 +159,7 @@ internal object Avisos {
         // The old channel, MIN, which Android raised to LOW and showed, goes: an app cannot lower one it made.
         gerente.deleteNotificationChannel("vigia")
         gerente.createNotificationChannel(
-            NotificationChannel(CANAL_VIGIA, "Avisos ligados", NotificationManager.IMPORTANCE_NONE).apply {
+            NotificationChannel(CANAL_VIGIA, "Aviso fixo (pode desligar)", NotificationManager.IMPORTANCE_NONE).apply {
                 description = "O aviso fixo de que o Keep acompanha as abas: desligado, e o Keep segue acompanhando."
             }
         )

@@ -422,7 +422,7 @@ function Avisos() {
       if (!ligado && !(await api.pedeAvisos())) {
         setErro("O Android não deixou o Keep notificar: libere em Ajustes > Apps > Keep > Notificações.");
       } else {
-        await api.vigia(!ligado);
+        await (ligado ? api.vigia(false) : ligaAvisos());
         guarda(AVISOS, ligado ? "0" : "1");
         setLigado(!ligado);
       }
@@ -444,7 +444,7 @@ function Avisos() {
       {ligado && fixo && (
         <>
           <p class="detalhe">
-            O Android ainda mostra o aviso fixo «Avisos das abas ligados». Toque abaixo e desligue «Avisos ligados»: os
+            O Android ainda mostra o aviso fixo «Avisos das abas ligados». Toque abaixo e desligue a chave: os
             avisos das abas continuam chegando.
           </p>
           <button class="principal" onClick={() => void api.abreAjustes("avisoFixo").catch((e) => setErro(String(e)))}>
@@ -1759,8 +1759,27 @@ function DoComputador({
   );
 }
 
+/**
+ * The notices on, and the fixed notification of their service hidden: Android shows it even from a channel born off,
+ * and only a channel the person turned off stays off (docs/android.md, "Avisos"). So the first time it shows, the app
+ * opens that channel's setting by itself, once; the button in Avisos stays for later.
+ */
+const ESCONDE_FIXO = "keep.avisoFixoAberto";
+const ligaAvisos = async () => {
+  await api.vigia(true);
+  void escondeFixo().catch(() => {});
+};
+const escondeFixo = async () => {
+  // Android raises the channel when the service posts, a moment after it starts.
+  await new Promise((r) => setTimeout(r, 3000));
+  if (localStorage.getItem(ESCONDE_FIXO) === "1" || document.visibilityState !== "visible") return;
+  if (!(await api.avisoFixo())) return;
+  localStorage.setItem(ESCONDE_FIXO, "1");
+  await api.abreAjustes("avisoFixo");
+};
+
 // The preferences as last changed, before anything reads them (preferencias.ts).
 void carrega().finally(() => {
-  if (avisosLigados()) void api.vigia(true).catch(() => {});
+  if (avisosLigados()) void ligaAvisos().catch(() => {});
   render(<App />, document.getElementById("app")!);
 });
