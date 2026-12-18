@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Aba } from "./api";
 import {
-  abaDoAviso, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, noTrabalho, nomeDaPasta, subDaAba, temPontinho, tinta,
+  abaDoAviso, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, ponto, abasDoWorkspace, estadoDoWorkspace, marcaNaoVistas, noTrabalho, nomeDaPasta, subDaAba, temPontinho, tinta,
 } from "./estado";
 
 it("o número da aba vai entre a marca da IA e o nome", () => {
@@ -181,4 +181,31 @@ it("a aba pausada tem cor própria, não trabalha nem espera, e o workspace todo
   expect(estadoDoWorkspace(undefined, [pausada])).toBe("pausado");
   // Uma só pausada não esconde a outra que espera.
   expect(estadoDoWorkspace(undefined, [pausada, aba({ id: 3, ia: "esperando" })])).toBe("espera você");
+});
+
+it("a aba que disse trabalhando, com o turno do Claude acabado e só um shell rodando, fica azul, não na cor do modo", () => {
+  const shell = aba({ nivel: "trabalhando", ia: "trabalhando", segundo_plano: ["1 shell"], modo: "bypass" });
+  expect(corDoNome(shell)).toBe("segundo-plano");
+  expect(corDoNome({ ...shell, segundo_plano: [] })).toBe("modo-bypass");
+});
+
+it("o turno que acabou fora da vista fica verde-limão até a aba ser aberta, e a geral espera as outras", () => {
+  const ws = (abas: Aba[]) => [{ nome: "W", dado: null, geral: 1, abas }];
+  const geral = aba({ id: 1, ia: "trabalhando" });
+  const outra = aba({ id: 2, ia: "trabalhando" });
+  let r = marcaNaoVistas(ws([geral, outra]), { antes: {}, naoVistas: [] }, null);
+  // A outra acaba; a geral ainda trabalha.
+  r = marcaNaoVistas(ws([geral, { ...outra, ia: "parado" }]), r.vistas, null);
+  expect(corDoNome(r.workspaces[0].abas[1])).toBe("turno-nao-visto");
+  // A geral acaba com a outra esperando: cinza até a outra parar de segurar.
+  const esperando = { ...outra, ia: "esperando" };
+  r = marcaNaoVistas(ws([{ ...geral, ia: "parado" }, esperando]), r.vistas, null);
+  expect(r.workspaces[0].abas[0].naoVista).toBeUndefined();
+  r = marcaNaoVistas(ws([{ ...geral, ia: "parado" }, { ...outra, ia: "parado" }]), r.vistas, null);
+  expect(r.workspaces[0].abas[0].naoVista).toBe(true);
+  // Aberta aqui, apaga; a que nunca trabalhou à vista não acende.
+  r = marcaNaoVistas(ws([{ ...geral, ia: "parado" }, { ...outra, ia: "parado" }]), r.vistas, "W␟1");
+  expect(r.workspaces[0].abas[0].naoVista).toBeUndefined();
+  expect(marcaNaoVistas(ws([aba({ id: 3, ia: "parado" })]), { antes: {}, naoVistas: [] }, null).workspaces[0].abas[0].naoVista)
+    .toBeUndefined();
 });

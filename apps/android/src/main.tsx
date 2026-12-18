@@ -8,8 +8,9 @@ import { FocusHistory } from "@keep/ui/focusHistory";
 import { COMPACT, sidebarMode } from "@keep/ui/layout";
 import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
+import type { Vistas } from "./estado";
 import {
-  abaDoAviso, abasDoWorkspace, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
+  abaDoAviso, abasDoWorkspace, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, marcaNaoVistas, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
 } from "./estado";
 import { PAINEIS_NO_APK, type Ordem, antesDe, emArvore, naOrdem, ordemLida, posta, raiz, raizesNaOrdem, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type DoArrasto, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
@@ -1137,6 +1138,9 @@ function DoComputador({
   // Asked again every few seconds while on the screen, so that what each tab is doing shows as it changes; what came
   // last stays while an answer fails. A change made from here asks at once (`recarrega`).
   const recarrega = useRef<() => Promise<void>>(async () => {});
+  // The tab open here, which a turn over does not light (marcaNaoVistas).
+  const aberta = useRef<string | null>(null);
+  aberta.current = ativa ? `${ativa.workspace}␟${ativa.aba.id}` : null;
   useEffect(() => {
     let vivo = true;
     let proxima: number | undefined;
@@ -1147,7 +1151,14 @@ function DoComputador({
         const lida = await api.abas(computador.id);
         // An answer to an older question, overtaken by one asked since: the newer stands.
         if (!vivo || meu !== pedido) return;
-        setWorkspaces(lida.workspaces);
+        const chave = `keep.vistas.${computador.id}`;
+        let vistas: Vistas = { antes: {}, naoVistas: [] };
+        try {
+          vistas = { ...vistas, ...JSON.parse(localStorage.getItem(chave) ?? "{}") };
+        } catch {}
+        const marcadas = marcaNaoVistas(lida.workspaces, vistas, aberta.current);
+        localStorage.setItem(chave, JSON.stringify(marcadas.vistas));
+        setWorkspaces(marcadas.workspaces);
         setInicio(lida.inicio);
         setOrdemDoApp(lida.ordemDoApp);
         setSenhas(lida.senhas ?? []);
