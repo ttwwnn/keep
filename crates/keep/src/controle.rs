@@ -348,7 +348,8 @@ fn turno_da_sessao(status: &str, rodape: impl FnOnce() -> Vec<String>) -> Option
     match status {
         "waiting" => Some(("esperando", Vec::new())),
         "busy" => Some(("trabalhando", Vec::new())),
-        "shell" => Some(("trabalhando", rodape())),
+        // The footer cut off (a tab as narrow as the phone's) still leaves the turn over, as the Mac paints it: blue.
+        "shell" => Some(("trabalhando", Some(rodape()).filter(|f| !f.is_empty()).unwrap_or_else(|| vec!["tarefa".into()]))),
         "idle" => Some(("parado", Vec::new())),
         _ => None,
     }
@@ -1394,6 +1395,8 @@ mod testes {
             assert_eq!(turno_da_sessao(status, rodape), Some((turno, Vec::new())));
         }
         assert_eq!(lido.get(), 1, "a tela foi lida sem trabalho deixado pelo turno");
+        // The footer out of sight: still work left running, never the turn at work (pedido de 18/12/2026).
+        assert_eq!(turno_da_sessao("shell", Vec::new), Some(("trabalhando", vec!["tarefa".into()])));
         // A status it does not know: the screen says.
         assert_eq!(turno_da_sessao("", rodape), None);
     }

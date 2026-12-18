@@ -30,6 +30,8 @@
   --modo-bypass: rgb(255 107 128);
   --modo-auto: rgb(255 193 7);
   --turno-encerrado: rgb(153 153 153);
+  /* A turn over out of sight: the lime of the Mac's capsule for it (WorkspaceSidebar.swift, #a3e635), black ink. */
+  --turno-nao-visto: rgb(163 230 53);
   --erro: oklch(0.72 0.16 25);
   --aviso: oklch(0.32 0.05 85 / 0.95);
   --aviso-fim: oklch(0.3 0.02 250 / 0.95);
@@ -520,13 +522,21 @@ button.perigo {
 :is(.nome, .pontinho, .ponto).modo-auto { --cor: var(--modo-auto); }
 :is(.nome, .pontinho, .ponto).turno-encerrado { --cor: var(--turno-encerrado); }
 :is(.nome, .pontinho, .ponto).pausada { --cor: var(--pausada); }
+:is(.nome, .pontinho, .ponto).turno-nao-visto { --cor: var(--turno-nao-visto); }
 
 .workspace .nome {
   color: var(--cor, inherit);
 }
 
+.workspace .nome.turno-nao-visto {
+  color: rgb(0 0 0);
+  background: var(--cor);
+  border-radius: 999px;
+  padding-inline: 6px;
+}
+
 .pontinho,
-.ponto:is(.ocupado, .esperando, .segundo-plano, .claude, .codex, .modo-plan, .modo-acceptEdits, .modo-bypass, .modo-auto, .turno-encerrado, .pausada) {
+.ponto:is(.ocupado, .esperando, .segundo-plano, .claude, .codex, .modo-plan, .modo-acceptEdits, .modo-bypass, .modo-auto, .turno-encerrado, .turno-nao-visto, .pausada) {
   background: var(--cor);
 }
 

@@ -56,6 +56,8 @@ export interface Aba {
   flutua: Flutua | null;
   /** The person paused it (`keep pausar`): nothing runs in it until resumed. Absent from a `keep` of before it. */
   pausada?: boolean;
+  /** Its turn ended while the phone was not showing it, until opened here: the Mac's lime (estado.ts, marcaNaoVistas). */
+  naoVista?: boolean;
 }
 
 export interface Flutua {

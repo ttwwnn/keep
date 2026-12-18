@@ -3,7 +3,7 @@
 // said about itself (`keep estado`) comes first, then its AI's turn, then whether a command runs in it: as the
 // computer's app colours its sidebar (apps/windows/src/store.ts, tabActivity).
 
-import type { Aba } from "./api";
+import type { Aba, Workspace } from "./api";
 
 /** Where a tab's turn stands: at work, waiting on the person, over, or over with work it left running (shells,
  *  monitors, agents) that will bring it back, which the Mac's sidebar paints blue. */
@@ -14,7 +14,8 @@ export function atividade(a: Aba): Atividade | undefined {
   if (a.pausada) return undefined;
   switch (a.nivel) {
     case "trabalhando":
-      return "trabalhando";
+      // Said at work, but its Claude's turn is over with only a shell left: no tokens spent, the blue (pedido de 18/12/2026).
+      return a.ia === "trabalhando" && a.segundo_plano.length > 0 ? "segundo plano" : "trabalhando";
     case "bloqueado":
       return "esperando";
     case "concluido":
@@ -61,7 +62,7 @@ export function tinta(a: Aba): string | null {
     const programa = a.programa ?? a.comando;
     return programa === "claude" ? "claude" : programa === "codex" ? "codex" : "ocupado";
   }
-  if (at === "acabou") return "turno-encerrado";
+  if (at === "acabou") return a.naoVista ? "turno-nao-visto" : "turno-encerrado";
   return null;
 }
 
@@ -71,7 +72,7 @@ export function tinta(a: Aba): string | null {
  *  mode): the list's grey. */
 export function corDoNome(a: Aba): string | undefined {
   const cor = tinta(a);
-  return cor && /^(esperando|segundo-plano|pausada|modo-)/.test(cor) ? cor : undefined;
+  return cor && /^(esperando|segundo-plano|pausada|modo-|turno-nao-visto)/.test(cor) ? cor : undefined;
 }
 
 /** A tab that has a dot on its workspace's header: at work, as on the Mac, or waiting on the person. */
@@ -170,4 +171,42 @@ export function abaDoAviso(id: number, nome: string): Aba {
     clientes: 0,
     flutua: null,
   };
+}
+
+/** What the list last saw of a computer's tabs, kept between openings of the app: each tab's activity, and the tabs,
+ *  "workspace␟aba", whose turn ended while not open here. */
+export interface Vistas {
+  antes: Record<string, Atividade>;
+  naoVistas: string[];
+}
+
+/**
+ * The tabs whose turn ended out of sight, marked `naoVista`, which the Mac lights lime until entered (`doneUnseen`,
+ * pedido de 18/12/2026): a turn at work, or over with work left running, seen over now, the tab not the one open.
+ * Opened, at work again or gone, it stops. The general tab waits, as on the Mac, until no other tab of its workspace
+ * is at work or waiting.
+ */
+export function marcaNaoVistas(workspaces: Workspace[], vistas: Vistas, aberta: string | null) {
+  const antes: Record<string, Atividade> = {};
+  const nao = new Set(vistas.naoVistas);
+  const vivas = new Set<string>();
+  for (const w of workspaces) {
+    for (const a of w.abas) {
+      const chave = `${w.nome}␟${a.id}`;
+      const at = atividade(a);
+      if (at) antes[chave] = at;
+      vivas.add(chave);
+      if (a.acabou || at !== "acabou" || chave === aberta) nao.delete(chave);
+      else if (vistas.antes[chave] === "trabalhando" || vistas.antes[chave] === "segundo plano") nao.add(chave);
+    }
+  }
+  for (const chave of nao) if (!vivas.has(chave)) nao.delete(chave);
+  const marcadas = workspaces.map((w) => {
+    const segura = w.abas.some((a) => a.id !== w.geral && temPontinho(a));
+    return {
+      ...w,
+      abas: w.abas.map((a) => (nao.has(`${w.nome}␟${a.id}`) && !(a.id === w.geral && segura) ? { ...a, naoVista: true } : a)),
+    };
+  });
+  return { workspaces: marcadas, vistas: { antes, naoVistas: [...nao] } };
 }

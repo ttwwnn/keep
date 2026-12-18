@@ -989,6 +989,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
    instalar apps vindos do Keep. O Android recusa um APK de outra chave de assinatura.
 66. **A rolagem sem lugar** (0.3.338, pedido de 16/12): a roda do dedo que chegava ao terminal já fora da tela ia à aba
    como `\x1b[<64;NaN;NaNM`, e o resto, "aN;NaNM", ficava escrito na caixa da IA. Esse relato não sai mais do celular.
+67. **As cores do turno como no Mac** (0.3.343, pedido de 18/12): vermelho (a cor do modo) é só o Claude gastando tokens.
+   A aba que só tem um shell rodando fica azul também quando disse "trabalhando" ou quando o rodapé do Claude, cortado
+   na aba estreita do celular, não mostra o "1 shell": o `keep` de lá conta o status `shell` da sessão como trabalho em
+   segundo plano ("tarefa"). O turno que acabou com a aba fora da vista fica verde-limão, tinta preta, até ela ser
+   aberta no celular; a geral só depois que nenhuma outra do workspace trabalha ou espera (estado.ts, marcaNaoVistas).
 
 ## Compilar e instalar
 
