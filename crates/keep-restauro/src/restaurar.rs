@@ -414,7 +414,9 @@ pub(crate) fn destino(ia: &Ia, contas: &[Conta], geral: bool) -> Result<Destino,
         keep_ia::trocar::conferir_ligada(contas, c.map_or("gpt:principal", |c| c.order_key.as_str())).map_err(|e| e.detalhe)?;
         c.cloned()
     } else {
-        let c = keep_ia::uso::conta_ao_subir(contas, fable, geral).ok_or(keep_ia::uso::AGUARDA_CONTA)?;
+        // A conversa que acorda já está em curso: o Claude Pro fica para aba nova (pedido de 18/12/2026).
+        let em_curso: Vec<Conta> = contas::para_conversa_em_curso(contas).cloned().collect();
+        let c = keep_ia::uso::conta_ao_subir(&em_curso, fable, geral).ok_or(keep_ia::uso::AGUARDA_CONTA)?;
         pela_ordem = c.engine == Motor::Claude;
         Some(c)
     };

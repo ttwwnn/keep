@@ -194,6 +194,12 @@ fn maiuscula(s: &str) -> String {
     }
 }
 
+/// As contas que recebem uma conversa já em curso, quando a troca não é da pessoa: a que bateu o limite, a que sobe na
+/// fila e a que acorda. O Claude Pro fica só para aba nova, e a aba que saiu dele não volta (pedido de 18/12/2026).
+pub fn para_conversa_em_curso(lista: &[Conta]) -> impl Iterator<Item = &Conta> {
+    lista.iter().filter(|c| !(c.engine == Motor::Claude && c.plan.as_deref() == Some("Pro")))
+}
+
 /// Um apelido aceito em chave e em nome de pasta.
 pub fn apelido_valido(a: &str) -> bool {
     !a.is_empty()

@@ -581,9 +581,11 @@ pub fn rodada() -> Value {
         .is_some_and(|l| l.folga_de_ritmo(t, minutos, tempo) == uso::Folga::Cheia);
     let livre = |c: &Conta, fable: bool| folga(c, fable) == uso::Folga::Tem && !em_reserva(c);
     let posicao = |chave: &str| contas.iter().position(|c| c.e(chave));
-    // Na ordem da fila, a primeira do Claude com folga; o GPT, depois de todas (`destino`).
-    let alvo_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && livre(c, fable));
-    let na_reserva_de = |fable: bool| contas.iter().find(|c| c.engine == contas::Motor::Claude && folga(c, fable) == uso::Folga::Tem);
+    // Na ordem da fila, a primeira do Claude com folga, fora do Claude Pro; o GPT, depois de todas (`destino`).
+    let alvo_de = |fable: bool| contas::para_conversa_em_curso(&contas).find(|c| c.engine == contas::Motor::Claude && livre(c, fable));
+    let na_reserva_de = |fable: bool| {
+        contas::para_conversa_em_curso(&contas).find(|c| c.engine == contas::Motor::Claude && folga(c, fable) == uso::Folga::Tem)
+    };
     let gpt = || contas.iter().find(|c| c.e("gpt:principal") && livre(c, false));
     let alvo: Option<&Conta> = alvo_de(false);
     let reservada = |c: &Conta, fable: bool| {
@@ -1056,8 +1058,10 @@ mod testes {
             let medida = fila.iter().find(|(x, _)| x.key == c.key).and_then(|(_, l)| l.as_ref());
             folga_da_conta(c, medida, None, || true, f, t)
         };
+        let lista: Vec<Conta> = fila.iter().map(|(c, _)| c.clone()).collect();
         let primeira = |motor: Motor, f: bool, dentro: bool| {
-            fila.iter().map(|(c, _)| c).find(|c| c.engine == motor && folga(c, f) == uso::Folga::Tem && (dentro || !reserva.contains(&c.key.as_str())))
+            crate::contas::para_conversa_em_curso(&lista)
+                .find(|c| c.engine == motor && folga(c, f) == uso::Folga::Tem && (dentro || !reserva.contains(&c.key.as_str())))
         };
         destino(
             fable,
@@ -1068,6 +1072,19 @@ mod testes {
             &|| primeira(Motor::Codex, false, false),
         )
         .map(|c| c.order_key.clone())
+    }
+
+    #[test]
+    fn a_aba_que_sai_da_conta_nunca_vai_ao_claude_pro() {
+        // 18/12/2026: o Pro só recebe aba nova; a parada no limite não continua nele, e a que saiu dele não volta.
+        let t = 1_000_000.0;
+        let mut pro = da_fila("claude:ana", Motor::Claude, Some(10.0), t);
+        pro.0.plan = Some("Pro".into());
+        let max = da_fila("claude:bia", Motor::Claude, Some(10.0), t);
+        assert_eq!(destino_na_fila(&[pro.clone(), max], false, false, true, t).as_deref(), Some("claude:bia"));
+        assert_eq!(destino_na_fila(&[pro.clone()], false, false, false, t), None);
+        let gpt = da_fila("gpt:principal", Motor::Codex, Some(10.0), t);
+        assert_eq!(destino_na_fila(&[pro, gpt], false, false, true, t).as_deref(), Some("gpt:principal"));
     }
 
     #[test]

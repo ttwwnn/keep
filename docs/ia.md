@@ -1172,6 +1172,11 @@ reordenada há menos de 1 h, só os 2 min: foi a pessoa que pediu. Com o kit, a 
 de armazém próprio que seguem a ordem para a conta da `.ativa`. No máximo 3 abas por rodada; uma aba que recusou espera 30 s (5 min se for trabalho em
 segundo plano). Uma janela cheia cujo recomeço já passou não conta.
 
+O Claude Pro só recebe aba nova (pedido de 18/12/2026, 0.3.345): nem a sincronização (a aba que sai no limite, a que
+sobe na fila) nem o restauro (a conversa que acorda, seguindo a ordem) levam uma conversa em curso para ele
+(`contas::para_conversa_em_curso`). A aba que nasceu nele trabalha nele até o limite e então sai, sem voltar; sem outra
+conta com folga, espera a janela onde está. A escolha à mão da pessoa vale como sempre.
+
 Sem nenhuma conta com folga (pedido de 05/12/2026, 0.3.135: as abas saíam da conta acima do teto para uma em 100% e
 paravam no limite da semana), a aba não se move: a que trabalha continua, a parada no limite espera a janela, e o
 `keep continuar` a retoma. Ela aparece só em `pendentes` (`todas-no-limite`): nem o rodapé dos apps nem a aba geral
