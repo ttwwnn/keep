@@ -1738,6 +1738,7 @@ function DoComputador({
                 const daLista = workspaces?.find((w) => w.nome === workspace)?.abas.find((a) => a.id === aba);
                 void fechaSobrepostaAgora().then(() => abre(workspace, daLista ?? abaDoAviso(aba, nome)));
               }}
+              abreAba={(n) => void fechaSobrepostaAgora().then(() => abre(respondeEm.workspace, abaDoAviso(n, "Comando")))}
               fecha={volta}
             />
           )}

@@ -206,6 +206,10 @@ export const previa = (id: string, workspace: string, aba: number) => invoke<Pre
 export const teclas = (id: string, workspace: string, aba: number, nomes: string[]) =>
   chama<{ ok: true }>(id, "enviar", { workspace, aba, sequencia: nomes.map((tecla) => ({ tecla })) });
 
+/** `texto` typed in a tab there, then Enter: a command in a shell. */
+export const digita = (id: string, workspace: string, aba: number, texto: string) =>
+  chama<{ ok: true }>(id, "enviar", { workspace, aba, sequencia: [{ texto }, { tecla: "enter" }] });
+
 /** The tabs closed last there, still held, back where they were; null when there are none. */
 export const reabre = (id: string) => invoke<{ workspace: string; abas: number[] } | null>("reabre", { id });
 /** A line of a tab there with what was searched, as the computer's apps search all tabs. */
