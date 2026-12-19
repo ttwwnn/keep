@@ -455,6 +455,11 @@ button.perigo {
   flex: none;
 }
 
+/* The arrow of a workspace without a general tab sits where the separate 44px arrow button puts it: 16px from the edge. */
+.dobra-workspace.sem-geral {
+  padding-right: 16px;
+}
+
 .dobra-workspace[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
