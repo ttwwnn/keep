@@ -1036,7 +1036,8 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                             activity.startActivity(
                                 Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, nosso)
                             )
-                        } catch (e: ActivityNotFoundException) {
+                        } catch (e: Exception) {
+                            // One UI 8 refuses the details page to apps without OPEN_ACCESSIBILITY_DETAILS_SETTINGS (SecurityException).
                             activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
                     }
