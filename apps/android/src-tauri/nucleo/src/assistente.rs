@@ -5,6 +5,8 @@
 use std::io::Cursor;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use keep_proto::comando_remoto;
 use russh::ChannelMsg;
 use serde_json::Value;
@@ -12,12 +14,13 @@ use serde_json::Value;
 use crate::conexao::Conexao;
 use crate::envio::abre_canal;
 
-/// An answer of the command there: what it says, and whether it is spoken (a link or a list is only shown: the command
-/// sends those by other means).
+/// An answer of the command there: what it says, whether the phone's voice says it (a link or a list is not: the
+/// command sends those by other means), and the answer already spoken, when the command sent it (played instead).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resposta {
     pub texto: String,
     pub voz: bool,
+    pub audio: Option<Vec<u8>>,
 }
 
 /// Why no answer came, or why they stopped: what is spoken (none when answers were already spoken), and what is shown.
@@ -34,8 +37,8 @@ pub const PRAZO: Duration = Duration::from_secs(5 * 60 + 30);
 const SEM_CONFIGURACAO: u32 = 3;
 const PASSOU_DO_PRAZO: u32 = 4;
 
-/// The longest line read: an answer, not a file.
-const LINHA_MAX: usize = 64 << 10;
+/// The longest line read: an answer, with its audio.
+const LINHA_MAX: usize = 16 << 20;
 
 /// How a request to one computer ended.
 enum Fim {
@@ -56,7 +59,11 @@ fn resposta(linha: &[u8]) -> Option<Resposta> {
     if texto.is_empty() {
         return None;
     }
-    Some(Resposta { texto: texto.to_string(), voz: v.get("voz").and_then(Value::as_bool).unwrap_or(false) })
+    Some(Resposta {
+        texto: texto.to_string(),
+        voz: v.get("voz").and_then(Value::as_bool).unwrap_or(false),
+        audio: v.get("audio").and_then(Value::as_str).and_then(|a| B64.decode(a).ok()).filter(|a| !a.is_empty()),
+    })
 }
 
 /// `pedido` to the paired computers, in the order they were paired, until one runs it: its answers go to `cada`, in

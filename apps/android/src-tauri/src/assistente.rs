@@ -1,5 +1,6 @@
-//! The phone's assistant outside Tauri (docs/android.md, "Assistente do celular"): Assistente.kt, in a process of its
-//! own with no page and no plugin, calls this on a thread of its own, with the app's folder and what the person said.
+//! The phone's assistant outside Tauri (docs/android.md, "Assistente do celular"): Assistente.kt's service, in the app's
+//! process but with no page and no plugin (the app may be closed), calls this on a thread of its own, with the app's
+//! folder and what the person said.
 //! The computers are the ones the app keeps there (computadores.json, as `setup` reads it); the device's key is the
 //! Keystore's, through AssistenteNativo's static methods; the answers go to the listener as they come, on the thread
 //! that called.
@@ -74,8 +75,8 @@ fn limpa(env: &mut JNIEnv) {
 }
 
 /// `AssistenteNativo.pede(pasta, pedido, ouvinte)`: until the command there ends, or the request fails. Each answer goes
-/// to `ouvinte.resposta(texto, voz)` as it comes; a failure to `ouvinte.falha(fala, detalhe)`, `fala` null when the
-/// answers already spoken stand for it.
+/// to `ouvinte.resposta(texto, voz, audio)` as it comes (`audio` null when the command sent none); a failure to
+/// `ouvinte.falha(fala, detalhe)`, `fala` null when the answers already spoken stand for it.
 #[no_mangle]
 pub extern "system" fn Java_br_ttwwnn_keep_AssistenteNativo_pede<'l>(
     mut env: JNIEnv<'l>,
@@ -112,7 +113,17 @@ fn pede(env: &mut JNIEnv, classe: &JClass, pasta: &JString, pedido: &JString, ou
     let feito = rt.block_on(keep_android_nucleo::assistente(&conexoes, &pedido, |r: Resposta| {
         let dita = (|| {
             let texto = env.new_string(&r.texto)?;
-            env.call_method(ouvinte, "resposta", "(Ljava/lang/String;Z)V", &[JValue::Object(&texto), JValue::Bool(r.voz.into())])?;
+            let audio = match &r.audio {
+                Some(a) => JObject::from(env.byte_array_from_slice(a)?),
+                None => JObject::null(),
+            };
+            env.call_method(
+                ouvinte,
+                "resposta",
+                "(Ljava/lang/String;Z[B)V",
+                &[JValue::Object(&texto), JValue::Bool(r.voz.into()), JValue::Object(&audio)],
+            )?;
+            env.delete_local_ref(audio)?;
             env.delete_local_ref(texto)
         })();
         if dita.is_err() {

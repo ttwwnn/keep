@@ -23,6 +23,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -78,17 +79,17 @@
         <!-- The assistant (Assistente.kt): Android's digital assistant (the role android.app.role.ASSISTANT, which an
              exported activity of ASSIST qualifies for), the voice button of a Bluetooth headset (VOICE_COMMAND), and the
              long press on a headset's media button with the screen locked (VOICE_SEARCH_HANDS_FREE); never WEB_SEARCH.
-             Over the lock screen, out of the recents, and in a process of its own, away from the page's. -->
+             It draws nothing: it hands the listening to the service and ends. Over the lock screen, and out of the
+             recents. -->
         <activity
             android:name=".AssistenteActivity"
-            android:process=":assistente"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity="br.ttwwnn.keep.assistente"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|locale|layoutDirection"
-            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             tools:targetApi="27">
             <intent-filter>
@@ -100,12 +101,11 @@
         </activity>
         <service
             android:name=".AssistenteServico"
-            android:process=":assistente"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="microphone|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Waits, with the screen off, for the answers of the person's own computer to what they asked the phone's assistant, and speaks each as it comes." />
+                android:value="Waits, with the screen off, for the answers of the person's own computer to what they asked the phone's assistant, and plays each as it comes." />
         </service>
 
         <service
