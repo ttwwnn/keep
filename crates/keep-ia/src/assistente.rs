@@ -18,6 +18,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
 use crate::caminhos;
@@ -43,8 +45,9 @@ pub fn comando_de(texto: &str) -> Option<&str> {
     texto.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
-/// Uma linha do comando como ela vai ao celular: um objeto com `texto` não vazio e `voz` (falso quando falta); outra
-/// coisa, nada.
+/// Uma linha do comando como ela vai ao celular: um objeto com `texto` não vazio, `voz` (falso quando falta) e, quando
+/// veio, `audio`: a resposta já falada, em base64, que o celular toca no lugar da voz dele (um `audio` que não é base64
+/// fica de fora); outra coisa, nada.
 pub fn resposta(linha: &str) -> Option<String> {
     let v: Value = serde_json::from_str(linha.trim()).ok()?;
     let texto = v.get("texto")?.as_str()?.trim();
@@ -52,7 +55,11 @@ pub fn resposta(linha: &str) -> Option<String> {
         return None;
     }
     let voz = v.get("voz").and_then(Value::as_bool).unwrap_or(false);
-    Some(json!({ "texto": texto, "voz": voz }).to_string())
+    let mut r = json!({ "texto": texto, "voz": voz });
+    if let Some(a) = v.get("audio").and_then(Value::as_str).filter(|a| B64.decode(a).is_ok_and(|b| !b.is_empty())) {
+        r["audio"] = a.into();
+    }
+    Some(r.to_string())
 }
 
 /// `keep ia assistente`, o pedido pela entrada padrão.

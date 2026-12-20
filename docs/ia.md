@@ -1469,8 +1469,10 @@ O botão do assistente do celular ou do fone Bluetooth (docs/android.md, "Assist
 
 - `keep ia assistente`, com o pedido pela entrada padrão (até 64 KiB), roda o comando de `~/.config/keep/assistente` com
   o pedido na entrada dele e repassa o que ele escreve: uma resposta por linha, `{"texto": "...", "voz": true|false}`,
-  na hora em que chega. `voz` falso (ou ausente) é só mostrado no celular, não falado. Linha que não é um objeto com
-  `texto` fica de fora; o erro padrão do comando passa como está.
+  na hora em que chega. Com `"audio": "<base64>"` (desde a 0.3.349), a resposta já vem falada: o celular toca esse
+  áudio (ogg/opus, mp3, m4a, wav: o que o Android toca) no lugar da voz dele; até 16 MiB por linha. Sem áudio, `voz`
+  verdadeiro é falado pela voz do celular, e `voz` falso (ou ausente) não toca. Linha que não é um objeto com `texto`
+  fica de fora, e um `audio` que não é base64 também; o erro padrão do comando passa como está.
 - A configuração é um arquivo de texto: a primeira linha que não está vazia nem começa com `#` é o comando, rodado pelo
   `/bin/sh -c` (no Windows, `cmd /C`), num grupo de processos próprio, com `~/.local/bin`, `/opt/homebrew/bin` e
   `/usr/local/bin` à frente do PATH (o do SSH é o mínimo do sistema). Exemplo:

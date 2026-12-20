@@ -1637,7 +1637,7 @@ async fn o_pedido_do_assistente_e_as_respostas_uma_a_uma() {
     let ouvido = servidor.dir.join("ouvido");
     let comando = format!(
         "cat > {}; echo '{{\"texto\": \"já estou vendo\", \"voz\": true}}'; echo 'não é resposta'; sleep 2; \
-         echo '{{\"texto\": \"https://exemplo\", \"voz\": false}}'",
+         echo '{{\"texto\": \"https://exemplo\", \"voz\": false, \"audio\": \"AAEC\"}}'",
         ouvido.display()
     );
     std::fs::write(pasta.join("assistente"), format!("# o assistente de teste\n\n{comando}\n")).unwrap();
@@ -1648,6 +1648,8 @@ async fn o_pedido_do_assistente_e_as_respostas_uma_a_uma() {
     let fim = inicio.elapsed();
     let respostas: Vec<_> = chegadas.iter().map(|(r, _)| (r.texto.as_str(), r.voz)).collect();
     assert_eq!(respostas, [("já estou vendo", true), ("https://exemplo", false)]);
+    let audios: Vec<_> = chegadas.iter().map(|(r, _)| r.audio.clone()).collect();
+    assert_eq!(audios, [None, Some(vec![0, 1, 2])], "o áudio em base64 chega em bytes, só na resposta que o trouxe");
     assert!(fim - chegadas[0].1 >= Duration::from_millis(1500), "a primeira chegou junto com a segunda: {chegadas:?}, {fim:?}");
     assert_eq!(std::fs::read_to_string(&ouvido).unwrap(), "que horas são\n");
 }
