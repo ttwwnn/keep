@@ -19,7 +19,6 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.KeyProtection
 import android.util.Base64
@@ -52,19 +51,9 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.math.BigInteger
-import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.PrivateKey
 import java.security.SecureRandom
-import java.security.Signature
-import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 @InvokeArg
@@ -195,54 +184,18 @@ class ChaveDoControleArgs {
     ]
 )
 class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
-    private val apelido = "keep-aparelho"
-    private val apelidoDoCofre = "keep-senhas"
     private var pagina: WebView? = null
 
     /** A tab a tapped notification opens, kept until the page asks for it (`abertura`). */
     private var pendente: JSObject? = null
 
-    private fun keystore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-
-    /** The key, made the first time it is asked for: P-256, for signing only, in StrongBox where there is one. Its
-     *  private half never leaves the Keystore, and the Keystore is never in a backup. */
-    private fun publica(): ECPublicKey {
-        keystore().getCertificate(apelido)?.let { return it.publicKey as ECPublicKey }
-        fun gera(forte: Boolean) {
-            val spec = KeyGenParameterSpec.Builder(apelido, KeyProperties.PURPOSE_SIGN)
-                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-                .setDigests(KeyProperties.DIGEST_SHA256)
-            if (forte && Build.VERSION.SDK_INT >= 28) spec.setIsStrongBoxBacked(true)
-            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-                initialize(spec.build())
-            }.generateKeyPair()
-        }
-        val forte = Build.VERSION.SDK_INT >= 28 &&
-            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
-        try {
-            gera(forte)
-        } catch (e: Exception) {
-            // A StrongBox that says it is there and then is not: the Keystore's own hardware instead.
-            if (forte) gera(false) else throw e
-        }
-        return keystore().getCertificate(apelido).publicKey as ECPublicKey
-    }
-
-    private fun bytes32(n: BigInteger): ByteArray {
-        val b = n.toByteArray()
-        return when {
-            b.size == 32 -> b
-            b.size > 32 -> b.copyOfRange(b.size - 32, b.size)
-            else -> ByteArray(32 - b.size) + b
-        }
-    }
+    private fun keystore(): KeyStore = Chaves.keystore()
 
     /** The public point, uncompressed (`04 || x || y`), and the device's name for the key's comment. */
     @Command
     fun chave(invoke: Invoke) {
         try {
-            val k = publica()
-            val ponto = byteArrayOf(4) + bytes32(k.w.affineX) + bytes32(k.w.affineY)
+            val ponto = Chaves.ponto(activity)
             invoke.resolve(JSObject().apply {
                 put("ponto", Base64.encodeToString(ponto, Base64.NO_WRAP))
                 put("modelo", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -257,38 +210,19 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     fun assina(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(DadosArgs::class.java)
-            publica()
-            val privada = keystore().getKey(apelido, null) as PrivateKey
-            val assinatura = Signature.getInstance("SHA256withECDSA").run {
-                initSign(privada)
-                update(Base64.decode(args.dados, Base64.NO_WRAP))
-                sign()
-            }
+            val assinatura = Chaves.assina(activity, Base64.decode(args.dados, Base64.NO_WRAP))
             invoke.resolve(JSObject().put("assinatura", Base64.encodeToString(assinatura, Base64.NO_WRAP)))
         } catch (e: Exception) {
             invoke.reject("o aparelho não assinou (${e.javaClass.simpleName})")
         }
     }
 
-    /** The key that seals the password of a computer whose sshd takes only a password: AES-256-GCM, made the first
-     *  time it is asked for, in the Keystore and never out of it (nor in a backup). */
-    private fun cofre(): SecretKey {
-        (keystore().getKey(apelidoDoCofre, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(apelidoDoCofre, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
-    }
-
-    /** The data sealed: the IV the Keystore chose (12 bytes), then the ciphertext with its tag. */
+    /** The password of a computer whose sshd takes only a password, sealed by the device (Chaves.sela). */
     @Command
     fun sela(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(DadosArgs::class.java)
-            val cifra = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, cofre()) }
-            val selado = cifra.iv + cifra.doFinal(Base64.decode(args.dados, Base64.NO_WRAP))
+            val selado = Chaves.sela(Base64.decode(args.dados, Base64.NO_WRAP))
             invoke.resolve(JSObject().put("dados", Base64.encodeToString(selado, Base64.NO_WRAP)))
         } catch (e: Exception) {
             invoke.reject("o aparelho não guardou a senha (${e.javaClass.simpleName})")
@@ -300,11 +234,7 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     fun abre(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(DadosArgs::class.java)
-            val selado = Base64.decode(args.dados, Base64.NO_WRAP)
-            val cifra = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, cofre(), GCMParameterSpec(128, selado, 0, 12))
-            }
-            val dados = cifra.doFinal(selado, 12, selado.size - 12)
+            val dados = Chaves.abre(Base64.decode(args.dados, Base64.NO_WRAP))
             invoke.resolve(JSObject().put("dados", Base64.encodeToString(dados, Base64.NO_WRAP)))
         } catch (e: Exception) {
             invoke.reject("o aparelho não abriu a senha guardada (${e.javaClass.simpleName})")

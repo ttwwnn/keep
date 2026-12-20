@@ -1463,6 +1463,28 @@ abas pelo próprio Keep, sem falar o protocolo do daemon nem calcular onde fica 
 Nunca sobe daemon: sem o Keep no ar, `sem-keepd`. Aba que não existe ou acabou: `sem-aba`. Teste:
 `cargo test -p keep-ia aba::testes` (daemon do próprio teste).
 
+## Assistente do celular (`keep ia assistente`)
+
+O botão do assistente do celular ou do fone Bluetooth (docs/android.md, "Assistente do celular") chega aqui:
+
+- `keep ia assistente`, com o pedido pela entrada padrão (até 64 KiB), roda o comando de `~/.config/keep/assistente` com
+  o pedido na entrada dele e repassa o que ele escreve: uma resposta por linha, `{"texto": "...", "voz": true|false}`,
+  na hora em que chega. `voz` falso (ou ausente) é só mostrado no celular, não falado. Linha que não é um objeto com
+  `texto` fica de fora; o erro padrão do comando passa como está.
+- A configuração é um arquivo de texto: a primeira linha que não está vazia nem começa com `#` é o comando, rodado pelo
+  `/bin/sh -c` (no Windows, `cmd /C`), num grupo de processos próprio, com `~/.local/bin`, `/opt/homebrew/bin` e
+  `/usr/local/bin` à frente do PATH (o do SSH é o mínimo do sistema). Exemplo:
+
+  ```
+  # o assistente do botão do fone
+  meu-assistente --responder
+  ```
+
+- O comando tem 5 minutos: depois, o grupo dele recebe SIGTERM e, 2 s depois, SIGKILL. Acabado o comando, espera-se
+  2 s pelo resto do que um filho dele ainda escreve.
+- Saída 0: o comando acabou bem. 1: ele falhou (o código vai no erro padrão). 2: uso errado ou pedido vazio. 3: sem
+  configuração (o celular tenta o computador pareado seguinte). 4: passou do prazo.
+
 ## Linha de comando (JSON, sempre `"versao": 1`; saída 0 = ok, 1 = recusado, 2 = uso errado)
 
 ```
