@@ -499,6 +499,38 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - **Desligar.** A chave da tela, o "Desligar" da notificação ou a própria Acessibilidade do Android: o canal fecha
     na hora e o serviço sai da Acessibilidade até a pessoa ligá-lo de novo lá. A chave fica no Keystore e vale de
     novo quando a pessoa religar; "Mandar uma chave nova" troca a do computador.
+- **Assistente do celular** (0.3.348). O Keep pode ser o assistente digital do Android, e o botão do assistente do
+  celular ou do fone Bluetooth leva o que a pessoa fala a um comando do computador pareado, e fala no fone o que ele
+  responde.
+  - **Ligar.** No celular: Ajustes > Aplicativos > Aplicativos padrão > Aplicativo de assistente digital > Keep. O
+    botão de voz de um fone Bluetooth (o AT+BVRA do HFP) chama o assistente do celular; um fone que tem o próprio
+    assistente (Alexa, por exemplo) troca isso no app dele. Na primeira vez, o Android pede o microfone, e o acesso
+    aos aparelhos por perto (para responder ao botão do fone). Com outro app que atende o botão do fone, o Android
+    pode perguntar qual usar: Keep, "Sempre".
+  - **No computador.** `keep ia assistente` (docs/ia.md) roda o comando posto em `~/.config/keep/assistente` com o
+    pedido na entrada e devolve as respostas dele, uma linha JSON por resposta (`{"texto": "...", "voz": true}`),
+    na hora em que ele as escreve, por até 5 minutos. O celular tenta os computadores na ordem em que foram pareados:
+    o que não responde, não tem o assistente configurado ou tem um Keep sem ele passa o pedido ao seguinte; o primeiro
+    que o roda fica com ele.
+  - **Ouvir.** A tela abre também com o celular travado: ouve em português (o reconhecimento de voz do Android), pelo
+    microfone do fone quando há um ligado, mostra o que entendeu enquanto a pessoa fala e manda ao computador sem
+    mais toques. Um bipe curto diz que pode falar. Sem reconhecimento de voz no celular, ou quando ele não entendeu,
+    a pessoa pode escrever o pedido na mesma tela. Nada que outro app passa a ela é enviado: só o que a pessoa disse
+    ou escreveu ali.
+  - **Responder.** Cada resposta com `voz: true` é falada no fone (TextToSpeech em português, como o som de um
+    assistente: a música abaixa) assim que chega, também com a tela apagada ou travada: um serviço em primeiro plano
+    espera o computador, com o processador acordado, e o aviso dele só diz que espera ou fala. As de `voz: false`
+    (links, listas) não são faladas. Na tela, as respostas aparecem só com o celular destravado. Sem computador, sem
+    configuração, com o comando que falhou ou passou do prazo, o celular diz o que houve.
+  - **Interromper.** Um novo toque no botão durante a fala a cala e ouve de novo; o pedido anterior segue, e as
+    respostas dele que faltam ainda são faladas.
+  - **Tailscale.** Desligado com o app fechado, ele é ligado para o pedido e desligado depois, salvo se o app foi aberto
+    nesse meio-tempo.
+  - **Por dentro.** `Assistente.kt`, num processo próprio (`:assistente`), sem a página e sem o Tauri: a atividade do
+    papel `android.app.role.ASSISTANT` (no AOSP, basta uma atividade exportada de `ACTION_ASSIST`; não há
+    VoiceInteractionService), de `VOICE_COMMAND` e de `VOICE_SEARCH_HANDS_FREE` (nunca `WEB_SEARCH`), o serviço e a
+    voz. O pedido vai pelo núcleo (`nucleo/src/assistente.rs`), chamado pelo JNI (`src/assistente.rs`) com os
+    computadores do `computadores.json` e a chave do Keystore (`Chaves.kt`).
 - **Responder sem abrir a aba** (desde a 0.3.240). Na lista do computador, a aba que espera você (uma pergunta do
   Claude ou do Codex, ou `keep estado --nivel bloqueado`) tem "Responder" ao lado do ⋯ (desde a 0.3.330, só se há uma
   IA nela: o alerta de um script pinta a linha e não pede resposta), e a notificação "Espera

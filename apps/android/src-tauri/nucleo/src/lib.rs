@@ -8,6 +8,7 @@
 //! there, as the `keep` client does with its shared connection.
 
 pub mod assinatura;
+mod assistente;
 mod conexao;
 mod controle;
 mod envio;
@@ -17,6 +18,7 @@ mod preferencias;
 mod trabalho;
 mod vigia;
 
+pub use assistente::{Falha, Resposta, assistente};
 pub use conexao::{Aba, Conexao, Evento, impressao_do_aparelho, nova_senha, parear};
 pub use envio::{LIMITE, nome_limpo};
 pub use ia::PedidoDeSenha;

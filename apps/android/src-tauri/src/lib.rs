@@ -18,6 +18,8 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
 mod aparelho;
+#[cfg(target_os = "android")]
+mod assistente;
 
 /// What the page is told about a computer.
 #[derive(Serialize)]

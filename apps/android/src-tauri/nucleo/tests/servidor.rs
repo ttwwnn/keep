@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keep_android_nucleo::{
-    Assinador, Aba, Codigo, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, le_codigo, le_seguida, nova_senha,
-    parear,
+    Assinador, Aba, Codigo, Computador, Conexao, Erro, Evento, Fim, Novidade, Vigia, assistente, le_codigo, le_seguida,
+    nova_senha, parear,
 };
 use russh::MethodKind;
 use serde_json::json;
@@ -1617,4 +1617,37 @@ async fn a_senha_pedida_como_o_pam_pede() {
     let _: Vec<String> = linhas.map_while(Result::ok).collect();
     assert!(parear_la.wait().unwrap().success());
     confere_o_daemon(&Conexao::nova(computador, chave), &servidor, pid).await;
+}
+
+/// The assistant's request (docs/android.md, "Assistente do celular"): with nothing configured there, said so; with a
+/// command there, each of its answers comes as soon as it is written, only what is an answer, and a computer not
+/// reached first passes the request on to the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_pedido_do_assistente_e_as_respostas_uma_a_uma() {
+    let servidor = Servidor::novo("assist");
+    let chave = ChaveDeTeste::nova();
+    servidor.autoriza(&chave);
+    let conexao = Conexao::nova(servidor.computador(servidor.porta), chave.clone());
+    let falha = assistente(&[conexao.clone()], "que horas são", |r| panic!("resposta sem comando: {r:?}")).await.unwrap_err();
+    assert_eq!(falha.fala.as_deref(), Some("O assistente não está configurado no computador."), "{falha:?}");
+
+    // Two answers two seconds apart, a line between them that is no answer, and what it heard kept.
+    let pasta = servidor.dir.join("ia/.config/keep");
+    std::fs::create_dir_all(&pasta).unwrap();
+    let ouvido = servidor.dir.join("ouvido");
+    let comando = format!(
+        "cat > {}; echo '{{\"texto\": \"já estou vendo\", \"voz\": true}}'; echo 'não é resposta'; sleep 2; \
+         echo '{{\"texto\": \"https://exemplo\", \"voz\": false}}'",
+        ouvido.display()
+    );
+    std::fs::write(pasta.join("assistente"), format!("# o assistente de teste\n\n{comando}\n")).unwrap();
+    let longe = Conexao::nova(servidor.computador(porta_livre()), chave.clone());
+    let inicio = Instant::now();
+    let mut chegadas = Vec::new();
+    assistente(&[longe, conexao], "que horas são", |r| chegadas.push((r, inicio.elapsed()))).await.expect("o pedido");
+    let fim = inicio.elapsed();
+    let respostas: Vec<_> = chegadas.iter().map(|(r, _)| (r.texto.as_str(), r.voz)).collect();
+    assert_eq!(respostas, [("já estou vendo", true), ("https://exemplo", false)]);
+    assert!(fim - chegadas[0].1 >= Duration::from_millis(1500), "a primeira chegou junto com a segunda: {chegadas:?}, {fim:?}");
+    assert_eq!(std::fs::read_to_string(&ouvido).unwrap(), "que horas são\n");
 }

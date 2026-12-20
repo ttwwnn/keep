@@ -80,6 +80,24 @@ internal object Tailscale {
         if (agora - abertoEm < SUBIDA_MS) manejo.postDelayed({ confere(contexto) }, OLHA_MS)
     }
 
+    /** For a request of the assistant (Assistente.kt, in its own process): on, if it is off, and taken to be coming up
+     *  from now (`sobe`). Whether this turned it on. */
+    fun ligaParaOAssistente(contexto: Context): Boolean {
+        if (!instalado(contexto) || enderecoDaTailscale(contexto) != null) return false
+        abertoEm = SystemClock.elapsedRealtime()
+        pede(contexto)
+        return true
+    }
+
+    /** Off again once the assistant's requests are done, as when the app closes: unless the app was opened meanwhile. */
+    fun desligaDoAssistente(contexto: Context) {
+        val app = MainActivity::class.java.name
+        val aberto = runCatching {
+            contexto.getSystemService(ActivityManager::class.java).appTasks.any { it.taskInfo.baseActivity?.className == app }
+        }.getOrDefault(true)
+        if (!aberto && instalado(contexto)) manda(contexto, "DISCONNECT_VPN")
+    }
+
     /** How much longer Tailscale may take to come up: a connection waits for it (nucleo/src/conexao.rs, `conecta`). */
     fun sobe(): Long = if (abertoEm == 0L) 0 else (abertoEm + SUBIDA_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0)
 

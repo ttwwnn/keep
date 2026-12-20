@@ -2114,6 +2114,7 @@ name = "keep-android"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
+ "jni",
  "keep-android-nucleo",
  "serde",
  "serde_json",
