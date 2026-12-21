@@ -114,6 +114,10 @@ pub struct Reader {
     start: Option<SystemTime>,
     sent: Vec<String>,
     sent_seen: HashSet<String>,
+    /// The name each message's picture got, and how many pictures each `[Image #N]` has had: Claude Code numbers them
+    /// again from 1 when a conversation is resumed, so the second #1 is written as "Imagem 1 (2)".
+    picture_names: HashMap<String, String>,
+    pictures_numbered: HashMap<i64, u32>,
     /// In the order the conversation came to them.
     made: Vec<Made>,
     made_index: HashMap<String, usize>,
@@ -149,6 +153,8 @@ impl Reader {
             start: None,
             sent: Vec::new(),
             sent_seen: HashSet::new(),
+            picture_names: HashMap::new(),
+            pictures_numbered: HashMap::new(),
             made: Vec::new(),
             made_index: HashMap::new(),
             answered: HashSet::new(),
@@ -271,6 +277,8 @@ impl Reader {
             self.start = None;
             self.sent.clear();
             self.sent_seen.clear();
+            self.picture_names.clear();
+            self.pictures_numbered.clear();
             self.made.clear();
             self.made_index.clear();
             self.answered.clear();
@@ -351,8 +359,21 @@ impl Reader {
                     // Só letras, dígitos, "-" e "_": o uuid vem do transcrito e vira nome de arquivo.
                     let limpo: String =
                         uuid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(8).collect();
-                    let fallback = format!("{}-{index}", if limpo.is_empty() { "imagem" } else { &limpo });
-                    if let Some(path) = self.write_image(block, id, &fallback) {
+                    // A message logged twice is one picture; one with no uuid is always its own.
+                    let chave = json.get("uuid").and_then(Value::as_str).map(|u| format!("{u}#{index}"));
+                    let nome = match (chave.as_ref().and_then(|c| self.picture_names.get(c)), id) {
+                        (Some(nome), _) => nome.clone(),
+                        (None, Some(id)) => {
+                            let vez = self.pictures_numbered.entry(id).or_insert(0);
+                            *vez += 1;
+                            if *vez == 1 { id.to_string() } else { format!("{id} ({vez})") }
+                        }
+                        (None, None) => format!("{}-{index}", if limpo.is_empty() { "imagem" } else { &limpo }),
+                    };
+                    if let Some(chave) = chave {
+                        self.picture_names.insert(chave, nome.clone());
+                    }
+                    if let Some(path) = self.write_image(block, &nome) {
                         self.add_sent(path);
                     }
                 }
@@ -489,7 +510,7 @@ impl Reader {
         }
     }
 
-    fn write_image(&self, block: &Value, id: Option<i64>, fallback: &str) -> Option<String> {
+    fn write_image(&self, block: &Value, label: &str) -> Option<String> {
         use base64::Engine;
         let source = block.get("source")?;
         if source.get("type").and_then(Value::as_str) != Some("base64") {
@@ -505,7 +526,7 @@ impl Reader {
         };
         let folder = self.image_folder.join(&self.session);
         // Each picture its own name: a message without paste ids may hold several.
-        let name = format!("Imagem {}.{ext}", id.map(|i| i.to_string()).unwrap_or_else(|| fallback.to_string()));
+        let name = format!("Imagem {label}.{ext}");
         let path = folder.join(&name);
         if path.exists() {
             return Some(path.to_string_lossy().into_owned());
@@ -1397,6 +1418,24 @@ mod tests {
         .unwrap();
         let sent = reader(&root, &fora, "fora").read().sent;
         assert_eq!(sent.iter().map(|i| file_name(&i.path).to_string()).collect::<Vec<_>>(), vec!["Imagem a-0.jpg"]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_picture_number_used_again_is_a_file_of_its_own() {
+        // O Claude Code numera as imagens de novo a partir do 1 ao retomar a conversa: o celular abre a mais nova.
+        let root = scratch("de-novo");
+        let de_novo = root.join("de-novo.jsonl");
+        let mensagem = |uuid: &str, data: &str| {
+            line(serde_json::json!({"type": "user", "timestamp": "2026-01-01T00:00:00Z", "uuid": uuid, "imagePasteIds": [1],
+                "message": {"role": "user", "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
+                    {"type": "text", "text": "[Image #1]"}]}}))
+        };
+        fs::write(&de_novo, [mensagem("u-antes", "iVBORw=="), mensagem("u-depois", "iVBORw0=")].join("\n") + "\n").unwrap();
+        let sent = reader(&root, &de_novo, "de-novo").read().sent;
+        assert_eq!(sent.iter().map(|i| file_name(&i.path).to_string()).collect::<Vec<_>>(), vec!["Imagem 1 (2).png", "Imagem 1.png"]);
+        assert_eq!(fs::read(&sent[0].path).unwrap(), vec![0x89, 0x50, 0x4E, 0x47, 0x0D], "a mais nova com os bytes dela");
         fs::remove_dir_all(&root).unwrap();
     }
 

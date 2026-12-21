@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { arquivoDoCaminho, aspasDoShell, nomeInteiro, quandoMudou, tamanhoLegivel } from "./arquivos";
+import { arquivoDoCaminho, aspasDoShell, imagemDaConversa, nomeInteiro, numeroDaImagem, quandoMudou, tamanhoLegivel } from "./arquivos";
 import { sabor } from "./caminhos";
 
 test("o caminho vai como está quando o shell não lê nada nele, senão entre aspas simples", () => {
@@ -40,4 +40,23 @@ test("a casa do computador diz como ele escreve os caminhos", () => {
   expect(sabor("C:\\Users\\ana")).toBe("windows");
   expect(sabor("\\\\srv\\ana")).toBe("windows");
   expect(sabor("")).toBe("posix");
+});
+
+test("um toque no [Image #N] acha a imagem mais nova desse número na pasta da conversa", () => {
+  const linha = "⎿  [Image #1] e [Image #12] veja";
+  expect([numeroDaImagem(linha, 3), numeroDaImagem(linha, 12), numeroDaImagem(linha, 16), numeroDaImagem(linha, 13)]).toEqual([1, 1, 12, null]);
+  const de = (caminho: string) => arquivoDoCaminho(caminho, false);
+  const pasta = "/Users/ana/.cache/keep/conversas/s1";
+  const lidos = {
+    conversa: { transcricao: "/t.jsonl", sessao: "s1" },
+    // Os mais novos primeiro, como o computador manda.
+    enviados: [de(`${pasta}/Imagem 12.png`), de(`/Users/ana/Desktop/Imagem 1.png`), de(`${pasta}/Imagem 1 (2).jpg`), de(`${pasta}/Imagem 1.png`)],
+    feitos: [],
+    downloads: [],
+    downloadsNegado: false,
+  };
+  expect(imagemDaConversa(lidos, 1)?.caminho).toBe(`${pasta}/Imagem 1 (2).jpg`);
+  expect(imagemDaConversa(lidos, 12)?.caminho).toBe(`${pasta}/Imagem 12.png`);
+  expect(imagemDaConversa(lidos, 2)).toBeNull();
+  expect(imagemDaConversa({ ...lidos, conversa: null }, 1)).toBeNull();
 });

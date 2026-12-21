@@ -352,6 +352,8 @@ export const tiraFoto = () => invoke<Escolhido>("tira_foto");
 export const compartilhados = () => invoke<{ arquivos: Escolhido[]; erro: string | null }>("compartilhados");
 /** A file of the computer `id` (one of a conversation's) brought to the phone as `nome`: its path here. */
 export const baixaArquivo = (id: string, caminho: string, nome: string) => invoke<string>("baixa_arquivo", { id, caminho, nome });
+/** A picture of the computer `id` brought to the phone: its bytes, for the sheet to show. */
+export const trazImagem = (id: string, caminho: string, nome: string) => invoke<ArrayBuffer>("traz_imagem", { id, caminho, nome });
 /** A file brought from a computer opened by the app the person picks (`ver`), or shared with one. */
 export const entregaArquivo = (caminho: string, ver: boolean) => invoke<void>("entrega_arquivo", { caminho, ver });
 /** An address of the web opened in the phone's browser. */

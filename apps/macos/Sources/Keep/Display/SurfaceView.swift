@@ -1735,15 +1735,24 @@ final class TerminalSurfaceView: NSView {
     /// only shows the file in the Finder there (`open -R`). A click opens
     /// the file here instead; a
     /// drag hands the press over late, so selecting still works.
-    private var heldPress: (event: NSEvent, image: URL)?
+    private var heldPress: (event: NSEvent, image: HeldImage)?
+
+    /// What a held press opens: a file found at the press, or the picture of
+    /// the conversation's `[Image #N]`, looked for in its transcript on release.
+    private enum HeldImage {
+        case file(URL)
+        case numbered(Int, of: (transcript: String, session: String))
+    }
 
     /// The file behind the link under a press with no modifier, in a pane
     /// that already had the keyboard, while the program has the mouse. With
     /// the mouse left alone the plain click opens it as any file link.
     ///
-    /// A picture still in the box being typed has no link: it is the copy
-    /// this pane kept when it was pasted, found by its number.
-    private func imageUnderPlainPress(_ event: NSEvent) -> URL? {
+    /// An `[Image #N]` with no link (one still in the box being typed, and
+    /// every one Claude Code 2.1 shows) is the copy this pane kept when it
+    /// was pasted, found by its number, or else the conversation's picture of
+    /// that number.
+    private func imageUnderPlainPress(_ event: NSEvent) -> HeldImage? {
         guard let pressed, pressed.focused, let surface,
             event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
         else { return nil }
@@ -1751,13 +1760,13 @@ final class TerminalSurfaceView: NSView {
         if ghostty_surface_mouse_captured(surface), let link = linkUnder(point),
             let image = LinkOpener.file(behind: link)
         {
-            return image
+            return .file(image)
         }
-        guard !pastedImages.isEmpty, let cell = cell(at: point), let row = rowText(cell.row),
-            let number = LinkOpener.imageNumber(in: row, at: cell.column),
-            let image = pastedImages[number], FileManager.default.fileExists(atPath: image.path)
+        guard let cell = cell(at: point), let row = rowText(cell.row),
+            let number = LinkOpener.imageNumber(in: row, at: cell.column)
         else { return nil }
-        return image
+        if let image = pastedImages[number], FileManager.default.fileExists(atPath: image.path) { return .file(image) }
+        return Self.conversationSource(workspace, tab).map { .numbered(number, of: $0) }
     }
 
     /// The pictures pasted into this pane, by the number Claude Code gave
@@ -1832,12 +1841,22 @@ final class TerminalSurfaceView: NSView {
 
     /// The picture of a held press, opened once the double-click interval
     /// has passed with no other press: a double click opens nothing.
-    private func openHeldImage(_ image: URL, clickCount: Int) {
+    private func openHeldImage(_ image: HeldImage, clickCount: Int) {
         guard clickCount == 1, let at = pressed?.time else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self] in
             guard let self, self.pressed?.time == at else { return }
-            Trace.log("link", "plain click on the picture: \(image.path)")
-            LinkOpener.open(image)
+            switch image {
+            case .file(let url):
+                Trace.log("link", "plain click on the picture: \(url.path)")
+                LinkOpener.open(url)
+            case .numbered(let number, let source):
+                ChatFilesReader.picture(number, of: source) { url in
+                    MainActor.assumeIsolated {
+                        Trace.log("link", "plain click on [Image #\(number)]: \(url?.path ?? "not in the conversation")")
+                        if let url { LinkOpener.open(url) }
+                    }
+                }
+            }
         }
     }
 
@@ -2412,6 +2431,9 @@ final class TerminalSurfaceView: NSView {
     /// Where the app says the Claude Code in a pane works (set by the window; see `Session.claudeWorkingDirectories`).
     static var claudeDirectories: (String, UInt32) -> [String] = { _, _ in [] }
     var claudeDirectories: [String] { Self.claudeDirectories(workspace, tab) }
+
+    /// The transcript and the id of the Claude Code conversation in a tab, as the files panel finds them (set by the window).
+    static var conversationSource: (String, UInt32) -> (transcript: String, session: String)? = { _, _ in nil }
 
     func noteTitle(_ title: String) {
         guard title != lastTitle else { return }

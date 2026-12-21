@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "./api";
 import type { ArquivoDaConversa, ArquivosDaConversa } from "./api";
-import { nomeInteiro, quandoMudou, tamanhoLegivel } from "./arquivos";
+import { nomeInteiro, quandoMudou, tamanhoLegivel, tipoDaImagem } from "./arquivos";
 
 /** How many of the computer's Downloads are listed: the newest. */
 const DOWNLOADS_MAX = 20;
@@ -42,6 +42,27 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
       setTrazendo(false);
     }
   };
+  // A picture chosen is brought from the computer and shown here: in the tab it is only a word (`[Image #N]`).
+  const [imagem, setImagem] = useState<string | null>(null);
+  useEffect(() => {
+    const tipo = escolhido && tipoDaImagem(escolhido);
+    setImagem(null);
+    if (!escolhido || !tipo) return;
+    let vale = true;
+    let url: string | null = null;
+    api.trazImagem(computador, escolhido.caminho, nomeInteiro(escolhido)).then(
+      (bytes) => {
+        if (!vale) return;
+        url = URL.createObjectURL(new Blob([bytes], { type: tipo }));
+        setImagem(url);
+      },
+      (e) => vale && setErro(String(e)),
+    );
+    return () => {
+      vale = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [computador, escolhido?.caminho]);
   const le = () => {
     setErro(null);
     api.arquivos(computador, workspace, aba).then(setLidos, (e) => setErro(String(e)));
@@ -87,6 +108,17 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
             {erro}
           </p>
         )}
+        {escolhido &&
+          tipoDaImagem(escolhido) &&
+          (imagem ? (
+            <img class="imagem-da-conversa" src={imagem} alt={nomeInteiro(escolhido)} />
+          ) : (
+            !erro && (
+              <p class="detalhe" role="status">
+                Trazendo a imagem de {nomeDoComputador}…
+              </p>
+            )
+          ))}
         {escolhido ? (
           <ul class="acoes-da-folha">
             <li>
