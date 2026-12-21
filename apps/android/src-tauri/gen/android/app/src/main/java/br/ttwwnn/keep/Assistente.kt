@@ -263,6 +263,8 @@ class AssistenteServico : Service() {
     private var fone: Fone? = null
     private var ouvindo = false
     private var pendentes = 0
+    /** Changed at each press: what a press waits for (the greeting's end) is not for the press after it. */
+    private var toque = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -290,11 +292,29 @@ class AssistenteServico : Service() {
             !SpeechRecognizer.isRecognitionAvailable(this) -> naoOuve("Este celular não reconhece voz.")
             else -> {
                 avisa("Ouvindo.")
-                val f = Fone(this)
-                fone = f
-                f.liga { escuta(f) }
+                // The greeting first, recorded in the Bia's voice (pedido de 21/12/2026), and the headset's microphone
+                // only after it: turned on while it plays, the call audio would cut it, and the recognizer would hear it.
+                saudacao()?.let { Voz.toca(this, it) }
+                val vez = ++toque
+                depoisDaFala {
+                    if (vez != toque || !ouvindo) return@depoisDaFala
+                    val f = Fone(this)
+                    fone = f
+                    f.liga { escuta(f) }
+                }
             }
         }
+    }
+
+    /** "Oi, tô te ouvindo", copied to a file of its own: `Voz` deletes what it played. */
+    private fun saudacao(): File? = runCatching {
+        File.createTempFile("saudacao", ".ogg", cacheDir).apply {
+            resources.openRawResource(R.raw.saudacao).use { entrada -> outputStream().use { entrada.copyTo(it) } }
+        }
+    }.getOrNull()
+
+    private fun depoisDaFala(segue: () -> Unit) {
+        if (Voz.falando) principal.postDelayed({ depoisDaFala(segue) }, 100) else segue()
     }
 
     private fun naoOuve(fala: String) {
