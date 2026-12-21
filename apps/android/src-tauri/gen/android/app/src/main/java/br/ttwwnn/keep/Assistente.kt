@@ -116,7 +116,26 @@ internal object Voz {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    fun fala(contexto: Context, texto: String) = poe(contexto, texto)
+    /** The phone's own fixed phrases, recorded in the Bia's voice (pedido de 21/12/2026: the phone's voice is another). */
+    private val gravadas = mapOf(
+        "Oi. Tô te ouvindo." to R.raw.saudacao,
+        "Não entendi." to R.raw.nao_entendi,
+        "O reconhecimento de voz falhou." to R.raw.voz_falhou,
+        "Permita o microfone ao Keep para usar o assistente." to R.raw.sem_microfone,
+        "Este celular não reconhece voz." to R.raw.sem_reconhecimento,
+        "O assistente falhou neste celular." to R.raw.assistente_falhou,
+    )
+
+    /** A recorded phrase, copied to a file of its own (what is played is deleted); the phone's voice for any other. */
+    fun fala(contexto: Context, texto: String) = poe(contexto, gravada(contexto, texto) ?: texto)
+
+    private fun gravada(contexto: Context, texto: String): File? = gravadas[texto]?.let { id ->
+        runCatching {
+            File.createTempFile("frase", ".ogg", contexto.cacheDir).apply {
+                contexto.resources.openRawResource(id).use { entrada -> outputStream().use { entrada.copyTo(it) } }
+            }
+        }.getOrNull()
+    }
 
     fun toca(contexto: Context, arquivo: File) = poe(contexto, arquivo)
 
@@ -294,7 +313,7 @@ class AssistenteServico : Service() {
                 avisa("Ouvindo.")
                 // The greeting first, recorded in the Bia's voice (pedido de 21/12/2026), and the headset's microphone
                 // only after it: turned on while it plays, the call audio would cut it, and the recognizer would hear it.
-                saudacao()?.let { Voz.toca(this, it) }
+                Voz.fala(this, "Oi. Tô te ouvindo.")
                 val vez = ++toque
                 depoisDaFala {
                     if (vez != toque || !ouvindo) return@depoisDaFala
@@ -305,13 +324,6 @@ class AssistenteServico : Service() {
             }
         }
     }
-
-    /** "Oi, tô te ouvindo", copied to a file of its own: `Voz` deletes what it played. */
-    private fun saudacao(): File? = runCatching {
-        File.createTempFile("saudacao", ".ogg", cacheDir).apply {
-            resources.openRawResource(R.raw.saudacao).use { entrada -> outputStream().use { entrada.copyTo(it) } }
-        }
-    }.getOrNull()
 
     private fun depoisDaFala(segue: () -> Unit) {
         if (Voz.falando) principal.postDelayed({ depoisDaFala(segue) }, 100) else segue()
