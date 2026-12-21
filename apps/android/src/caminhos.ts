@@ -7,7 +7,7 @@ import { around, indexAt, reachesEdge } from "@keep/ui/lines";
 import { flatten, foldersNear, tokenAt, type Flavor, type Where } from "@keep/ui/paths";
 import { addressesIn } from "@keep/ui/urls";
 import * as api from "./api";
-import { imagemDaConversa, numeroDaImagem } from "./arquivos";
+import { imagemDaConversa, imagemNaTela } from "./arquivos";
 
 /** The home of each computer, asked once a run of the app; asked again after a failure. */
 const casas = new Map<string, Promise<string>>();
@@ -62,24 +62,25 @@ export async function caminhoTocado(
   return achados.find((a) => a !== null) ?? null;
 }
 
-/**
- * The picture of the conversation in tab `aba` of `workspace` on the computer `id` under a tap at `coluna` of buffer
- * line `y`, as `caminhoTocado` gives a file: null when the tap is on no `[Image #N]`, else the computer asked for the
- * conversation's files (`keep aba arquivos`, which writes its pictures out) and the one of that number taken.
- */
-export function imagemTocada(
+/** The number of the conversation's picture under a tap at `coluna` of buffer line `y`, or null (`imagemNaTela`). */
+export function imagemTocada(buffer: IBuffer, y: number, coluna: number): number | null {
+  const { lines, row } = around(buffer, y);
+  const { text, cells } = lines[row];
+  if (cells.length === 0) return null;
+  const [primeira, ultima] = [cells[0].y - 1, cells[cells.length - 1].y - 1];
+  const linha = (k: number) =>
+    k === 0 ? text : (buffer.getLine(k < 0 ? primeira + k : ultima + k)?.translateToString(true) ?? null);
+  return imagemNaTela(linha, indexAt(lines[row], y + 1, coluna));
+}
+
+/** Picture `n` of the conversation in tab `aba` of `workspace` on the computer `id`, as `caminhoTocado` gives a file:
+ *  the computer asked for the conversation's files (`keep aba arquivos`, which writes its pictures out). */
+export async function arquivoDaImagem(
   id: string,
   workspace: string,
   aba: number,
-  buffer: IBuffer,
-  y: number,
-  coluna: number,
-): Promise<{ caminho: string; pasta: boolean } | null> | null {
-  const { lines, row } = around(buffer, y);
-  const n = numeroDaImagem(lines[row].text, indexAt(lines[row], y + 1, coluna));
-  if (n === null) return null;
-  return api.arquivos(id, workspace, aba).then((lidos) => {
-    const imagem = imagemDaConversa(lidos, n);
-    return imagem && { caminho: imagem.caminho, pasta: false };
-  });
+  n: number,
+): Promise<{ caminho: string; pasta: boolean } | null> {
+  const imagem = imagemDaConversa(await api.arquivos(id, workspace, aba), n);
+  return imagem && { caminho: imagem.caminho, pasta: false };
 }

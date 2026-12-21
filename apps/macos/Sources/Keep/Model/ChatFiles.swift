@@ -357,6 +357,7 @@ final class ChatFilesReader: @unchecked Sendable {
     private static let codexMark = Data(#""type":"item_completed""#.utf8)
     private static let userMark = Data(#""type":"user""#.utf8)
     private static let assistantMark = Data(#""type":"assistant""#.utf8)
+    private static let queuedMark = Data(#""type":"queued_command""#.utf8)
 
     private func take(_ line: Data) {
         if start == nil, let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
@@ -368,35 +369,43 @@ final class ChatFilesReader: @unchecked Sendable {
             takeCodex(line)
             return
         }
-        guard line.range(of: Self.userMark) != nil || line.range(of: Self.assistantMark) != nil,
+        guard line.range(of: Self.userMark) != nil || line.range(of: Self.assistantMark) != nil
+                || line.range(of: Self.queuedMark) != nil,
             let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            json["isSidechain"] as? Bool != true, json["isMeta"] as? Bool != true,
-            let message = json["message"] as? [String: Any]
+            json["isSidechain"] as? Bool != true, json["isMeta"] as? Bool != true
         else { return }
+        let uuid = json["uuid"] as? String
+        // What the person sent while Claude Code worked is kept as an attachment, never as a `user` line.
+        if let queued = json["attachment"] as? [String: Any], queued["type"] as? String == "queued_command" {
+            takeUser(queued["prompt"], queued, uuid)
+            return
+        }
+        guard let message = json["message"] as? [String: Any] else { return }
         switch json["type"] as? String {
-        case "user": takeUser(message, json)
+        case "user": takeUser(message["content"], json, uuid)
         case "assistant": takeAssistant(message)
         default: break
         }
     }
 
-    private func takeUser(_ message: [String: Any], _ json: [String: Any]) {
+    /// A message of the person's: its content, and what says of it whose it is and its pictures' numbers.
+    private func takeUser(_ content: Any?, _ json: [String: Any], _ messageID: String?) {
         // The summary of a compaction, a message from another tab or a hook: not the person's.
         guard json["isCompactSummary"] as? Bool != true,
             (json["origin"] as? [String: Any])?["kind"].map({ $0 as? String == "human" }) ?? true
         else { return }
-        if let text = message["content"] as? String {
+        if let text = content as? String {
             takeTyped(text)
             return
         }
-        guard let blocks = message["content"] as? [[String: Any]] else { return }
+        guard let blocks = content as? [[String: Any]] else { return }
         var ids = (json["imagePasteIds"] as? [Int]) ?? []
         for (index, block) in blocks.enumerated() {
             switch block["type"] as? String {
             case "text": takeTyped(block["text"] as? String ?? "")
             case "image":
                 let id = ids.isEmpty ? nil : ids.removeFirst()
-                let uuid = json["uuid"] as? String ?? UUID().uuidString
+                let uuid = messageID ?? UUID().uuidString
                 // Only letters, digits, "-" and "_": the uuid comes from the transcript and becomes a file name.
                 let clean = String(uuid.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }.prefix(8))
                 let key = "\(uuid)#\(index)"
