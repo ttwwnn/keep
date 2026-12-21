@@ -760,6 +760,29 @@ enum TabRestore {
 
     /// What the memory queue reads (`keep restauro memoria`): the memory free, the kernel's pressure, the swap, how
     /// many requests wait and what holds the next back. Blocking; nil when the core did not answer.
+    /// What the tab waits for, if it declared so, and the message with its questions (`keep geral espera`). Blocking.
+    static func waiting(workspace: String, tab: UInt32) -> [String: Any]? {
+        guard let helper,
+              case .success(let output) = KeepCLI.run(
+                helper, ["geral", "espera", "--workspace", workspace, "--aba", "\(tab)"], within: 10, name: "keep geral"),
+              let start = output.data.firstIndex(of: UInt8(ascii: "{"))
+        else { return nil }
+        return (try? JSONSerialization.jsonObject(with: output.data[start...])) as? [String: Any]
+    }
+
+    /// The answer typed into the tab that waits since `since`, as the phone answers it (`keep geral responder`); false
+    /// when it was answered meanwhile or waits for something else. Blocking.
+    static func answer(workspace: String, tab: UInt32, since: UInt64, text: String) -> Bool {
+        guard let helper,
+              case .success(let output) = KeepCLI.run(
+                helper, ["geral", "responder", "--workspace", workspace, "--aba", "\(tab)", "--espera", "\(since)", "--texto", text],
+                within: 15, name: "keep geral"),
+              let start = output.data.firstIndex(of: UInt8(ascii: "{")),
+              let answer = (try? JSONSerialization.jsonObject(with: output.data[start...])) as? [String: Any]
+        else { return false }
+        return answer["ok"] as? Bool == true
+    }
+
     static func memory() -> [String: Any]? {
         guard let helper,
               case .success(let output) = KeepCLI.run(helper, ["restauro", "memoria"], within: 10, name: "keep restauro"),
