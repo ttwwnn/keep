@@ -26,6 +26,9 @@ check(q.first?.options.first?.recommended == true && q.first?.options.last?.reco
 check(q.first?.options.first?.effect == "cerca de 2 GB a menos.", "o efeito")
 check(WrittenQuestion.answer(q, chosen: [0: 1, 1: 0]) == "Pergunta 1, Testes de deploy: Voltar a 6\nPergunta 2, Imagens: Desligar",
       "a resposta que vai à aba")
+check(WrittenQuestion.answer(q, chosen: [0: 1], written: "  outra coisa ") == "Pergunta 1, Testes de deploy: Voltar a 6\noutra coisa",
+      "o texto escrito vai depois das opções")
+check(WrittenQuestion.answer(q, chosen: [:], written: "só isto") == "só isto", "o texto escrito vai sozinho")
 check(WrittenQuestion.of("Pronto.\n\n- um\n- dois").isEmpty, "lista sem recomendada não é pergunta")
 print(failed == 0 ? "ok" : "\(failed) falha(s)")
 exit(failed == 0 ? 0 : 1)

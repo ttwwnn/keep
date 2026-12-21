@@ -394,6 +394,20 @@ enum LinkOpener {
     }
 
     /// The N of the `[Image #N]` a column of a row falls on, or nil.
+    /// The number of a picture Claude Code shows without one (`[Image]`, `[Image sent to Claude]`) under `column` of
+    /// `rows[row]`: the nearest `[Image #N]` of the few rows above, the text the picture came with.
+    static func unnumberedImage(in rows: [String], row: Int, at column: Int) -> Int? {
+        guard rows.indices.contains(row) else { return nil }
+        let text = rows[row]
+        guard text.matches(of: #/\[Image(?: [^\]#][^\]]*)?\]/#).contains(where: {
+            (text.distance(from: text.startIndex, to: $0.range.lowerBound)..<text.distance(from: text.startIndex, to: $0.range.upperBound)).contains(column)
+        }) else { return nil }
+        for above in stride(from: row - 1, through: max(0, row - 6), by: -1) {
+            if let last = rows[above].matches(of: #/\[Image #(\d+)\]/#).last { return Int(last.1) }
+        }
+        return nil
+    }
+
     static func imageNumber(in row: String, at column: Int) -> Int? {
         let chars = Array(row)
         guard chars.indices.contains(column) else { return nil }
