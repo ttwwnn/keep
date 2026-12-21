@@ -504,14 +504,21 @@ export interface Memory {
   /** The live AI conversations, and how many the RAM allows. */
   live: number | null;
   ceiling: number | null;
+  /** The kernel's memory pressure (1 normal, 2 alert, 4 critical); null where there is none, as on Windows. */
+  pressure: number | null;
 }
+
+/** The RAM bar's colour: the kernel's pressure, as Activity Monitor paints it. In use counts the compressed memory, and a
+ *  Mac with room to spare passed 75% (pedido de 21/12/2026: "está com bastante memória livre e já está amarelo"). */
+export const memoryLevel = (m: Memory): Level =>
+  m.pressure ? (m.pressure >= 4 ? "critical" : m.pressure >= 2 ? "attention" : "normal") : level(m.percent);
 
 /**
  * `keep restauro memoria`'s answer read; none when it measured nothing. The RAM in use is its `usado`, summed as the
  * Mac's own bar sums it; an older core without it gives the total less the available, which on a Mac hardly moves.
  */
 export function memoryOf(answer: Record<string, unknown>): Memory | null {
-  const l = answer.leitura as { total?: unknown; disponivel?: unknown; usado?: unknown } | undefined;
+  const l = answer.leitura as { total?: unknown; disponivel?: unknown; usado?: unknown; pressao?: unknown } | undefined;
   if (!l || typeof l.total !== "number" || typeof l.disponivel !== "number" || l.total <= 0) return null;
   const used = Math.min(l.total, Math.max(0, typeof l.usado === "number" ? l.usado : l.total - l.disponivel));
   const n = (v: unknown) => (typeof v === "number" ? v : null);
@@ -522,6 +529,7 @@ export function memoryOf(answer: Record<string, unknown>): Memory | null {
     tight: typeof answer.aperto === "string" && answer.aperto ? answer.aperto : null,
     live: n(answer.vivas),
     ceiling: n(answer.teto),
+    pressure: n(l.pressao) || null,
   };
 }
 

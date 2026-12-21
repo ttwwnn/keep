@@ -37,6 +37,16 @@ struct MemoryReading: Equatable {
         return MemoryReading(used: pages * page, total: ProcessInfo.processInfo.physicalMemory)
     }
 
+    /// The bar's colour: the kernel's memory pressure, as Activity Monitor paints it. In use counts the compressed
+    /// memory, and a Mac with room to spare passed 75% (pedido de 21/12/2026: "está com bastante memória livre e já está
+    /// amarelo"). nil when the kernel does not say.
+    static func pressureLevel() -> UsageText.Level? {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &value, &size, nil, 0) == 0 else { return nil }
+        return value >= 4 ? .critical : value >= 2 ? .attention : .normal
+    }
+
     /// "11,2 GB", in the reader's language.
     static func gigabytes(_ bytes: UInt64) -> String {
         let formatter = NumberFormatter()
@@ -78,7 +88,7 @@ struct QueueMemory: Equatable {
 
 /// The RAM bar above the AI usage footer: how much of the computer's memory
 /// is in use, written in gigabytes beside the bar. Quiet like the footer's
-/// bars — only past 75% does it take amber, then red from 90.
+/// bars — amber only when the kernel's pressure is on alert, red when critical.
 struct MemoryMeter: View {
     @State private var zoom = GhosttyApp.shared.zoomLevel
     @State private var queue: QueueMemory?
@@ -127,7 +137,7 @@ struct MemoryMeter: View {
     /// footer says how old the reading it brought from here is (pedido de 10/12/2026: "a atualização do uso de
     /// memória RAM está com delay").
     private func content(_ reading: MemoryReading, readAt: Date) -> some View {
-        let level = UsageText.level(reading.percent)
+        let level = MemoryReading.pressureLevel() ?? UsageText.level(reading.percent)
         let figures = "\(MemoryReading.gigabytes(reading.used)) / \(MemoryReading.gigabytes(reading.total))"
         let age = UsageText.ago(readAt, now: Date())
         return VStack(alignment: .leading, spacing: 0) {
