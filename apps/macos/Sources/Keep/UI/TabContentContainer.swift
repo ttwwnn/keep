@@ -370,6 +370,14 @@ final class TabHostView: NSView {
         addAnswerBar()
     }
 
+    private weak var answerBar: NSView?
+
+    // The panes are added after the bar and drew over it (21/12/2026: no buttons seen): the bar goes back on top.
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if let answerBar, subview !== answerBar { addSubview(answerBar, positioned: .above, relativeTo: nil) }
+    }
+
     /// The questions the tab waits on, as buttons over its top (pedido de 21/12/2026), read only while it is on screen.
     private func addAnswerBar() {
         let bar = NSHostingView(rootView: AnswerBar(id: id, isShown: { [weak self] in
@@ -377,10 +385,8 @@ final class TabHostView: NSView {
             return !self.isHidden && self.window?.isVisible == true
         }))
         bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.wantsLayer = true
-        // Over the panes, which are added after it.
-        bar.layer?.zPosition = 10
         addSubview(bar)
+        answerBar = bar
         NSLayoutConstraint.activate([
             bar.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             bar.centerXAnchor.constraint(equalTo: centerXAnchor),
