@@ -31,6 +31,10 @@ const READ_CHUNK: usize = 64 * 1024;
 /// in the stream but a repaint; see [`Attachment::resync`].
 const CLIENT_BACKLOG: usize = 64;
 
+/// How much of a sequence begun and not finished is kept, to be said again to
+/// a client that attaches in the middle of it: a clipboard's text, an image.
+const CONTINUATION_LIMIT: usize = 1 << 20;
+
 /// Screen state and the clients watching it.
 ///
 /// These live under one lock on purpose: attaching must take a snapshot and
@@ -360,10 +364,7 @@ impl Attachment {
         let guard = self.inner.lock().map_err(|_| anyhow::anyhow!("tab poisoned"))?;
         while self.output.try_recv().is_ok() {}
         self.overflowed.store(false, Ordering::Release);
-        guard
-            .terminal
-            .snapshot(Format::Vt)
-            .map_err(|e| anyhow::anyhow!("snapshot: {e}"))
+        guard.terminal.repaint().map_err(|e| anyhow::anyhow!("snapshot: {e}"))
     }
 }
 
@@ -392,8 +393,10 @@ impl Tab {
             Arc::new(Mutex::new(pair.master.take_writer().context("pty writer")?));
         let mut reader = pair.master.try_clone_reader().context("pty reader")?;
 
-        #[allow(unused_mut)]
         let mut terminal = Terminal::new(cols, rows).map_err(|e| anyhow::anyhow!("terminal: {e}"))?;
+        // The images drawn before a client came, and the start of a sequence it
+        // comes in the middle of: see `Attachment::resync`.
+        terminal.keep_images(CONTINUATION_LIMIT).map_err(|e| anyhow::anyhow!("terminal: {e}"))?;
         // ConPTY starts every console by asking where the cursor is, and
         // holds the shell's output back until it hears. A tab opened with
         // nobody watching — which is how the app opens one, before attaching

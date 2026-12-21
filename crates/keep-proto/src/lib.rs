@@ -20,6 +20,10 @@ mod pipe;
 /// Refuse absurd frames rather than trying to allocate them.
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
+/// Set in a tab's shell by a daemon that keeps the images drawn there and
+/// gives them back to whoever attaches.
+pub const IMAGES_ENV: &str = "KEEP_IMAGES";
+
 /// The Keep's version (`build.rs`): the same for the client, the daemon and the apps of one build.
 pub const VERSION: &str = env!("KEEP_VERSAO");
 

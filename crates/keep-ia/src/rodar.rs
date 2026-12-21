@@ -179,6 +179,12 @@ pub fn cli(args: &[String]) -> i32 {
             }
         }
     }
+    // Um keepd anterior a guardar as imagens devolve a tela sem elas ao reabrir o app (sobra a moldura): ali o Claude
+    // Code não as desenha, até o keepd novo subir, no reinício do computador. O que a pessoa escolheu fica.
+    if !ws.is_empty() && !guarda_imagens(|n| std::env::var_os(n)) {
+        // SAFETY: um só fio; o processo vira o programa logo adiante.
+        unsafe { std::env::set_var(IMAGENS_DO_CLAUDE, "0") };
+    }
     if !ws.is_empty() {
         if let Some(porque) = conta_desligada(&args[0], &args[1..]) {
             eprintln!("Keep: {porque}");
@@ -195,6 +201,16 @@ pub fn cli(args: &[String]) -> i32 {
         return 127;
     }
     crate::confinar::cli(&args)
+}
+
+/// A variável com que o Claude Code desenha (`1`) ou não (`0`) as imagens no terminal, sem perguntar a ele.
+#[cfg(unix)]
+const IMAGENS_DO_CLAUDE: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
+
+/// Se nada precisa ser dito das imagens: o keepd da aba as guarda, ou a pessoa já escolheu.
+#[cfg(unix)]
+fn guarda_imagens(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    [keep_proto::IMAGES_ENV, IMAGENS_DO_CLAUDE].iter().any(|n| var(n).is_some_and(|v| !v.is_empty()))
 }
 
 /// Se a linha é `claude <um destes subcomandos>`.
@@ -340,5 +356,16 @@ mod testes {
         let (codigo, saida) = roda("claude", Some("claude:bia"));
         assert_eq!(codigo, Some(1), "{saida}");
         assert!(saida.contains("Keep: A IA·2 está desligada no rodapé") && !saida.contains("SUBIU"), "{saida}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sem_keepd_que_guarde_imagens_o_claude_nao_as_desenha() {
+        let com = |quais: &'static [(&'static str, &'static str)]| {
+            guarda_imagens(|n| quais.iter().find(|(k, _)| *k == n).map(|(_, v)| v.into()))
+        };
+        assert!(!com(&[]), "keepd antigo: desliga");
+        assert!(com(&[(keep_proto::IMAGES_ENV, "1")]));
+        assert!(com(&[(IMAGENS_DO_CLAUDE, "1")]), "o que a pessoa escolheu fica");
     }
 }
