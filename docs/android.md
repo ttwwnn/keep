@@ -514,7 +514,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     sem ele passa o pedido ao seguinte; o primeiro que o roda fica com ele.
   - **Ouvir.** O botão só ouve, também com o celular travado: em português (o reconhecimento de voz do Android), pelo
     microfone do fone quando há um ligado, e manda ao computador o que entendeu, sem toque nenhum. Ao apertar, a voz da
-    Bia diz «Oi, tô te ouvindo» (gravação guardada no APK, `res/raw/saudacao.ogg`, sem ida ao computador), e só depois
+    Bia diz «Oi. Tô te ouvindo.» (gravação guardada no APK, `res/raw/`, sem ida ao computador; as outras frases fixas do celular, como «Não entendi.», também são gravações na voz dela), e só depois
     o microfone do fone liga; um bipe curto diz que pode falar; sem reconhecimento de voz, ou quando ele não entendeu, o celular diz isso. Com a tela apagada, ela
     acende o bastante para o Android deixar o Keep usar o microfone (só um app na frente o usa), mostrando a tela
     travada, e mais nada. Nada que outro app passa ao assistente é enviado: só o que a pessoa disse.
