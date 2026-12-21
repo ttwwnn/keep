@@ -21,6 +21,7 @@ import {
   gigabytes,
   jevNote,
   level,
+  memoryLevel,
   memoryOf,
   money,
   numberedName,
@@ -205,9 +206,9 @@ const Lixeira = ({ nome, desabilitado, exclui }: { nome: string; desabilitado: b
   </button>
 );
 
-function Barra({ pct, rotulo }: { pct: number; rotulo: string }) {
+function Barra({ pct, rotulo, nivel = level(pct) }: { pct: number; rotulo: string; nivel?: string }) {
   return (
-    <span class={`barra-de-uso ${level(pct)}`} role="meter" aria-valuemin={0} aria-valuemax={100}
+    <span class={`barra-de-uso ${nivel}`} role="meter" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={Math.round(pct)} aria-label={rotulo}>
       <span style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
     </span>
@@ -351,7 +352,7 @@ export function Rodape({ computador }: { computador: string }) {
           <span class="nome">
             Memória RAM <span class="idade">{idadeDaMemoria(memoriaEm, agora)}</span>
           </span>
-          <Barra pct={memoria.percent} rotulo={`Memória RAM ${percentText(memoria.percent)}`} />
+          <Barra pct={memoria.percent} nivel={memoryLevel(memoria)} rotulo={`Memória RAM ${percentText(memoria.percent)}`} />
           <span class="detalhe">
             {gigabytes(memoria.used)} / {gigabytes(memoria.total)}
           </span>

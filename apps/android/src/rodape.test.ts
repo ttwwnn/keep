@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { gigabytes, memoryOf, usageLines } from "@keep/ui/usage";
+import { gigabytes, memoryLevel, memoryOf, usageLines } from "@keep/ui/usage";
 import css from "./estilo.css?raw";
 import { NomeDaConta, barraDaChave, contaDobrada, excluiConta, naColunaDasChaves, ondeALixeira, gastoDoJev, idadeDaConta, idadeDaMemoria, ligada, notaDaConta, pedeAutomacao, pedeLigar, pedeMover, problemasDoLua, rotuloDaJanela } from "./rodape";
 
@@ -7,11 +7,21 @@ const GB = 1024 ** 3;
 
 test("a memória de lá: o usado é o total menos o disponível, e o aperto do núcleo vem junto", () => {
   const m = memoryOf({ leitura: { total: 8 * GB, disponivel: 2 * GB, pressao: 2 }, aperto: "pressão de memória em alerta", vivas: 11, teto: 11 });
-  expect(m).toEqual({ used: 6 * GB, total: 8 * GB, percent: 75, tight: "pressão de memória em alerta", live: 11, ceiling: 11 });
+  expect(m).toEqual({ used: 6 * GB, total: 8 * GB, percent: 75, tight: "pressão de memória em alerta", live: 11, ceiling: 11, pressure: 2 });
   expect(memoryOf({ leitura: { total: 8 * GB, disponivel: 6 * GB }, aperto: null })?.tight).toBeNull();
   // Nothing measured, or an older core: no bar.
   expect(memoryOf({ ok: false })).toBeNull();
   expect(memoryOf({ leitura: { total: 0, disponivel: 0 } })).toBeNull();
+});
+
+test("a cor da barra de RAM é a pressão do kernel, não a parte em uso", () => {
+  const com = (pressao: number | undefined, usado: number) => memoryOf({ leitura: { total: 18 * GB, disponivel: 6 * GB, usado: usado * GB, pressao } })!;
+  // 13,3 de 18 GB em uso (74%, quase tudo comprimido) com a pressão normal: sem cor.
+  expect(memoryLevel(com(1, 14))).toBe("normal");
+  expect(memoryLevel(com(2, 10))).toBe("attention");
+  expect(memoryLevel(com(4, 10))).toBe("critical");
+  // Sem pressão (Windows): a parte em uso, como antes.
+  expect(memoryLevel(com(undefined, 14))).toBe("attention");
 });
 
 test("a memória de lá: o usado é o do medidor do Mac, que acompanha os programas, e muda de uma leitura para a outra", () => {
