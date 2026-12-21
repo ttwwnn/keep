@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 
 /// The stack of every visited tab's content, all mounted, exactly one
@@ -366,6 +367,25 @@ final class TabHostView: NSView {
         self.id = id
         self.windowID = window
         super.init(frame: .zero)
+        addAnswerBar()
+    }
+
+    /// The questions the tab waits on, as buttons over its top (pedido de 21/12/2026), read only while it is on screen.
+    private func addAnswerBar() {
+        let bar = NSHostingView(rootView: AnswerBar(id: id, isShown: { [weak self] in
+            guard let self else { return false }
+            return !self.isHidden && self.window?.isVisible == true
+        }))
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.wantsLayer = true
+        // Over the panes, which are added after it.
+        bar.layer?.zPosition = 10
+        addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            bar.centerXAnchor.constraint(equalTo: centerXAnchor),
+            bar.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
+        ])
     }
 
     @available(*, unavailable)
@@ -836,5 +856,105 @@ final class PaneCard {
 
     func close() {
         window.orderOut(nil)
+    }
+}
+
+/// The written questions of a tab that waits for the person, each option a button: one question answers on the click,
+/// several on «Responder» once each has its choice. What is sent is what the phone sends (`WrittenQuestion.answer`).
+struct AnswerBar: View {
+    let id: TabID
+    let isShown: () -> Bool
+    @State private var since: UInt64?
+    @State private var questions: [WrittenQuestion] = []
+    @State private var chosen: [Int: Int] = [:]
+    @State private var sending = false
+
+    var body: some View {
+        Group {
+            if !questions.isEmpty { panel }
+        }
+        .task(id: id) {
+            while !Task.isCancelled {
+                if isShown() {
+                    let read = await Task.detached(priority: .utility) { [id] in AnswerBar.read(id) }.value
+                    if read?.since != since { chosen = [:] }
+                    since = read?.since
+                    questions = read?.questions ?? []
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(questions.enumerated()), id: \.offset) { index, q in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text([q.title, q.text].filter { !$0.isEmpty }.joined(separator: ": "))
+                        .font(.system(size: 13, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(Array(q.options.enumerated()), id: \.offset) { choice, option in
+                        Button { pick(index, choice) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(option.name + (option.recommended ? " (recomendado)" : ""))
+                                    .font(.system(size: 13, weight: chosen[index] == choice ? .bold : .regular))
+                                if !option.effect.isEmpty {
+                                    Text(option.effect).font(.system(size: 11)).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(chosen[index] == choice ? .accentColor : nil)
+                        .disabled(sending)
+                        .accessibilityLabel("\(option.name)\(option.recommended ? ", recomendado" : ""). \(option.effect)")
+                    }
+                }
+            }
+            if questions.count > 1 {
+                Button("Responder") { send() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(sending || chosen.count < questions.count)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 560)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Perguntas desta aba")
+    }
+
+    private func pick(_ question: Int, _ choice: Int) {
+        chosen[question] = choice
+        if questions.count == 1 { send() }
+    }
+
+    private func send() {
+        guard let since, !sending else { return }
+        let text = WrittenQuestion.answer(questions, chosen: chosen)
+        guard !text.isEmpty else { return }
+        sending = true
+        Task {
+            let ok = await Task.detached(priority: .userInitiated) { [id] in
+                TabRestore.answer(workspace: id.workspace, tab: id.root, since: since, text: text)
+            }.value
+            sending = false
+            // Answered (or answered elsewhere): the bar goes until the tab waits again.
+            questions = []
+            chosen = [:]
+            if !ok { self.since = nil }
+        }
+    }
+
+    /// The declared wait and its questions; nil when the tab does not wait or wrote none.
+    nonisolated static func read(_ id: TabID) -> (since: UInt64, questions: [WrittenQuestion])? {
+        guard let answer = TabRestore.waiting(workspace: id.workspace, tab: id.root),
+              let wait = answer["espera"] as? [String: Any],
+              let since = (wait["desde"] as? NSNumber)?.uint64Value,
+              let message = answer["mensagem"] as? String
+        else { return nil }
+        let questions = WrittenQuestion.of(message)
+        return questions.isEmpty ? nil : (since, questions)
     }
 }
