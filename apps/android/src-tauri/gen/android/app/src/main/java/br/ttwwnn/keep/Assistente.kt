@@ -2,7 +2,6 @@ package br.ttwwnn.keep
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.os.ParcelFileDescriptor
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,11 +20,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.MediaRecorder
-import android.media.AudioRecord
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
@@ -288,9 +284,6 @@ class AssistenteServico : Service() {
     private var pendentes = 0
     /** Changed at each press: what a press waits for (the greeting's end) is not for the press after it. */
     private var toque = 0
-    private var gravador: AudioRecord? = null
-    /** This side's copy of the pipe's reading end, closed when the listening ends. */
-    private var lendo: ParcelFileDescriptor? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -339,54 +332,12 @@ class AssistenteServico : Service() {
         Voz.fala(this, fala)
     }
 
-    /** The microphone recorded from now into a pipe the recognizer reads when it is ready: what is said while it starts
-     *  is not lost (Android 13 and later; nil where the recording does not start). */
-    @SuppressLint("MissingPermission")
-    private fun grava(): ParcelFileDescriptor? {
-        if (Build.VERSION.SDK_INT < 33) return null
-        return runCatching {
-            val g = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, TAXA, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, TAXA * 2 * 4)
-            if (g.state != AudioRecord.STATE_INITIALIZED) {
-                g.release()
-                return null
-            }
-            val (le, escreve) = ParcelFileDescriptor.createPipe()
-            g.startRecording()
-            gravador = g
-            Thread {
-                val pedaco = ByteArray(TAXA / 10 * 2)
-                runCatching {
-                    ParcelFileDescriptor.AutoCloseOutputStream(escreve).use { saida ->
-                        while (gravador === g) {
-                            val n = g.read(pedaco, 0, pedaco.size)
-                            if (n <= 0) break
-                            saida.write(pedaco, 0, n)
-                        }
-                    }
-                }
-                g.release()
-            }.start()
-            lendo = le
-            le
-        }.getOrNull()
-    }
-
-    private fun paraDeGravar() {
-        lendo?.let { runCatching { it.close() } }
-        lendo = null
-        val g = gravador ?: return
-        gravador = null
-        runCatching { g.stop() }
-    }
-
-    private fun escuta(f: Fone, comGravacao: Boolean = true) {
+    private fun escuta(f: Fone) {
         if (fone !== f) return
-        val cano = if (comGravacao) grava() else null
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         reconhecedor = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { if (cano == null) bipe(f.ligado) }
+            override fun onReadyForSpeech(params: Bundle?) = bipe(f.ligado)
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -403,16 +354,6 @@ class AssistenteServico : Service() {
 
             override fun onError(erro: Int) {
                 if (reconhecedor !== r) return
-                val semFala = erro == SpeechRecognizer.ERROR_NO_MATCH || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                    erro == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
-                if (cano != null && !semFala) {
-                    // A recognizer that does not take the recording: once more, listening by itself.
-                    Log.w("keep", "assistente: o reconhecimento não leu a gravação ($erro)")
-                    reconhecedor = null
-                    r.destroy()
-                    paraDeGravar()
-                    return escuta(f, comGravacao = false)
-                }
                 paraDeOuvir()
                 Voz.fala(this@AssistenteServico, when (erro) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Não entendi."
@@ -426,12 +367,16 @@ class AssistenteServico : Service() {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        if (cano != null) pedido
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, cano)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TAXA)
         r.startListening(pedido)
+        // A limit, so the microphone never stays open (21/12/2026: it did, with no way to close it): at 30 s what was heard
+        // goes, and a recognizer that still does not finish is let go of.
+        principal.postDelayed({ if (reconhecedor === r) r.stopListening() }, 30_000)
+        principal.postDelayed({
+            if (reconhecedor === r) {
+                paraDeOuvir()
+                Voz.fala(this, "Não entendi.")
+            }
+        }, 35_000)
     }
 
     /** A short tone that says the listening began, in the headset when it hears. */
@@ -444,7 +389,6 @@ class AssistenteServico : Service() {
     }
 
     private fun paraDeOuvir() {
-        paraDeGravar()
         val r = reconhecedor
         reconhecedor = null
         r?.destroy()
@@ -571,7 +515,6 @@ class AssistenteServico : Service() {
 
     companion object {
         private const val ID = 7
-        private const val TAXA = 16000
         private const val CANAL = "assistente"
 
         /** A press of the button, from its activity while it is in front (an explicit intent to a service no other app
