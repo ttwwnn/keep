@@ -41,6 +41,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use regex::Regex;
 use serde_json::{Value, json};
 
 use keep_ia::automacao::FecharAbas;
@@ -326,6 +327,34 @@ fn ultimas(caminho: &Path) -> (Option<Fala>, Option<Fala>) {
         vistas < 3000
     });
     (pedido, fim)
+}
+
+/// A mensagem do modelo que o "Responder" do celular mostra: a última do pedido que traz perguntas com opções
+/// (`keep_ia::geral` ensina a escrevê-las), senão a última. Um aviso de tarefa em segundo plano depois das perguntas
+/// faz o modelo escrever outra mensagem, sem elas, e os botões sumiam (21/12/2026). O retorno de um gancho conta como
+/// pedido: a pergunta que o Jev respondeu antes dele não volta.
+fn mensagem_da_espera(caminho: &Path) -> Option<String> {
+    let pergunta = Regex::new(r"(?m)^\s*[-*•]\s.*\(recomendad[ao]\)").expect("regex válida");
+    let (mut ultima, mut com_pergunta) = (None, None);
+    let mut vistas = 0;
+    falas_de_tras(caminho, |d| {
+        vistas += 1;
+        let tipo = d.get("type").and_then(Value::as_str).unwrap_or("");
+        let texto = texto_da_fala(d);
+        let texto = texto.trim();
+        if tipo == "continued-in" || (tipo == "user" && !texto.is_empty() && !texto.starts_with('<')) {
+            return false;
+        }
+        if tipo == "assistant" && !texto.is_empty() {
+            ultima.get_or_insert_with(|| texto.to_string());
+            if pergunta.is_match(texto) {
+                com_pergunta = Some(texto.to_string());
+                return false;
+            }
+        }
+        vistas < 3000
+    });
+    com_pergunta.or(ultima)
 }
 
 /// As respostas com que o modelo terminou os pedidos anteriores ao último, da mais nova à mais antiga.
@@ -1062,7 +1091,7 @@ pub fn espera(ws: &str, aba: u32) -> Result<Value, String> {
     let a = lista.aba(ws, aba).ok_or_else(|| format!("a aba {aba} de {ws} não existe"))?;
     let declarada = (a.info.state == keep_proto::STATE_BLOCKED).then(|| json!({ "texto": a.info.state_text, "desde": a.info.state_since }));
     let c = conversa_na(ws, aba);
-    let mensagem = c.as_ref().ok().and_then(|c| transcrito_claude(&c.sid)).and_then(|t| ultimas(&t).1).map(|(_, _, texto)| texto);
+    let mensagem = c.as_ref().ok().and_then(|c| transcrito_claude(&c.sid)).and_then(|t| mensagem_da_espera(&t));
     let impede = match &c {
         Ok(c) => recebe(c).err(),
         Err(e) => Some(e.clone()),
@@ -1255,6 +1284,24 @@ mod testes {
         std::fs::write(f.path(), [fala("assistant", "a1", "antes"), fala("user", "p2", "e agora?")].join("\n") + "\n").unwrap();
         let (p, r) = ultimas(f.path());
         assert_eq!((p.map(|p| p.0), r), (Some("p2".into()), None));
+    }
+
+    #[test]
+    fn a_espera_mostra_a_mensagem_com_as_perguntas_mesmo_com_outra_depois() {
+        let f = tempfile::NamedTempFile::new().unwrap();
+        let fala = |tipo: &str, texto: &str| {
+            json!({ "type": tipo, "uuid": texto, "timestamp": "2026-12-21T17:00:00Z", "message": { "content": [{ "type": "text", "text": texto }] } })
+                .to_string()
+        };
+        let perguntas = "1. **Envio:** mando?\n   - **Enviar (recomendado):** sai\n   - **Não enviar:** fica";
+        let mut linhas = vec![fala("user", "faça X"), fala("assistant", perguntas), fala("user", "<task-notification>x</task-notification>"),
+            fala("assistant", "o deploy terminou")];
+        std::fs::write(f.path(), linhas.join("\n") + "\n").unwrap();
+        assert_eq!(mensagem_da_espera(f.path()).as_deref(), Some(perguntas));
+        // o Jev respondeu: o retorno do gancho fecha o pedido, e as perguntas de antes dele não voltam
+        linhas.splice(3..3, [fala("user", "Stop hook feedback: o Jev respondeu")]);
+        std::fs::write(f.path(), linhas.join("\n") + "\n").unwrap();
+        assert_eq!(mensagem_da_espera(f.path()).as_deref(), Some("o deploy terminou"));
     }
 
     #[test]
