@@ -99,6 +99,22 @@ check("two pictures without ids, each its own file",
       ChatFilesReader(transcript: two, session: "dois", imageFolder: images).read().sent.map(\.url.lastPathComponent),
       ["Imagem abcdef01-1.jpg", "Imagem abcdef01-0.jpg"])
 
+// Claude Code numbers the pictures again from 1 when a conversation is resumed: the second #1 is a file of its own,
+// and an `[Image #1]` clicked opens the newest.
+let again = root + "/de-novo.jsonl"
+let newer = Data([0x89, 0x50, 0x4E, 0x47, 0x0D])
+try! ([("u-antes", png), ("u-depois", newer.base64EncodedString())].map { uuid, data in
+    line(["type": "user", "timestamp": start, "uuid": uuid, "imagePasteIds": [1],
+          "message": ["role": "user", "content": [["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": data]],
+                                                  ["type": "text", "text": "[Image #1]"]]]])
+}.joined(separator: "\n") + "\n").write(toFile: again, atomically: true, encoding: .utf8)
+let resumed = ChatFilesReader(transcript: again, session: "de-novo", imageFolder: images).read().sent
+check("a number used again, each picture its own file", resumed.map(\.url.lastPathComponent), ["Imagem 1 (2).png", "Imagem 1.png"])
+let clicked = ChatFilesReader.picture(1, in: resumed, folder: images + "/de-novo")
+check("an [Image #1] clicked opens the newest, and a number never shown opens nothing",
+      [clicked.flatMap { fm.contents(atPath: $0.path) } == newer ? "a mais nova" : "\(String(describing: clicked))",
+       ChatFilesReader.picture(2, in: resumed, folder: images + "/de-novo") == nil ? "nil" : "achou"], ["a mais nova", "nil"])
+
 // A bare name in an answer, two files by that name: neither is taken on the name alone.
 try! fm.createDirectory(atPath: root + "/a", withIntermediateDirectories: true)
 try! fm.createDirectory(atPath: root + "/b", withIntermediateDirectories: true)

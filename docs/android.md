@@ -687,7 +687,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   status dele dá à conversa, como os apps a acham: `keep_ia::tela::conversa_do_codex` e `keep_conversa::codex_source`) (`keep aba arquivos`, o mesmo leitor do painel de arquivos dos apps,
   agora no núcleo: `crates/keep-conversa`) e diz os arquivos que a conversa fez para a pessoa, os que a pessoa mandou
   e os Downloads do computador, com o tamanho e a data. Tocado, um arquivo oferece pôr o caminho dele na aba (como
-  soltar o arquivo no terminal do computador; entre aspas quando o shell leria algo nele) ou copiá-lo.
+  soltar o arquivo no terminal do computador; entre aspas quando o shell leria algo nele) ou copiá-lo; uma imagem
+  vem do computador e aparece na folha (0.3.350). Um toque no `[Image #N]` que o Claude Code escreve na aba (sem
+  arquivo por trás desde o 2.1) abre a folha na imagem de número N da conversa, a mais nova quando o número se repete
+  (o Claude Code recomeça do 1 ao retomar a conversa: o leitor grava "Imagem 1", "Imagem 1 (2)"…).
 - **Voltar e avançar** (na paleta): pelos lugares em que o teclado esteve, abas e painéis, como num navegador e como
   o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que
   fechou é pulado. O voltar do Android segue sendo o das telas.

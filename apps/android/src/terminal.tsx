@@ -30,7 +30,7 @@ import {
 } from "@keep/ui/copyModeView";
 import "@xterm/xterm/css/xterm.css";
 import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
-import { caminhoTocado } from "./caminhos";
+import { caminhoTocado, imagemTocada } from "./caminhos";
 import { BarraDeTeclas, type Mods } from "./barra";
 import {
   CaixaDeComposicao, CaixaFixa, Envios, type Recusa, anexa as anexaArquivos, campoDaCaixa, doSeletor, poeNaCaixa, recebeCaminhos,
@@ -1554,7 +1554,11 @@ export function TelaDaAba({
       const linhaDaTela = sob ? sob.row : Math.floor(((y - caixaDaTela.top) / caixaDaTela.height) * term.rows);
       if (coluna < 0 || coluna >= term.cols || linhaDaTela < 0 || linhaDaTela >= term.rows) return;
       const buffer = term.buffer.active;
-      void caminhoTocado(computador, buffer, term.cols, buffer.viewportY + linhaDaTela, coluna, pastaDaAba.current).then(
+      const linha = buffer.viewportY + linhaDaTela;
+      // An `[Image #N]` of Claude Code's is the conversation's picture of that number.
+      const pedido = imagemTocada(computador, workspace, aba, buffer, linha, coluna)
+        ?? caminhoTocado(computador, buffer, term.cols, linha, coluna, pastaDaAba.current);
+      void pedido.then(
         (achado) => {
           if (!achado || fechada || toques !== vez || performance.now() - desde > ESPERA_DO_CAMINHO) return;
           window.dispatchEvent(new CustomEvent(ABRIR_CAMINHO, { detail: { computador, workspace, aba, ...achado } }));

@@ -100,6 +100,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         TerminalSurfaceView.claudeDirectories = { [weak session] workspace, tab in
             session?.claudeWorkingDirectories(workspace: workspace, tab: tab) ?? []
         }
+        TerminalSurfaceView.conversationSource = { [weak session] workspace, tab in
+            session?.claudeStatusFile(workspace: workspace, tab: tab).flatMap(ChatFilesReader.source(statusFile:))
+        }
         sidebarHost = SidebarHost(dispatch: { [weak session] in session?.dispatch($0, from: id) })
 
         // The window's content extends under the titlebar (fullSizeContentView,

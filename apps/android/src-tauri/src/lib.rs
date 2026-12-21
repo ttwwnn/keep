@@ -959,6 +959,20 @@ async fn baixa_arquivo(id: String, caminho: String, nome: String, app: AppHandle
     Ok(destino.to_string_lossy().into_owned())
 }
 
+/// A picture of the computer `id` (one of a conversation's) brought into the app's cache as `baixa_arquivo` brings a
+/// file, its bytes handed to the page, which shows it in the sheet of the conversation's files.
+#[tauri::command]
+async fn traz_imagem(
+    id: String,
+    caminho: String,
+    nome: String,
+    app: AppHandle,
+    estado: State<'_, Estado>,
+) -> Result<tauri::ipc::Response, String> {
+    let aqui = baixa_arquivo(id, caminho, nome, app, estado).await?;
+    std::fs::read(aqui).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
+}
+
 /// A file brought from a computer, opened by the app the person picks (`ver`) or shared with one.
 #[tauri::command]
 async fn entrega_arquivo(caminho: String, ver: bool, app: AppHandle) -> Result<(), String> {
@@ -1053,6 +1067,7 @@ pub fn run() {
             tira_foto,
             compartilhados,
             baixa_arquivo,
+            traz_imagem,
             entrega_arquivo,
             abre_link,
             atualiza,

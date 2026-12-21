@@ -57,6 +57,10 @@ final class ChatFilesReader: @unchecked Sendable {
     /// Each path once, so a read checks the disk once per file however often it was named.
     private var madeIndex: [String: Int] = [:]
     private var sentSeen = Set<String>()
+    /// The name each message's picture got, and how many pictures each `[Image #N]` has had: Claude Code numbers them
+    /// again from 1 when a conversation is resumed, so the second #1 is written as "Imagem 1 (2)".
+    private var pictureNames: [String: String] = [:]
+    private var picturesNumbered: [Int: Int] = [:]
 
     /// Read with the lists; a test points it elsewhere.
     let downloadsFolder: URL?
@@ -257,6 +261,34 @@ final class ChatFilesReader: @unchecked Sendable {
         }
     }
 
+    /// The newest picture the conversation shows as `[Image #N]`, among what it sent (newest first): "Imagem N", or
+    /// "Imagem N (2)" and on for a number used again, in its own folder.
+    static func picture(_ number: Int, in sent: [ChatFileItem], folder: String) -> URL? {
+        sent.first {
+            $0.url.deletingLastPathComponent().path == folder
+                && ($0.name == "Imagem \(number)" || $0.name.hasPrefix("Imagem \(number) ("))
+        }?.url
+    }
+
+    /// For a click on an `[Image #N]` with no file behind it (Claude Code 2.1 links none, and a resumed conversation's
+    /// pictures are only in its transcript): the picture written out, handed to `then` on the main thread, or nil.
+    /// Readers of its own on a queue of its own: a transcript of hundreds of megabytes takes seconds the first time.
+    nonisolated(unsafe) private static var pictureReaders: [String: ChatFilesReader] = [:]
+    private static let pictureQueue = DispatchQueue(label: "keep.chat-pictures", qos: .userInitiated)
+    static func picture(
+        _ number: Int, of source: (transcript: String, session: String), then: @escaping @Sendable (URL?) -> Void
+    ) {
+        pictureQueue.async {
+            if pictureReaders[source.transcript] == nil, pictureReaders.count >= 8 { pictureReaders = [:] }
+            let reader = pictureReaders[source.transcript]
+                ?? ChatFilesReader(transcript: source.transcript, session: source.session, imageFolder: cacheFolder)
+            pictureReaders[source.transcript] = reader
+            let found = picture(
+                number, in: reader.read().sent, folder: (cacheFolder as NSString).appendingPathComponent(source.session))
+            DispatchQueue.main.async { then(found) }
+        }
+    }
+
     /// Codex names a file as a Markdown link, the target between `<>` when it has blanks
     /// (`[v134.exe](</Volumes/MAC IAOp/v134.exe>)`), and the screen shows the label alone: here the label and the
     /// target between quotes, as `paths(in:)` and `fileNames(in:)` read them.
@@ -308,6 +340,8 @@ final class ChatFilesReader: @unchecked Sendable {
             made = []
             madeIndex = [:]
             sentSeen = []
+            pictureNames = [:]
+            picturesNumbered = [:]
             answered = []
             answeredNames = []
         }
@@ -365,7 +399,14 @@ final class ChatFilesReader: @unchecked Sendable {
                 let uuid = json["uuid"] as? String ?? UUID().uuidString
                 // Only letters, digits, "-" and "_": the uuid comes from the transcript and becomes a file name.
                 let clean = String(uuid.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }.prefix(8))
-                if let path = writeImage(block, id: id, fallback: "\(clean.isEmpty ? "imagem" : clean)-\(index)") {
+                let key = "\(uuid)#\(index)"
+                let name = pictureNames[key] ?? id.map { id in
+                    let seen = (picturesNumbered[id] ?? 0) + 1
+                    picturesNumbered[id] = seen
+                    return seen == 1 ? "\(id)" : "\(id) (\(seen))"
+                } ?? "\(clean.isEmpty ? "imagem" : clean)-\(index)"
+                pictureNames[key] = name
+                if let path = writeImage(block, name: "Imagem \(name)") {
                     addSent(path)
                 }
             default: break
@@ -421,7 +462,7 @@ final class ChatFilesReader: @unchecked Sendable {
         if sentSeen.insert(path).inserted { sent.append(path) }
     }
 
-    private func writeImage(_ block: [String: Any], id: Int?, fallback: String) -> String? {
+    private func writeImage(_ block: [String: Any], name: String) -> String? {
         guard let source = block["source"] as? [String: Any], source["type"] as? String == "base64",
             let base64 = source["data"] as? String
         else { return nil }
@@ -429,8 +470,7 @@ final class ChatFilesReader: @unchecked Sendable {
         let ext = type == "jpeg" ? "jpg" : type
         let folder = (imageFolder as NSString).appendingPathComponent(session)
         // Each picture its own name: a message without paste ids may hold several.
-        let name = "Imagem \(id.map(String.init) ?? fallback).\(ext)"
-        let path = (folder as NSString).appendingPathComponent(name)
+        let path = (folder as NSString).appendingPathComponent("\(name).\(ext)")
         if FileManager.default.fileExists(atPath: path) { return path }
         guard let data = Data(base64Encoded: base64) else { return nil }
         do {

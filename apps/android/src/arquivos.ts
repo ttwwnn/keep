@@ -1,6 +1,6 @@
 // What the sheet of a conversation's files (arquivos.tsx) says of each file, and how its path goes into a tab.
 
-import type { ArquivoDaConversa } from "./api";
+import type { ArquivoDaConversa, ArquivosDaConversa } from "./api";
 
 /** A path as a POSIX shell takes it, typed into a tab: as it is when nothing in it means anything to the shell, else
  *  in single quotes (a quote in it closed, escaped and opened again). */
@@ -26,6 +26,31 @@ export function arquivoDoCaminho(caminho: string, pasta: boolean): ArquivoDaConv
     pasta,
   };
 }
+
+/** The N of the `[Image #N]` that the character at `indice` of a line falls on, or null. Claude Code shows a picture
+ *  sent to it so, with no file behind it. */
+export function numeroDaImagem(texto: string, indice: number): number | null {
+  for (const m of texto.matchAll(/\[Image #(\d+)\]/g)) {
+    if (indice >= m.index && indice < m.index + m[0].length) return Number(m[1]);
+  }
+  return null;
+}
+
+/** The picture a conversation shows as `[Image #N]`, written out by the computer's reader in the conversation's folder
+ *  as "Imagem N", or "Imagem N (2)" and on when Claude Code numbered again from 1 (a conversation resumed): the newest,
+ *  as the sent come newest first. Null without one. */
+export function imagemDaConversa(lidos: ArquivosDaConversa, n: number): ArquivoDaConversa | null {
+  const sessao = lidos.conversa?.sessao;
+  return (
+    lidos.enviados.find(
+      (a) => a.caminho.split(/[\\/]/).at(-2) === sessao && (a.nome === `Imagem ${n}` || a.nome.startsWith(`Imagem ${n} (`)),
+    ) ?? null
+  );
+}
+
+/** The types the sheet shows as a picture, as the phone's page draws them. */
+const IMAGENS: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp" };
+export const tipoDaImagem = (a: ArquivoDaConversa): string | null => (a.pasta ? null : (IMAGENS[a.tipo] ?? null));
 
 /** A size people read: bytes up to a thousand, then KB, MB, GB with one decimal under ten. */
 export function tamanhoLegivel(bytes: number): string {
