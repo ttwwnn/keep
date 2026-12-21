@@ -1762,9 +1762,13 @@ final class TerminalSurfaceView: NSView {
         {
             return .file(image)
         }
-        guard let cell = cell(at: point), let row = rowText(cell.row),
-            let number = LinkOpener.imageNumber(in: row, at: cell.column)
-        else { return nil }
+        guard let cell = cell(at: point), let row = rowText(cell.row) else { return nil }
+        let number = LinkOpener.imageNumber(in: row, at: cell.column) ?? {
+            let rows = (max(0, cell.row - 6)...cell.row).map { rowText($0) ?? "" }
+            return LinkOpener.unnumberedImage(in: rows, row: rows.count - 1, at: cell.column)
+        }()
+        guard let number else { return nil }
+        Trace.log("link", "press on [Image #\(number)]")
         if let image = pastedImages[number], FileManager.default.fileExists(atPath: image.path) { return .file(image) }
         return Self.conversationSource(workspace, tab).map { .numbered(number, of: $0) }
     }

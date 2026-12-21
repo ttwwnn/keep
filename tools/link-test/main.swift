@@ -195,6 +195,10 @@ check("a click on the first chip", LinkOpener.imageNumber(in: chip, at: 7).map(S
 check("a click on its last bracket", LinkOpener.imageNumber(in: chip, at: 16).map(String.init), "2")
 check("a click beside it", LinkOpener.imageNumber(in: chip, at: 17).map(String.init), nil)
 check("a click on the second chip", LinkOpener.imageNumber(in: chip, at: 22).map(String.init), "10")
+// Claude Code shows the picture itself with no number, under the text it came with.
+let sentRows = ["❯ olha isto [Image #5]", "", "  ⎿  [Image sent to Claude]"]
+check("a click on the picture shown without a number", LinkOpener.unnumberedImage(in: sentRows, row: 2, at: 8).map(String.init), "5")
+check("a click on a written [Image #N]", LinkOpener.unnumberedImage(in: ["[Image #5]", "clique num [Image #N] aqui"], row: 1, at: 13).map(String.init), nil)
 // What would run when opened is shown in the Finder, not opened; the rest opens as before.
 FileManager.default.createFile(atPath: root + "/setup.command", contents: Data("#!/bin/sh\n".utf8))
 FileManager.default.createFile(atPath: root + "/Instalar", contents: Data("#!/bin/sh\n".utf8))

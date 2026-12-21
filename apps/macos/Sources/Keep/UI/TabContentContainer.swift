@@ -378,7 +378,8 @@ final class TabHostView: NSView {
         if let answerBar, subview !== answerBar { addSubview(answerBar, positioned: .above, relativeTo: nil) }
     }
 
-    /// The questions the tab waits on, as buttons over its top (pedido de 21/12/2026), read only while it is on screen.
+    /// The questions the tab waits on, as buttons over its foot, above the AI's box (pedido de 21/12/2026), read only
+    /// while it is on screen.
     private func addAnswerBar() {
         let bar = NSHostingView(rootView: AnswerBar(id: id, isShown: { [weak self] in
             guard let self else { return false }
@@ -388,7 +389,9 @@ final class TabHostView: NSView {
         addSubview(bar)
         answerBar = bar
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            // Clear of Claude Code's box and the lines under it.
+            bar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -150),
+            bar.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 8),
             bar.centerXAnchor.constraint(equalTo: centerXAnchor),
             bar.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
         ])
@@ -874,6 +877,7 @@ struct AnswerBar: View {
     @State private var questions: [WrittenQuestion] = []
     @State private var chosen: [Int: Int] = [:]
     @State private var sending = false
+    @State private var written = ""
 
     var body: some View {
         Group {
@@ -883,7 +887,7 @@ struct AnswerBar: View {
             while !Task.isCancelled {
                 if isShown() {
                     let read = await Task.detached(priority: .utility) { [id] in AnswerBar.read(id) }.value
-                    if read?.since != since { chosen = [:] }
+                    if read?.since != since { chosen = [:]; written = "" }
                     since = read?.since
                     questions = read?.questions ?? []
                 }
@@ -918,10 +922,16 @@ struct AnswerBar: View {
                     }
                 }
             }
-            if questions.count > 1 {
+            // Another answer, as the phone's box takes it: alone or after the options picked.
+            TextField("Outra resposta ou comentário", text: $written, axis: .vertical)
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .disabled(sending)
+                .onSubmit { send() }
+            if questions.count > 1 || !written.isEmpty {
                 Button("Responder") { send() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(sending || chosen.count < questions.count)
+                    .disabled(sending || (written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chosen.count < questions.count))
             }
         }
         .padding(12)
@@ -933,12 +943,12 @@ struct AnswerBar: View {
 
     private func pick(_ question: Int, _ choice: Int) {
         chosen[question] = choice
-        if questions.count == 1 { send() }
+        if questions.count == 1, written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send() }
     }
 
     private func send() {
         guard let since, !sending else { return }
-        let text = WrittenQuestion.answer(questions, chosen: chosen)
+        let text = WrittenQuestion.answer(questions, chosen: chosen, written: written)
         guard !text.isEmpty else { return }
         sending = true
         Task {
@@ -949,6 +959,7 @@ struct AnswerBar: View {
             // Answered (or answered elsewhere): the bar goes until the tab waits again.
             questions = []
             chosen = [:]
+            if ok { written = "" }
             if !ok { self.since = nil }
         }
     }

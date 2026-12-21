@@ -75,12 +75,14 @@ struct WrittenQuestion: Equatable {
 
     /// What goes to the tab: each chosen option after its question's number and title, as the phone sends it. Never a
     /// number first: "❯ 1. …" is how the Claude draws an option.
-    static func answer(_ questions: [WrittenQuestion], chosen: [Int: Int]) -> String {
-        questions.enumerated().compactMap { index, q in
+    /// `written`: what the person typed besides (or instead of) the options, last, as the phone sends it.
+    static func answer(_ questions: [WrittenQuestion], chosen: [Int: Int], written: String = "") -> String {
+        let typed = written.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (questions.enumerated().compactMap { index, q -> String? in
             guard let choice = chosen[index], q.options.indices.contains(choice) else { return nil }
             let which = [q.number.map { "Pergunta \($0)" } ?? "", q.title].filter { !$0.isEmpty }.joined(separator: ", ")
             return which.isEmpty ? q.options[choice].name : "\(which): \(q.options[choice].name)"
-        }.joined(separator: "\n")
+        } + (typed.isEmpty ? [] : [typed])).joined(separator: "\n")
     }
 
     private static func recommendedMark(_ text: String) -> Bool {
