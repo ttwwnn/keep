@@ -100,7 +100,7 @@ struct MemoryMeter: View {
                     content(reading, readAt: context.date)
                 }
             }
-            if let queue { queueLine(queue) }
+            if let waiting = queue?.waiting { waitingLine(waiting) }
         }
         .onReceive(NotificationCenter.default.publisher(for: GhosttyApp.textSizeDidChange)) { _ in
             zoom = GhosttyApp.shared.zoomLevel
@@ -114,23 +114,17 @@ struct MemoryMeter: View {
         }
     }
 
-    private func queueLine(_ queue: QueueMemory) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            if !queue.reading.isEmpty { Text(queue.reading).foregroundStyle(UsageInk.inkFaint) }
-            if let waiting = queue.waiting {
-                Text(waiting).foregroundStyle(UsageInk.fill(.attention))
-            }
-        }
-        .font(Font(GhosttyApp.shared.tabNameFont))
-        .monospacedDigit()
-        .lineLimit(2)
-        .padding(.horizontal, 17)
-        .padding(.top, -3)
-        .padding(.bottom, 8)
-        .help("O que a fila de memória mede para abrir conversas: a pressão do kernel e o swap em uso.")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Fila de memória: \(queue.reading)" + (queue.waiting.map { "; \($0)" } ?? ""))
-        .accessibilityIdentifier("memory-queue")
+    /// "2 na fila: …", under the bar: only while something waits on the memory.
+    private func waitingLine(_ waiting: String) -> some View {
+        Text(waiting)
+            .foregroundStyle(UsageInk.fill(.attention))
+            .font(Font(GhosttyApp.shared.tabNameFont))
+            .monospacedDigit()
+            .lineLimit(2)
+            .padding(.horizontal, 17)
+            .padding(.top, -3)
+            .padding(.bottom, 8)
+            .accessibilityIdentifier("memory-waiting")
     }
 
     /// The reading is taken as the bar is drawn, every 3 s: its age, beside the title, says so — as the phone's
@@ -144,12 +138,20 @@ struct MemoryMeter: View {
             Rectangle()
                 .fill(UsageInk.wash(0.08))
                 .frame(height: 1)
+            // The queue's reading on the title's line, and no age: it is read every 3 s (pedido de 22/12/2026: "agora"
+            // não serve).
             HStack(spacing: 6) {
                 Text("Memória RAM")
+                    .lineLimit(1)
+                    .fixedSize()
                 Spacer(minLength: 4)
-                Text(age)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("memory-age")
+                if let queue, !queue.reading.isEmpty {
+                    Text(queue.reading)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help("O que a fila de memória mede para abrir conversas: a pressão do kernel e o swap em uso.")
+                }
             }
             .font(Font(GhosttyApp.shared.tabNameFont))
             .foregroundStyle(UsageInk.inkFaint)
@@ -183,7 +185,8 @@ struct MemoryMeter: View {
         .help("Memória RAM do computador em uso (\(Int(reading.percent.rounded()))%), lida \(age), às "
             + "\(readAt.formatted(date: .omitted, time: .standard)). Clique para ver os processos.")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Memória RAM em uso: \(figures), lida \(age)")
+        .accessibilityLabel("Memória RAM em uso: \(figures)"
+            + (queue.map { "; Fila de memória: \($0.reading)" + ($0.waiting.map { "; \($0)" } ?? "") } ?? ""))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { ActivityMonitor.showMemory() }
     }

@@ -640,8 +640,9 @@ rm -f "$WORK/ia/falha" "$WORK/ia/lento"
 say ""
 say "each reading says how old it is, and what the core learns shows at once (pedido de 10/12/2026)"
 ax
-check "the RAM says it was read just now" yes \
-    "$(grep -qE '^Memória RAM em uso: [0-9]+,[0-9] GB / [0-9]+,[0-9] GB, lida agora$' "$WORK/ax.txt" && echo yes || echo no)"
+# Without its age beside the title (pedido de 22/12/2026: "agora" não serve): the RAM, and the queue's reading on its line.
+check "the RAM in use, without its age" yes \
+    "$(grep -qE '^Memória RAM em uso: [0-9]+,[0-9] GB / [0-9]+,[0-9] GB(;|$)' "$WORK/ax.txt" && ! grep -q 'lida agora' "$WORK/ax.txt" && echo yes || echo no)"
 # Under the bar, what the queue reads and what waits on it (pedido de 11/12/2026: "muita RAM" on the bar while the
 # queue held the requests back): the kernel's pressure, the swap in use, and a request that waits for it (22/12: without
 # the free memory nor the swap's total; only critical pressure holds a request).
