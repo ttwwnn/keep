@@ -514,10 +514,15 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     computadores na ordem em que foram pareados: o que não responde, não tem o assistente configurado ou tem um Keep
     sem ele passa o pedido ao seguinte; o primeiro que o roda fica com ele.
   - **Ouvir.** O botão só ouve, também com o celular travado: em português (o reconhecimento de voz do Android), pelo
-    microfone do fone quando há um ligado, e manda ao computador o que entendeu, sem toque nenhum. Ao apertar, a voz da
-    Bia diz «Oi. Tô te ouvindo.» (gravação guardada no APK, `res/raw/`, sem ida ao computador; as outras frases fixas do celular, como «Não entendi.», também são gravações na voz dela), enquanto isso o
-    microfone do fone liga; no fim da frase, um bipe curto diz que pode falar
-    (o microfone fecha sozinho no fim da fala, e no máximo em 30 s); sem reconhecimento de voz, ou quando ele não entendeu, o celular diz isso. Com a tela apagada, ela
+    microfone do fone quando há um ligado, e manda ao computador o que entendeu, sem toque nenhum. Ao apertar, o
+    microfone do fone liga; um segundo depois do toque (ou quando ele abre, no máximo em 3 s), a voz da Bia diz «Oi. Tô
+    te ouvindo.», e no fim da frase um bipe curto diz que pode falar. A frase é uma gravação guardada no APK
+    (`res/raw/`, sem ida ao computador), como as outras fixas do celular e as das falhas do computador, todas na voz
+    dela e sem silêncio no fim, que atrasava o microfone. Uma pausa curta não encerra: o reconhecedor do Android fecha
+    na primeira, e o app guarda o que ouviu e volta a ouvir, até 2,5 s sem palavra nova (`Fala`, com teste) ou 60 s ao
+    todo; o que foi ouvido vai, mesmo que o reconhecedor diga que não entendeu o fim. Sem nada ouvido, ele tenta mais
+    uma vez;
+    sem reconhecimento de voz, ou quando ele não entendeu, o celular diz isso. Com a tela apagada, ela
     acende o bastante para o Android deixar o Keep usar o microfone (só um app na frente o usa), mostrando a tela
     travada, e mais nada. Nada que outro app passa ao assistente é enviado: só o que a pessoa disse.
   - **Responder.** Cada resposta toca no fone assim que chega, também com a tela apagada ou travada: o áudio que o
