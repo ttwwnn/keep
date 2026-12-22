@@ -644,7 +644,9 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         estado.tentativas.insert(ws.clone(), agora);
         let pedido = nova::Pedido {
             workspace: Some(ws.clone()),
-            pasta: keep_ia::caminhos::casa(),
+            // Fora da pasta pessoal, onde a confiança não fica (keep_ia::caminhos::fora_da_casa).
+            pasta: keep_ia::caminhos::fora_da_casa(&keep_ia::caminhos::casa().to_string_lossy())
+                .map_or_else(keep_ia::caminhos::casa, std::path::PathBuf::from),
             conteudo: nova::Conteudo::Argumentos(Vec::new()),
             nome: Some(chamado.clone()),
             sem_enter: false,

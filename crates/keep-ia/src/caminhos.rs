@@ -1,7 +1,7 @@
 //! Onde as coisas ficam. Cada caminho tem uma variável que o troca, para os
 //! testes rodarem numa casa falsa sem tocar em conta nenhuma de verdade.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A casa do usuário: `KEEP_IA_HOME`, senão a de verdade.
 pub fn casa() -> PathBuf {
@@ -16,6 +16,19 @@ pub fn casa() -> PathBuf {
 }
 
 /// `~/.claude`.
+/// Onde sobe uma conversa do Claude que estaria na pasta pessoal: `~/Projetos`, que a pessoa já confiou (pedido de
+/// 21/12/2026). Na pasta pessoal o "Yes" da confiança só vale até a conversa fechar, e cada reabertura perguntava de
+/// novo; o Keep não responde a essa pergunta. O `--resume` acha a conversa de qualquer pasta e segue gravando no
+/// transcrito de onde ela nasceu (visto no Claude Code 2.1.354). `None` fora da pasta pessoal ou sem `~/Projetos`.
+pub fn fora_da_casa(cwd: &str) -> Option<String> {
+    fora_da(&casa(), cwd)
+}
+
+fn fora_da(casa: &Path, cwd: &str) -> Option<String> {
+    let projetos = casa.join("Projetos");
+    (Path::new(cwd.trim()) == casa && projetos.is_dir()).then(|| projetos.to_string_lossy().into_owned())
+}
+
 pub fn claude() -> PathBuf {
     casa().join(".claude")
 }
@@ -187,6 +200,19 @@ mod testes {
         assert_eq!(p(r"\\?\Volume{1234}\x"), PathBuf::from(r"\\?\Volume{1234}\x"));
         assert_eq!(p("/Users/ana/proj"), PathBuf::from("/Users/ana/proj"));
         assert_eq!(p(r"\\?\"), PathBuf::from(r"\\?\"));
+    }
+    #[test]
+    fn a_conversa_da_pasta_pessoal_sobe_em_projetos() {
+        let d = tempfile::tempdir().unwrap();
+        let casa = d.path();
+        let c = casa.to_string_lossy().into_owned();
+        assert_eq!(fora_da(casa, &c), None, "sem ~/Projetos, fica");
+        std::fs::create_dir(casa.join("Projetos")).unwrap();
+        let projetos = casa.join("Projetos").to_string_lossy().into_owned();
+        assert_eq!(fora_da(casa, &c).as_deref(), Some(projetos.as_str()));
+        assert_eq!(fora_da(casa, &format!("{c}\n")).as_deref(), Some(projetos.as_str()), "o cwd vem com espaço do keepd");
+        assert_eq!(fora_da(casa, &projetos), None, "já fora da pasta pessoal");
+        assert_eq!(fora_da(casa, &format!("{c}/Projetos/keep")), None);
     }
 }
 

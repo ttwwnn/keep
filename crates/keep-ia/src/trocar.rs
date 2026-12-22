@@ -1376,7 +1376,8 @@ fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String
     }
     let copia = copia_de.filter(|_| destino.motor() == Motor::Claude && ident.is_some() && ident == anterior_claude);
     let mut s = subida(&p.ws, &destino, ident.as_deref(), copia.is_some(), &parametros, contexto_arq.as_deref())?;
-    s.pasta = pasta_de_partida(&a, anterior_claude.as_deref());
+    s.pasta = pasta_de_partida(&a, anterior_claude.as_deref())
+        .or_else(|| (destino.motor() == Motor::Claude).then(|| caminhos::fora_da_casa(&a.info.cwd)).flatten());
     // O Claude sobe no armazém da aba (só o acesso da conta): a próxima troca
     // de conta nele é a quente. Sem como prepará-lo, sobe como antes.
     let mut sem_passar: Option<String> = None;
