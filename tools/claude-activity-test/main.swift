@@ -148,7 +148,9 @@ check(turn("compacting", .done) == .done, "a status it does not know: the screen
 // What the tab said of itself (`keep estado`) over its turn.
 func shown(_ said: ClaudeActivity?, _ turn: ClaudeActivity?) -> ClaudeActivity? { ClaudeActivity.shown(said: said, turn: turn) }
 check(shown(.done, .working) == .working, "said done in the last turn, a new one running: working")
-check(shown(.done, .waitingForWorkflow) == .done, "said done, work left behind the turn: done, as it said")
+check(shown(.working, .waitingForWorkflow) == .waitingForWorkflow, "said at work, the turn over with a shell running: the blue")
+check(shown(.done, .waitingForWorkflow) == .waitingForWorkflow, "said done, a shell still running: the blue")
+check(shown(.waitingForYou, .waitingForWorkflow) == .waitingForYou, "said it waits on the person, a shell running: waiting")
 check(shown(.done, .doneUnseen) == .done, "said done, the turn over: done")
 check(shown(.waitingForYou, .working) == .waitingForYou, "said it waits on the person, the turn running: waiting")
 check(shown(.working, .done) == .working, "said at work, the turn over: at work")

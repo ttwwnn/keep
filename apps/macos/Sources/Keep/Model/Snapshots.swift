@@ -259,10 +259,11 @@ enum ClaudeActivity: Hashable {
     }
 
     /// The turn as a row wears it: what the tab said of itself (`keep estado`) before what its AI's turn shows. Except
-    /// a "done" said while the turn runs: it is the last turn's, and stood grey over a Claude at work until its first
-    /// command said otherwise, minutes into a long thought (22/12/2026). The turn over, the "done" is back.
+    /// "at work" and "done" while the turn says better (22/12/2026): a turn running, over a "done" of the last one,
+    /// grey until its first command said otherwise, minutes into a long thought; and a turn over with a shell left
+    /// running, the blue, over an "at work" that kept the mode's red with the Claude stopped.
     static func shown(said: ClaudeActivity?, turn: ClaudeActivity?) -> ClaudeActivity? {
-        if said == .done, turn == .working { return .working }
+        if said != .waitingForYou, turn == .working || turn == .waitingForWorkflow { return turn }
         return said ?? turn
     }
 
