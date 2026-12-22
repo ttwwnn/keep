@@ -146,10 +146,12 @@ struct MemoryMeter: View {
                     .fixedSize()
                 Spacer(minLength: 4)
                 if let queue, !queue.reading.isEmpty {
+                    // Smaller before cut: the swap's figure, at its end, is what the line is for (22/12/2026: "swa…").
                     Text(queue.reading)
                         .monospacedDigit()
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.6)
+                        .truncationMode(.head)
                         .help("O que a fila de memória mede para abrir conversas: a pressão do kernel e o swap em uso.")
                 }
             }
