@@ -500,6 +500,12 @@ e o Claude fica de fora da renovação do armazém.
     alcança", abaixo);
   - o que não abre conversa (`claude mcp|update|auth|doctor|plugin…`, `--version`, `--help`) roda
     direto; `claude agents|attach|rc|remote-control` e o `codex` passam só pelo `confinar`.
+- Imagens na conversa (as miniaturas do Claude Code, pelo protocolo do kitty): o keepd guarda a transmissão de cada uma
+  e a repete a quem se liga à aba, então reabrir o app as traz de volta (`crates/keep-vt/src/images.rs`; até 6 MB por
+  aba, as mais antigas saem primeiro). O keepd que faz isso põe `KEEP_IMAGES=1` nas abas. Sem ela (um keepd anterior,
+  até o reinício do computador), o `keep ia rodar` sobe o Claude com `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=0`, a não ser
+  que a pessoa tenha posto a variável: a imagem sumiria ao reabrir o app e ficaria só a moldura. Uma imagem posta no
+  cursor, sem os marcadores Unicode (`icat`), só volta quando o programa a desenha de novo.
 - Windows: o keepd põe as funções no PowerShell de cada aba (5.1 ou 7) antes do primeiro prompt
   (`crates/keepd/src/ai.ps1`, montado por `shellhook.rs`, junto do gancho do prompt):
   - `claude`, numa aba do Keep sem armazém posto (`KEEP_WORKSPACE` sim, `CLAUDE_SECURESTORAGE_CONFIG_DIR`

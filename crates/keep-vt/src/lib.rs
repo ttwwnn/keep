@@ -12,6 +12,7 @@ use std::os::raw::c_int;
 
 mod effects;
 mod handover;
+mod images;
 
 pub use effects::{ClipboardAnswer, ClipboardReader, Device, Events, Facts};
 pub use handover::{CursorStyle, Keyboard};
@@ -70,6 +71,43 @@ pub mod ffi {
     /// How much the Kitty graphics protocol may store; zero turns it off.
     pub const OPT_KITTY_IMAGE_STORAGE_LIMIT: c_int = 15;
     pub const DATA_KITTY_IMAGE_STORAGE_LIMIT: c_int = 26;
+    /// The images of the screen in use, borrowed until the next write.
+    pub const DATA_KITTY_GRAPHICS: c_int = 30;
+
+    #[repr(C)]
+    pub struct KittyGraphicsImpl {
+        _private: [u8; 0],
+    }
+    pub type KittyGraphics = *mut KittyGraphicsImpl;
+    #[repr(C)]
+    pub struct PlacementIteratorImpl {
+        _private: [u8; 0],
+    }
+    pub type PlacementIterator = *mut PlacementIteratorImpl;
+    pub const KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR: c_int = 1;
+    pub const PLACEMENT_DATA_IMAGE_ID: c_int = 1;
+    pub const PLACEMENT_DATA_PLACEMENT_ID: c_int = 2;
+    pub const PLACEMENT_DATA_IS_VIRTUAL: c_int = 3;
+    pub const PLACEMENT_DATA_COLUMNS: c_int = 10;
+    pub const PLACEMENT_DATA_ROWS: c_int = 11;
+
+    /// `GhosttySysOption`: what decodes a PNG, for the whole process.
+    pub const SYS_OPT_DECODE_PNG: c_int = 1;
+    /// `GhosttySysImage`: RGBA pixels, allocated with the allocator given.
+    #[repr(C)]
+    pub struct SysImage {
+        pub width: u32,
+        pub height: u32,
+        pub data: *mut u8,
+        pub data_len: usize,
+    }
+    pub type DecodePngFn = unsafe extern "C" fn(
+        userdata: *mut c_void,
+        allocator: *const c_void,
+        data: *const u8,
+        len: usize,
+        out: *mut SysImage,
+    ) -> bool;
 
     pub type TitleChangedFn = unsafe extern "C" fn(terminal: Terminal, userdata: *mut c_void);
     pub type PwdChangedFn = unsafe extern "C" fn(terminal: Terminal, userdata: *mut c_void);
@@ -483,7 +521,23 @@ pub mod ffi {
             out_len: *mut usize,
         ) -> c_int;
 
+        pub fn ghostty_alloc(allocator: *const c_void, len: usize) -> *mut u8;
         pub fn ghostty_free(allocator: *const c_void, ptr: *mut u8, len: usize);
+
+        pub fn ghostty_sys_set(option: c_int, value: *const c_void) -> c_int;
+        pub fn ghostty_kitty_graphics_get(graphics: KittyGraphics, data: c_int, out: *mut c_void) -> c_int;
+        pub fn ghostty_kitty_graphics_image(graphics: KittyGraphics, id: u32) -> *mut c_void;
+        pub fn ghostty_kitty_graphics_placement_iterator_new(
+            allocator: *const c_void,
+            out: *mut PlacementIterator,
+        ) -> c_int;
+        pub fn ghostty_kitty_graphics_placement_iterator_free(iterator: PlacementIterator);
+        pub fn ghostty_kitty_graphics_placement_next(iterator: PlacementIterator) -> bool;
+        pub fn ghostty_kitty_graphics_placement_get(
+            iterator: PlacementIterator,
+            data: c_int,
+            out: *mut c_void,
+        ) -> c_int;
 
         pub fn ghostty_render_state_new(allocator: *const c_void, out: *mut RenderState) -> c_int;
         pub fn ghostty_render_state_free(state: RenderState);
@@ -556,6 +610,9 @@ pub struct Terminal {
     /// clipboard. Boxed so the address the library holds stays put when the
     /// terminal moves. None until asked for.
     effects: Option<Box<effects::Effects>>,
+    /// The images programs drew, to be drawn again by a repaint
+    /// ([`Terminal::keep_images`]). None until asked for.
+    images: Option<images::Images>,
 }
 
 // The handle is owned exclusively; libghostty-vt forbids concurrent writes.
@@ -568,11 +625,23 @@ impl Terminal {
         if rc != ffi::SUCCESS {
             return Err(Error(rc));
         }
-        Ok(Self { raw, effects: None })
+        Ok(Self { raw, effects: None, images: None })
     }
 
     /// Feed bytes read from the PTY.
     pub fn write(&mut self, data: &[u8]) {
+        let mut at = 0;
+        // Cut where an image is complete: whether the library took it, and on
+        // which screen, is asked before the next byte can change either.
+        while let Some(end) = self.images.as_mut().and_then(|images| images.scan(&data[at..])) {
+            self.write_through(&data[at..at + end]);
+            self.keep_image();
+            at += end;
+        }
+        self.write_through(&data[at..]);
+    }
+
+    fn write_through(&mut self, data: &[u8]) {
         if data.is_empty() {
             return;
         }
@@ -759,6 +828,11 @@ impl Terminal {
     /// cursor back where it was (1049 saves it on the way in, 47 and 1047
     /// do not).
     pub fn alternate_screen(&self) -> Option<u16> {
+        self.on_alternate()
+            .then(|| [1049u16, 1047, 47].into_iter().find(|&m| self.dec_mode(m)).unwrap_or(1049))
+    }
+
+    fn on_alternate(&self) -> bool {
         let mut screen: c_int = 0;
         let rc = unsafe {
             ffi::ghostty_terminal_get(
@@ -767,10 +841,7 @@ impl Terminal {
                 &mut screen as *mut c_int as *mut c_void,
             )
         };
-        if rc != ffi::SUCCESS || screen != 1 {
-            return None;
-        }
-        Some([1049u16, 1047, 47].into_iter().find(|&m| self.dec_mode(m)).unwrap_or(1049))
+        rc == ffi::SUCCESS && screen == 1
     }
 
     /// The title the program inside set with OSC 0/2.
@@ -853,11 +924,34 @@ impl Terminal {
     ///   that had missed the program's pop with the flags still on, and a
     ///   shell reading keys it never asked for.
     pub fn snapshot(&self, format: Format) -> Result<Vec<u8>, Error> {
-        let body = self.formatted(format)?;
         if format != Format::Vt {
-            return Ok(body);
+            return self.formatted(format);
         }
-        let mut out = Vec::with_capacity(body.len() + 160);
+        self.painted(&[], &[])
+    }
+
+    /// The screen for a terminal that will be given everything written from
+    /// now on: [`Terminal::snapshot`], the images on it (where they are kept,
+    /// [`Terminal::keep_images`]), and whatever the stream is in the middle
+    /// of. Without the last, the rest of a sequence cut in two — a screenful
+    /// of an image's base64 — was read as text, and drawn.
+    pub fn repaint(&self) -> Result<Vec<u8>, Error> {
+        let mut out = self.painted(&self.images_again(), self.image_under_way())?;
+        match self.continuation() {
+            Some(begun) => out.extend_from_slice(&begun),
+            // Longer than was kept: what is left of it goes into a string no
+            // terminal shows, until the escape that ends it.
+            None if self.images.is_some() => out.extend_from_slice(b"\x1b_;"),
+            None => {}
+        }
+        Ok(out)
+    }
+
+    /// The VT snapshot, with `images` said once the screen is clear and
+    /// `under_way` before the keyboard, which is said last.
+    fn painted(&self, images: &[u8], under_way: &[u8]) -> Result<Vec<u8>, Error> {
+        let body = self.formatted(Format::Vt)?;
+        let mut out = Vec::with_capacity(body.len() + images.len() + under_way.len() + 160);
         // The screen, said either way, and cleared once it is the one being
         // painted: a terminal that missed the program leaving its alternate
         // screen is taken back to the main one, not painted over where it is.
@@ -866,6 +960,7 @@ impl Terminal {
             Some(mode) => out.extend_from_slice(format!("\x1b[?{mode}h\x1b[H\x1b[2J").as_bytes()),
             None => out.extend_from_slice(b"\x1b[?1049l\x1b[H\x1b[2J"),
         }
+        out.extend_from_slice(images);
         // The modes that change what the keyboard and mouse send, switched off
         // where the program has them off — the body below only ever switches
         // on, so a terminal that missed the program switching one off would
@@ -904,6 +999,7 @@ impl Terminal {
             }
             None => out.extend_from_slice(&body),
         }
+        out.extend_from_slice(under_way);
         out.extend_from_slice(format!("\x1b[={};1u", self.kitty_keyboard_flags()).as_bytes());
         Ok(out)
     }

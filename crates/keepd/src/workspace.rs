@@ -541,6 +541,10 @@ impl Workspace {
         cmd.env("COLORTERM", "truecolor");
         #[cfg(unix)]
         cmd.env("TERM_PROGRAM", "ghostty");
+        // This daemon gives images back to whoever attaches: what `keep ia
+        // rodar` asks before letting Claude Code draw them.
+        #[cfg(unix)]
+        cmd.env(keep_proto::IMAGES_ENV, "1");
         #[cfg(windows)]
         {
             cmd.env("TERM_PROGRAM", "keep");
