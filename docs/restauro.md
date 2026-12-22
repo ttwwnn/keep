@@ -645,7 +645,9 @@ arquivos e o que o gancho entrega).
   painéis, está à mostra (uma janela ou o celular ligados a ela) ou esteve nos últimos 3 min, foi aberta há menos de
   3 min, a que a pessoa trouxe de volta depois de fechada sozinha, e as dos workspaces de fora (em
   `fechar-abas.json`, na pasta de estado da IA: `{"workspaces_fora": ["<nome no Keep ou no app>"]}`, para o workspace
-  cuja regra é só fechar quando a pessoa pede). O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
+  cuja regra é só fechar quando a pessoa pede) e as abas de fora (`"abas_fora": ["<nome da aba>"]`, no mesmo arquivo,
+  desde 22/12/2026), para a que atende o dia todo, como um assistente ligado a mensagens: além de não fechar, ela não vai
+  à aba geral como "terminou" a cada resposta; a pergunta e o erro dela vão, e as respostas seguem nas novidades. O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
   rodando há 3 min, ninguém olhando, sem painéis, sem conversa hibernada nele, fora a aba geral e os workspaces de
   fora; vira "fechei a aba N, um shell sem nada rodando". Desligado o Fechar abas (`keep ia automacao fechar-abas desligar`), nada fecha
   sozinho; desligado o Jev, só o shell parado. Nenhuma das duas fecha a última aba de um workspace (11/12/2026): o

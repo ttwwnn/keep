@@ -1335,7 +1335,7 @@ ligar|desligar]`. O JSON de `keep ia automacao --json` continua trazendo `jev`.
 - Fechar abas (`fechar-abas`, desde 10/12/2026): o Keep fecha sozinho a aba que terminou sem pendência, quando o Jev
   confirma pelo relatório final (`docs/restauro.md`, "A aba geral de cada workspace"). Vem ligado e, por ser do
   próprio Keep, não tem chave na tela desde 13/12/2026 (nem no Mac, nem no Windows, nem no celular): só o comando, que
-  grava `ligado` em `<estado>/fechar-abas.json` sem tocar nas exceções da pessoa (`workspaces_fora`); um arquivo que
+  grava `ligado` em `<estado>/fechar-abas.json` sem tocar nas exceções da pessoa (`workspaces_fora` e `abas_fora`); um arquivo que
   não se lê não é regravado.
 
 - Jev: os ganchos da skill `jev` nada fazem enquanto existir `~/.claude/jev/desligado` (o mesmo arquivo de
