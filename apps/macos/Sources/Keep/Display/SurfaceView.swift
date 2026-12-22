@@ -1973,6 +1973,27 @@ final class TerminalSurfaceView: NSView {
     }
 
     /// One row of the screen, read off that row alone.
+    /// The top edge, in this view, of the AI's input box: the rule just above the "❯" line nearest the foot. Where the
+    /// answer bar sits, between the chat and the box (pedido de 22/12/2026). nil when no box shows.
+    func inputBoxTop() -> CGFloat? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        let rows = Int(size.rows)
+        guard rows > 1, size.cell_height_px > 0 else { return nil }
+        var prompt = false
+        for row in stride(from: rows - 1, through: max(0, rows - 40), by: -1) {
+            let text = (rowText(row) ?? "").trimmingCharacters(in: .whitespaces)
+            if !prompt {
+                prompt = text.hasPrefix("❯")
+                continue
+            }
+            guard text.hasPrefix("─") || text.hasPrefix("╭") else { continue }
+            let scale = window?.backingScaleFactor ?? 2.0
+            return bounds.height - CGFloat(row) * CGFloat(size.cell_height_px) / scale
+        }
+        return nil
+    }
+
     private func rowText(_ row: Int) -> String? {
         guard let surface, row >= 0 else { return nil }
         let size = ghostty_surface_size(surface)

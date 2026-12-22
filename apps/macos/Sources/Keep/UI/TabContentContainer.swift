@@ -370,36 +370,42 @@ final class TabHostView: NSView {
         addAnswerBar()
     }
 
-    private weak var answerBar: NSView?
+    private var answerBar: NSHostingController<AnswerBar>?
 
     // The panes are added after the bar and drew over it (21/12/2026: no buttons seen): the bar goes back on top.
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
-        if let answerBar, subview !== answerBar { addSubview(answerBar, positioned: .above, relativeTo: nil) }
+        if let bar = answerBar?.view, subview !== bar { addSubview(bar, positioned: .above, relativeTo: nil) }
     }
 
-    /// The questions the tab waits on, as buttons docked at its foot (pedido de 21/12/2026), read only while it is on
-    /// screen. The panes shrink above it: floating over the terminal it hid the AI's box and the text under it
-    /// (22/12/2026: "veja como tá ruim isso").
+    /// The questions the tab waits on, as buttons between the chat and the AI's input box, as wide as the chat
+    /// (pedidos de 21 e 22/12/2026), read only while it is on screen. It floats over the chat's last lines: the box
+    /// and what is typed in it stay in sight.
     private func addAnswerBar() {
-        let bar = NSHostingView(rootView: AnswerBar(id: id, isShown: { [weak self] in
+        let bar = NSHostingController(rootView: AnswerBar(id: id, isShown: { [weak self] in
             guard let self else { return false }
             return !self.isHidden && self.window?.isVisible == true
-        }))
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(bar)
+        }, changed: { [weak self] in self?.needsLayout = true }))
+        // Never hidden, so its reading keeps running: with nothing to ask it is a line of no height. Its frame is
+        // the tab's to set.
+        bar.sizingOptions = []
+        bar.view.frame = .zero
+        addSubview(bar.view)
         answerBar = bar
-        NSLayoutConstraint.activate([
-            bar.bottomAnchor.constraint(equalTo: bottomAnchor),
-            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            bar.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 8),
-        ])
-        // Its height follows the questions: the panes above follow it.
-        bar.postsFrameChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            forName: NSView.frameDidChangeNotification, object: bar, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.needsLayout = true } }
+    }
+
+    /// Over the focused pane, its foot on the top of the AI's box (or 150 points up, with no box to find).
+    private func placeAnswerBar() {
+        guard let bar = answerBar else { return }
+        let pane = focusedPane.flatMap { surfaces[$0] } ?? surfaces.values.first
+        guard let pane, !pane.isHidden else { bar.view.frame.size.height = 0; return }
+        let area = pane.convert(pane.bounds, to: self)
+        let width = max(0, area.width - 24)
+        let fit = bar.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        guard fit.height > 1 else { bar.view.frame = NSRect(x: area.minX, y: area.minY, width: width, height: 0); return }
+        let foot = pane.inputBoxTop().map { area.minY + $0 } ?? (area.minY + 150)
+        let height = min(fit.height, max(0, area.maxY - foot - 8))
+        bar.view.frame = NSRect(x: area.minX + 12, y: foot + 4, width: width, height: height)
     }
 
     @available(*, unavailable)
@@ -407,10 +413,9 @@ final class TabHostView: NSView {
 
     override func layout() {
         super.layout()
-        // The answer bar, when it shows, takes the foot: the panes end above it.
-        let foot = min(answerBar.map { $0.frame.height } ?? 0, bounds.height / 2)
-        splitContent?.frame = NSRect(x: 0, y: foot, width: bounds.width, height: bounds.height - foot)
+        splitContent?.frame = bounds
         placeFloats()
+        placeAnswerBar()
     }
 
     /// Rebuild the arrangement when its shape changed. Surfaces come from the
@@ -880,6 +885,8 @@ final class PaneCard {
 struct AnswerBar: View {
     let id: TabID
     let isShown: () -> Bool
+    /// The questions came or went: the tab places the bar again.
+    let changed: () -> Void
     @State private var since: UInt64?
     @State private var questions: [WrittenQuestion] = []
     @State private var chosen: [Int: Int] = [:]
@@ -897,26 +904,30 @@ struct AnswerBar: View {
                     if read?.since != since { chosen = [:]; written = "" }
                     since = read?.since
                     questions = read?.questions ?? []
+                    changed()
                 }
                 try? await Task.sleep(for: .seconds(4))
             }
         }
     }
 
+    /// The chat's own letters (pedido de 22/12/2026: "as letras devem ter o mesmo tamanho das letras do chat").
+    private var chat: Font { Font(GhosttyApp.shared.terminalFont()) }
+
     private var panel: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(questions.enumerated()), id: \.offset) { index, q in
                 VStack(alignment: .leading, spacing: 5) {
                     Text([q.title, q.text].filter { !$0.isEmpty }.joined(separator: ": "))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(chat.bold())
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { choice, option in
                         Button { pick(index, choice) } label: {
                             // Name and effect on one line, as the message writes them: the bar stays short.
                             (Text(option.name + (option.recommended ? " (recomendado)" : ""))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(chat.bold())
                                 + Text(option.effect.isEmpty ? "" : "  \(option.effect)")
-                                .font(.system(size: 12))
+                                .font(chat)
                                 .foregroundColor(.secondary))
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -936,6 +947,7 @@ struct AnswerBar: View {
             }
             // Another answer, as the phone's box takes it: alone or after the options picked.
             TextField("Outra resposta ou comentário", text: $written, axis: .vertical)
+                .font(chat)
                 .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder)
                 .disabled(sending)
@@ -946,12 +958,11 @@ struct AnswerBar: View {
                     .disabled(sending || (written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chosen.count < questions.count))
             }
         }
-        .frame(maxWidth: 760, alignment: .leading)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1) }
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color(nsColor: .systemOrange), lineWidth: 2) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Perguntas desta aba")
     }
