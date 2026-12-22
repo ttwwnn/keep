@@ -1048,8 +1048,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// default it was built with.
     func place(at frame: NSRect) {
         guard let window,
-              NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) })
+              let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(frame) })
         else { return }
+        var frame = frame
+        // Wider than every screen together, it was not sized by hand: a zoom left it so (0.3.377 and before).
+        let desktop = NSScreen.screens.reduce(NSRect.null) { $0.union($1.frame) }
+        if frame.width > desktop.width {
+            frame.origin.x = screen.visibleFrame.minX
+            frame.size.width = screen.visibleFrame.width
+        }
         window.setFrame(frame, display: false)
     }
 

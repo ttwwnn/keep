@@ -67,6 +67,10 @@ final class ClaudeStatusBar: NSView {
         ])
         stack.orientation = .horizontal
         stack.spacing = 6
+        // Wider than the window (a large zoom), its end is cut: at the default priority the window grew past the
+        // screen to fit it, and stayed so back at 100% (22/12/2026).
+        stack.setClippingResistancePriority(.defaultLow - 10, for: .horizontal)
+        stack.clipsToBounds = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(rule)
         addSubview(stack)

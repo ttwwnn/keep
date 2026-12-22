@@ -285,6 +285,18 @@ check "the effort" "esforço xhigh ▾" "$(bar claude-effort title)"
 check "the agents" "3 agentes" "$(bar claude-agents value)"
 check "the context, its cache run out long ago" "contexto 73 mil, cache vencido" "$(bar claude-context value)"
 
+say ""
+say "the largest zoom, with the bar's text wider than the window, and back"
+width() { "$MOUSE" frame | awk '{print int($3)}'; }
+WIDE=$(width)
+for _ in 1 2 3 4 5 6 7; do "$AXPRESS" "$APP_NAME" press keep.zoom.in >/dev/null 2>&1; sleep 0.4; done
+sleep 2
+check "the zoom is 300%" "300%" "$(bar keep.zoom.reset title)"
+check "the window keeps its width" "$WIDE" "$(width)"
+"$AXPRESS" "$APP_NAME" press keep.zoom.reset >/dev/null 2>&1
+sleep 2
+check "and back at 100%" "100% $WIDE" "$(bar keep.zoom.reset title) $(width)"
+
 for _ in $(seq 20); do [ -n "$(bar usage-jev-spending frame)" ] && break; sleep 0.5; done
 check "the spending and credit button are in the footer" yes \
     "$([ -n "$(bar usage-jev-spending frame)" ] && [ -n "$(bar usage-jev-credit frame)" ] && echo yes || echo no)"
