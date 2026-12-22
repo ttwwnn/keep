@@ -71,8 +71,17 @@ describe("o estado de uma aba na lista", () => {
     expect(atividade(aba({ nivel: "bloqueado", ia: "trabalhando" }))).toBe("esperando");
     expect(atividade(aba({ nivel: "concluido", ia: "esperando" }))).toBe("acabou");
     expect(atividade(aba({ nivel: "parado", ia: "esperando" }))).toBe("esperando");
+    expect(atividade(aba({ nivel: "trabalhando", ia: "parado" }))).toBe("trabalhando");
     expect(atividade(aba({ ia: "desconhecido" }))).toBeUndefined();
     expect(atividade(aba({}))).toBeUndefined();
+  });
+
+  it("o turno em andamento e o shell que ele deixou vencem o «trabalhando» e o «concluído» que ela disse", () => {
+    const shell = { ia: "trabalhando", segundo_plano: ["1 shell"] };
+    expect(atividade(aba({ nivel: "concluido", ia: "trabalhando" }))).toBe("trabalhando");
+    expect(atividade(aba({ nivel: "concluido", ...shell }))).toBe("segundo plano");
+    expect(atividade(aba({ nivel: "trabalhando", ...shell }))).toBe("segundo plano");
+    expect(atividade(aba({ nivel: "concluido", ia: "parado" }))).toBe("acabou");
   });
 
   it("o ponto", () => {
