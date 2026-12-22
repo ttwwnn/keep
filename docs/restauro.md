@@ -438,7 +438,8 @@ a conversa volta quando a aba é mostrada. Com a memória apertada, a parada há
 - **O workspace espera a pessoa** (pedido de 16/12/2026): a aba geral é o workspace, e só hiberna quando a pessoa manda,
   pelo zzz; nem as 12 h nem a memória a tiram, mesmo sem outra aba viva (`geral: só hiberna quando você manda`).
   Hibernada sozinha, a pergunta que ela fez (`keep estado --nivel bloqueado`, que acaba com o Claude) sumia do celular
-  antes da resposta. As outras abas hibernam sozinhas, também a que declarou que espera a pessoa.
+  antes da resposta. As outras abas hibernam sozinhas, também a que declarou que espera a pessoa, menos as que atendem o
+  dia todo (`abas_fora`, abaixo; `atende o dia todo: só hiberna quando você manda`).
 - **A aba geral não sai sozinha do Claude** (pedido de 06/12/2026): ao acordar e na restauração, ela volta numa conta
   do Claude ligada que ainda tenha cota, qualquer que seja o resto: acima do teto da semanal, sem a reserva de ritmo
   ou no último 1%. Sem medição, a conta não conta como esgotada. O Codex só a recebe com todas as contas do Claude
@@ -646,8 +647,8 @@ arquivos e o que o gancho entrega).
   3 min, a que a pessoa trouxe de volta depois de fechada sozinha, e as dos workspaces de fora (em
   `fechar-abas.json`, na pasta de estado da IA: `{"workspaces_fora": ["<nome no Keep ou no app>"]}`, para o workspace
   cuja regra é só fechar quando a pessoa pede) e as abas de fora (`"abas_fora": ["<nome da aba>"]`, no mesmo arquivo,
-  desde 22/12/2026), para a que atende o dia todo, como um assistente ligado a mensagens: além de não fechar, ela não vai
-  à aba geral como "terminou" a cada resposta; a pergunta e o erro dela vão, e as respostas seguem nas novidades. O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
+  desde 22/12/2026), para a que atende o dia todo, como um assistente ligado a mensagens: além de não fechar, ela não
+  hiberna sozinha (acordar custava uns 15 s a cada mensagem) nem vai à aba geral como "terminou" a cada resposta; a pergunta e o erro dela vão, e as respostas seguem nas novidades. O shell comum também fecha sozinho (correção de 10/12/2026): sem nada
   rodando há 3 min, ninguém olhando, sem painéis, sem conversa hibernada nele, fora a aba geral e os workspaces de
   fora; vira "fechei a aba N, um shell sem nada rodando". Desligado o Fechar abas (`keep ia automacao fechar-abas desligar`), nada fecha
   sozinho; desligado o Jev, só o shell parado. Nenhuma das duas fecha a última aba de um workspace (11/12/2026): o

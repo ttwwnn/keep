@@ -2,6 +2,7 @@
 //! com a IA falsa do keep-ia (`cargo build -p keep-ia --examples`) como `claude` e como `codex`:
 //! - nem as 12 h (aqui, 1 h), nem a memória (a rodada e o lugar para uma aba nova) a hibernam, também sozinha no
 //!   workspace; a outra aba sai, mesmo à espera da pessoa;
+//! - a aba que atende o dia todo (`abas_fora`, pelo nome) também só sai pelo zzz (22/12/2026);
 //! - o zzz da pessoa vale para ela como para as outras;
 //! - acordada com a conta do Claude no último 1% e o GPT livre, ela volta no Claude (pedido de 06/12/2026).
 #![cfg(unix)]
@@ -130,6 +131,13 @@ fn a_geral_so_hiberna_quando_a_pessoa_manda() {
     let id_g = conversa_da_aba(g);
     let o = abre("claude");
     let id_o = conversa_da_aba(o);
+    let atendente = nova();
+    let comando = format!("printf '\\033]0;Atendente\\007'; {}", bin.join("claude").display());
+    assert!(keep_ia::trocar::digita("A", atendente, &comando, true).unwrap());
+    assert!(tela_tem("A", atendente, "Pronto.", 15));
+    let id_atendente = conversa_da_aba(atendente);
+    std::fs::create_dir_all(raiz.join("ia")).unwrap();
+    std::fs::write(raiz.join("ia/fechar-abas.json"), r#"{"abas_fora":["Atendente"]}"#).unwrap();
     let l = daemon::listar().unwrap();
     let keepd = retrato::keepd_da_lista(&l, &keep_ia::worktrees::ambiente::Ambiente::do_sistema());
     let geral = serde_json::json!({ "keepd": keepd, "abas": [{ "workspace": "A", "aba": g, "conversa": id_g }] });
@@ -139,6 +147,7 @@ fn a_geral_so_hiberna_quando_a_pessoa_manda() {
     // ---- pelas 12 h: a outra sai, à espera da pessoa e tudo; a geral fica
     envelhece(&casa, &id_g, 120);
     envelhece(&casa, &id_o, 120);
+    envelhece(&casa, &id_atendente, 120);
     let mut s = keep_proto::net::connect(&sock).unwrap();
     let espera = keep_proto::ClientMsg::SetState { workspace: "A".into(), tab: o, level: keep_proto::STATE_BLOCKED, text: "qual?".into() };
     espera.write(&mut s).unwrap();
@@ -150,6 +159,7 @@ fn a_geral_so_hiberna_quando_a_pessoa_manda() {
     assert_eq!(r["adormecidas"], 1, "só a outra: {r:#}");
     assert!(situacao(&r, o).starts_with("adormecida (parada há 2 h)"), "{r:#}");
     assert_eq!(situacao(&r, g), "geral: só hiberna quando você manda", "{r:#}");
+    assert_eq!(situacao(&r, atendente), "atende o dia todo: só hiberna quando você manda", "{r:#}");
 
     // ---- pela memória, sozinha no workspace: fica, na rodada e no lugar para uma aba nova
     std::fs::write(&leituras, APERTADA).unwrap();
@@ -157,12 +167,13 @@ fn a_geral_so_hiberna_quando_a_pessoa_manda() {
     assert_eq!(r["adormecidas"], 0, "{r:#}");
     let (r, _) = adormecer::abrir_vaga(1).unwrap();
     assert_eq!(r["adormecidas"], 0, "{r:#}");
-    assert!(!dormindo(g));
+    assert!(!dormindo(g) && !dormindo(atendente));
     std::fs::write(&leituras, FOLGADA).unwrap();
 
-    // ---- o zzz da pessoa vale para ela
+    // ---- o zzz da pessoa vale para as duas
     assert_eq!(adormecer::adormecer_agora("A", Some(g), &ninguem, false).unwrap()["adormecidas"], 1);
-    assert!(dormindo(g));
+    assert_eq!(adormecer::adormecer_agora("A", Some(atendente), &ninguem, false).unwrap()["adormecidas"], 1);
+    assert!(dormindo(g) && dormindo(atendente));
 
     // ---- a geral acorda no Claude no último 1% da conta, com o GPT livre (pedido de 06/12/2026): outra aba, sem
     // folga no Claude, iria para o GPT

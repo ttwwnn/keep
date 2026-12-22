@@ -101,8 +101,9 @@ fn de_fora(f: &FecharAbas, ws: &str, chamado: &str) -> bool {
     f.workspaces_fora.iter().any(|w| igual(w, ws) || igual(w, chamado))
 }
 
-/// A aba que atende o dia todo, pelo nome (`abas_fora`): não fecha sozinha nem avisa a aba geral a cada resposta.
-fn atende(f: &FecharAbas, nome: &str) -> bool {
+/// A aba que atende o dia todo, pelo nome (`abas_fora`): não fecha nem hiberna sozinha, nem avisa a aba geral a cada
+/// resposta.
+pub(crate) fn atende(f: &FecharAbas, nome: &str) -> bool {
     f.abas_fora.iter().any(|a| igual(a, nome))
 }
 
@@ -451,6 +452,16 @@ fn titulo(a: &daemon::Aba) -> String {
     a.info.title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim().to_string()
 }
 
+/// O nome que a pessoa deu à aba no app; sem ele, o título do programa.
+pub(crate) fn nome_da_aba(
+    nomes: &std::collections::HashMap<(String, u32), String>,
+    lista: &daemon::Retrato,
+    ws: &str,
+    aba: u32,
+) -> String {
+    nomes.get(&(ws.to_string(), aba)).cloned().or_else(|| lista.aba(ws, aba).map(titulo)).unwrap_or_default()
+}
+
 /// Tudo o que a rodada e os comandos olham, num instante.
 struct Visao {
     lista: daemon::Retrato,
@@ -504,11 +515,7 @@ impl Visao {
     }
 
     fn nome(&self, ws: &str, aba: u32) -> String {
-        self.nomes
-            .get(&(ws.to_string(), aba))
-            .cloned()
-            .or_else(|| self.lista.aba(ws, aba).map(titulo))
-            .unwrap_or_default()
+        nome_da_aba(&self.nomes, &self.lista, ws, aba)
     }
 
     fn adormecida(&self, ws: &str, aba: u32) -> Option<&adormecer::Adormecida> {
