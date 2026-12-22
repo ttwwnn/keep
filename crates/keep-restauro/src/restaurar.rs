@@ -465,6 +465,9 @@ pub(crate) fn retoma(ws: &str, tab: u32, ia: &Ia, contas: &[Conta], geral: bool,
     }
     let shell = espera_shell(ws, tab).ok_or("a aba não mostrou o prompt")?;
     let mut s = subida_na_conta(ws, tab, &destino, conta.as_ref(), (!mudando_motor).then_some(conversa.as_str()), por)?;
+    if motor == Motor::Claude && s.pasta.is_none() {
+        s.pasta = daemon::listar().ok().and_then(|d| d.aba(ws, tab).and_then(|a| keep_ia::caminhos::fora_da_casa(&a.info.cwd)));
+    }
     (s.programa, s.args) = keep_ia::contexto::envolve(s.programa, s.args, contexto.as_deref());
     let texto = linha::linha(linha::sintaxe(&shell), &s);
     match keep_ia::trocar::digita(ws, tab, &texto, true) {
