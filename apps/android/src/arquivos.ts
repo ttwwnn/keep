@@ -36,6 +36,41 @@ export function numeroDaImagem(texto: string, indice: number): number | null {
   return null;
 }
 
+/** The number of the picture Claude Code shows at the character `indice` of a row of the screen, or null. `linha(k)` is
+ *  the text `k` rows below that one (above it when negative), null past the screen. Besides a whole `[Image #N]`:
+ *  - one broken in two rows at its space, as a phone's width breaks it;
+ *  - one shown without a number (`[Image]`, `[Image sent to Claude]`): the nearest `[Image #N]` of the six rows above, as
+ *    on the Mac (LinkOpener.unnumberedImage);
+ *  - the frame under its label (2.1.354), where a terminal that draws pictures has the picture, and this one a blank. */
+export function imagemNaTela(linha: (k: number) => string | null, indice: number): number | null {
+  if (indice < 0) return null;
+  const texto = (k: number) => linha(k) ?? "";
+  const aqui = texto(0);
+  const inteira = numeroDaImagem(aqui, indice);
+  if (inteira !== null) return inteira;
+  const comeco = /\[Image\s*$/;
+  const fim = /^\s*#(\d+)\]/;
+  const aberta = aqui.match(comeco);
+  if (aberta && indice >= aberta.index!) {
+    const resto = texto(1).match(fim);
+    if (resto) return Number(resto[1]);
+  }
+  const resto = aqui.match(fim);
+  if (resto && indice < resto[0].length && comeco.test(texto(-1))) return Number(resto[1]);
+  for (const m of aqui.matchAll(/\[Image(?: [^\]#][^\]]*)?\]/g)) {
+    if (indice < m.index || indice >= m.index + m[0].length) continue;
+    for (let k = -1; k >= -6; k--) {
+      const ultima = [...texto(k).matchAll(/\[Image #(\d+)\]/g)].pop();
+      if (ultima) return Number(ultima[1]);
+    }
+    return null;
+  }
+  let k = 0;
+  while (/^\s*[│╰]/.test(texto(k))) k--;
+  const rotulo = /^\s*╭/.test(texto(k)) ? texto(k - 1).match(/^\s*(?:⎿\s*)?\[Image #(\d+)\]\s*$/) : null;
+  return rotulo && Number(rotulo[1]);
+}
+
 /** The picture a conversation shows as `[Image #N]`, written out by the computer's reader in the conversation's folder
  *  as "Imagem N", or "Imagem N (2)" and on when Claude Code numbered again from 1 (a conversation resumed): the newest,
  *  as the sent come newest first. Null without one. */

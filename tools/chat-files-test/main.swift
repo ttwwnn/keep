@@ -115,6 +115,18 @@ check("an [Image #1] clicked opens the newest, and a number never shown opens no
       [clicked.flatMap { fm.contents(atPath: $0.path) } == newer ? "a mais nova" : "\(String(describing: clicked))",
        ChatFilesReader.picture(2, in: resumed, folder: images + "/de-novo") == nil ? "nil" : "achou"], ["a mais nova", "nil"])
 
+// A picture sent while the AI worked is kept as an attachment, with its number; another tab's is not the person's.
+let queued = root + "/fila.jsonl"
+try! ([("u-fila", 7, "human"), ("u-outra", 8, "peer")].map { uuid, id, from in
+    line(["type": "attachment", "timestamp": start, "uuid": uuid, "attachment": [
+        "type": "queued_command", "imagePasteIds": [id], "commandMode": "prompt", "origin": ["kind": from],
+        "prompt": [["type": "text", "text": "[Image #\(id)] veja"],
+                   ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": png]]]] as [String: Any]])
+}.joined(separator: "\n") + "\n").write(toFile: queued, atomically: true, encoding: .utf8)
+check("a picture sent while the AI worked",
+      ChatFilesReader(transcript: queued, session: "fila", imageFolder: images).read().sent.map(\.url.lastPathComponent),
+      ["Imagem 7.png"])
+
 // A bare name in an answer, two files by that name: neither is taken on the name alone.
 try! fm.createDirectory(atPath: root + "/a", withIntermediateDirectories: true)
 try! fm.createDirectory(atPath: root + "/b", withIntermediateDirectories: true)

@@ -303,7 +303,10 @@ impl Reader {
     fn take(&mut self, line: &[u8]) {
         // A Codex rollout says what it did in `item_completed` lines; a Claude Code transcript, in `user` and `assistant`.
         let codex = contains(line, br#""type":"item_completed""#);
-        let marked = codex || contains(line, br#""type":"user""#) || contains(line, br#""type":"assistant""#);
+        let marked = codex
+            || contains(line, br#""type":"user""#)
+            || contains(line, br#""type":"assistant""#)
+            || contains(line, br#""type":"queued_command""#);
         if !marked && self.start.is_some() {
             return;
         }
@@ -320,15 +323,22 @@ impl Reader {
         if !marked || json.get("isSidechain") == Some(&Value::Bool(true)) || json.get("isMeta") == Some(&Value::Bool(true)) {
             return;
         }
+        let uuid = json.get("uuid").and_then(Value::as_str);
+        // What the person sent while Claude Code worked is kept as an attachment, never as a `user` line.
+        if let Some(queued) = json.get("attachment").filter(|a| a.get("type").and_then(Value::as_str) == Some("queued_command")) {
+            self.take_user(queued.get("prompt"), queued, uuid);
+            return;
+        }
         let Some(message) = json.get("message") else { return };
         match json.get("type").and_then(Value::as_str) {
-            Some("user") => self.take_user(message, &json),
+            Some("user") => self.take_user(message.get("content"), &json, uuid),
             Some("assistant") => self.take_assistant(message),
             _ => {}
         }
     }
 
-    fn take_user(&mut self, message: &Value, json: &Value) {
+    /// A message of the person's: its content, and what says of it whose it is and its pictures' numbers.
+    fn take_user(&mut self, content: Option<&Value>, json: &Value, uuid: Option<&str>) {
         // The summary of a compaction, a message from another tab or a hook: not the person's.
         if json.get("isCompactSummary") == Some(&Value::Bool(true)) {
             return;
@@ -338,7 +348,6 @@ impl Reader {
                 return;
             }
         }
-        let content = message.get("content");
         if let Some(text) = content.and_then(Value::as_str) {
             self.take_typed(text);
             return;
@@ -355,12 +364,11 @@ impl Reader {
                 Some("text") => self.take_typed(block.get("text").and_then(Value::as_str).unwrap_or("")),
                 Some("image") => {
                     let id = ids.pop();
-                    let uuid = json.get("uuid").and_then(Value::as_str).unwrap_or("imagem");
                     // Só letras, dígitos, "-" e "_": o uuid vem do transcrito e vira nome de arquivo.
                     let limpo: String =
-                        uuid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(8).collect();
+                        uuid.unwrap_or("imagem").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(8).collect();
                     // A message logged twice is one picture; one with no uuid is always its own.
-                    let chave = json.get("uuid").and_then(Value::as_str).map(|u| format!("{u}#{index}"));
+                    let chave = uuid.map(|u| format!("{u}#{index}"));
                     let nome = match (chave.as_ref().and_then(|c| self.picture_names.get(c)), id) {
                         (Some(nome), _) => nome.clone(),
                         (None, Some(id)) => {
@@ -1436,6 +1444,18 @@ mod tests {
         let sent = reader(&root, &de_novo, "de-novo").read().sent;
         assert_eq!(sent.iter().map(|i| file_name(&i.path).to_string()).collect::<Vec<_>>(), vec!["Imagem 1 (2).png", "Imagem 1.png"]);
         assert_eq!(fs::read(&sent[0].path).unwrap(), vec![0x89, 0x50, 0x4E, 0x47, 0x0D], "a mais nova com os bytes dela");
+
+        // A mandada com a IA trabalhando fica num anexo, com o número dela; a de outra aba não é da pessoa.
+        let na_fila = |uuid: &str, id: i64, de: &str| {
+            line(serde_json::json!({"type": "attachment", "timestamp": "2026-01-01T00:00:01Z", "uuid": uuid, "attachment": {
+                "type": "queued_command", "imagePasteIds": [id], "commandMode": "prompt", "origin": {"kind": de}, "prompt": [
+                    {"type": "text", "text": format!("[Image #{id}] veja")},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw=="}}]}}))
+        };
+        let fila = root.join("fila.jsonl");
+        fs::write(&fila, [na_fila("u-fila", 7, "human"), na_fila("u-outra", 8, "peer")].join("\n") + "\n").unwrap();
+        let sent = reader(&root, &fila, "fila").read().sent;
+        assert_eq!(sent.iter().map(|i| file_name(&i.path).to_string()).collect::<Vec<_>>(), vec!["Imagem 7.png"]);
         fs::remove_dir_all(&root).unwrap();
     }
 

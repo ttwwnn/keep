@@ -693,7 +693,12 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   soltar o arquivo no terminal do computador; entre aspas quando o shell leria algo nele) ou copiá-lo; uma imagem
   vem do computador e aparece na folha (0.3.350). Um toque no `[Image #N]` que o Claude Code escreve na aba (sem
   arquivo por trás desde o 2.1) abre a folha na imagem de número N da conversa, a mais nova quando o número se repete
-  (o Claude Code recomeça do 1 ao retomar a conversa: o leitor grava "Imagem 1", "Imagem 1 (2)"…).
+  (o Claude Code recomeça do 1 ao retomar a conversa: o leitor grava "Imagem 1", "Imagem 1 (2)"…). Desde a 0.3.359, o
+  toque vale também no rótulo quebrado entre duas linhas, no que vem sem número (`[Image]`, `[Image sent to Claude]`: o
+  `[Image #N]` mais perto nas seis linhas de cima, como no Mac) e na moldura que o Claude Code 2.1.354 desenha embaixo
+  do rótulo, vazia aqui porque o xterm.js não desenha imagens; a aba diz que está buscando a imagem, e diz quando não a
+  acha. A imagem mandada com a IA trabalhando fica na transcrição num anexo (`queued_command`), que o leitor do
+  computador passou a ler na mesma versão.
 - **Voltar e avançar** (na paleta): pelos lugares em que o teclado esteve, abas e painéis, como num navegador e como
   o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que
   fechou é pulado. O voltar do Android segue sendo o das telas.

@@ -30,7 +30,7 @@ import {
 } from "@keep/ui/copyModeView";
 import "@xterm/xterm/css/xterm.css";
 import { abreLink, anexa, cola, copia, protege, type Anexada } from "./api";
-import { caminhoTocado, imagemTocada } from "./caminhos";
+import { arquivoDaImagem, caminhoTocado, imagemTocada } from "./caminhos";
 import { BarraDeTeclas, type Mods } from "./barra";
 import {
   CaixaDeComposicao, CaixaFixa, Envios, type Recusa, anexa as anexaArquivos, campoDaCaixa, doSeletor, poeNaCaixa, recebeCaminhos,
@@ -1555,15 +1555,26 @@ export function TelaDaAba({
       if (coluna < 0 || coluna >= term.cols || linhaDaTela < 0 || linhaDaTela >= term.rows) return;
       const buffer = term.buffer.active;
       const linha = buffer.viewportY + linhaDaTela;
-      // An `[Image #N]` of Claude Code's is the conversation's picture of that number.
-      const pedido = imagemTocada(computador, workspace, aba, buffer, linha, coluna)
-        ?? caminhoTocado(computador, buffer, term.cols, linha, coluna, pastaDaAba.current);
+      // An `[Image #N]` of Claude Code's is the conversation's picture of that number: nothing else is meant by a tap
+      // on it, so the person is told it is on its way, however long that takes, and when it is not there.
+      const imagem = imagemTocada(buffer, linha, coluna);
+      if (imagem !== null) avisaPorUmTempo(`Buscando a imagem ${imagem}…`);
+      const pedido = imagem !== null
+        ? arquivoDaImagem(computador, workspace, aba, imagem)
+        : caminhoTocado(computador, buffer, term.cols, linha, coluna, pastaDaAba.current);
       void pedido.then(
         (achado) => {
-          if (!achado || fechada || toques !== vez || performance.now() - desde > ESPERA_DO_CAMINHO) return;
+          if (fechada || toques !== vez) return;
+          if (!achado) {
+            if (imagem !== null) avisaPorUmTempo(`Não achei a imagem ${imagem} nesta conversa.`);
+            return;
+          }
+          if (imagem === null && performance.now() - desde > ESPERA_DO_CAMINHO) return;
           window.dispatchEvent(new CustomEvent(ABRIR_CAMINHO, { detail: { computador, workspace, aba, ...achado } }));
         },
-        () => {},
+        (e) => {
+          if (imagem !== null && !fechada && toques === vez) avisaPorUmTempo(e);
+        },
       );
     };
     const termina = (e: TouchEvent) => {

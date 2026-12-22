@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { arquivoDoCaminho, aspasDoShell, imagemDaConversa, nomeInteiro, numeroDaImagem, quandoMudou, tamanhoLegivel } from "./arquivos";
+import { arquivoDoCaminho, aspasDoShell, imagemDaConversa, imagemNaTela, nomeInteiro, numeroDaImagem, quandoMudou, tamanhoLegivel } from "./arquivos";
 import { sabor } from "./caminhos";
 
 test("o caminho vai como está quando o shell não lê nada nele, senão entre aspas simples", () => {
@@ -59,4 +59,24 @@ test("um toque no [Image #N] acha a imagem mais nova desse número na pasta da c
   expect(imagemDaConversa(lidos, 12)?.caminho).toBe(`${pasta}/Imagem 12.png`);
   expect(imagemDaConversa(lidos, 2)).toBeNull();
   expect(imagemDaConversa({ ...lidos, conversa: null }, 1)).toBeNull();
+});
+
+test("a imagem se acha pelo rótulo quebrado, sem número e pela moldura dela", () => {
+  // Como o Claude Code 2.1.354 a mostra; na moldura, só um terminal que desenha imagens a tem.
+  const tela = [
+    "❯ olha isto na tela [Image",
+    "  #5] e me diga",
+    "  ⎿ \u00a0[Image #5]",
+    "  ╭──────╮",
+    "  │      │",
+    "  ╰──────╯",
+    "  ⎿  [Image sent to Claude]",
+    "┌────┐",
+    "│ um │",
+    "clique num [Image #N] aqui",
+  ];
+  const em = (y: number, coluna: number) => imagemNaTela((k) => tela[y + k] ?? null, coluna);
+  expect([em(0, 22), em(0, 5), em(1, 3), em(1, 8)]).toEqual([5, null, 5, null]);
+  expect([em(2, 6), em(3, 4), em(4, 5), em(5, 4)]).toEqual([5, 5, 5, 5]);
+  expect([em(6, 8), em(8, 2), em(9, 13), em(4, -1)]).toEqual([5, null, null, null]);
 });
