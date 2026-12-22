@@ -145,5 +145,14 @@ check(turn(nil, .working) == .working, "no session: the screen")
 check(turn(nil, nil) == nil, "no session, no screen: nothing new")
 check(turn("compacting", .done) == .done, "a status it does not know: the screen")
 
+// What the tab said of itself (`keep estado`) over its turn.
+func shown(_ said: ClaudeActivity?, _ turn: ClaudeActivity?) -> ClaudeActivity? { ClaudeActivity.shown(said: said, turn: turn) }
+check(shown(.done, .working) == .working, "said done in the last turn, a new one running: working")
+check(shown(.done, .waitingForWorkflow) == .done, "said done, work left behind the turn: done, as it said")
+check(shown(.done, .doneUnseen) == .done, "said done, the turn over: done")
+check(shown(.waitingForYou, .working) == .waitingForYou, "said it waits on the person, the turn running: waiting")
+check(shown(.working, .done) == .working, "said at work, the turn over: at work")
+check(shown(nil, .doneUnseen) == .doneUnseen, "nothing said: the turn")
+
 print("\(cases - failures)/\(cases) ok")
 exit(failures == 0 ? 0 : 1)
