@@ -25,7 +25,9 @@
 //!   fila acordou e ninguém falou com ela desde então não volta de novo.
 //! - **A aba geral** é o workspace, e só hiberna quando a pessoa manda, pelo
 //!   zzz (pedido de 16/12/2026): nem as 12 h nem a memória a tiram. As outras
-//!   abas hibernam sozinhas, também a que declarou que espera a pessoa.
+//!   abas hibernam sozinhas, também a que declarou que espera a pessoa. Menos
+//!   as que atendem o dia todo (`abas_fora` do `fechar-abas.json`, 22/12/2026):
+//!   acordar custava uns 15 s a cada mensagem que chegava.
 //! - **Agora** (`keep restauro adormecer --agora W [--aba N]`, o zzz da aba na
 //!   barra lateral): o mesmo, para a aba N (ou as livres do workspace W), sem
 //!   esperar as 12 h.
@@ -430,6 +432,7 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
     let acordadas = marcas(ACORDADAS, &keepd);
     let da_fila = marcas(DA_FILA, &keepd);
     let gerais = crate::geral::do_keepd(&keepd);
+    let fechar = keep_ia::automacao::fechar_abas();
     let parada = parada().as_millis() as u64;
     let parada_aperto = parada_aperto().as_millis() as u64;
     let agora = crate::agora_ms();
@@ -453,6 +456,10 @@ fn rodada(vistas_do_app: &HashSet<(String, u32)>, seco: bool, modo: Modo) -> Res
         // A aba geral é o workspace: hibernada sozinha, o que ela perguntava sumia do celular antes da resposta.
         if so_do.is_none() && e_geral(i) {
             relato.diz(&rotulo, "geral: só hiberna quando você manda".into());
+            continue;
+        }
+        if so_do.is_none() && crate::geral::atende(&fechar, &crate::geral::nome_da_aba(&nomes, &lista, &i.workspace, mae)) {
+            relato.diz(&rotulo, "atende o dia todo: só hiberna quando você manda".into());
             continue;
         }
         let Some(conversa) = i.conversa.as_deref().map(keep_ia::sessoes::continuacao) else {
