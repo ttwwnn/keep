@@ -212,9 +212,9 @@ export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 /** The models offered for `/model`: what to show, what to type. */
 export const CLAUDE_MODELS: readonly { name: string; id: string }[] = [
   { name: "Fable 5.2", id: "claude-fable-5-2" },
-  { name: "Opus 5.5", id: "claude-opus-5-5" },
-  { name: "Opus 5.5 (1M)", id: "claude-opus-5-5[1m]" },
-  { name: "Sonnet 5.5", id: "claude-sonnet-5-5" },
+  { name: "Opus 5.6", id: "claude-opus-5-6" },
+  { name: "Opus 5.6 (1M)", id: "claude-opus-5-6[1m]" },
+  { name: "Sonnet 5.6", id: "claude-sonnet-5-6" },
   { name: "Haiku 5.5", id: "claude-haiku-5-5" },
 ];
 

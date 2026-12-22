@@ -10,7 +10,7 @@
 # novo só depois do `git add`). Com --pr: o diff do PR, pelo gh; a árvore entra como contexto só quando está na
 # cabeça do PR e limpa. Imprime o resultado em Markdown e onde ficaram o .md, o .json (revisar) e o log.
 # Saída: 0 = ok (também "nada a revisar" e no Brokerfy, que dispensa); 1 = falhou; 2 = uso errado.
-# Variáveis: PR_AGENT_BIN (o executável), PR_AGENT_MODELO (claude-opus-5-5), PR_AGENT_ESFORCO (medium) e as do
+# Variáveis: PR_AGENT_BIN (o executável), PR_AGENT_MODELO (claude-opus-5-6), PR_AGENT_ESFORCO (medium) e as do
 # próprio PR-Agent, que valem por cima dos padrões daqui (CONFIG__MAX_MODEL_TOKENS, CONFIG__RESPONSE_LANGUAGE…).
 
 set -u
@@ -36,7 +36,7 @@ esac
 shift
 pr=""
 base=""
-modelo=${PR_AGENT_MODELO:-claude-opus-5-5}
+modelo=${PR_AGENT_MODELO:-claude-opus-5-6}
 esforco=${PR_AGENT_ESFORCO:-medium}
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || uso
