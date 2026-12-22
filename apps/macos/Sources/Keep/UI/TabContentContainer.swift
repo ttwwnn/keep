@@ -905,7 +905,14 @@ struct AnswerBar: View {
 
     var body: some View {
         Group {
-            if !questions.isEmpty { panel }
+            if !questions.isEmpty {
+                // The frame is whole rows tall: the panel sits on its foot, on the AI's box, and the rest is the
+                // terminal's own background, so no line shows cut in half above it (22/12/2026: "tá cobrindo uma parte
+                // dos textos").
+                panel
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .background(Color(nsColor: GhosttyApp.shared.terminalBackground ?? .windowBackgroundColor))
+            }
         }
         .task(id: id) {
             while !Task.isCancelled {
