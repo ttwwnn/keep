@@ -643,13 +643,14 @@ ax
 check "the RAM says it was read just now" yes \
     "$(grep -qE '^Memória RAM em uso: [0-9]+,[0-9] GB / [0-9]+,[0-9] GB, lida agora$' "$WORK/ax.txt" && echo yes || echo no)"
 # Under the bar, what the queue reads and what waits on it (pedido de 11/12/2026: "muita RAM" on the bar while the
-# queue held the requests back): the kernel's pressure in alert, and a request that waits for it.
-echo '{"totalMb":8192,"disponivelMb":1536,"pressao":2,"swapUsadoMb":1843,"swapTotalMb":2048}' >"$KEEP_MEMORIA_TESTE"
+# queue held the requests back): the kernel's pressure, the swap in use, and a request that waits for it (22/12: without
+# the free memory nor the swap's total; only critical pressure holds a request).
+echo '{"totalMb":8192,"disponivelMb":3000,"pressao":4,"swapUsadoMb":1843,"swapTotalMb":2048}' >"$KEEP_MEMORIA_TESTE"
 QUEUED_WS=$("$KEEP" ls --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["abas"][0]["workspace"])')
 KEEP_RESTAURO_ESTADO=$KEEP_STATE_DIR/restauro "$KEEP" nova --workspace "$QUEUED_WS" --pasta "$WORK" \
     --nome "Espera memória" --pedido "teste" >/dev/null 2>&1
-check "the queue's line: memory free, pressure, swap, and the one waiting with why" yes \
-    "$(until_text "Fila de memória: 1,5 GB livres · pressão em alerta · swap 1,8 de 2,0 GB; 1 na fila: pressão de memória em alerta" 150)"
+check "the queue's line: pressure, swap in use, and the one waiting with why" yes \
+    "$(until_text "Fila de memória: pressão crítica · swap 1,8 GB; 1 na fila: pressão de memória crítica" 150)"
 rm -f "$KEEP_STATE_DIR/restauro/fila.json"
 echo '{"totalMb":8192,"disponivelMb":4000,"pressao":1}' >"$KEEP_MEMORIA_TESTE"
 check "an account's figures say how old they are" yes "$(grep -qE 'medido (agora|há [0-9]+ (s|min))' "$WORK/ax.txt" && echo yes || echo no)"
@@ -736,6 +737,8 @@ ax
 check "one line an account, and the arrows still beside each" "yes yes yes" \
     "$(shown usage-up-gpt:nova) $(shown usage-down-claude:limitada) $(shown usage-up-claude:reserva)"
 check "folded for real: no bars" "no no" "$(has "· Claude 5h") $(has "· Claude 7d")"
+# Folded, only the 5h and the weekly, never Fable's window (pedido de 22/12/2026: the row showed "5h · Fable").
+check "folded, the 5h and the weekly, without Fable" "yes no" "$(has " 17% · 88%") $(has " 17% · 32%")"
 check "folded, no bin: it is the open footer's" "no no no" \
     "$(shown usage-remove-claude:principal) $(shown usage-remove-claude:reserva) $(shown usage-remove-gpt:nova)"
 check "folded, the Jev title and 30-day figure share one line with the switch" yes "$(

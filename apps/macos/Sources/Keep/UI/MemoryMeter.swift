@@ -61,7 +61,7 @@ struct MemoryReading: Equatable {
 /// What the memory queue reads, under the bar (pedido de 11/12/2026): the bar counts the RAM in use, the queue the
 /// memory still free and the kernel's pressure, which hold new conversations back while the bar still looks roomy.
 struct QueueMemory: Equatable {
-    /// "1,5 GB livres · pressão em alerta · swap 1,8 de 2,0 GB".
+    /// "pressão em alerta · swap 1,8 GB": sem a memória livre nem o total do swap (pedido de 22/12/2026).
     var reading: String
     /// "2 na fila: pressão de memória em alerta"; nil with nothing waiting.
     var waiting: String?
@@ -69,8 +69,8 @@ struct QueueMemory: Equatable {
     /// `keep restauro memoria`'s answer read; nil without a reading.
     init?(_ answer: [String: Any]) {
         let number = { (value: Any?) in (value as? NSNumber)?.uint64Value }
-        guard let l = answer["leitura"] as? [String: Any], let free = number(l["disponivel"]) else { return nil }
-        var parts = ["\(MemoryReading.gigabytes(free)) livres"]
+        guard let l = answer["leitura"] as? [String: Any] else { return nil }
+        var parts: [String] = []
         switch number(l["pressao"]) ?? 0 {
         case 1: parts.append("pressão normal")
         case 2: parts.append("pressão em alerta")
@@ -78,7 +78,7 @@ struct QueueMemory: Equatable {
         default: break
         }
         if let total = number(l["swapTotal"]), total > 0 {
-            parts.append("swap \(MemoryReading.gigabytes(number(l["swapUsado"]) ?? 0).dropLast(3)) de \(MemoryReading.gigabytes(total))")
+            parts.append("swap \(MemoryReading.gigabytes(number(l["swapUsado"]) ?? 0))")
         }
         reading = parts.joined(separator: " · ")
         let queued = number(answer["fila"]) ?? 0
@@ -116,7 +116,7 @@ struct MemoryMeter: View {
 
     private func queueLine(_ queue: QueueMemory) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(queue.reading).foregroundStyle(UsageInk.inkFaint)
+            if !queue.reading.isEmpty { Text(queue.reading).foregroundStyle(UsageInk.inkFaint) }
             if let waiting = queue.waiting {
                 Text(waiting).foregroundStyle(UsageInk.fill(.attention))
             }
@@ -127,7 +127,7 @@ struct MemoryMeter: View {
         .padding(.horizontal, 17)
         .padding(.top, -3)
         .padding(.bottom, 8)
-        .help("O que a fila de memória mede para abrir conversas: a memória livre, a pressão do kernel e o swap.")
+        .help("O que a fila de memória mede para abrir conversas: a pressão do kernel e o swap em uso.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Fila de memória: \(queue.reading)" + (queue.waiting.map { "; \($0)" } ?? ""))
         .accessibilityIdentifier("memory-queue")

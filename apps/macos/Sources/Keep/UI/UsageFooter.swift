@@ -1194,7 +1194,9 @@ struct UsageFooter: View {
     /// of one service apart — and the figures of its first two windows, each
     /// in its own colour: one amber figure must not paint its calm neighbour.
     private func compact(_ line: AccountUsage, at index: Int) -> some View {
-        let windows = Array(UsageText.barOrder(line.reading?.windows ?? []).prefix(2))
+        // Only the 5h (when the account has it) and the weekly: Fable's window is on the unfolded account (pedido de
+        // 22/12/2026; barOrder put it before the weekly and the folded row showed "5h · Fable").
+        let windows = (line.reading?.windows ?? []).filter { $0.label == "5h" || $0.label == "7d" }
         let figures = windows.map { UsageText.percent($0.percent) }.joined(separator: " · ")
         // The address's own part, before the @: it is what tells the logins
         // apart, and it fits a row at any zoom. The whole address, and the
