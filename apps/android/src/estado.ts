@@ -1,6 +1,6 @@
 // Where a tab stands, as the list shows it: the colour of its name and dot (DESIGN.md), and in words only to a screen
 // reader (pedido de 15/12/2026: the state in the colours, as on the computer, not in a word). What the tab
-// said about itself (`keep estado`) comes first, then its AI's turn, then whether a command runs in it: as the
+// said about itself (`keep estado`) comes first, but for its AI's turn under way, then the turn, then a command: as the
 // computer's app colours its sidebar (apps/windows/src/store.ts, tabActivity).
 
 import type { Aba, Workspace } from "./api";
@@ -12,18 +12,13 @@ export type Atividade = "trabalhando" | "esperando" | "acabou" | "segundo plano"
 export function atividade(a: Aba): Atividade | undefined {
   // Paused (`keep pausar`), nothing runs and nobody is waited on: what it said or showed is from before the pause.
   if (a.pausada) return undefined;
-  switch (a.nivel) {
-    case "trabalhando":
-      // Said at work, but its Claude's turn is over with only a shell left: no tokens spent, the blue (pedido de 18/12/2026).
-      return a.ia === "trabalhando" && a.segundo_plano.length > 0 ? "segundo plano" : "trabalhando";
-    case "bloqueado":
-      return "esperando";
-    case "concluido":
-      return "acabou";
-  }
+  if (a.nivel === "bloqueado") return "esperando";
+  // Its turn running, or over with only a shell left (no tokens spent, the blue: pedido de 18/12/2026), says better than
+  // the "at work" or the "done" the tab said, the last turn's (pedido de 22/12/2026), as the Mac's `ClaudeActivity.shown`.
+  if (a.ia === "trabalhando") return a.segundo_plano.length > 0 ? "segundo plano" : "trabalhando";
+  if (a.nivel === "trabalhando") return "trabalhando";
+  if (a.nivel === "concluido") return "acabou";
   switch (a.ia) {
-    case "trabalhando":
-      return a.segundo_plano.length > 0 ? "segundo plano" : "trabalhando";
     case "esperando":
       return "esperando";
     case "parado":

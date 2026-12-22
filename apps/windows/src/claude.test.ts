@@ -19,6 +19,7 @@ import {
   plainTitle,
   programOf,
   saidActivity,
+  shownActivity,
   saidLine,
   busyMark,
   readActivity,
@@ -175,6 +176,12 @@ describe("Claude Code's turn", () => {
 describe("what a tab says about itself (keep estado)", () => {
   it("colours the tab as an AI's turn would, and stopped not at all", () => {
     expect([0, 1, 2, 3, 4, 9].map(saidActivity)).toEqual([undefined, undefined, "working", "waitingForYou", "done", undefined]);
+  });
+  it("gives way to the turn under way and to the shell it left running, unless it waits on the person", () => {
+    expect([2, 4].map((s) => shownActivity(s, "waitingForWorkflow"))).toEqual(["waitingForWorkflow", "waitingForWorkflow"]);
+    expect(shownActivity(4, "working")).toBe("working");
+    expect([2, 3, 4, 0].map((s) => shownActivity(s, "done"))).toEqual(["working", "waitingForYou", "done", "done"]);
+    expect(shownActivity(3, "working")).toBe("waitingForYou");
   });
   it("shows its text and its level", () => {
     expect(saidLine(2, "deploy")).toBe("deploy (trabalhando)");

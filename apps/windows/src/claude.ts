@@ -316,6 +316,16 @@ export function saidActivity(state: number): ClaudeActivity | undefined {
   return state === 2 ? "working" : state === 3 ? "waitingForYou" : state === 4 ? "done" : undefined;
 }
 
+/**
+ * A tab's state as its row wears it: what it said about itself (`keep estado`) before its AI's turn, except "at work"
+ * and "done" while that turn runs, or is over with a shell left running (the Mac's `ClaudeActivity.shown`).
+ */
+export function shownActivity(state: number, turn: ClaudeActivity | undefined): ClaudeActivity | undefined {
+  const said = saidActivity(state);
+  if (said !== "waitingForYou" && (turn === "working" || turn === "waitingForWorkflow")) return turn;
+  return said ?? turn;
+}
+
 const SAID_LEVELS = ["", "parado", "trabalhando", "bloqueado", "concluído"];
 
 /** The line the row shows for a tab's own state: its text and its level; nothing when it said nothing. */

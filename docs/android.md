@@ -349,7 +349,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   marca do programa (o laranja do Claude, o verde-azulado do Codex, o âmbar de outro comando); azul cheio quando o
   turno do Claude acabou com trabalho deixado rodando (shells, monitores, agentes, que o trazem de volta ao terminar);
   cinza com o turno encerrado; verde com alguém olhando, um anel azul-acinzentado parada, vazio quando acabou; o que
-  a aba disse vem antes da IA dela, como no computador. O **nome** da aba vai na mesma cor quando o título dela tem cor
+  a aba disse vem antes da IA dela, menos o «trabalhando» e o «concluído» enquanto o turno roda ou deixou trabalho
+  rodando, como no computador. O **nome** da aba vai na mesma cor quando o título dela tem cor
   própria no Mac (esperando você, trabalho deixado rodando, o modo do Claude no turno) e, só aqui, na pausada; o nome
   do workspace, na cor da aba geral; sem cor própria (parada, turno encerrado, programa sem modo), no cinza da lista. O
   estado não aparece em palavra: o cabeçalho traz, como o Mac, um pontinho por outra aba no trabalho, na cor dela, e um

@@ -19,8 +19,8 @@ import {
   programOf,
   readActivity,
   readCodexActivity,
-  saidActivity,
   saidLine,
+  shownActivity,
   type ClaudeActivity,
   type ClaudeMode,
 } from "./claude";
@@ -343,11 +343,11 @@ export function workspaceLabel(name: string): string {
 
 const URGENCY: Record<ClaudeActivity, number> = { waitingForYou: 4, working: 3, waitingForWorkflow: 2, done: 1 };
 
-/** Where a tab's turn stands: the most pressing of its panes'. What a pane said about itself (`keep estado`) comes first. */
+/** Where a tab's turn stands: the most pressing of its panes'. With what it said about itself (`shownActivity`). */
 export function tabActivity(workspace: string, tab: RootTab): ClaudeActivity | undefined {
   let best: ClaudeActivity | undefined;
   for (const pane of tab.panes) {
-    const a = saidActivity(pane.state ?? 0) ?? activities.value.get(viewKey(workspace, pane.id));
+    const a = shownActivity(pane.state ?? 0, activities.value.get(viewKey(workspace, pane.id)));
     if (a && (!best || URGENCY[a] > URGENCY[best])) best = a;
   }
   return best;
