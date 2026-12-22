@@ -9,7 +9,7 @@ description: Revisa um PR ou as mudanças de um ramo com o PR-Agent pela assinat
 
 O `pr-agent.sh` desta pasta monta o diff, entrega-o ao PR-Agent (github.com/the-pr-agent/pr-agent, com o provider
 `claude-code/` de github.com/ttwwnn/pr-agent-claude) e imprime o resultado em Markdown. O modelo responde pela conta
-do Claude Code de quem roda, em `claude-opus-5-5` com esforço `medium`.
+do Claude Code de quem roda, em `claude-opus-5-6` com esforço `medium`.
 
 ## Comandos
 
@@ -21,7 +21,7 @@ Rode na pasta do repositório, com prazo de 15 minutos (`timeout` de 900000 no B
 - `descrever`: título e descrição para o PR.
 - `melhorar`: sugestões de código.
 - `perguntar "texto"`: uma pergunta sobre as mudanças.
-- Opções: `--base <ref>`, `--modelo <id>` (`claude-sonnet-5-5`…; o Fable só se o usuário pedir) e
+- Opções: `--base <ref>`, `--modelo <id>` (`claude-sonnet-5-6`…; o Fable só se o usuário pedir) e
   `--esforco low|medium|high|xhigh|max`.
 
 ## Antes do merge

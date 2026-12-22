@@ -46,12 +46,16 @@ const CLAUDE_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 
 /**
  * The item of `/model`'s list for a model id, or null when it has none: the
- * 1M-context Opus is not listed (its "Opus 5.5" is the 200k one).
+ * 1M-context Opus is not listed (its "Opus 5.6" is the 200k one). The 5.5 ones stay for a conversation still on them.
  */
 export function claudePickerLabel(id: string): string | null {
   switch (id) {
     case "claude-fable-5-2":
       return "Fable 5.2";
+    case "claude-opus-5-6":
+      return "Opus 5.6";
+    case "claude-sonnet-5-6":
+      return "Sonnet 5.6";
     case "claude-opus-5-5":
       return "Opus 5.5";
     case "claude-sonnet-5-5":

@@ -75,12 +75,12 @@ function show(lines, title) {
 const LEVELS = ["low", "medium", "high", "xhigh", "max"];
 const LIST = [
   ["Default (recommended)", null],
-  ["Opus 5.5", ["claude-opus-5-5", "Opus 5.5"]],
+  ["Opus 5.6", ["claude-opus-5-6", "Opus 5.6"]],
   ["Fable 5.2", ["claude-fable-5-2", "Fable 5.2"]],
-  ["Sonnet 5.5", ["claude-sonnet-5-5", "Sonnet 5.5"]],
+  ["Sonnet 5.6", ["claude-sonnet-5-6", "Sonnet 5.6"]],
   ["Haiku 5.5", ["claude-haiku-5-5", "Haiku 5.5"]],
 ];
-const NAMES = { "claude-opus-5-5[1m]": "Opus 5.5 (1M context)" };
+const NAMES = { "claude-opus-5-6[1m]": "Opus 5.6 (1M context)" };
 
 function claudeHome() {
   const set = (v) => (v && v.trim() ? v : null);
@@ -116,7 +116,7 @@ function gitBash() {
 }
 
 function claude() {
-  let model = ["claude-opus-5-5[1m]", NAMES["claude-opus-5-5[1m]"]];
+  let model = ["claude-opus-5-6[1m]", NAMES["claude-opus-5-6[1m]"]];
   let effort = "xhigh";
   let screen = "box";
   let typed = "";
