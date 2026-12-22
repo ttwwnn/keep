@@ -26,9 +26,8 @@ use keep_ia::daemon;
 
 /// O que pesa uma conversa viva do Claude, sem nenhuma medida.
 const POR_CONVERSA: u64 = 450 << 20;
-/// Abaixo disto da RAM disponível, a memória está apertada.
-const DISPONIVEL_MINIMA_PCT: u64 = 15;
-/// E abaixo disto, qualquer que seja a RAM: sobra sempre 1,5 GB (pedido de 25/11/2026).
+/// Abaixo disto disponível, qualquer que seja a RAM, a memória está apertada: sobra 1,5 GB (pedidos de 25/11 e de
+/// 21/12/2026; os 15% da RAM que valiam também seguravam 2,7 GB num Mac de 18 GB).
 const DISPONIVEL_MINIMA: u64 = 1536 << 20;
 
 /// Uma leitura da memória, em bytes.
@@ -52,15 +51,13 @@ pub fn gb(bytes: u64) -> String {
 }
 
 impl Leitura {
-    /// Por que a memória está apertada, em palavras; `None` se não está. Pressão em alerta (ou crítica), ou menos de
-    /// 1,5 GB disponíveis (ou de 15% da RAM, se for mais). O swap usado não conta (27/11/2026): no macOS ele não volta
-    /// a baixar sozinho, e a fila esperava por ele para sempre.
+    /// Por que a memória está apertada, em palavras; `None` se não está. Pressão crítica, ou menos de 1,5 GB
+    /// disponíveis. O swap usado não conta (27/11/2026): no macOS ele não volta a baixar sozinho, e a fila esperava
+    /// por ele para sempre. A pressão em alerta também não (21/12/2026: segurava a fila com 4,4 GB disponíveis; o
+    /// usuário quer só 1,5 GB sobrando).
     pub fn aperto(&self) -> Option<String> {
         if self.pressao >= 4 {
             return Some("pressão de memória crítica".into());
-        }
-        if self.pressao >= 2 {
-            return Some("pressão de memória em alerta".into());
         }
         if self.falta_para(0) {
             let minima = self.minima();
@@ -69,9 +66,9 @@ impl Leitura {
         None
     }
 
-    /// O mínimo de memória disponível: 1,5 GB, ou 15% da RAM, se for mais.
+    /// O mínimo de memória disponível: 1,5 GB.
     fn minima(&self) -> u64 {
-        DISPONIVEL_MINIMA.max(self.total * DISPONIVEL_MINIMA_PCT / 100)
+        DISPONIVEL_MINIMA
     }
 
     /// Ocupados mais `bytes`, a disponível fica abaixo do mínimo.
@@ -317,16 +314,16 @@ mod testes {
     fn apertada_pela_pressao_ou_pela_disponivel_e_nao_pelo_swap() {
         // folgada
         assert_eq!(leitura(8192, 3000, (1000, 5120), 1).aperto(), None);
-        // o kernel em alerta ou crítico
-        assert_eq!(leitura(8192, 3000, (0, 0), 2).aperto().as_deref(), Some("pressão de memória em alerta"));
+        // o kernel crítico; em alerta, não (21/12/2026)
+        assert_eq!(leitura(8192, 3000, (0, 0), 2).aperto(), None);
         assert_eq!(leitura(8192, 3000, (0, 0), 4).aperto().as_deref(), Some("pressão de memória crítica"));
         // menos de 1,5 GB disponíveis, qualquer que seja a RAM: num Mac de 8 GB (15% são 1,2 GB) 1500 aperta, 1600 não
         assert_eq!(leitura(8192, 1200, (0, 0), 1).aperto().as_deref(), Some("só 1,2 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)"));
         assert_eq!(leitura(8192, 1500, (0, 0), 1).aperto().as_deref(), Some("só 1,5 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)"));
         assert_eq!(leitura(8192, 1600, (0, 0), 1).aperto(), None);
-        // e menos de 15% da RAM, quando isso dá mais: num de 16 GB, 2,4 GB
-        assert_eq!(leitura(16_384, 2400, (0, 0), 1).aperto().as_deref(), Some("só 2,3 GB disponíveis de 16,0 GB (o mínimo é 2,4 GB)"));
-        assert_eq!(leitura(16_384, 2500, (0, 0), 1).aperto(), None);
+        // e 1,5 GB também num de 18 GB, não 15% da RAM (21/12/2026): 2,0 GB disponíveis cabem
+        assert_eq!(leitura(18_432, 2048, (0, 0), 1).aperto(), None);
+        assert_eq!(leitura(18_432, 1400, (0, 0), 1).aperto().as_deref(), Some("só 1,4 GB disponíveis de 18,0 GB (o mínimo é 1,5 GB)"));
         // o swap, nem passando da metade: no macOS ele não volta a baixar sozinho
         assert_eq!(leitura(8192, 3000, (4200, 5120), 1).aperto(), None);
         assert_eq!(leitura(8192, 1434, (2000, 3072), 1).aperto().as_deref(), Some("só 1,4 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)"));
@@ -349,7 +346,7 @@ mod testes {
         assert_eq!(s(12, 270, Some(leitura(8192, 2000, (0, 0), 1))).falta(1), None);
         assert!(s(12, 270, Some(leitura(8192, 2000, (0, 0), 1))).falta(2).unwrap().ends_with("mais 2 deixariam menos que o mínimo de 1,5 GB"));
         // A proteção de 07/12 continua pela pressão e pela disponível.
-        assert_eq!(s(1, 270, Some(leitura(8192, 4000, (0, 0), 2))).falta(1).as_deref(), Some("pressão de memória em alerta"));
+        assert_eq!(s(1, 270, Some(leitura(8192, 4000, (0, 0), 2))).falta(1), None, "em alerta com folga, cabe (21/12/2026)");
         assert_eq!(s(1, 270, Some(leitura(8192, 4000, (0, 0), 4))).falta(1).as_deref(), Some("pressão de memória crítica"));
         assert_eq!(s(1, 270, Some(leitura(8192, 1200, (0, 0), 1))).falta(0).as_deref(), Some("só 1,2 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)"));
         assert_eq!(s(40, 270, None).falta(1), None, "sem leitura, nada é segurado");
@@ -359,7 +356,10 @@ mod testes {
         assert_eq!(s(15, 270, Some(medida)).resumo(), "5,1 GB / 8,0 GB em uso, 1,4 GB livres, 15 conversas vivas");
         assert_eq!(s(2, 270, None).resumo(), "memória sem leitura, 2 conversas vivas");
         // O que segura a próxima da fila vai no JSON, para o rodapé dizer: o caso de 11/12, 1,5 GB livres em alerta.
-        assert_eq!(s(11, 270, Some(leitura(8192, 1536, (1843, 2048), 2))).json()["falta"], "pressão de memória em alerta");
+        assert_eq!(
+            s(11, 270, Some(leitura(8192, 1536, (1843, 2048), 2))).json()["falta"],
+            "só 1,5 GB disponíveis, e uma conversa pesa 0,3 GB: mais 1 deixaria menos que o mínimo de 1,5 GB"
+        );
         assert_eq!(s(11, 270, Some(leitura(8192, 3277, (1843, 2048), 1))).json()["falta"], serde_json::Value::Null);
     }
 
