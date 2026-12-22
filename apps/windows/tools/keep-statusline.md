@@ -73,9 +73,6 @@ teclas, lendo a tela antes de cada uma; um passo que não aparece é desfeito co
 
 - Claude Code, só nesta conversa: o modelo por `/model`, as setas até o item e `s` ("use this
   session only"), com a pergunta "Switch model?" respondida que sim; o esforço por `/effort`, as
-  setas na régua até o nível e `s`. O Opus 5.5 (1M), que a lista não tem, vai por
-  `/model claude-opus-5-5[1m]`; como esse comando grava o padrão para as sessões novas, o Keep
-  devolve `model`, `effortLevel` e `modelSettings` do `settings.json` como estavam, 2 e 5
-  segundos depois.
+  setas na régua até o nível e `s`.
 - Codex: `/model`, o número do modelo e o do nível (Max e Ultra em "More reasoning…"), com os
   modelos e os esforços do cache.

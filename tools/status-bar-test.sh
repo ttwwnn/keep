@@ -93,11 +93,11 @@ WORK = os.environ["KEEP_BAR_WORK"]
 tty.setraw(0)
 out = sys.stdout
 LEVELS = ["low", "medium", "high", "xhigh", "max"]
-MODELS = [("Default (recommended)", None), ("Opus 5.5", ("claude-opus-5-5", "Opus 5.5")),
-          ("Fable 5.2", ("claude-fable-5-2", "Fable 5.2")), ("Sonnet 5.5", ("claude-sonnet-5-5", "Sonnet 5.5")),
+MODELS = [("Default (recommended)", None), ("Opus 5.6", ("claude-opus-5-6", "Opus 5.6")),
+          ("Fable 5.2", ("claude-fable-5-2", "Fable 5.2")), ("Sonnet 5.6", ("claude-sonnet-5-6", "Sonnet 5.6")),
           ("Haiku 5.5", ("claude-haiku-5-5", "Haiku 5.5"))]
 effort = os.environ.get("BAR_EFFORT", "xhigh")
-model = ("claude-opus-5-5[1m]", "Opus 5.5 (1M context)")
+model = ("claude-opus-5-6[1m]", "Opus 5.6 (1M context)")
 screen, typed, pointer, marker = "box", "", 1, LEVELS.index(effort)
 stash = ""
 def status():
@@ -280,7 +280,7 @@ for _ in $(seq 20); do
     [ -n "$(bar claude-model title)" ] && break
     sleep 1
 done
-check "the model" "Opus 5.5 (1M) ▾" "$(bar claude-model title)"
+check "the model" "Opus 5.6 ▾" "$(bar claude-model title)"
 check "the effort" "esforço xhigh ▾" "$(bar claude-effort title)"
 check "the agents" "3 agentes" "$(bar claude-agents value)"
 check "the context, its cache run out long ago" "contexto 73 mil, cache vencido" "$(bar claude-context value)"
@@ -311,26 +311,12 @@ for _ in 1 2 3; do
     ITEMS=$("$AXPRESS" "$APP_NAME" items 2>/dev/null | cut -f3 | tr '\n' '|')
     [ -n "$ITEMS" ] && break
 done
-check "it offers the models" "Fable 5.2|Opus 5.5|Opus 5.5 (1M)|Sonnet 5.5|Haiku 5.5|" "$ITEMS"
+check "it offers the models" "Fable 5.2|Opus 5.6|Sonnet 5.6|Haiku 5.5|" "$ITEMS"
 : > "$WORK/bytes"
-"$AXPRESS" "$APP_NAME" pick "Sonnet 5.5" >/dev/null 2>&1
-for _ in $(seq 20); do [ "$(bar claude-model title)" = "Sonnet 5.5 ▾" ] && break; sleep 1; done
-check "Claude's model picker is walked: down to Sonnet 5.5, then s" "/model<CR><ESC>[B<ESC>[Bs" "$(cat "$WORK/bytes" 2>/dev/null)"
-check "the bar follows" "Sonnet 5.5 ▾" "$(bar claude-model title)"
-
-say ""
-say "the 1M-context Opus, which the picker does not list"
-ITEMS=
-for _ in 1 2 3; do
-    "$AXPRESS" "$APP_NAME" open claude-model >/dev/null 2>&1
-    sleep 1
-    ITEMS=$("$AXPRESS" "$APP_NAME" items 2>/dev/null | cut -f3 | tr '\n' '|')
-    [ -n "$ITEMS" ] && break
-done
-: > "$WORK/bytes"
-"$AXPRESS" "$APP_NAME" pick "Opus 5.5 (1M)" >/dev/null 2>&1
-for _ in $(seq 20); do [ "$(bar claude-model title)" = "claude-opus-5-5[1m] ▾" ] && break; sleep 1; done
-check "it is asked for by its id" "/model claude-opus-5-5[1m]<CR>" "$(cat "$WORK/bytes" 2>/dev/null)"
+"$AXPRESS" "$APP_NAME" pick "Sonnet 5.6" >/dev/null 2>&1
+for _ in $(seq 20); do [ "$(bar claude-model title)" = "Sonnet 5.6 ▾" ] && break; sleep 1; done
+check "Claude's model picker is walked: down to Sonnet 5.6, then s" "/model<CR><ESC>[B<ESC>[Bs" "$(cat "$WORK/bytes" 2>/dev/null)"
+check "the bar follows" "Sonnet 5.6 ▾" "$(bar claude-model title)"
 
 say ""
 say "with a draft in the prompt"

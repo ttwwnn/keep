@@ -31,9 +31,9 @@ export type StatusProgram = "claude" | "codex";
 /** What the bar shows for one pane. */
 export interface AiStatus {
   program: StatusProgram;
-  /** What identifies the model: Claude Code's id (`claude-opus-5-5[1m]`), Codex's slug (`gpt-6-astra`). */
+  /** What identifies the model: Claude Code's id (`claude-opus-5-6`), Codex's slug (`gpt-6-astra`). */
   modelId: string;
-  /** How it is called on screen (`Opus 5.5 (1M)`). */
+  /** How it is called on screen (`Opus 5.6`). */
   modelName: string;
   /** `low`, `medium`, `high`, `xhigh` or `max` (Codex: also `ultra`, `minimal`, `none`); null when none was said. */
   effort: string | null;
@@ -124,9 +124,12 @@ export interface ClaudeFile {
   cacheExpires?: number | null;
 }
 
-/** `Opus 5.5 (1M context)` as `Opus 5.5 (1M)`. */
-export function shortModelName(display: string): string {
-  return display.split(" context)").join(")");
+/**
+ * `Opus 5.6 (1M context)` as `Opus 5.6`, `claude-opus-5-6[1m]` as `claude-opus-5-6`: from Opus 4.7 on the 1M
+ * window is the model's own, and the suffix changes nothing.
+ */
+export function withoutWindow(model: string): string {
+  return model.replace(" (1M context)", "").replace("[1m]", "");
 }
 
 /**
@@ -164,8 +167,8 @@ export function parseStatusFile(text: string): ClaudeFile | null {
       ? { transcript, session }
       : null;
   return {
-    modelId: id,
-    modelName: shortModelName(display),
+    modelId: withoutWindow(id),
+    modelName: withoutWindow(display),
     effort: typeof level === "string" && level ? level : null,
     conversation,
     context: tokens > 0 ? tokens : null,
@@ -213,7 +216,6 @@ export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 export const CLAUDE_MODELS: readonly { name: string; id: string }[] = [
   { name: "Fable 5.2", id: "claude-fable-5-2" },
   { name: "Opus 5.6", id: "claude-opus-5-6" },
-  { name: "Opus 5.6 (1M)", id: "claude-opus-5-6[1m]" },
   { name: "Sonnet 5.6", id: "claude-sonnet-5-6" },
   { name: "Haiku 5.5", id: "claude-haiku-5-5" },
 ];
@@ -439,9 +441,9 @@ export function effortChoices(status: AiStatus, models: readonly CodexModel[] = 
 }
 
 /**
- * The model menu. Claude Code's models through its `/model` list — but the
- * 1M-context Opus, which the list does not have, by `/model <id>` with the
- * default it saves put back. Codex's, the ones its cache lists, through its
+ * The model menu. Claude Code's models through its `/model` list — one the
+ * list does not have, by `/model <id>` with the default it saves put back.
+ * Codex's, the ones its cache lists, through its
  * picker; with no cache, its picker opened for the person to choose in.
  */
 export function modelChoices(

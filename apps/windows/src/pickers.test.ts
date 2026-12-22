@@ -90,8 +90,7 @@ describe("Claude Code's /model list (2.1.296)", () => {
     expect(claudePickerLabel("claude-opus-5-5")).toBe("Opus 5.5");
     expect(claudePickerLabel("claude-sonnet-5-5")).toBe("Sonnet 5.5");
     expect(claudePickerLabel("claude-haiku-5-5")).toBe("Haiku 5.5");
-    // The 1M-context Opus has none: its "Opus 5.5" is the 200k one.
-    expect(claudePickerLabel("claude-opus-5-5[1m]")).toBeNull();
+    expect(claudePickerLabel("claude-x")).toBeNull();
   });
 });
 

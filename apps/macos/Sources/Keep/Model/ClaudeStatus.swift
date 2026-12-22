@@ -11,9 +11,9 @@ import Foundation
 struct ClaudeStatus: Hashable {
     /// `claude` or `codex`: which program the bar speaks to.
     var program: String = "claude"
-    /// The id the program goes by (`claude-opus-5-5[1m]`, `gpt-6-astra`).
+    /// The id the program goes by (`claude-opus-5-6`, `gpt-6-astra`).
     var modelID: String
-    /// How it is called on screen (`Opus 5.5 (1M)`, `GPT-6-Astra`).
+    /// How it is called on screen (`Opus 5.6`, `GPT-6-Astra`).
     var modelName: String
     /// `low`, `medium`, `high`, `xhigh`, `max` (and `ultra` in Codex); nil
     /// when the program did not say (a model without an effort setting).
@@ -143,7 +143,7 @@ enum ClaudeStatusReader {
                 .reduce(0) { $0 + ((u[$1] as? NSNumber)?.intValue ?? 0) }
         }
         let expires = ((json["prompt_cache"] as? [String: Any])?["expires_at"] as? NSNumber)?.doubleValue
-        return (id, shortName(display), effort, context.flatMap { $0 > 0 ? $0 : nil }, expires)
+        return (withoutWindow(id), withoutWindow(display), effort, context.flatMap { $0 > 0 ? $0 : nil }, expires)
     }
 
     /// `contexto 73 mil`, with `, cache vencido` once the prompt cache has run out.
@@ -159,9 +159,10 @@ enum ClaudeStatusReader {
             + "/compact resume agora e /clear começa do zero."
     }
 
-    /// `Opus 5.5 (1M context)` as `Opus 5.5 (1M)`.
-    static func shortName(_ display: String) -> String {
-        display.replacingOccurrences(of: " context)", with: ")")
+    /// `Opus 5.6 (1M context)` as `Opus 5.6`, `claude-opus-5-6[1m]` as `claude-opus-5-6`: from Opus 4.7 on the
+    /// 1M window is the model's own, and the suffix changes nothing.
+    static func withoutWindow(_ model: String) -> String {
+        model.replacingOccurrences(of: " (1M context)", with: "").replacingOccurrences(of: "[1m]", with: "")
     }
 
     /// How many agents Claude Code has running, as it lists them under the
@@ -281,7 +282,6 @@ enum ClaudeStatusReader {
     static let models: [(name: String, id: String)] = [
         ("Fable 5.2", "claude-fable-5-2"),
         ("Opus 5.6", "claude-opus-5-6"),
-        ("Opus 5.6 (1M)", "claude-opus-5-6[1m]"),
         ("Sonnet 5.6", "claude-sonnet-5-6"),
         ("Haiku 5.5", "claude-haiku-5-5"),
     ]
@@ -297,8 +297,7 @@ enum ClaudePicker {
     static let modelSessionOnly = "use this session only"
     static let effortSessionOnly = "s for this session only"
 
-    /// The picker's item for a model id, or nil when it has none: the
-    /// 1M-context Opus is not listed (its "Opus 5.6" is the 200k one). Claude Code 2.1.354 lists Opus 5.6, Sonnet 5.6
+    /// The picker's item for a model id, or nil when it has none. Claude Code 2.1.354 lists Opus 5.6, Sonnet 5.6
     /// and Haiku 5.5; the 5.5 ones stay for a conversation still on them.
     static func label(forModel id: String) -> String? {
         switch id {

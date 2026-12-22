@@ -398,7 +398,7 @@ async function barSteps(step: StepRunner): Promise<void> {
   });
 
   await step("barra: o modelo, o esforço e os agentes do Claude falso", async () => {
-    const wanted = { program: "claude", model: "Opus 5.6 (1M) ▾", effort: "esforço xhigh ▾", agents: "3 agentes" };
+    const wanted = { program: "claude", model: "Opus 5.6 ▾", effort: "esforço xhigh ▾", agents: "3 agentes" };
     const bar = await waitFor(() => {
       const b = barOf(claude);
       return b && JSON.stringify(b) === JSON.stringify(wanted) ? b : null;
@@ -528,23 +528,6 @@ async function barSteps(step: StepRunner): Promise<void> {
     const after = defaultsOf((await api.claudeSettings()).text);
     if (after !== before) throw new Error(`o padrão mudou: ${before} → ${after}`);
     return `${items.join(" | ")} — ${done}`;
-  });
-
-  await step("barra: o Opus 5.6 (1M) por /model <id>, e o padrão salvo devolvido", async () => {
-    const before = defaultsOf((await api.claudeSettings()).text);
-    await pickInBar(claude, "model", "Opus 5.6 (1M)");
-    // What the stand-in saves as the default, as Claude Code does, seen before it is put back.
-    const saved = await waitForAsync(async () => {
-      const now = defaultsOf((await api.claudeSettings()).text);
-      return now.includes("claude-opus-5-6[1m]") ? now : null;
-    }, 10000, 100);
-    const done = await afterPick(claude, "model", "Opus 5.6 (1M) ▾", "/model claude-opus-5-6[1m]<CR>");
-    await waitForAsync(async () => defaultsOf((await api.claudeSettings()).text) === before, 15000, 250).catch(() => {
-      throw new Error(`o padrão não voltou a ${before}`);
-    });
-    const settings = await api.claudeSettings();
-    if (parseSettings(settings.text)?.statusLine === undefined) throw new Error("a devolução levou a statusLine");
-    return `${done}; salvo ${saved}, devolvido ${before}`;
   });
 
   await step("barra: o modelo e o esforço do Codex falso, com o nome do cache", async () => {
