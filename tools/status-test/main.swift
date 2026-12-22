@@ -15,8 +15,9 @@ func screen(prompt: String = "❯ ", footer: [String] = []) -> String {
 
 let json = #"{"model":{"id":"claude-opus-5-5[1m]","display_name":"Opus 5.5 (1M context)"},"effort":{"level":"max"}}"#
 let parsed = ClaudeStatusReader.parse(Data(json.utf8))
-check("model id", parsed?.modelID, "claude-opus-5-5[1m]")
-check("model name, shortened", parsed?.modelName, "Opus 5.5 (1M)")
+check("model id, without the 1M window", parsed?.modelID, "claude-opus-5-5")
+check("model name, without the 1M window", parsed?.modelName, "Opus 5.5")
+check("no 1M model offered", ClaudeStatusReader.models.contains { $0.id.contains("1m") || $0.name.contains("1M") }, false)
 check("effort", parsed?.effort, "max")
 let plain = ClaudeStatusReader.parse(Data(#"{"model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"}}"#.utf8))
 check("no effort", plain?.effort, nil)
@@ -251,7 +252,6 @@ check("Claude's model picker: the pointed item", ClaudePicker.items(onScreen: cl
 check("Claude's model picker: up two to Opus 5.5", ClaudePicker.steps(to: "Opus 5.5", onScreen: claudeModels).map(String.init), "-2")
 check("Claude's model picker: down one to Haiku 5.5", ClaudePicker.steps(to: "Haiku 5.5", onScreen: claudeModels).map(String.init), "1")
 check("Claude's model picker: Fable 5.1 is its own item, not the default's", ClaudePicker.steps(to: "Fable 5.1", onScreen: claudeModels).map(String.init), "-1")
-check("Claude's model picker: the 1M Opus has no item", ClaudePicker.label(forModel: "claude-opus-5-5[1m]"), nil)
 let claudeEffort = """
    Effort
                              Faster                             Smarter

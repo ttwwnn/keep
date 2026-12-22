@@ -27,7 +27,7 @@ import {
   parseStatusFile,
   readCodexModel,
   sameStatus,
-  shortModelName,
+  withoutWindow,
   type BarAction,
   type Choice,
   type CodexModel,
@@ -46,7 +46,7 @@ describe("the status file", () => {
     const got = parseStatusFile(
       file({ id: "claude-opus-5-5[1m]", display_name: "Opus 5.5 (1M context)" }, { level: "xhigh" }),
     );
-    expect(got).toEqual({ modelId: "claude-opus-5-5[1m]", modelName: "Opus 5.5 (1M)", effort: "xhigh", conversation: null, context: null, cacheExpires: null });
+    expect(got).toEqual({ modelId: "claude-opus-5-5", modelName: "Opus 5.5", effort: "xhigh", conversation: null, context: null, cacheExpires: null });
   });
 
   it("names the conversation the files panel reads: its transcript and its id, both or neither", () => {
@@ -104,9 +104,10 @@ describe("the status file", () => {
     expect(parseStatusFile("\uFEFF" + file({ id: "a", display_name: "A" }))?.modelId).toBe("a");
   });
 
-  it("shortens the context in the name", () => {
-    expect(shortModelName("Opus 5.5 (1M context)")).toBe("Opus 5.5 (1M)");
-    expect(shortModelName("Sonnet 5.5")).toBe("Sonnet 5.5");
+  it("leaves the 1M window out of the name and the id", () => {
+    expect(withoutWindow("Opus 5.6 (1M context)")).toBe("Opus 5.6");
+    expect(withoutWindow("claude-opus-5-6[1m]")).toBe("claude-opus-5-6");
+    expect(withoutWindow("Sonnet 5.6")).toBe("Sonnet 5.6");
   });
 });
 
@@ -483,7 +484,7 @@ describe("Codex's model cache", () => {
 
 describe("the menus", () => {
   const claude = claudeStatus(
-    { modelId: "claude-opus-5-5[1m]", modelName: "Opus 5.5 (1M)", effort: "high" },
+    { modelId: "claude-opus-5-6", modelName: "Opus 5.6", effort: "high" },
     claudeScreen("❯"),
     "done",
   )!;
@@ -497,17 +498,16 @@ describe("the menus", () => {
     expect(marked(choices)).toEqual(["high"]);
   });
 
-  it("Claude Code's models go through its /model list, but the 1M Opus by its id with the default put back", () => {
+  it("Claude Code's models go through its /model list, the one in use marked", () => {
     const choices = modelChoices(claude);
-    expect(choices.map((c) => c.label)).toEqual(["Fable 5.2", "Opus 5.5", "Opus 5.5 (1M)", "Sonnet 5.5", "Haiku 5.5"]);
+    expect(choices.map((c) => c.label)).toEqual(["Fable 5.2", "Opus 5.6", "Sonnet 5.6", "Haiku 5.5"]);
     expect(actions(choices)).toEqual<BarAction[]>([
       { kind: "claudeModel", label: "Fable 5.2" },
-      { kind: "claudeModel", label: "Opus 5.5" },
-      { kind: "type", command: "/model claude-opus-5-5[1m]", keepDefaults: true },
-      { kind: "claudeModel", label: "Sonnet 5.5" },
+      { kind: "claudeModel", label: "Opus 5.6" },
+      { kind: "claudeModel", label: "Sonnet 5.6" },
       { kind: "claudeModel", label: "Haiku 5.5" },
     ]);
-    expect(marked(choices)).toEqual(["Opus 5.5 (1M)"]);
+    expect(marked(choices)).toEqual(["Opus 5.6"]);
   });
 
   it("Claude Code's models are only the ones on in the footer (keep ia modelos)", () => {
@@ -517,9 +517,9 @@ describe("the menus", () => {
       { family: "sonnet", name: "Sonnet", on: false },
       { family: "haiku", name: "Haiku", on: true },
     ];
-    expect(modelChoices(claude, [], switches).map((c) => c.label)).toEqual(["Opus 5.5", "Opus 5.5 (1M)", "Haiku 5.5"]);
+    expect(modelChoices(claude, [], switches).map((c) => c.label)).toEqual(["Opus 5.6", "Haiku 5.5"]);
     // Without the core's switches (Claude Code never ran here, an older core): all of them.
-    expect(modelChoices(claude, [], null)).toHaveLength(5);
+    expect(modelChoices(claude, [], null)).toHaveLength(4);
     // Codex's models are not Claude's to filter.
     expect(modelChoices(codex, models, switches).map((c) => c.label)).toEqual(models.map((m) => m.name));
   });

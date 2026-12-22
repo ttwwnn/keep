@@ -1,7 +1,7 @@
 {
   "name": "keep-windows",
   "private": true,
-  "version": "0.3.375",
+  "version": "0.3.376",
   "type": "module",
   "scripts": {
     "dev": "vite",
