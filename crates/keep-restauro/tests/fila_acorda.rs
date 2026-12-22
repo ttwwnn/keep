@@ -21,8 +21,9 @@ use keep_restauro::{adormecer, fila, retrato};
 
 const FOLGADA: &str = r#"{"totalMb":8192,"disponivelMb":4000}"#;
 const APERTADA: &str = r#"{"totalMb":8192,"disponivelMb":300,"pressao":2}"#;
-/// Só a pressão do kernel em alerta, com memória disponível de sobra: hibernar não abre lugar na hora.
-const SO_PRESSAO: &str = r#"{"totalMb":8192,"disponivelMb":4000,"pressao":2}"#;
+/// Só a pressão do kernel crítica, com memória disponível de sobra: hibernar não abre lugar na hora (em alerta, com
+/// folga, a fila anda desde 21/12/2026).
+const SO_PRESSAO: &str = r#"{"totalMb":8192,"disponivelMb":4000,"pressao":4}"#;
 /// O swap bem acima da metade, o resto folgado (no macOS o usado não volta a baixar sozinho).
 const SO_SWAP: &str = r#"{"totalMb":8192,"disponivelMb":4000,"swapUsadoMb":2500,"swapTotalMb":3072}"#;
 
@@ -283,7 +284,7 @@ fn a_hibernada_pela_memoria_volta_pela_fila_quando_chega_a_vez_dela() {
     tentar_ja();
     let r = fila::andar();
     assert!(abertas(&r).is_empty(), "{r:#}");
-    assert_eq!(r["espera"].as_str().map(|e| e.starts_with("pressão de memória em alerta")), Some(true), "{r:#}");
+    assert_eq!(r["espera"].as_str().map(|e| e.starts_with("pressão de memória crítica")), Some(true), "{r:#}");
     let vivas = [a, b].into_iter().filter(|x| !dormindo(*x)).count();
     assert_eq!(vivas, 1, "a pressão sozinha não hibernou a outra para abrir lugar");
 

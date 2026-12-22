@@ -154,8 +154,8 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     let r = adormecer::adormecer(&vistas, false).unwrap();
     assert_eq!(r["adormecidas"], 2, "{r:#}");
     // Saem pela memória sem ter terminado, até onde o Keep sabe: voltam pela fila (tests/fila_acorda.rs).
-    assert_eq!(situacao(&r, a), "adormecida pela memória (pressão de memória em alerta; parada há 50 min; volta pela fila de memória)", "{r:#}");
-    assert_eq!(situacao(&r, b), "adormecida pela memória (pressão de memória em alerta; parada há 30 min; volta pela fila de memória)", "{r:#}");
+    assert_eq!(situacao(&r, a), "adormecida pela memória (só 0,3 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB); parada há 50 min; volta pela fila de memória)", "{r:#}");
+    assert_eq!(situacao(&r, b), "adormecida pela memória (só 0,3 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB); parada há 30 min; volta pela fila de memória)", "{r:#}");
     assert_eq!(situacao(&r, g), "geral: só hiberna quando você manda", "{r:#}");
     assert_eq!(situacao(&r, v), "à vista", "{r:#}");
     assert!(tela_tem("A", a, &format!("--resume {id_a}"), 10), "saiu pelo sinal");
@@ -178,7 +178,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     // Vista há mais de 5 min.
     let _ = std::fs::remove_file(restauro.join("vistas.json"));
     let r = adormecer::adormecer(&vistas, false).unwrap();
-    assert!(situacao(&r, a).starts_with("adormecida pela memória (pressão de memória em alerta; parada há 0 min"), "{r:#}");
+    assert!(situacao(&r, a).starts_with("adormecida pela memória (só 0,3 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB); parada há 0 min"), "{r:#}");
     assert!(dormindo(a));
 
     // ---- `keep nova` sem memória, e sem parada a hibernar (só a que está à vista): o pedido vai para a fila
@@ -195,7 +195,7 @@ fn a_memoria_apertada_hiberna_as_paradas_segura_as_abas_novas_e_poupa_a_recem_ac
     let antes = daemon::listar().unwrap().abas.len();
     match fila::nova(&pedido("Tarefa Y")).unwrap() {
         fila::Desfecho::NaFila { porque, resumo, posicao } => {
-            assert_eq!(porque, "pressão de memória em alerta");
+            assert_eq!(porque, "só 0,3 GB disponíveis de 8,0 GB (o mínimo é 1,5 GB)");
             assert_eq!(resumo, "7,7 GB / 8,0 GB em uso, 0,3 GB livres, 2 conversas vivas", "a que está à vista e a geral");
             assert_eq!(posicao, 1);
         }

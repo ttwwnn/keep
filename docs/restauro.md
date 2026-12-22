@@ -462,8 +462,8 @@ memória e não a deixa estourar (`keep_restauro::memoria`):
   4 crítica), a memória disponível (livre, inativa, purgeável e especulativa, de `host_statistics64`, a mesma fonte do
   medidor "Memória RAM" do app) e o swap (`vm.swapusage`, só mostrado); no Windows, `GlobalMemoryStatusEx` (a física
   disponível).
-- **Apertada**: pressão em alerta (ou crítica), ou menos de 1,5 GB disponíveis (ou de 15% da RAM, se for mais: sobra
-  sempre 1,5 GB, pedido de 25/11/2026). O swap usado não conta desde 27/11/2026: no macOS ele não volta a baixar
+- **Apertada**: pressão crítica, ou menos de 1,5 GB disponíveis (sobra 1,5 GB, pedidos de 25/11 e de 21/12/2026; a
+  pressão em alerta e os 15% da RAM deixaram de segurar em 21/12, quando seguravam a fila com 4,4 GB disponíveis). O swap usado não conta desde 27/11/2026: no macOS ele não volta a baixar
   sozinho, e a fila esperava por ele para sempre; a pressão do kernel já o leva em conta.
 - **Lugar para mais uma conversa** (09/12/2026, no lugar do teto fixo de (RAM − 3 GB) / 450 MB, que segurava a fila
   com 12 conversas de 180 MB, 2,8 GB disponíveis e a pressão normal): com a memória folgada, abre se a disponível,
