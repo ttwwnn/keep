@@ -258,6 +258,14 @@ enum ClaudeActivity: Hashable {
         }
     }
 
+    /// The turn as a row wears it: what the tab said of itself (`keep estado`) before what its AI's turn shows. Except
+    /// a "done" said while the turn runs: it is the last turn's, and stood grey over a Claude at work until its first
+    /// command said otherwise, minutes into a long thought (22/12/2026). The turn over, the "done" is back.
+    static func shown(said: ClaudeActivity?, turn: ClaudeActivity?) -> ClaudeActivity? {
+        if said == .done, turn == .working { return .working }
+        return said ?? turn
+    }
+
     /// A tab under a workspace's header still going, which keeps the header (its general tab) off the lime of a turn
     /// over out of sight (pedido de 25/11/2026): a turn running, work behind a finished turn, or a question waiting on
     /// the person. Asleep (or closed), it has finished.

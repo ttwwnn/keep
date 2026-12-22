@@ -2480,7 +2480,7 @@ final class Session {
     /// work it handed off, idle once it is over or waiting on you. Where it
     /// has not, the daemon's answer stands, as it always has.
     private func isAtWork(_ tab: TabEntity) -> Bool {
-        switch tab.said?.activity ?? claudeActivities[tab.id] {
+        switch ClaudeActivity.shown(said: tab.said?.activity, turn: claudeActivities[tab.id]) {
         case .working, .waitingForWorkflow: return true
         case .done, .doneUnseen, .waitingForYou: return false
         case nil: return tab.busy
@@ -2627,13 +2627,13 @@ final class Session {
     }
 
     /// The turn as the rows draw it: an ended one nobody has entered since is `.doneUnseen`.
-    /// What the tab said about itself (`keep estado`) comes first: it is said on purpose.
+    /// What the tab said about itself (`keep estado`) comes first: it is said on purpose (`ClaudeActivity.shown`).
     private func shownActivity(_ id: TabID) -> ClaudeActivity? {
         // Paused, it is not at work nor waiting on anyone: no colour of a turn, and never the wait's.
         if paused.contains(id) { return nil }
-        if let activity = said(id)?.activity { return activity }
-        let activity = claudeActivities[id]
-        return activity == .done && unseenDone.contains(id) ? .doneUnseen : activity
+        let turn = claudeActivities[id]
+        return ClaudeActivity.shown(
+            said: said(id)?.activity, turn: turn == .done && unseenDone.contains(id) ? .doneUnseen : turn)
     }
 
     private func said(_ id: TabID) -> TabSaid? {
