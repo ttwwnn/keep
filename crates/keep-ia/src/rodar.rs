@@ -203,9 +203,10 @@ pub fn cli(args: &[String]) -> i32 {
     crate::confinar::cli(&args)
 }
 
-/// A variável com que o Claude Code desenha (`1`) ou não (`0`) as imagens no terminal, sem perguntar a ele.
+/// A variável com que o Claude Code desenha (`1`) ou não (`0`) as miniaturas na conversa. A
+/// `CLAUDE_CODE_FORCE_TERMINAL_IMAGES` só obriga: com `0`, ele as desenha do mesmo jeito (medido na 2.1.353 e na 2.1.354).
 #[cfg(unix)]
-const IMAGENS_DO_CLAUDE: &str = "CLAUDE_CODE_FORCE_TERMINAL_IMAGES";
+const IMAGENS_DO_CLAUDE: &str = "CLAUDE_CODE_IMAGE_THUMBNAILS";
 
 /// Se nada precisa ser dito das imagens: o keepd da aba as guarda, ou a pessoa já escolheu.
 #[cfg(unix)]
@@ -331,13 +332,15 @@ mod testes {
         std::fs::create_dir_all(&bin).unwrap();
         for nome in ["claude", "codex"] {
             let p = bin.join(nome);
-            std::fs::write(&p, "#!/bin/sh\necho SUBIU \"$0\"\n").unwrap();
+            std::fs::write(&p, "#!/bin/sh\necho SUBIU \"$0\" \"miniaturas=$CLAUDE_CODE_IMAGE_THUMBNAILS\"\n").unwrap();
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let roda = |programa: &str, escolha: Option<&str>| {
             let mut cmd = std::process::Command::new(&keep);
             cmd.args(["ia", "rodar", "--"]).arg(bin.join(programa)).arg("oi").env("KEEP_WORKSPACE", "T");
+            // Como na aba de um keepd que não guarda as imagens.
+            cmd.env_remove(keep_proto::IMAGES_ENV).env_remove(IMAGENS_DO_CLAUDE);
             if let Some(e) = escolha {
                 cmd.env("KEEP_IA_ESCOLHA", e);
             }
@@ -346,6 +349,7 @@ mod testes {
         };
         let (codigo, saida) = roda("codex", None);
         assert!(codigo == Some(0) && saida.contains("SUBIU"), "ligada, sobe: {saida}");
+        assert!(saida.contains("miniaturas=0"), "sem keepd que as guarde, sem miniaturas: {saida}");
         contas::desligar("gpt:principal", true, false).unwrap();
         let (codigo, saida) = roda("codex", None);
         assert_eq!(codigo, Some(1), "{saida}");
