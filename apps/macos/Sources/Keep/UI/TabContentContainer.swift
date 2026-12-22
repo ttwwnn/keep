@@ -378,8 +378,9 @@ final class TabHostView: NSView {
         if let answerBar, subview !== answerBar { addSubview(answerBar, positioned: .above, relativeTo: nil) }
     }
 
-    /// The questions the tab waits on, as buttons over its foot, above the AI's box (pedido de 21/12/2026), read only
-    /// while it is on screen.
+    /// The questions the tab waits on, as buttons docked at its foot (pedido de 21/12/2026), read only while it is on
+    /// screen. The panes shrink above it: floating over the terminal it hid the AI's box and the text under it
+    /// (22/12/2026: "veja como tá ruim isso").
     private func addAnswerBar() {
         let bar = NSHostingView(rootView: AnswerBar(id: id, isShown: { [weak self] in
             guard let self else { return false }
@@ -389,12 +390,16 @@ final class TabHostView: NSView {
         addSubview(bar)
         answerBar = bar
         NSLayoutConstraint.activate([
-            // Clear of Claude Code's box and the lines under it.
-            bar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -150),
+            bar.bottomAnchor.constraint(equalTo: bottomAnchor),
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
             bar.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 8),
-            bar.centerXAnchor.constraint(equalTo: centerXAnchor),
-            bar.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
         ])
+        // Its height follows the questions: the panes above follow it.
+        bar.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: bar, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.needsLayout = true } }
     }
 
     @available(*, unavailable)
@@ -402,7 +407,9 @@ final class TabHostView: NSView {
 
     override func layout() {
         super.layout()
-        splitContent?.frame = bounds
+        // The answer bar, when it shows, takes the foot: the panes end above it.
+        let foot = min(answerBar.map { $0.frame.height } ?? 0, bounds.height / 2)
+        splitContent?.frame = NSRect(x: 0, y: foot, width: bounds.width, height: bounds.height - foot)
         placeFloats()
     }
 
@@ -897,7 +904,7 @@ struct AnswerBar: View {
     }
 
     private var panel: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(questions.enumerated()), id: \.offset) { index, q in
                 VStack(alignment: .leading, spacing: 5) {
                     Text([q.title, q.text].filter { !$0.isEmpty }.joined(separator: ": "))
@@ -905,18 +912,23 @@ struct AnswerBar: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { choice, option in
                         Button { pick(index, choice) } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(option.name + (option.recommended ? " (recomendado)" : ""))
-                                    .font(.system(size: 13, weight: chosen[index] == choice ? .bold : .regular))
-                                if !option.effect.isEmpty {
-                                    Text(option.effect).font(.system(size: 11)).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // Name and effect on one line, as the message writes them: the bar stays short.
+                            (Text(option.name + (option.recommended ? " (recomendado)" : ""))
+                                .font(.system(size: 13, weight: .semibold))
+                                + Text(option.effect.isEmpty ? "" : "  \(option.effect)")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary))
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(chosen[index] == choice ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.07))
+                                )
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.bordered)
-                        .tint(chosen[index] == choice ? .accentColor : nil)
+                        .buttonStyle(.plain)
                         .disabled(sending)
                         .accessibilityLabel("\(option.name)\(option.recommended ? ", recomendado" : ""). \(option.effect)")
                     }
@@ -934,9 +946,12 @@ struct AnswerBar: View {
                     .disabled(sending || (written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chosen.count < questions.count))
             }
         }
-        .padding(12)
-        .frame(maxWidth: 560)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(maxWidth: 760, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Perguntas desta aba")
     }
