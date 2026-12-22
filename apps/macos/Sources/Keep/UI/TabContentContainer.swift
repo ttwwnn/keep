@@ -385,7 +385,13 @@ final class TabHostView: NSView {
         let bar = NSHostingController(rootView: AnswerBar(id: id, isShown: { [weak self] in
             guard let self else { return false }
             return !self.isHidden && self.window?.isVisible == true
-        }, changed: { [weak self] in self?.needsLayout = true }))
+        }, changed: { [weak self] in self?.needsLayout = true }, type: { [weak self] edit in
+            guard let self, let pane = self.focusedPane.flatMap({ self.surfaces[$0] }) ?? self.surfaces.values.first
+            else { return }
+            pane.typeDictation(edit)
+            // The keyboard back on the terminal: Enter there sends.
+            pane.window?.makeFirstResponder(pane)
+        }))
         // Never hidden, so its reading keeps running: with nothing to ask it is a line of no height. Its frame is
         // the tab's to set.
         bar.sizingOptions = []
@@ -404,8 +410,10 @@ final class TabHostView: NSView {
         let fit = bar.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
         guard fit.height > 1 else { bar.view.frame = NSRect(x: area.minX, y: area.minY, width: width, height: 0); return }
         let foot = pane.inputBoxTop().map { area.minY + $0 } ?? (area.minY + 150)
-        let height = min(fit.height, max(0, area.maxY - foot - 8))
-        bar.view.frame = NSRect(x: area.minX + 12, y: foot + 4, width: width, height: height)
+        // Whole rows of the chat, so no line shows cut in half above it.
+        let row = max(1, pane.cellHeight ?? 1)
+        let height = min((fit.height / row).rounded(.up) * row, max(0, area.maxY - foot - 8))
+        bar.view.frame = NSRect(x: area.minX + 12, y: foot, width: width, height: height)
     }
 
     @available(*, unavailable)
@@ -887,11 +895,13 @@ struct AnswerBar: View {
     let isShown: () -> Bool
     /// The questions came or went: the tab places the bar again.
     let changed: () -> Void
+    /// Writes into the AI's box, as dictation does: backspaces over what the bar wrote before, then the new answer.
+    let type: (DictationText.Edit) -> Void
     @State private var since: UInt64?
     @State private var questions: [WrittenQuestion] = []
     @State private var chosen: [Int: Int] = [:]
-    @State private var sending = false
-    @State private var written = ""
+    /// What the bar wrote in the box, to take back when the choice changes.
+    @State private var typed = ""
 
     var body: some View {
         Group {
@@ -901,7 +911,7 @@ struct AnswerBar: View {
             while !Task.isCancelled {
                 if isShown() {
                     let read = await Task.detached(priority: .utility) { [id] in AnswerBar.read(id) }.value
-                    if read?.since != since { chosen = [:]; written = "" }
+                    if read?.since != since { chosen = [:]; typed = "" }
                     since = read?.since
                     questions = read?.questions ?? []
                     changed()
@@ -922,72 +932,52 @@ struct AnswerBar: View {
                         .font(chat.bold())
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(q.options.enumerated()), id: \.offset) { choice, option in
+                        let picked = chosen[index] == choice
                         Button { pick(index, choice) } label: {
                             // Name and effect on one line, as the message writes them: the bar stays short.
                             (Text(option.name + (option.recommended ? " (recomendado)" : ""))
                                 .font(chat.bold())
                                 + Text(option.effect.isEmpty ? "" : "  \(option.effect)")
                                 .font(chat)
-                                .foregroundColor(.secondary))
+                                .foregroundColor(picked ? .primary : .secondary))
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(chosen[index] == choice ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.07))
+                                        .fill(picked ? Color.blue.opacity(0.55) : Color.primary.opacity(0.07))
                                 )
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(sending)
                         .accessibilityLabel("\(option.name)\(option.recommended ? ", recomendado" : ""). \(option.effect)")
+                        .accessibilityAddTraits(picked ? .isSelected : [])
                     }
                 }
             }
-            // Another answer, as the phone's box takes it: alone or after the options picked.
-            TextField("Outra resposta ou comentário", text: $written, axis: .vertical)
+            Text(chosen.isEmpty ? "Escolha e envie com Enter na caixa do Claude." : "Enter na caixa do Claude envia; dá para completar o texto lá.")
                 .font(chat)
-                .lineLimit(1...4)
-                .textFieldStyle(.roundedBorder)
-                .disabled(sending)
-                .onSubmit { send() }
-            if questions.count > 1 || !written.isEmpty {
-                Button("Responder") { send() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(sending || (written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chosen.count < questions.count))
-            }
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color(nsColor: GhosttyApp.shared.terminalBackground ?? .windowBackgroundColor),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color(nsColor: .systemOrange), lineWidth: 2) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Perguntas desta aba")
     }
 
+    /// A click picks, in blue, and writes the answer in the AI's box; nothing is sent until Enter there (pedido de
+    /// 22/12/2026: a click by mistake had answered). Another click changes what was written.
     private func pick(_ question: Int, _ choice: Int) {
         chosen[question] = choice
-        if questions.count == 1, written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { send() }
-    }
-
-    private func send() {
-        guard let since, !sending else { return }
-        let text = WrittenQuestion.answer(questions, chosen: chosen, written: written)
-        guard !text.isEmpty else { return }
-        sending = true
-        Task {
-            let ok = await Task.detached(priority: .userInitiated) { [id] in
-                TabRestore.answer(workspace: id.workspace, tab: id.root, since: since, text: text)
-            }.value
-            sending = false
-            // Answered (or answered elsewhere): the bar goes until the tab waits again.
-            questions = []
-            chosen = [:]
-            if ok { written = "" }
-            if !ok { self.since = nil }
-        }
+        // One line: a newline typed in the box would send it.
+        let text = WrittenQuestion.answer(questions, chosen: chosen).replacingOccurrences(of: "\n", with: "; ")
+        type(DictationText.Edit(erase: typed.count, type: text))
+        typed = text
     }
 
     /// The declared wait and its questions; nil when the tab does not wait or wrote none.
