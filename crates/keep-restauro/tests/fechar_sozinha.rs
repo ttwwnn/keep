@@ -177,7 +177,7 @@ fn a_aba_que_terminou_sem_pendencia_fecha_sozinha_e_as_outras_ficam() {
     std::fs::write(app.join("names.json"), r#"{"workspaces":{"F":"Projeto Fora"}}"#).unwrap();
     std::fs::write(
         ia.join("fechar-abas.json"),
-        r#"{"workspaces_fora":["Projeto Fora"]}"#,
+        r#"{"workspaces_fora":["Projeto Fora"],"abas_fora":["atendente"]}"#,
     )
     .unwrap();
 
@@ -202,6 +202,7 @@ fn a_aba_que_terminou_sem_pendencia_fecha_sozinha_e_as_outras_ficam() {
     let pendente = trabalho("A", &casa, "Deploy");
     let duvida = trabalho("A", &casa, "Talvez");
     let fundo = trabalho("A", &casa, "Com fundo");
+    let atendente = trabalho("A", &casa, "Atendente");
     // Um shell comum parado e outro com um comando rodando.
     let shell = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
     let rodando = daemon::nova_aba("A", Some(&raiz.to_string_lossy()), 120, 30).unwrap();
@@ -218,6 +219,7 @@ fn a_aba_que_terminou_sem_pendencia_fecha_sozinha_e_as_outras_ficam() {
     pede("A", pendente, "PENDENTE espere o merge");
     pede("A", duvida, "DUVIDA talvez falte algo");
     pede("F", fora, "relatorio do outro workspace");
+    pede("A", atendente, "mensagem do atendente");
     // Um comando em segundo plano, que a saída do Claude pararia: a sessão segue ociosa.
     pede("A", fundo, "suba o servidor");
     assert!(keep_ia::trocar::digita("A", fundo, "/tarefa", true).unwrap());
@@ -253,6 +255,12 @@ fn a_aba_que_terminou_sem_pendencia_fecha_sozinha_e_as_outras_ficam() {
     assert!(aberta("A", pendente) && aberta("A", duvida), "{r:#}");
     assert!(avisadas.contains(&(pendente as u64)) && avisadas.contains(&(duvida as u64)), "o aviso de hoje: {r:#}");
     assert!(tela_tem("A", g, "terminou (confira e feche se resolvida)", 10));
+
+    // ---- a aba que atende o dia todo, pelo nome: fica, não vai ao Jev nem à aba geral, e a resposta segue nas novidades
+    assert!(aberta("A", atendente), "a aba de fora: {r:#}");
+    assert!(!avisadas.contains(&(atendente as u64)), "a resposta dela não é um fim a conferir: {r:#}");
+    assert!(!corpos.lock().unwrap().iter().any(|c| c.contains("mensagem do atendente")), "a aba de fora nem vai ao Jev");
+    assert!(ctx.contains(&format!("aba {atendente} «Atendente»")), "{ctx}");
 
     // ---- o shell parado fecha; o que roda um comando, não
     assert!(!aberta("A", shell), "o shell comum parado fecha sozinho: {r:#}");

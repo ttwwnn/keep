@@ -444,13 +444,17 @@ fn keep_estado() -> Value {
 }
 
 /// O fechamento sozinho das abas que terminaram sem pendência, como `fechar-abas.json` o guarda: ligado sem o
-/// arquivo; as abas dos `workspaces_fora`, pelo nome no Keep ou no app, só fecham quando a pessoa pede.
+/// arquivo; as abas dos `workspaces_fora`, pelo nome no Keep ou no app, só fecham quando a pessoa pede. As de
+/// `abas_fora`, pelo nome da aba, também não, e o fim de cada resposta delas não vai à aba geral: são as que atendem o
+/// dia todo (um assistente ligado a mensagens), e ali terminar uma resposta não é terminar um trabalho.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 pub struct FecharAbas {
     #[serde(default)]
     ligado: Option<bool>,
     #[serde(default)]
     pub workspaces_fora: Vec<String>,
+    #[serde(default)]
+    pub abas_fora: Vec<String>,
 }
 
 impl FecharAbas {

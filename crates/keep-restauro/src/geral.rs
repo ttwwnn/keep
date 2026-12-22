@@ -98,8 +98,16 @@ struct Arquivo {
 /// O workspace que a pessoa deixou de fora do fechamento sozinho, pelo nome no Keep ou no app, sem diferença de
 /// maiúsculas.
 fn de_fora(f: &FecharAbas, ws: &str, chamado: &str) -> bool {
-    let igual = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
     f.workspaces_fora.iter().any(|w| igual(w, ws) || igual(w, chamado))
+}
+
+/// A aba que atende o dia todo, pelo nome (`abas_fora`): não fecha sozinha nem avisa a aba geral a cada resposta.
+fn atende(f: &FecharAbas, nome: &str) -> bool {
+    f.abas_fora.iter().any(|a| igual(a, nome))
+}
+
+fn igual(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// As perguntas ao Jev sobre o relatório final. As opções saem em ordem alfabética, com a que fecha longe da primeira,
@@ -187,6 +195,9 @@ fn segura(v: &Visao, c: &Conversa, x: &Vista, fechar: &FecharAbas, agora: u64) -
     }
     if de_fora(fechar, &c.ws, &v.nome_ws(&c.ws)) {
         return Some("workspace de fora do fechamento sozinho".into());
+    }
+    if atende(fechar, &v.nome(&c.ws, c.tab)) {
+        return Some("aba de fora do fechamento sozinho".into());
     }
     let Some(a) = v.lista.aba(&c.ws, c.tab) else { return Some("a aba sumiu da lista".into()) };
     if a.info.split_of != 0 || v.lista.abas.iter().any(|p| p.ws == c.ws && p.info.split_of == c.tab && !p.info.finished) {
@@ -796,7 +807,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         eventos.push(evento("fim", *quando, final_de(texto, FIM_MAX)));
         x.fim = uuid.clone();
         x.visto_ms = agora;
-        if x.nova {
+        if x.nova && !atende(&fechar, &nome) {
             avisa("terminou");
         }
     }
