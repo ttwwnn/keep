@@ -1973,6 +1973,14 @@ final class TerminalSurfaceView: NSView {
     }
 
     /// One row of the screen, read off that row alone.
+    /// A row's height, in points.
+    var cellHeight: CGFloat? {
+        guard let surface else { return nil }
+        let size = ghostty_surface_size(surface)
+        guard size.cell_height_px > 0 else { return nil }
+        return CGFloat(size.cell_height_px) / (window?.backingScaleFactor ?? 2.0)
+    }
+
     /// The top edge, in this view, of the AI's input box: the rule just above the "❯" line nearest the foot. Where the
     /// answer bar sits, between the chat and the box (pedido de 22/12/2026). nil when no box shows.
     func inputBoxTop() -> CGFloat? {
