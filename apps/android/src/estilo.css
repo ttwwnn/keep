@@ -1525,9 +1525,12 @@ button.perigo-cheio {
   background: color-mix(in srgb, var(--esperando) 14%, var(--fundo));
 }
 
+/* What the option does, whole: the lists' one line with an ellipsis hid what is being chosen. */
 .mensagem-da-espera .opcao .detalhe {
   display: block;
+  overflow: visible;
   font-weight: 400;
+  white-space: normal;
 }
 
 /* A command the tab left for the person: whole, and the button that runs it in a tab of its own. */
@@ -1555,7 +1558,9 @@ button.perigo-cheio {
 
 .comando-da-espera button .detalhe {
   display: block;
+  overflow: visible;
   font-weight: 400;
+  white-space: normal;
 }
 
 /* In the list, on a tab whose question waits: the sheet that answers it without opening the tab. */
