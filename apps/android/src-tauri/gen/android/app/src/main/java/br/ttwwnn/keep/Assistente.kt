@@ -22,14 +22,18 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
 import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.RecognitionListener
@@ -37,14 +41,21 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
+import kotlin.math.sqrt
 
 /*
  * The phone's assistant (docs/android.md, "Assistente do celular"). The app is one of Android's digital assistants (the
@@ -289,41 +300,153 @@ internal object Voz {
 }
 
 /**
- * What the person is saying, across the recognizer's rounds. The recognizer ends one at the first short pause, or says
- * it matched nothing, with the person still speaking (22/12/2026): what was heard is kept and the listening goes on,
- * and the speech is over only after PAUSA with no new word. With nothing heard, it listens once more. The times are
+ * What the person is saying, across the recognizer's segments or rounds, and until when it is waited for. A segment
+ * ends at a short pause, with the person still speaking (22/12/2026): the speech is over only after PAUSA with no new
+ * word and no voice. The voice counts apart, for the words come late, or not at all, while one speaks (23/12/2026: the
+ * answer came over the speech); noise is not told from voice, so alone it holds for TOLERANCIA at most. The times are
  * SystemClock.elapsedRealtime's.
  */
-internal class Fala {
+internal class Fala(private val inicio: Long) {
     private val ditas = mutableListOf<String>()
     private var parcial = ""
-    private var ultima = 0L
-    private var tentou = false
+    private var palavra = 0L
+    private var voz = 0L
 
     val texto: String get() = (ditas + parcial).filter { it.isNotEmpty() }.joinToString(" ")
 
-    /** The round's words so far; whether they changed. */
-    fun parcial(palavras: String, agora: Long): Boolean {
-        if (palavras.isEmpty() || palavras == parcial) return false
+    /** The segment's words so far. */
+    fun parcial(palavras: String, agora: Long) {
+        if (palavras.isEmpty() || palavras == parcial) return
         parcial = palavras
-        ultima = agora
-        return true
+        palavra = agora
     }
 
-    /** The round ended, with its words or with none (the ones it had said so far stand). How long to go on listening
-     *  for more; 0 when nothing was heard yet, for as long as the recognizer waits; null when it is over. */
-    fun fimDaVolta(palavras: String, agora: Long): Long? {
+    /** The segment ended, with its words or with none (the ones it had said so far stand). */
+    fun fimDoTrecho(palavras: String, agora: Long) {
         // A recognizer that tells no words before the end.
-        if (parcial.isEmpty() && palavras.isNotEmpty()) ultima = agora
-        val volta = palavras.ifEmpty { parcial }
+        if (parcial.isEmpty() && palavras.isNotEmpty()) palavra = agora
+        ditas += palavras.ifEmpty { parcial }
         parcial = ""
-        if (volta.isNotEmpty()) ditas += volta
-        if (ditas.isEmpty()) return if (tentou) null else 0L.also { tentou = true }
-        return (ultima + PAUSA - agora).takeIf { it > 0 }
+    }
+
+    fun voz(agora: Long) {
+        voz = agora
+    }
+
+    /** When it is over, if nothing more is heard. */
+    fun prazo(): Long {
+        val semVoz = if (texto.isEmpty()) inicio + ESPERA else palavra + PAUSA
+        return maxOf(semVoz, minOf(voz + PAUSA, semVoz + TOLERANCIA)).coerceAtMost(inicio + LIMITE)
     }
 
     companion object {
-        const val PAUSA = 2_500L
+        const val PAUSA = 3_000L
+        /** For the first word. */
+        const val ESPERA = 10_000L
+        const val TOLERANCIA = 6_000L
+        /** So the microphone never stays open (21/12/2026: it did, with no way to close it). */
+        const val LIMITE = 300_000L
+    }
+}
+
+/** Whether someone speaks, by how much louder than the quiet around it a piece of the microphone's sound is. */
+internal class Volume {
+    private var piso = Double.MAX_VALUE
+
+    fun temVoz(som: ShortArray, n: Int): Boolean {
+        if (n <= 0) return false
+        var soma = 0.0
+        for (i in 0 until n) soma += som[i].toDouble() * som[i]
+        val altura = sqrt(soma / n)
+        // The quietest so far, rising slowly for a place that got louder.
+        piso = minOf(altura, piso * 1.005)
+        return altura > maxOf(piso * 3, 300.0)
+    }
+}
+
+/**
+ * The microphone, open once for the whole of a speech, and its sound handed to the recognizer: opened by the recognizer,
+ * it closes at every short pause and opens again, with a sound each time and the words in between lost (23/12/2026).
+ * `novoTrecho` gives where the recognizer reads from; what is said until it reads waits there (2 s of it).
+ */
+@RequiresApi(33)
+private class Microfone(contexto: Context, peloFone: Boolean, private val ouviuVoz: () -> Unit) {
+    private val gravador = @SuppressLint("MissingPermission") AudioRecord.Builder()
+        .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        .setAudioFormat(
+            AudioFormat.Builder().setSampleRate(TAXA).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+        )
+        .setBufferSizeInBytes(TAXA * 2)
+        .build()
+    private var leitura: ParcelFileDescriptor? = null
+    private var escrita: ParcelFileDescriptor? = null
+    private var aberto = true
+
+    init {
+        if (peloFone) {
+            contexto.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+                ?.let { gravador.preferredDevice = it }
+        }
+        try {
+            gravador.startRecording()
+            check(gravador.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "o microfone não abriu" }
+        } catch (e: Exception) {
+            gravador.release()
+            throw e
+        }
+        Thread(::grava).start()
+    }
+
+    private fun grava() {
+        val volume = Volume()
+        val som = ShortArray(TAXA / 10)
+        val bytes = ByteBuffer.allocate(som.size * 2).order(ByteOrder.nativeOrder())
+        while (true) {
+            val n = gravador.read(som, 0, som.size)
+            synchronized(this) {
+                if (!aberto || n < 0) {
+                    gravador.release()
+                    return
+                }
+                bytes.clear()
+                bytes.asShortBuffer().put(som, 0, n)
+                bytes.limit(n * 2)
+                // Full, or left by the recognizer: this piece is lost, never the microphone held.
+                escrita?.let { try { Os.write(it.fileDescriptor, bytes) } catch (e: ErrnoException) { } }
+            }
+            if (volume.temVoz(som, n)) ouviuVoz()
+        }
+    }
+
+    @Synchronized
+    fun novoTrecho(): ParcelFileDescriptor {
+        fechaTrecho()
+        val (le, escreve) = ParcelFileDescriptor.createPipe()
+        Os.fcntlInt(escreve.fileDescriptor, OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
+        leitura = le
+        escrita = escreve
+        return le
+    }
+
+    private fun fechaTrecho() {
+        escrita?.close()
+        leitura?.close()
+        escrita = null
+        leitura = null
+    }
+
+    @Synchronized
+    fun fecha() {
+        aberto = false
+        fechaTrecho()
+        // The reading returns, and the thread lets the microphone go.
+        runCatching { gravador.stop() }
+    }
+
+    companion object {
+        const val TAXA = 16_000
     }
 }
 
@@ -343,7 +466,12 @@ class AssistenteServico : Service() {
     private var ligouTailscale = false
     private var reconhecedor: SpeechRecognizer? = null
     private var fone: Fone? = null
+    private var microfone: Microfone? = null
     private var ouvindo = false
+    /** What came for a request before while the person speaks again: said when they are done. */
+    private val guardadas = mutableListOf<() -> Unit>()
+    /** The recognizer's own sounds are kept quiet (the media's volume, muted by this). */
+    private var emudeceu = false
     private var pendentes = 0
     /** Changed at each press: what a press waits for (the greeting's end) is not for the press after it. */
     private var toque = 0
@@ -384,6 +512,7 @@ class AssistenteServico : Service() {
         toque++
         paraDeOuvir()
         Voz.cala()
+        depoisDeOuvir()
     }
 
     private fun pode(permissao: String) =
@@ -392,6 +521,7 @@ class AssistenteServico : Service() {
     /** `seguindo`: after an answer, without a press. Silence then is the end of the conversation, not a failure. */
     private fun ouve(saudacao: Boolean, seguindo: Boolean = false) {
         paraDeOuvir()
+        desemudece.run()
         ouvindo = true
         respondida = false
         // A press during the speech quiets it: the person is about to speak.
@@ -412,12 +542,12 @@ class AssistenteServico : Service() {
                 fone = f
                 f.liga {
                     Voz.comMicrofoneDoFone = f.ligado
-                    // Without the greeting, the recognizer's beep says when to speak.
-                    if (!saudacao) return@liga escuta(f, seguindo)
+                    // Without the greeting, a beep says when to speak; after an answer, its end does.
+                    if (!saudacao) return@liga escuta(f, seguindo, comBipe = !seguindo)
                     principal.postDelayed({
                         if (vez == toque && fone === f) {
                             Voz.fala(this, "Oi. Tô te ouvindo.")
-                            depoisDaFala { if (vez == toque && fone === f) escuta(f, seguindo) }
+                            depoisDaFala { if (vez == toque && fone === f) escuta(f, seguindo, comBipe = false) }
                         }
                     }, (apertou + ANTES_DA_SAUDACAO - SystemClock.elapsedRealtime()).coerceAtLeast(0))
                 }
@@ -432,59 +562,138 @@ class AssistenteServico : Service() {
     private fun naoOuve(fala: String) {
         ouvindo = false
         Voz.fala(this, fala)
+        depoisDeOuvir()
     }
 
-    private fun escuta(f: Fone, seguindo: Boolean) {
+    /** Once the recognizer's last sound is over: what waited for the person to finish, and `segue`. */
+    private fun depoisDeOuvir(segue: () -> Unit = {}) {
+        val vez = toque
+        principal.postDelayed({
+            if (vez != toque || ouvindo) return@postDelayed
+            desemudece.run()
+            val esperavam = guardadas.toList()
+            guardadas.clear()
+            esperavam.forEach { it() }
+            segue()
+            terminaSeAcabou()
+        }, SOM_DO_FIM)
+    }
+
+    private fun naVez(diz: () -> Unit) {
+        if (ouvindo || guardadas.isNotEmpty()) guardadas += diz else diz()
+    }
+
+    /** The recognizer sounds at each opening and closing, and Android has no way to ask it not to. */
+    private fun emudece() {
+        val a = getSystemService(AudioManager::class.java)
+        if (emudeceu || a.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        emudeceu = runCatching { a.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0) }.isSuccess
+    }
+
+    private val desemudece = Runnable {
+        if (emudeceu) runCatching {
+            getSystemService(AudioManager::class.java).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        }
+        emudeceu = false
+    }
+
+    private fun escuta(f: Fone, seguindo: Boolean, comBipe: Boolean) {
         if (fone !== f) return
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         reconhecedor = r
-        val pedido = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        val fala = Fala()
-        val acaba = Runnable {
-            if (reconhecedor !== r) return@Runnable
-            paraDeOuvir()
-            when {
-                fala.texto.isNotEmpty() -> envia(fala.texto)
-                seguindo -> terminaSeAcabou()
-                else -> Voz.fala(this, "Não entendi.")
+        val fala = Fala(SystemClock.elapsedRealtime())
+        var trocou = false
+        var vozes = 0
+        // The recognizer may refuse the sound given to it: it opens the microphone itself then, round after round.
+        var m = if (Build.VERSION.SDK_INT >= 33 && !recusaSom) {
+            runCatching { Microfone(this, f.ligado) { principal.post { fala.voz(SystemClock.elapsedRealtime()); vozes++ } } }
+                .onFailure { Log.w("keep", "assistente: o microfone não abriu aqui ($it)") }.getOrNull()
+        } else null
+        microfone = m
+        Log.i("keep", "assistente: ouvindo, ${if (m != null) "microfone do Keep" else "microfone do reconhecedor"}")
+
+        fun ouve() {
+            val pedido = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            val som = m
+            if (Build.VERSION.SDK_INT >= 33 && som != null) {
+                pedido.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, som.novoTrecho())
+                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, Microfone.TAXA)
+                    // One session, its pauses told as segments, until the sound ends.
+                    .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
             }
-        }
-        fun acabaEm(ms: Long) {
-            principal.removeCallbacks(acaba)
-            principal.postDelayed(acaba, ms)
-        }
-        fun palavras(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-        fun fimDaVolta(ditas: String) {
-            val mais = fala.fimDaVolta(ditas, SystemClock.elapsedRealtime()) ?: return acaba.run()
-            if (mais > 0) acabaEm(mais + RECOMECO) else principal.removeCallbacks(acaba)
             r.startListening(pedido)
         }
+        fun semSomDado(porque: String) {
+            Log.w("keep", "assistente: o reconhecedor não ouviu o som dado ($porque)")
+            trocou = true
+            if (Build.VERSION.SDK_INT >= 33) m?.fecha()
+            m = null
+            microfone = null
+        }
+        fun acaba() {
+            paraDeOuvir()
+            if (fala.texto.isNotEmpty()) envia(fala.texto)
+            // Heard only by the recognizer's own microphone: the sound is no longer given to it while the app lives.
+            if (trocou && fala.texto.isNotEmpty()) recusaSom = true
+            depoisDeOuvir { if (fala.texto.isEmpty() && !seguindo) Voz.fala(this, "Não entendi.") }
+        }
+        val confere = object : Runnable {
+            override fun run() {
+                if (reconhecedor !== r) return
+                if (SystemClock.elapsedRealtime() >= fala.prazo()) return acaba()
+                // Three seconds of voice (pieces of 100 ms) and not a word: it reads nothing, and does not say so.
+                if (m != null && fala.texto.isEmpty() && vozes >= 30) {
+                    r.cancel()
+                    semSomDado("nenhuma resposta")
+                    ouve()
+                }
+                principal.postDelayed(this, 100)
+            }
+        }
+        fun palavras(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
         r.setRecognitionListener(object : RecognitionListener {
-            private var bipou = false
+            private var pronto = false
 
             override fun onReadyForSpeech(params: Bundle?) {
-                if (!bipou) bipe(f.ligado)
-                bipou = true
+                if (pronto) return
+                pronto = true
+                if (!comBipe) return
+                bipe(f.ligado)
+                principal.postDelayed({ if (reconhecedor === r) emudece() }, 300)
             }
 
-            // Speaking again: the next words, or the end of the round, say for how long.
-            override fun onBeginningOfSpeech() = principal.removeCallbacks(acaba)
+            override fun onBeginningOfSpeech() = fala.voz(SystemClock.elapsedRealtime())
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(tipo: Int, params: Bundle?) {}
 
             override fun onPartialResults(parciais: Bundle?) {
-                if (reconhecedor === r && fala.parcial(palavras(parciais), SystemClock.elapsedRealtime())) acabaEm(Fala.PAUSA)
+                if (reconhecedor === r) fala.parcial(palavras(parciais), SystemClock.elapsedRealtime())
             }
 
-            override fun onResults(resultados: Bundle?) {
-                if (reconhecedor === r) fimDaVolta(palavras(resultados))
+            override fun onSegmentResults(trecho: Bundle) {
+                if (reconhecedor === r) fala.fimDoTrecho(palavras(trecho), SystemClock.elapsedRealtime())
+            }
+
+            override fun onEndOfSegmentedSession() = fimDaVolta("")
+
+            override fun onResults(resultados: Bundle?) = fimDaVolta(palavras(resultados))
+
+            /** The recognizer stopped with the person perhaps still speaking: it listens again. */
+            private fun fimDaVolta(ditas: String) {
+                if (reconhecedor !== r) return
+                fala.fimDoTrecho(ditas, SystemClock.elapsedRealtime())
+                // A second of voice and no word (pieces of 100 ms).
+                if (m != null && fala.texto.isEmpty() && vozes >= 10) semSomDado("voz sem nenhuma palavra")
+                ouve()
             }
 
             override fun onError(erro: Int) {
@@ -492,21 +701,27 @@ class AssistenteServico : Service() {
                 when {
                     erro == SpeechRecognizer.ERROR_NO_MATCH || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> fimDaVolta("")
                     // What was heard before it failed goes.
-                    fala.texto.isNotEmpty() -> acaba.run()
+                    fala.texto.isNotEmpty() -> acaba()
+                    m != null -> {
+                        semSomDado("erro $erro")
+                        ouve()
+                    }
                     else -> {
                         paraDeOuvir()
-                        Voz.fala(
-                            this@AssistenteServico,
-                            if (erro == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "Permita o microfone ao Keep para usar o assistente."
-                            else "O reconhecimento de voz falhou.",
-                        )
+                        depoisDeOuvir {
+                            Voz.fala(
+                                this@AssistenteServico,
+                                if (erro == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "Permita o microfone ao Keep para usar o assistente."
+                                else "O reconhecimento de voz falhou.",
+                            )
+                        }
                     }
                 }
             }
         })
-        r.startListening(pedido)
-        // A limit, so the microphone never stays open (21/12/2026: it did, with no way to close it): what was heard goes.
-        principal.postDelayed({ acaba.run() }, LIMITE)
+        if (!comBipe) emudece()
+        ouve()
+        confere.run()
     }
 
     /** A short tone that says the listening began, in the headset when it hears. */
@@ -522,6 +737,8 @@ class AssistenteServico : Service() {
         val r = reconhecedor
         reconhecedor = null
         r?.destroy()
+        if (Build.VERSION.SDK_INT >= 33) microfone?.fecha()
+        microfone = null
         fone?.solta()
         fone = null
         Voz.comMicrofoneDoFone = false
@@ -542,17 +759,17 @@ class AssistenteServico : Service() {
                     val arquivo = audio?.let { a ->
                         runCatching { File.createTempFile("resposta", ".audio", cache).apply { writeBytes(a) } }.getOrNull()
                     }
-                    principal.post { recebe(texto, voz, arquivo) }
+                    principal.post { naVez { recebe(texto, voz, arquivo) } }
                 }
 
                 override fun falha(fala: String?, detalhe: String) {
-                    principal.post { falhou(fala, detalhe) }
+                    principal.post { naVez { falhou(fala, detalhe) } }
                 }
             }
             try {
                 AssistenteNativo.pede(pasta, texto, ouvinte)
             } catch (e: Throwable) {
-                principal.post { falhou("O assistente falhou neste celular.", e.toString()) }
+                principal.post { naVez { falhou("O assistente falhou neste celular.", e.toString()) } }
             }
             principal.post {
                 pendentes--
@@ -594,7 +811,7 @@ class AssistenteServico : Service() {
     }
 
     private fun terminaSeAcabou() {
-        if (ouvindo || pendentes > 0 || Voz.falando) return
+        if (ouvindo || pendentes > 0 || guardadas.isNotEmpty() || Voz.falando) return
         if (respondida) return ouve(saudacao = false, seguindo = true)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -603,6 +820,7 @@ class AssistenteServico : Service() {
     override fun onDestroy() {
         ativo = false
         paraDeOuvir()
+        desemudece.run()
         solta()
         Voz.calou = null
         Voz.encerra()
@@ -662,11 +880,13 @@ class AssistenteServico : Service() {
         private const val ID = 7
         private const val CANAL = "assistente"
         private const val ANTES_DA_SAUDACAO = 1_000L
-        /** What the recognizer takes to listen again, more or less. */
-        private const val RECOMECO = 500L
-        private const val LIMITE = 60_000L
+        /** The recognizer's closing sound, more or less. */
+        private const val SOM_DO_FIM = 350L
         private const val CALADA = "calada"
         private const val PARA = "para"
+
+        /** The recognizer did not hear the sound given to it: not tried again while the app lives. */
+        private var recusaSom = false
 
         /** Listening, waiting for the computer or speaking. */
         @Volatile
