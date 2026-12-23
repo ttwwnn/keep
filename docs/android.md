@@ -497,6 +497,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     refazem nem o levam ao topo. O `estado` não põe, não refaz nem prolonga o aviso, e o pedido recusado com o celular
     travado ou a tela apagada também não. O canal que fecha o tira na hora. Com as notificações do app ou as deste aviso
     bloqueadas, o controle não abre; bloqueadas com ele aberto, nenhum pedido lê nem toca.
+  - **A depuração do Android** (0.3.379). `keep celular depuracao` liga a depuração USB e, por 2 minutos, a sem fio: o
+    tempo de o computador já pareado se conectar pelo adb, também com o celular travado (depois de um reinício, por
+    exemplo). Só num Wi-Fi privado, com as Opções do desenvolvedor ligadas e depois de a pessoa dar ao app, pelo adb, a
+    permissão que ele não consegue sozinho: `adb shell pm grant br.ttwwnn.keep android.permission.WRITE_SECURE_SETTINGS`
+    (`pm revoke` a tira). Sem ela, o pedido é recusado.
   - **Desligar.** A chave da tela, o "Desligar" da notificação ou a própria Acessibilidade do Android: o canal fecha
     na hora e o serviço sai da Acessibilidade até a pessoa ligá-lo de novo lá. A chave fica no Keystore e vale de
     novo quando a pessoa religar; "Mandar uma chave nova" troca a do computador.
