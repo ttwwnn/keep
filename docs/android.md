@@ -540,7 +540,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - **Ouvir.** O botão só ouve, também com o celular travado: em português (o reconhecimento de voz do Android), pelo
     microfone do fone quando há um ligado, e manda ao computador o que entendeu, sem toque nenhum. Ao apertar, o
     microfone do fone liga; um segundo depois do toque (ou quando ele abre, no máximo em 3 s), a voz da Bia diz «Oi. Tô
-    te ouvindo.», e no fim da frase um bipe curto diz que pode falar. A frase é uma gravação guardada no APK
+    te ouvindo.», e no fim da frase um bipe curto diz que pode falar. Chamada pelo botão de volume
+    (o Button Mapper, `flar2.homebutton`; pedido de 23/12, 0.3.386), ela não diz a frase: só o bipe. A frase é uma gravação guardada no APK
     (`res/raw/`, sem ida ao computador), como as outras fixas do celular e as das falhas do computador, todas na voz
     dela e sem silêncio no fim, que atrasava o microfone. Uma pausa curta não encerra: o reconhecedor do Android fecha
     na primeira, e o app guarda o que ouviu e volta a ouvir, até 2,5 s sem palavra nova (`Fala`, com teste) ou 60 s ao

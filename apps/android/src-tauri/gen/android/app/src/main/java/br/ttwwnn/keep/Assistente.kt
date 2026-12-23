@@ -356,14 +356,14 @@ class AssistenteServico : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         poeNaFrente()
-        ouve()
+        ouve(saudacao = intent?.getBooleanExtra(CALADA, false) != true)
         return START_NOT_STICKY
     }
 
     private fun pode(permissao: String) =
         ContextCompat.checkSelfPermission(this, permissao) == PackageManager.PERMISSION_GRANTED
 
-    private fun ouve() {
+    private fun ouve(saudacao: Boolean) {
         paraDeOuvir()
         ouvindo = true
         // A press during the speech quiets it: the person is about to speak.
@@ -384,6 +384,8 @@ class AssistenteServico : Service() {
                 fone = f
                 f.liga {
                     Voz.comMicrofoneDoFone = f.ligado
+                    // Without the greeting, the recognizer's beep says when to speak.
+                    if (!saudacao) return@liga escuta(f)
                     principal.postDelayed({
                         if (vez == toque && fone === f) {
                             Voz.fala(this, "Oi. Tô te ouvindo.")
@@ -618,6 +620,7 @@ class AssistenteServico : Service() {
         /** What the recognizer takes to listen again, more or less. */
         private const val RECOMECO = 500L
         private const val LIMITE = 60_000L
+        private const val CALADA = "calada"
 
         /** Listening, waiting for the computer or speaking. */
         @Volatile
@@ -626,8 +629,10 @@ class AssistenteServico : Service() {
 
         /** A press of the button, from its activity while it is in front (an explicit intent to a service no other app
          *  reaches). */
-        fun ouve(contexto: Context) {
-            ContextCompat.startForegroundService(contexto, Intent(contexto, AssistenteServico::class.java))
+        fun ouve(contexto: Context, calada: Boolean) {
+            ContextCompat.startForegroundService(
+                contexto, Intent(contexto, AssistenteServico::class.java).putExtra(CALADA, calada),
+            )
         }
     }
 }
@@ -812,11 +817,14 @@ class AssistenteActivity : Activity() {
         super.onResume()
         if (pedindo) return
         // Without the microphone, the service says so.
-        AssistenteServico.ouve(this)
+        AssistenteServico.ouve(this, calada = referrer?.host == BOTAO_DE_VOLUME)
         finish()
     }
 
     companion object {
         private const val PERMISSAO = 41
+        /** Button Mapper, which calls the assistant by the volume button: the phone is in the hand, and no greeting is
+         *  needed (pedido de 23/12/2026). */
+        private const val BOTAO_DE_VOLUME = "flar2.homebutton"
     }
 }
