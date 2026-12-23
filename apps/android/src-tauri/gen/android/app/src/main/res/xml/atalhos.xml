@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The assistant without a headset (Assistente.kt): from the long press on Keep's icon, or dragged to the home screen. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="assistente"
+        android:enabled="true"
+        android:icon="@drawable/ic_assistente"
+        android:shortcutShortLabel="@string/atalho_assistente"
+        android:shortcutLongLabel="@string/atalho_assistente_longo">
+        <intent
+            android:action="android.intent.action.ASSIST"
+            android:targetPackage="br.ttwwnn.keep"
+            android:targetClass="br.ttwwnn.keep.AssistenteActivity" />
+    </shortcut>
+</shortcuts>

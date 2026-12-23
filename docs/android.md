@@ -519,6 +519,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     assistente (Alexa, por exemplo) troca isso no app dele. Na primeira vez, o Android pede o microfone, e o acesso
     aos aparelhos por perto (para responder ao botão do fone). Com outro app que atende o botão do fone, o Android
     pode perguntar qual usar: Keep, "Sempre".
+  - **Sem fone** (0.3.382). Segure o ícone do Keep e toque em «Falar com a B-ia», ou arraste-o para a tela inicial. O
+    Keep não precisa ser o assistente padrão para isso, e o celular tem de estar destravado.
   - **No computador.** `keep ia assistente` (docs/ia.md) roda o comando posto em `~/.config/keep/assistente` com o
     pedido na entrada e devolve as respostas dele, uma linha JSON por resposta (`{"texto": "...", "voz": true}`, com
     `"audio"` quando a resposta já vem falada), na hora em que ele as escreve, por até 5 minutos. O celular tenta os
