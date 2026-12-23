@@ -563,12 +563,14 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     dele só diz o que faz, nunca o que foi pedido ou respondido. Sem computador, sem configuração, com o comando que
     falhou ou passou do prazo, o celular diz o que houve.
   - **Conversa seguida** (pedido de 23/12, 0.3.387). Tocada a última resposta de um pedido, o celular volta a ouvir
-    sozinho, sem som nenhum, e assim até a pessoa se calar: 10 s sem nada dito, ele encerra sem falar nada. Depois de uma falha, não volta. A conversa começada com o celular destravado segue se a tela travar
+    sozinho, sem som nenhum, e assim até a pessoa se calar: 6 s sem nada dito (10 até a 0.3.390), ele encerra sem falar nada.
+    O comando do computador também a encerra (0.3.391): a resposta `{"texto": "[fim]", "voz": false}` não toca, e o celular
+    não volta a ouvir depois das outras. Depois de uma falha, também não volta. A conversa começada com o celular destravado segue se a tela travar
     no meio; a começada com ele travado continua a exigir o fone.
-  - **Parar.** Dispensar o aviso, ou tocar no «Parar» dele (o Android não deixa dispensá-lo na tela travada, nem antes
+  - **Parar.** Segurar de novo o botão de volume que a chama (0.3.391), dispensar o aviso, ou tocar no «Parar» dele (o Android não deixa dispensá-lo na tela travada, nem antes
     do Android 14), fecha o microfone na hora, descarta o que foi ouvido e cala a fala. O pedido já enviado segue no
     computador e a resposta dele toca, sem voltar a ouvir.
-  - **Interromper.** Um novo toque no botão durante a resposta a cala e ouve de novo; o pedido anterior segue, e as
+  - **Interromper.** Um novo toque no botão do fone durante a resposta a cala e ouve de novo; o pedido anterior segue, e as
     respostas dele que faltam tocam quando a pessoa termina de falar, nunca por cima dela.
   - **Tailscale.** Desligado com o app fechado, ele é ligado para a conversa e desligado no fim dela, salvo se o app foi aberto
     nesse meio-tempo.

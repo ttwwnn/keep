@@ -38,6 +38,7 @@ class FalaTest {
         assertEquals("", f.texto)
         f.parcial("oi", 299_900)
         assertEquals(500 + Fala.LIMITE, f.prazo())
+        assertEquals(500 + Fala.ESPERA_SEGUINDO, Fala(500, Fala.ESPERA_SEGUINDO).prazo())
     }
 
     @Test

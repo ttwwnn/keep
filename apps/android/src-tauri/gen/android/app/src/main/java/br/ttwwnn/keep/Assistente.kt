@@ -306,7 +306,7 @@ internal object Voz {
  * answer came over the speech); noise is not told from voice, so alone it holds for TOLERANCIA at most. The times are
  * SystemClock.elapsedRealtime's.
  */
-internal class Fala(private val inicio: Long) {
+internal class Fala(private val inicio: Long, private val espera: Long = ESPERA) {
     private val ditas = mutableListOf<String>()
     private var parcial = ""
     private var palavra = 0L
@@ -335,7 +335,7 @@ internal class Fala(private val inicio: Long) {
 
     /** When it is over, if nothing more is heard. */
     fun prazo(): Long {
-        val semVoz = if (texto.isEmpty()) inicio + ESPERA else palavra + PAUSA
+        val semVoz = if (texto.isEmpty()) inicio + espera else palavra + PAUSA
         return maxOf(semVoz, minOf(voz + PAUSA, semVoz + TOLERANCIA)).coerceAtMost(inicio + LIMITE)
     }
 
@@ -343,6 +343,8 @@ internal class Fala(private val inicio: Long) {
         const val PAUSA = 3_000L
         /** For the first word. */
         const val ESPERA = 10_000L
+        /** After an answer: who has more to say says it soon, and the microphone is not left open (pedido de 23/12/2026). */
+        const val ESPERA_SEGUINDO = 6_000L
         const val TOLERANCIA = 6_000L
         /** So the microphone never stays open (21/12/2026: it did, with no way to close it). */
         const val LIMITE = 300_000L
@@ -477,7 +479,8 @@ class AssistenteServico : Service() {
     private var toque = 0
     /** The last request was answered: once it is all played, the person is listened to again. */
     private var respondida = false
-    /** The notification was dismissed: no more listening until the next press, also after an answer still to come. */
+    /** Dismissed (the notification, the volume button), or the assistant said the conversation is over: no more listening
+     *  until the next press, also after an answer still to come. */
     private var dispensada = false
     /** Begun with the phone unlocked, the conversation goes on when the screen locks by itself. */
     private var destravado = false
@@ -495,16 +498,22 @@ class AssistenteServico : Service() {
             dispensa()
             return START_NOT_STICKY
         }
+        val peloVolume = intent?.getBooleanExtra(CALADA, false) == true
+        // The volume button that calls also sends away (pedido de 23/12/2026); the service is in front already.
+        if (peloVolume && conversando() && !dispensada) {
+            dispensa()
+            return START_NOT_STICKY
+        }
         poeNaFrente()
         dispensada = false
         destravado = !travado()
-        ouve(saudacao = intent?.getBooleanExtra(CALADA, false) != true)
+        ouve(saudacao = !peloVolume)
         return START_NOT_STICKY
     }
 
     private fun travado() = getSystemService(KeyguardManager::class.java).isDeviceLocked
 
-    /** The notification dismissed, or its "Parar": the microphone closes, what was heard is not sent, and what is being
+    /** The notification dismissed, its "Parar", or the volume button again: the microphone closes, what was heard is not sent, and what is being
      *  said stops. A request already with the computer goes on there, and its answer still plays. */
     private fun dispensa() {
         dispensada = true
@@ -601,7 +610,7 @@ class AssistenteServico : Service() {
         if (fone !== f) return
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         reconhecedor = r
-        val fala = Fala(SystemClock.elapsedRealtime())
+        val fala = Fala(SystemClock.elapsedRealtime(), if (seguindo) Fala.ESPERA_SEGUINDO else Fala.ESPERA)
         var trocou = false
         var vozes = 0
         // The recognizer may refuse the sound given to it: it opens the microphone itself then, round after round.
@@ -756,6 +765,11 @@ class AssistenteServico : Service() {
         Thread {
             val ouvinte = object : AssistenteNativo.Ouvinte {
                 override fun resposta(texto: String, voz: Boolean, audio: ByteArray?) {
+                    if (!voz && texto == FIM) {
+                        // Said of a request before, with the person speaking again, it is not of this one.
+                        principal.post { if (!ouvindo) { dispensada = true; respondida = false } }
+                        return
+                    }
                     val arquivo = audio?.let { a ->
                         runCatching { File.createTempFile("resposta", ".audio", cache).apply { writeBytes(a) } }.getOrNull()
                     }
@@ -810,8 +824,10 @@ class AssistenteServico : Service() {
         ligouTailscale = false
     }
 
+    private fun conversando() = ouvindo || pendentes > 0 || guardadas.isNotEmpty() || Voz.falando
+
     private fun terminaSeAcabou() {
-        if (ouvindo || pendentes > 0 || guardadas.isNotEmpty() || Voz.falando) return
+        if (conversando()) return
         if (respondida) return ouve(saudacao = false, seguindo = true)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -884,6 +900,8 @@ class AssistenteServico : Service() {
         private const val SOM_DO_FIM = 350L
         private const val CALADA = "calada"
         private const val PARA = "para"
+        /** The answer, never spoken, with which the computer's command ends the conversation. */
+        private const val FIM = "[fim]"
 
         /** The recognizer did not hear the sound given to it: not tried again while the app lives. */
         private var recusaSom = false
