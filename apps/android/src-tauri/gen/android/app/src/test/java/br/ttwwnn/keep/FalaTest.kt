@@ -1,36 +1,54 @@
 package br.ttwwnn.keep
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** When what the person says to the assistant is over (Fala, in Assistente.kt). */
+/** When what the person says to the assistant is over (Fala and Volume, in Assistente.kt). */
 class FalaTest {
     @Test
     fun aPausaNoMeioNaoEncerra() {
-        val f = Fala()
+        val f = Fala(0)
         f.parcial("mande uma mensagem", 1_000)
-        // The recognizer closes the round 700 ms later: the rest of the pause is still waited.
-        assertEquals(1_800L, f.fimDaVolta("mande uma mensagem", 1_700))
+        // The recognizer closes the segment at once: the rest of the pause is still waited.
+        f.fimDoTrecho("mande uma mensagem", 1_700)
+        assertEquals(1_000 + Fala.PAUSA, f.prazo())
         f.parcial("para o João", 3_000)
-        assertNull(f.fimDaVolta("para o João", 3_000 + Fala.PAUSA))
+        assertEquals(3_000 + Fala.PAUSA, f.prazo())
+        f.fimDoTrecho("", 3_500)
         assertEquals("mande uma mensagem para o João", f.texto)
     }
 
     @Test
-    fun oQueFoiOuvidoValeQuandoOReconhecedorNaoEntendeOFim() {
-        val f = Fala()
-        f.parcial("que horas é", 1_000)
-        assertEquals(1_500L, f.fimDaVolta("", 2_000))
-        assertNull(f.fimDaVolta("", 6_000))
-        assertEquals("que horas é", f.texto)
+    fun aVozSemPalavraNovaSeguraAFalaMasNaoParaSempre() {
+        val f = Fala(0)
+        f.parcial("que horas", 1_000)
+        f.voz(3_500)
+        assertEquals(3_500 + Fala.PAUSA, f.prazo())
+        f.voz(60_000)
+        assertEquals(1_000 + Fala.PAUSA + Fala.TOLERANCIA, f.prazo())
     }
 
     @Test
-    fun semNadaOuvidoTentaMaisUmaVezSo() {
-        val f = Fala()
-        assertEquals(0L, f.fimDaVolta("", 5_000))
-        assertNull(f.fimDaVolta("", 10_000))
+    fun semPalavraNenhumaEsperaAPrimeiraEAFalaLongaTemLimite() {
+        val f = Fala(500)
+        f.fimDoTrecho("", 5_000)
+        assertEquals(500 + Fala.ESPERA, f.prazo())
         assertEquals("", f.texto)
+        f.parcial("oi", 299_900)
+        assertEquals(500 + Fala.LIMITE, f.prazo())
+    }
+
+    @Test
+    fun aVozSeDistingueDoRuidoDoLugar() {
+        val v = Volume()
+        fun som(altura: Int) = ShortArray(1_600) { (if (it % 2 == 0) altura else -altura).toShort() }
+        repeat(20) { assertFalse(v.temVoz(som(200), 1_600)) }
+        assertTrue(v.temVoz(som(2_000), 1_600))
+        // A louder place becomes the quiet of now.
+        repeat(600) { v.temVoz(som(1_000), 1_600) }
+        assertFalse(v.temVoz(som(1_000), 1_600))
+        assertTrue(v.temVoz(som(6_000), 1_600))
     }
 }

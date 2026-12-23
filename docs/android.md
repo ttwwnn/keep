@@ -543,13 +543,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - **Ouvir.** O botão só ouve, também com o celular travado: em português (o reconhecimento de voz do Android), pelo
     microfone do fone quando há um ligado, e manda ao computador o que entendeu, sem toque nenhum. Ao apertar, o
     microfone do fone liga; um segundo depois do toque (ou quando ele abre, no máximo em 3 s), a voz da Bia diz «Oi. Tô
-    te ouvindo.», e no fim da frase um bipe curto diz que pode falar. Chamada pelo botão de volume
-    (o Button Mapper, `flar2.homebutton`; pedido de 23/12, 0.3.386), ela não diz a frase: só o bipe. A frase é uma gravação guardada no APK
+    te ouvindo.», e já ouve no fim dela. Chamada pelo botão de volume
+    (o Button Mapper, `flar2.homebutton`; pedido de 23/12, 0.3.386), ela não diz a frase: só um bipe curto. A frase é uma gravação guardada no APK
     (`res/raw/`, sem ida ao computador), como as outras fixas do celular e as das falhas do computador, todas na voz
-    dela e sem silêncio no fim, que atrasava o microfone. Uma pausa curta não encerra: o reconhecedor do Android fecha
-    na primeira, e o app guarda o que ouviu e volta a ouvir, até 2,5 s sem palavra nova (`Fala`, com teste) ou 60 s ao
-    todo; o que foi ouvido vai, mesmo que o reconhecedor diga que não entendeu o fim. Sem nada ouvido, ele tenta mais
-    uma vez;
+    dela e sem silêncio no fim, que atrasava o microfone. Desde a 0.3.390 (Android 13 ou mais novo), quem
+    abre o microfone é o Keep (`Microfone`), uma vez só por fala, e o som vai ao reconhecedor numa sessão contínua:
+    aberto pelo reconhecedor, ele fechava e reabria a cada pausa curta, com um som a cada vez e a perda do que se dizia no meio.
+    O reconhecedor que não ouve o som dado volta a abrir o microfone ele mesmo, volta a volta. Nos dois casos os sons
+    dele ficam mudos: o volume de mídia fica em zero enquanto o celular ouve. A fala acaba com 3 s sem palavra nova nem voz
+    (a voz sozinha, que pode ser barulho, segura por mais 6 s no máximo), ou em 5 minutos (`Fala`, com teste); o que foi
+    ouvido vai, mesmo que o reconhecedor diga que não entendeu o fim. Sem palavra nenhuma, ele espera 10 s;
     sem reconhecimento de voz, ou quando ele não entendeu, o celular diz isso. Com a tela apagada, ela
     acende o bastante para o Android deixar o Keep usar o microfone (só um app na frente o usa), mostrando a tela
     travada, e mais nada. Nada que outro app passa ao assistente é enviado: só o que a pessoa disse.
@@ -560,14 +563,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     dele só diz o que faz, nunca o que foi pedido ou respondido. Sem computador, sem configuração, com o comando que
     falhou ou passou do prazo, o celular diz o que houve.
   - **Conversa seguida** (pedido de 23/12, 0.3.387). Tocada a última resposta de um pedido, o celular volta a ouvir
-    sozinho, só com o bipe, e assim até a pessoa se calar: sem nada dito nas duas voltas do reconhecedor, ele encerra
-    sem falar nada. Depois de uma falha, não volta. A conversa começada com o celular destravado segue se a tela travar
+    sozinho, sem som nenhum, e assim até a pessoa se calar: 10 s sem nada dito, ele encerra sem falar nada. Depois de uma falha, não volta. A conversa começada com o celular destravado segue se a tela travar
     no meio; a começada com ele travado continua a exigir o fone.
   - **Parar.** Dispensar o aviso, ou tocar no «Parar» dele (o Android não deixa dispensá-lo na tela travada, nem antes
     do Android 14), fecha o microfone na hora, descarta o que foi ouvido e cala a fala. O pedido já enviado segue no
     computador e a resposta dele toca, sem voltar a ouvir.
   - **Interromper.** Um novo toque no botão durante a resposta a cala e ouve de novo; o pedido anterior segue, e as
-    respostas dele que faltam ainda tocam.
+    respostas dele que faltam tocam quando a pessoa termina de falar, nunca por cima dela.
   - **Tailscale.** Desligado com o app fechado, ele é ligado para a conversa e desligado no fim dela, salvo se o app foi aberto
     nesse meio-tempo.
   - **Por dentro.** `Assistente.kt`, no processo do app, sem a página e sem o Tauri: a atividade do papel
