@@ -31,7 +31,6 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -367,7 +366,7 @@ class ControleServico : AccessibilityService() {
         falha("não deu certo (${e.javaClass.simpleName})")
     }
 
-    private val desligaSemFio = Runnable { runCatching { Settings.Global.putInt(contentResolver, ADB_SEM_FIO, 0) } }
+    private val desligaSemFio = Runnable { Depuracao.semFio(this, false) }
 
     /** Awake until the wireless debugging is off again: asleep, the wait would stretch. A field: Android releases a
      *  lock nobody refers to. */
@@ -376,22 +375,17 @@ class ControleServico : AccessibilityService() {
             .apply { setReferenceCounted(false) }
     }
 
-    /** Android's USB debugging on, and the wireless one for as long as the computer takes to connect. With the developer
-     *  options off, neither: that is how the person refuses it. */
+    /** Android's USB debugging on, and the wireless one for as long as the computer takes to connect. With the app
+     *  closed, neither: that is how the person refuses it. */
     private fun depuracao(): JSONObject {
-        val g = contentResolver
-        if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
-            return falha("o Keep do celular não tem a permissão de ligar a depuração")
-        }
-        if (Settings.Global.getInt(g, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0) {
-            return falha("as Opções do desenvolvedor estão desligadas no celular")
-        }
+        if (!Depuracao.pode(this)) return falha("o Keep do celular não tem a permissão de ligar a depuração")
+        if (!Tailscale.aberto(this, naDuvida = false)) return falha("o Keep está fechado no celular: a depuração só liga com ele aberto")
         if (wifisLigados().isEmpty()) return falha("o celular está fora do Wi-Fi: a depuração sem fio não liga")
         acordadoPelaDepuracao.acquire(SEM_FIO_MS + 10_000)
         manejo.removeCallbacks(desligaSemFio)
         manejo.postDelayed(desligaSemFio, SEM_FIO_MS)
-        Settings.Global.putInt(g, Settings.Global.ADB_ENABLED, 1)
-        Settings.Global.putInt(g, ADB_SEM_FIO, 1)
+        Depuracao.liga(this)
+        Depuracao.semFio(this, true)
         return ok().put("texto", "Depuração USB ligada; a sem fio, por 2 minutos")
     }
 
@@ -685,8 +679,7 @@ class ControleServico : AccessibilityService() {
         private const val USO_MS = 60_000L
         private const val LIMITE = 600
 
-        /** Android's own name for the wireless debugging, which its SDK does not publish. */
-        private const val ADB_SEM_FIO = "adb_wifi_enabled"
+        /** How long the wireless debugging stays on for the computer to connect. */
         private const val SEM_FIO_MS = 120_000L
 
         private val DESLIGADO = EstadoDoControle(false, false, "o controle está desligado", null, null)
