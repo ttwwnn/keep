@@ -1157,7 +1157,9 @@ function DoComputador({
           vistas = { ...vistas, ...JSON.parse(localStorage.getItem(chave) ?? "{}") };
         } catch {}
         const marcadas = marcaNaoVistas(lida.workspaces, vistas, aberta.current);
-        localStorage.setItem(chave, JSON.stringify(marcadas.vistas));
+        // Asked every few seconds: to the file only when it changed.
+        const novas = JSON.stringify(marcadas.vistas);
+        if (novas !== localStorage.getItem(chave)) guarda(chave, novas);
         setWorkspaces(marcadas.workspaces);
         setInicio(lida.inicio);
         setOrdemDoApp(lida.ordemDoApp);
@@ -1786,7 +1788,7 @@ const escondeFixo = async () => {
   await new Promise((r) => setTimeout(r, 3000));
   if (localStorage.getItem(ESCONDE_FIXO) === "1" || document.visibilityState !== "visible") return;
   if (!(await api.avisoFixo())) return;
-  localStorage.setItem(ESCONDE_FIXO, "1");
+  guarda(ESCONDE_FIXO, "1");
   await api.abreAjustes("avisoFixo");
 };
 
