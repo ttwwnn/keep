@@ -252,6 +252,9 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   `caminhos` da API, no `keep` 0.3.214 ou mais novo, com a casa de lá para o `~`). Um caminho que não existe é só
   texto, e um endereço da web segue para o navegador. Só conta o toque no texto do terminal: o que fica por cima
   dele no painel (a caixa de composição, os botões da pergunta, a busca) não toca o caminho que está atrás.
+  O arquivo com espaços no nome vale quebrado em várias linhas, e pelo toque em qualquer palavra dele (0.3.388,
+  `grafiasComEspacos`): até então, só inteiro numa linha e pela primeira palavra. O texto de outro tipo (`.md`, `.json`,
+  `.log`, código) vai ao celular como texto simples, que algum app dele abre.
 - **Barra de teclas.** Sobre o teclado, numa aba, o clipe (Anexar arquivo), uma linha de teclas que rola para o lado e
   o **Enviar**, o avião de papel fixo na ponta direita, que aperta Enter na aba, em qualquer aba (com Alt aceso, Alt e
   Enter, como em toda tecla). As teclas são, de começo, `Esc Tab Ctrl Alt ← ↑ ↓ → | ~ / Joy Colar Copiar Compor`, trocadas em "Teclas da barra", na tela inicial
@@ -592,9 +595,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     como qualquer outra linha ali. Com menos de 10 linhas, ele desenha só a opção do ponteiro: na aba aberta, o teclado
     se recolhe e as opções vêm; na folha, uma linha diz que a tela está baixa e manda abrir a aba.
   - **A espera só declarada** (desde a 0.3.328): a aba que disse esperar você sem pergunta na tela (a aba geral que
-    escreveu as perguntas numa mensagem e deu `keep estado --nivel bloqueado`) abre a folha com o que ela disse que
-    espera e a última mensagem do Claude inteira, em texto que rola e se copia, e a caixa de texto da IA (a mesma
-    `CaixaFixa`, com um rascunho só da folha). Desde a 0.3.330, cada opção das perguntas dessa mensagem é um botão
+    escreveu as perguntas numa mensagem e deu `keep estado --nivel bloqueado`) abre a folha só com as perguntas dessa
+    mensagem e as opções, sem o texto em volta (0.3.388, pedido de 23/12; também fica a pergunta numerada que não tem
+    opções), e a caixa de texto da IA (a mesma `CaixaFixa`, com um rascunho só da folha). Sem perguntas com opções, a
+    folha traz o que a aba disse que espera e a última mensagem do Claude inteira, em texto que rola e se copia. Desde a 0.3.330, cada opção das perguntas dessa mensagem é um botão
     (`perguntasEscritas.ts`: uma lista em que uma opção se diz recomendada), e nada precisa ser escrito: com uma
     pergunta, o toque responde; com mais, toca-se uma opção em cada e o Enviar manda todas ("Pergunta 2, Cor: Azul"), com o que
     se tiver escrito. O mesmo "Responder" aparece dentro da aba, sobre a barra de teclas. Enviar leva o texto à conversa, com as quebras de linha, e aperta Enter,
@@ -1299,7 +1303,7 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   com o copiado conferido linha a linha, a caixa do Claude fora da tela com o teclado aberto e fechado e na grade do
   computador, e o rascunho sem conexão e com o app encerrado (`KEEP_E2E_SO=caixa` para ali); e,
   antes dela, as duas esperas respondidas pela lista, numa aba de teste com esse Claude e o gancho do Keep
-  (`KEEP_E2E_SO=espera` para ali): a só declarada, com a mensagem inteira na folha e a resposta de duas linhas na
+  (`KEEP_E2E_SO=espera` para ali): a só declarada, com só as perguntas na folha e a resposta de duas linhas na
   conversa, o Responder fora sem ninguém trocar o estado, e a respondida no computador com a folha aberta, que não
   envia; e a pergunta na tela, com as opções; e o teste confere que o APK não é de depuração e que nada nele
   liga o inspetor da WebView (`setWebContentsDebuggingEnabled`, que o Wry só chama compilado para depuração). Numa

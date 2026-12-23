@@ -508,7 +508,9 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
         val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", arquivo)
         val ext = arquivo.name.substringAfterLast('.', "").lowercase()
-        val tipo = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        val doNome = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        // A text by another name (.md, .json, .log, code): as plain text, which some app of the phone opens.
+        val tipo = if (doNome in SO_TEXTO && ehTexto(arquivo)) "text/plain" else doNome
         val intent = Intent(acao).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (acao == Intent.ACTION_VIEW) intent.setDataAndType(uri, tipo) else intent.setType(tipo).putExtra(Intent.EXTRA_STREAM, uri)
         activity.runOnUiThread {
@@ -519,6 +521,20 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("nenhum app deste celular abre esse arquivo")
             }
         }
+    }
+
+    /** The types few apps, or none, open, of files that are often text (.ts goes by a video's). */
+    private val SO_TEXTO = setOf(
+        "application/octet-stream", "text/markdown", "application/json", "application/javascript", "text/javascript",
+        "application/x-sh", "application/x-yaml", "application/yaml", "text/yaml", "application/toml", "application/sql",
+        "text/x-python", "video/mp2t",
+    )
+
+    /** Whether a file reads as text: no NUL in its first bytes. */
+    private fun ehTexto(arquivo: File) = arquivo.inputStream().use { e ->
+        val inicio = ByteArray(8192)
+        val n = e.read(inicio)
+        (0 until n).none { inicio[it] == 0.toByte() }
     }
 
     /** An address of the web in the browser Android has for it, in its own task: never in the app's page. Only http

@@ -4,7 +4,7 @@
 
 import type { IBuffer } from "@xterm/xterm";
 import { around, indexAt, reachesEdge } from "@keep/ui/lines";
-import { flatten, foldersNear, tokenAt, type Flavor, type Where } from "@keep/ui/paths";
+import { expand, flatten, foldersNear, tokenAt, unescape, type Flavor, type Where } from "@keep/ui/paths";
 import { addressesIn } from "@keep/ui/urls";
 import * as api from "./api";
 import { imagemDaConversa, imagemNaTela } from "./arquivos";
@@ -23,6 +23,61 @@ function casaDe(id: string): Promise<string> {
 
 /** Windows' paths for a home on a drive or a share; POSIX's otherwise. */
 export const sabor = (casa: string): Flavor => (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(casa) ? "windows" : "posix");
+
+/** The most words, rows' breaks and spellings of a path with spaces in it. */
+const PALAVRAS = 14;
+const QUEBRAS = 4;
+const GRAFIAS = 256;
+
+/**
+ * The spellings of a file whose name has spaces, with the tap at `coluna` of `linhas[linha]` on any word of it, the
+ * longest first. On a phone's width such a path is broken across rows ("…/entregas/Syn", "Nutrição - Vídeo.mp4"), at a
+ * space or in the middle of a word: both are tried at each break. Only what ends as a file does, in an extension, so
+ * that a tap on prose asks the computer nothing.
+ */
+export function grafiasComEspacos(linhas: string[], linha: number, coluna: number, onde: Where): string[] {
+  let de = linha;
+  let ate = linha;
+  while (de > 0 && linhas[de - 1].trim() !== "") de--;
+  while (ate < linhas.length - 1 && linhas[ate + 1].trim() !== "") ate++;
+  const palavras: { texto: string; quebra: boolean }[] = [];
+  let tocada = -1;
+  for (let l = de; l <= ate; l++) {
+    for (const m of linhas[l].matchAll(/\S+/g)) {
+      if (l < linha || (l === linha && m.index <= coluna)) tocada = palavras.length;
+      palavras.push({ texto: m[0], quebra: palavras.length > 0 && linhas[l].slice(0, m.index).trim() === "" });
+    }
+  }
+  if (tocada < 0) return [];
+  const daRaiz = (t: string) => /^(?:~?[\\/]|[A-Za-z]:[\\/])/.test(t);
+  const semAbertura = (t: string) => t.replace(/^["'`(<[{]+/, "");
+  const inicios: number[] = [];
+  for (let i = tocada; i >= 0 && tocada - i < PALAVRAS; i--) {
+    const t = semAbertura(palavras[i].texto);
+    if (!/[\\/]/.test(t) || /^[a-z][a-z0-9+.-]+:\/\//i.test(t)) continue;
+    inicios.unshift(i);
+    if (daRaiz(t)) break;
+  }
+  const achadas: string[] = [];
+  for (const inicio of inicios) {
+    let fim = inicio;
+    while (fim + 1 < palavras.length && fim + 1 - inicio < PALAVRAS && (fim < tocada || !daRaiz(semAbertura(palavras[fim + 1].texto)))) fim++;
+    for (; fim >= Math.max(tocada, inicio + 1); fim--) {
+      let grafias = [semAbertura(palavras[inicio].texto)];
+      let quebras = 0;
+      for (const p of palavras.slice(inicio + 1, fim + 1)) {
+        if (p.quebra && ++quebras > QUEBRAS) grafias = [];
+        grafias = grafias.flatMap((g) => (p.quebra ? [`${g} ${p.texto}`, g + p.texto] : [`${g} ${p.texto}`]));
+      }
+      for (const g of grafias) {
+        const limpa = g.replace(/["'`)>\]}.,;:!?]+$/, "");
+        if (!/\s/.test(limpa) || !/[^\s.\\/]\.[\p{L}\p{N}]{1,9}(?::\d+){0,2}$/u.test(limpa)) continue;
+        for (const c of expand(unescape(limpa, onde.flavor), onde)) if (!achadas.includes(c)) achadas.push(c);
+      }
+    }
+  }
+  return achadas.slice(0, GRAFIAS);
+}
 
 /**
  * The file or folder of the computer `id` under a tap at `coluna` of buffer line `y` (both from 0), in a tab whose
@@ -49,14 +104,15 @@ export async function caminhoTocado(
   // the keyboard up, and each question is a command run there.
   const pareceCaminho = (flavor: Flavor) => {
     const qualquer: Where = { flavor, cwd: pasta || "/", home: "/" };
-    return tokenAt(textos, row, index, qualquer, foldersNear(buffer, y, qualquer)) !== undefined;
+    return tokenAt(textos, row, index, qualquer, foldersNear(buffer, y, qualquer)) !== undefined
+      || grafiasComEspacos(textos, row, index, qualquer).length > 0;
   };
   if (!pareceCaminho("posix") && !pareceCaminho("windows")) return null;
   const casa = await casaDe(id);
   const onde: Where = { flavor: sabor(casa), cwd: pasta, home: casa };
   const palavra = tokenAt(textos, row, index, onde, foldersNear(buffer, y, onde));
-  if (!palavra) return null;
-  const grafias = flatten(palavra).map((f) => f.path);
+  // The longest first: a file of that whole name is what is meant, not the folder its first word may name.
+  const grafias = [...grafiasComEspacos(textos, row, index, onde), ...(palavra ? flatten(palavra).map((f) => f.path) : [])];
   if (grafias.length === 0) return null;
   const { achados } = await api.caminhos(id, grafias);
   return achados.find((a) => a !== null) ?? null;

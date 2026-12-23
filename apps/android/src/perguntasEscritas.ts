@@ -19,6 +19,9 @@ export interface PerguntaEscrita {
 /** The message, whole and in order: what is only to be read, and the questions with options. */
 export type Parte = { texto: string } | PerguntaEscrita;
 export const ehPergunta = (p: Parte): p is PerguntaEscrita => "opcoes" in p;
+/** The numbered questions without options in a text, which only writing answers. */
+export const perguntasSemOpcoes = (texto: string): string[] =>
+  (texto.match(/^\d{1,2}[.)]\s.*(?:\n[ \t]+\S.*)*/gm) ?? []).filter((q) => /\?(\s|$)/.test(q));
 
 const RECOMENDADA = /\s*\(recomendad[ao]\)/i;
 const semMarcas = (t: string) => t.replace(/\*\*|`/g, "").trim();
