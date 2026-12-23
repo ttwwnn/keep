@@ -501,9 +501,13 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     tempo de o computador já pareado se conectar pelo adb, também com o celular travado (depois de um reinício, por
     exemplo). Só num Wi-Fi privado, com o app aberto e depois de a pessoa dar ao app, pelo adb, a permissão que ele não
     consegue sozinho: `adb shell pm grant br.ttwwnn.keep android.permission.WRITE_SECURE_SETTINGS`
-    (`pm revoke` a tira). Sem ela, o pedido é recusado. Com ela (0.3.380), a depuração USB também abre e fecha com o app,
-    como o Tailscale (`Depuracao.kt`): aberto, as Opções do desenvolvedor e a USB são ligadas; fechado, a USB e a sem
-    fio são desligadas, e as Opções do desenvolvedor ficam.
+    (`pm revoke` a tira). Sem ela, o pedido é recusado. Com ela, a depuração USB fica
+    ligada enquanto o controle está (0.3.381; `Depuracao.kt`), também com o app fechado: quem o tira do alcance é o
+    Tailscale, que fecha com o app. Um **computador** na outra ponta do cabo a desliga na hora, e a sem fio também, antes
+    de ele poder ser autorizado na tela; carregador não é computador. Ela volta na próxima abertura do app ou no próximo
+    pedido, com o cabo fora. Desligado o controle, as duas se desligam; as Opções do desenvolvedor ficam.
+  - **Celular roubado** (0.3.381). `keep celular trancar` trava a tela e desliga a depuração, com o celular travado ou não
+    e também sem as notificações.
   - **Desligar.** A chave da tela, o "Desligar" da notificação ou a própria Acessibilidade do Android: o canal fecha
     na hora e o serviço sai da Acessibilidade até a pessoa ligá-lo de novo lá. A chave fica no Keystore e vale de
     novo quando a pessoa religar; "Mandar uma chave nova" troca a do computador.

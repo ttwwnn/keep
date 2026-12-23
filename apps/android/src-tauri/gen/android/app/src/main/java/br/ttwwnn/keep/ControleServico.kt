@@ -103,6 +103,8 @@ class ControleServico : AccessibilityService() {
 
     override fun onServiceConnected() {
         atual = this
+        Depuracao.vigia(this)
+        Depuracao.liga(this)
         manejo.post {
             // One left in the drawer by a process that ended while in use: its alarm went with it.
             tiraAviso()
@@ -117,6 +119,8 @@ class ControleServico : AccessibilityService() {
 
     override fun onDestroy() {
         if (atual === this) atual = null
+        runCatching { unregisterReceiver(Depuracao) }
+        Depuracao.desliga(this)
         manejo.post {
             observando?.let { runCatching { conectividade().unregisterNetworkCallback(it) } }
             observando = null
@@ -332,12 +336,17 @@ class ControleServico : AccessibilityService() {
     private fun executa(p: JSONObject): JSONObject = try {
         val acao = p.optString("acao")
         // What a locked phone answers too: what only reads, and the debugging, needed again after a restart.
-        val so_le = acao == "tela" || acao == "captura" || acao == "estado" || acao == "depuracao"
+        val so_le = acao == "tela" || acao == "captura" || acao == "estado" || acao == "depuracao" || acao == "trancar"
         when {
             !so_le && travado() -> falha("o celular está travado: o controle só lê até a pessoa destravar")
             !so_le && !ligada() -> falha("a tela está apagada: o controle só lê até a pessoa acendê-la")
             // Not the screen nor a touch: nothing to tell the person of.
             acao == "estado" -> ok().put("texto", estadoEmTexto())
+            // The phone was stolen: with the notifications off too.
+            acao == "trancar" -> {
+                Depuracao.desliga(this)
+                if (performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)) ok().put("texto", "Tela travada e depuração desligada") else falha("a tela não travou")
+            }
             // Blocked since the channel opened (Android tells no one): nothing is read or done without the notification,
             // and the use ends there, so that the next one, once allowed, posts it again.
             !avisosDoControle(this) -> {
@@ -376,10 +385,11 @@ class ControleServico : AccessibilityService() {
     }
 
     /** Android's USB debugging on, and the wireless one for as long as the computer takes to connect. With the app
-     *  closed, neither: that is how the person refuses it. */
+     *  closed or a computer at the other end of the cable, neither. */
     private fun depuracao(): JSONObject {
         if (!Depuracao.pode(this)) return falha("o Keep do celular não tem a permissão de ligar a depuração")
         if (!Tailscale.aberto(this, naDuvida = false)) return falha("o Keep está fechado no celular: a depuração só liga com ele aberto")
+        if (Depuracao.cabo) return falha("o celular está ligado por cabo a um computador: a depuração fica desligada")
         if (wifisLigados().isEmpty()) return falha("o celular está fora do Wi-Fi: a depuração sem fio não liga")
         acordadoPelaDepuracao.acquire(SEM_FIO_MS + 10_000)
         manejo.removeCallbacks(desligaSemFio)
