@@ -51,6 +51,7 @@ internal object Tailscale {
     fun abriu(activity: MainActivity) {
         val contexto = activity.applicationContext
         if (!instalado(contexto)) return
+        Depuracao.liga(contexto)
         abertoEm = SystemClock.elapsedRealtime()
         ligado = enderecoDaTailscale(contexto) != null
         repetiu = false
@@ -89,13 +90,17 @@ internal object Tailscale {
         return true
     }
 
+    /** Whether the app is in the recents: open, for all this. */
+    fun aberto(contexto: Context, naDuvida: Boolean): Boolean {
+        val app = MainActivity::class.java.name
+        return runCatching {
+            contexto.getSystemService(ActivityManager::class.java).appTasks.any { it.taskInfo.baseActivity?.className == app }
+        }.getOrDefault(naDuvida)
+    }
+
     /** Off again once the assistant's requests are done, as when the app closes: unless the app was opened meanwhile. */
     fun desligaDoAssistente(contexto: Context) {
-        val app = MainActivity::class.java.name
-        val aberto = runCatching {
-            contexto.getSystemService(ActivityManager::class.java).appTasks.any { it.taskInfo.baseActivity?.className == app }
-        }.getOrDefault(true)
-        if (!aberto && instalado(contexto)) manda(contexto, "DISCONNECT_VPN")
+        if (!aberto(contexto, naDuvida = true) && instalado(contexto)) manda(contexto, "DISCONNECT_VPN")
     }
 
     /** How much longer Tailscale may take to come up: a connection waits for it (nucleo/src/conexao.rs, `conecta`). */
@@ -109,6 +114,7 @@ internal object Tailscale {
         // the app opened again in between, after its request to turn Tailscale on.
         contexto.stopService(Intent(contexto, FechadoServico::class.java))
         contexto.getSystemService(AlarmManager::class.java).cancel(alarme(contexto))
+        Depuracao.desliga(contexto)
         if (instalado(contexto)) manda(contexto, "DISCONNECT_VPN")
     }
 
