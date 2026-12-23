@@ -27,6 +27,8 @@ class MainActivity : TauriActivity() {
         moveTaskToBack(true)
       }
     })
+    Atualizacao.abriu(this)
+    if (intent.getBooleanExtra(Atualizacao.ATRAS, false)) moveTaskToBack(true)
     segueOTema()
     // The page never under the bars nor under the keyboard, on every Android: the terminal shrinks to what shows,
     // its last line just above the keyboard.

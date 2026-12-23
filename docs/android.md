@@ -1061,7 +1061,10 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
 65. **O app se atualiza** (0.3.337, pedido de 16/12): na primeira tela, a dos computadores, "Atualizar o Keep" diz a
    versão instalada e a mais nova dos Releases do GitHub (`android-v…`), baixa o APK, confere o SHA-256 que o GitHub dá
    para ele e o entrega ao instalador do Android, que pede a confirmação da pessoa e, na primeira vez, a permissão de
-   instalar apps vindos do Keep. O Android recusa um APK de outra chave de assinatura.
+   instalar apps vindos do Keep. O Android recusa um APK de outra chave de assinatura. Desde a 0.3.385 (pedido de
+   23/12), sozinho, sem pergunta (Android 12 ou mais novo): procura a cada 15 min e instala com a tela apagada, fora do
+   uso do assistente e do controle; se os avisos estavam ligados, o app volta a abrir por trás do bloqueio
+   (`Atualizacao.kt`). Cada versão é tentada uma vez; a que o Android recusar fica para o botão.
 66. **A rolagem sem lugar** (0.3.338, pedido de 16/12): a roda do dedo que chegava ao terminal já fora da tela ia à aba
    como `\x1b[<64;NaN;NaNM`, e o resto, "aN;NaNM", ficava escrito na caixa da IA. Esse relato não sai mais do celular.
 67. **As cores do turno como no Mac** (0.3.343, pedido de 18/12): vermelho (a cor do modo) é só o Claude gastando tokens.

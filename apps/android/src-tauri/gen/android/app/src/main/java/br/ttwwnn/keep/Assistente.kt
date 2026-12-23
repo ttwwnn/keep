@@ -350,6 +350,7 @@ class AssistenteServico : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ativo = true
         Voz.calou = { terminaSeAcabou() }
     }
 
@@ -560,6 +561,7 @@ class AssistenteServico : Service() {
     }
 
     override fun onDestroy() {
+        ativo = false
         paraDeOuvir()
         solta()
         Voz.calou = null
@@ -616,6 +618,11 @@ class AssistenteServico : Service() {
         /** What the recognizer takes to listen again, more or less. */
         private const val RECOMECO = 500L
         private const val LIMITE = 60_000L
+
+        /** Listening, waiting for the computer or speaking. */
+        @Volatile
+        var ativo = false
+            private set
 
         /** A press of the button, from its activity while it is in front (an explicit intent to a service no other app
          *  reaches). */

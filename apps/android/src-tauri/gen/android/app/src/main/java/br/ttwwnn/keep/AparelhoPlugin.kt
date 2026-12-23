@@ -541,52 +541,23 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun abreNaWeb(url: String) = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        setRequestProperty("User-Agent", "Keep-Android")
-        if (responseCode != 200) throw java.io.IOException("o GitHub respondeu $responseCode")
-    }
-
     /** The version here and the newest one on the project's Releases (`nova`, null when this is it). With `baixa`, that
-     *  APK is also fetched, checked against the SHA-256 GitHub gives for it, and handed to Android's installer, which
-     *  asks the person and refuses an APK signed with another key. */
+     *  APK is also fetched and handed to Android's installer, which asks the person (Atualizacao.kt). */
     @Command
     fun atualiza(invoke: Invoke) {
         val baixa = invoke.parseArgs(AtualizaArgs::class.java).baixa
         Thread {
             try {
-                val atual = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0.0.0"
-                val numero = { v: String -> v.split('.').fold(0L) { n, p -> n * 100_000 + p.toLong() } }
-                val lista = org.json.JSONArray(
-                    abreNaWeb("https://api.github.com/repos/ttwwnn/keep/releases?per_page=50").inputStream.bufferedReader().use { it.readText() },
-                )
-                val nome = Regex("""Keep-(\d+\.\d+\.\d+)\.apk""")
-                val apk = (0 until lista.length()).map { lista.getJSONObject(it) }
-                    .filter { it.getString("tag_name").startsWith("android-v") }
-                    .flatMap { r -> r.getJSONArray("assets").let { a -> (0 until a.length()).map(a::getJSONObject) } }
-                    .mapNotNull { a -> nome.matchEntire(a.getString("name"))?.let { it.groupValues[1] to a } }
-                    .maxByOrNull { numero(it.first) }
-                    ?.takeIf { numero(it.first) > numero(atual) }
-                if (apk != null && baixa) instala(apk.second)
-                invoke.resolve(JSObject().put("atual", atual).put("nova", apk?.first))
+                val nova = Atualizacao.procura(activity)
+                if (nova != null && baixa) instala(Atualizacao.baixa(activity, nova))
+                invoke.resolve(JSObject().put("atual", Atualizacao.atual(activity)).put("nova", nova?.versao))
             } catch (e: Exception) {
                 invoke.reject("Não deu para atualizar: ${e.message ?: e.javaClass.simpleName}")
             }
         }.start()
     }
 
-    private fun instala(asset: org.json.JSONObject) {
-        val arquivo = File(baixados().apply { mkdirs() }, "Keep.apk")
-        abreNaWeb(asset.getString("browser_download_url")).inputStream.use { de ->
-            arquivo.outputStream().use { copiaAte(de, it, 200L shl 20) }
-        }
-        val soma = java.security.MessageDigest.getInstance("SHA-256")
-        arquivo.forEachBlock { bloco, n -> soma.update(bloco, 0, n) }
-        if (asset.optString("digest") != "sha256:" + soma.digest().joinToString("") { "%02x".format(it) }) {
-            arquivo.delete()
-            throw java.io.IOException("o arquivo chegou diferente do publicado")
-        }
+    private fun instala(arquivo: File) {
         val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", arquivo)
         activity.startActivity(
             Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
@@ -595,20 +566,7 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Where the files brought from a computer wait to be opened or shared. */
-    private fun baixados() = File(activity.cacheDir, "baixados")
-
-    /** Copies at most `ate` bytes: how many it copied. */
-    private fun copiaAte(entrada: InputStream, saida: OutputStream, ate: Long): Long {
-        val buf = ByteArray(64 * 1024)
-        var total = 0L
-        while (total < ate) {
-            val n = entrada.read(buf)
-            if (n < 0) break
-            saida.write(buf, 0, n)
-            total += n
-        }
-        return total
-    }
+    private fun baixados() = Atualizacao.baixados(activity)
 
     // ------------------------------------------------------------------------------------------- notifications
 
@@ -1085,4 +1043,17 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         // What a tab showed is not left in the recents' thumbnail.
         if (Build.VERSION.SDK_INT >= 33) activity.runOnUiThread { activity.setRecentsScreenshotEnabled(false) }
     }
+}
+
+/** Copies at most `ate` bytes: how many it copied. */
+internal fun copiaAte(entrada: InputStream, saida: OutputStream, ate: Long): Long {
+    val buf = ByteArray(64 * 1024)
+    var total = 0L
+    while (total < ate) {
+        val n = entrada.read(buf)
+        if (n < 0) break
+        saida.write(buf, 0, n)
+        total += n
+    }
+    return total
 }
