@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -327,11 +328,12 @@ internal class Fala {
 }
 
 /**
- * A press of the assistant's button, to the end: the listening, the request on its way and its answers, until the last
- * is played. A foreground service with the microphone, started while the button's activity is in front (Android lets
+ * A press of the assistant's button, to the end: the listening, the request on its way and its answers, and after the
+ * last is played the listening again, as in a conversation (pedido de 23/12/2026), until nothing more is said or the
+ * notification is dismissed. A foreground service with the microphone, started while the button's activity is in front (Android lets
  * the microphone be used only so), so it goes on with the screen off or locked, and the CPU awake while it waits
  * (5 minutes and a half at most). A press during the speech quiets it and listens again; the request before goes on,
- * and its answers still come. Tailscale, off with the app closed (Tailscale.kt), is turned on for the request and off
+ * and its answers still come. Tailscale, off with the app closed (Tailscale.kt), is turned on for the conversation and off
  * again after, unless the app was opened meanwhile. Its notification says only what it is doing, never what was asked
  * or answered.
  */
@@ -345,6 +347,12 @@ class AssistenteServico : Service() {
     private var pendentes = 0
     /** Changed at each press: what a press waits for (the greeting's end) is not for the press after it. */
     private var toque = 0
+    /** The last request was answered: once it is all played, the person is listened to again. */
+    private var respondida = false
+    /** The notification was dismissed: no more listening until the next press, also after an answer still to come. */
+    private var dispensada = false
+    /** Begun with the phone unlocked, the conversation goes on when the screen locks by itself. */
+    private var destravado = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -355,22 +363,42 @@ class AssistenteServico : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == PARA) {
+            dispensa()
+            return START_NOT_STICKY
+        }
         poeNaFrente()
+        dispensada = false
+        destravado = !travado()
         ouve(saudacao = intent?.getBooleanExtra(CALADA, false) != true)
         return START_NOT_STICKY
+    }
+
+    private fun travado() = getSystemService(KeyguardManager::class.java).isDeviceLocked
+
+    /** The notification dismissed, or its "Parar": the microphone closes, what was heard is not sent, and what is being
+     *  said stops. A request already with the computer goes on there, and its answer still plays. */
+    private fun dispensa() {
+        dispensada = true
+        respondida = false
+        toque++
+        paraDeOuvir()
+        Voz.cala()
     }
 
     private fun pode(permissao: String) =
         ContextCompat.checkSelfPermission(this, permissao) == PackageManager.PERMISSION_GRANTED
 
-    private fun ouve(saudacao: Boolean) {
+    /** `seguindo`: after an answer, without a press. Silence then is the end of the conversation, not a failure. */
+    private fun ouve(saudacao: Boolean, seguindo: Boolean = false) {
         paraDeOuvir()
         ouvindo = true
+        respondida = false
         // A press during the speech quiets it: the person is about to speak.
         Voz.cala()
         when {
             // Whoever holds the locked phone is not the person: only through a headset, paired with it unlocked.
-            getSystemService(KeyguardManager::class.java).isDeviceLocked && !Fone(this).temFone() ->
+            travado() && !(seguindo && destravado) && !Fone(this).temFone() ->
                 naoOuve("Destrave o celular ou use o seu fone.")
             !pode(Manifest.permission.RECORD_AUDIO) -> naoOuve("Permita o microfone ao Keep para usar o assistente.")
             !SpeechRecognizer.isRecognitionAvailable(this) -> naoOuve("Este celular não reconhece voz.")
@@ -385,11 +413,11 @@ class AssistenteServico : Service() {
                 f.liga {
                     Voz.comMicrofoneDoFone = f.ligado
                     // Without the greeting, the recognizer's beep says when to speak.
-                    if (!saudacao) return@liga escuta(f)
+                    if (!saudacao) return@liga escuta(f, seguindo)
                     principal.postDelayed({
                         if (vez == toque && fone === f) {
                             Voz.fala(this, "Oi. Tô te ouvindo.")
-                            depoisDaFala { if (vez == toque && fone === f) escuta(f) }
+                            depoisDaFala { if (vez == toque && fone === f) escuta(f, seguindo) }
                         }
                     }, (apertou + ANTES_DA_SAUDACAO - SystemClock.elapsedRealtime()).coerceAtLeast(0))
                 }
@@ -406,7 +434,7 @@ class AssistenteServico : Service() {
         Voz.fala(this, fala)
     }
 
-    private fun escuta(f: Fone) {
+    private fun escuta(f: Fone, seguindo: Boolean) {
         if (fone !== f) return
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         reconhecedor = r
@@ -420,7 +448,11 @@ class AssistenteServico : Service() {
         val acaba = Runnable {
             if (reconhecedor !== r) return@Runnable
             paraDeOuvir()
-            if (fala.texto.isEmpty()) Voz.fala(this, "Não entendi.") else envia(fala.texto)
+            when {
+                fala.texto.isNotEmpty() -> envia(fala.texto)
+                seguindo -> terminaSeAcabou()
+                else -> Voz.fala(this, "Não entendi.")
+            }
         }
         fun acabaEm(ms: Long) {
             principal.removeCallbacks(acaba)
@@ -498,7 +530,8 @@ class AssistenteServico : Service() {
 
     /** What was heard, to the computers. */
     private fun envia(texto: String) {
-        if (pendentes++ == 0) segura()
+        pendentes++
+        segura()
         avisa("Esperando a resposta do computador.")
         val pasta = dataDir.absolutePath
         val cache = cacheDir
@@ -522,13 +555,14 @@ class AssistenteServico : Service() {
                 principal.post { falhou("O assistente falhou neste celular.", e.toString()) }
             }
             principal.post {
-                if (--pendentes == 0) solta()
+                pendentes--
                 terminaSeAcabou()
             }
         }.start()
     }
 
     private fun recebe(texto: String, voz: Boolean, audio: File?) {
+        respondida = !dispensada
         when {
             audio != null -> Voz.toca(this, audio)
             voz -> Voz.fala(this, texto)
@@ -538,15 +572,18 @@ class AssistenteServico : Service() {
 
     private fun falhou(fala: String?, detalhe: String) {
         Log.w("keep", "assistente: $detalhe")
+        respondida = false
         if (fala != null) Voz.fala(this, fala)
     }
 
+    /** Held until the conversation ends (onDestroy); asked again at each request, for its time. */
     private fun segura() {
-        acordado = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keep:assistente").apply {
+        val c = acordado ?: getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keep:assistente").apply {
             setReferenceCounted(false)
-            acquire(6 * 60 * 1000L)
+            acordado = this
         }
-        ligouTailscale = Tailscale.ligaParaOAssistente(this)
+        c.acquire(6 * 60 * 1000L)
+        if (Tailscale.ligaParaOAssistente(this)) ligouTailscale = true
     }
 
     private fun solta() {
@@ -558,6 +595,7 @@ class AssistenteServico : Service() {
 
     private fun terminaSeAcabou() {
         if (ouvindo || pendentes > 0 || Voz.falando) return
+        if (respondida) return ouve(saudacao = false, seguindo = true)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -578,7 +616,14 @@ class AssistenteServico : Service() {
         .setOngoing(true)
         .setSilent(true)
         .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setDeleteIntent(para())
+        // Android keeps it from being dismissed over the lock screen, and before Android 14.
+        .addAction(0, "Parar", para())
         .build()
+
+    private fun para(): PendingIntent = PendingIntent.getService(
+        this, 0, Intent(this, AssistenteServico::class.java).setAction(PARA), PendingIntent.FLAG_IMMUTABLE,
+    )
 
     /** In front with the microphone when it may listen; only for the voice otherwise (without the microphone permission,
      *  Android refuses a service of the microphone). */
@@ -621,6 +666,7 @@ class AssistenteServico : Service() {
         private const val RECOMECO = 500L
         private const val LIMITE = 60_000L
         private const val CALADA = "calada"
+        private const val PARA = "para"
 
         /** Listening, waiting for the computer or speaking. */
         @Volatile

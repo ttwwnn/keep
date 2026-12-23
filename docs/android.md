@@ -556,9 +556,16 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
     a música abaixa. Um serviço em primeiro plano ouve, espera o computador com o processador acordado e toca; o aviso
     dele só diz o que faz, nunca o que foi pedido ou respondido. Sem computador, sem configuração, com o comando que
     falhou ou passou do prazo, o celular diz o que houve.
+  - **Conversa seguida** (pedido de 23/12, 0.3.387). Tocada a última resposta de um pedido, o celular volta a ouvir
+    sozinho, só com o bipe, e assim até a pessoa se calar: sem nada dito nas duas voltas do reconhecedor, ele encerra
+    sem falar nada. Depois de uma falha, não volta. A conversa começada com o celular destravado segue se a tela travar
+    no meio; a começada com ele travado continua a exigir o fone.
+  - **Parar.** Dispensar o aviso, ou tocar no «Parar» dele (o Android não deixa dispensá-lo na tela travada, nem antes
+    do Android 14), fecha o microfone na hora, descarta o que foi ouvido e cala a fala. O pedido já enviado segue no
+    computador e a resposta dele toca, sem voltar a ouvir.
   - **Interromper.** Um novo toque no botão durante a resposta a cala e ouve de novo; o pedido anterior segue, e as
     respostas dele que faltam ainda tocam.
-  - **Tailscale.** Desligado com o app fechado, ele é ligado para o pedido e desligado depois, salvo se o app foi aberto
+  - **Tailscale.** Desligado com o app fechado, ele é ligado para a conversa e desligado no fim dela, salvo se o app foi aberto
     nesse meio-tempo.
   - **Por dentro.** `Assistente.kt`, no processo do app, sem a página e sem o Tauri: a atividade do papel
     `android.app.role.ASSISTANT` (no AOSP, basta uma atividade exportada de `ACTION_ASSIST`; não há
