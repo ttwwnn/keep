@@ -31,6 +31,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -76,7 +77,8 @@ data class EstadoDoControle(
  * app (Controle.kt); on any other network the channel closes. Each request comes proved with the key this phone made
  * and gave that computer, kept here in the Keystore (`keep-controle`), and does one thing a person would do: read the
  * screen, capture it, touch, swipe, type in the field with the focus, press back, home, recents or Enter, open an app.
- * With the phone locked it only reads: its PIN is never entered from the computer. While the computer reads the screen
+ * With the phone locked it only reads: its PIN is never entered from the computer. It also turns Android's debugging
+ * back on (`depuracao`), if the person gave the app that permission through adb. While the computer reads the screen
  * or acts, and for a minute after, a silent notification says so, with "Desligar", which turns the service off as the
  * app's switch does; an open channel nobody uses shows none (the app's screen says it is open). Where that notification
  * cannot show (the app's notifications off), the channel does not open. Nothing is logged: no request, no screen, no
@@ -168,20 +170,23 @@ class ControleServico : AccessibilityService() {
         observando = cb
     }
 
+    private fun wifisLigados(): List<Network> {
+        val cm = conectividade()
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.filter {
+            cm.getNetworkCapabilities(it)?.let { c ->
+                c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            } == true
+        }
+    }
+
     /** Whether the channel may be open now, and so it is; or why not, and so it is closed. On `manejo`. */
     private fun reavalia() {
         if (atual !== this) return
         // Which Wi-Fi networks the phone is on, asked of Android now, not taken from the callbacks: they come one
         // network at a time, and one not told yet would leave the channel open on it. Their names from the callbacks
         // (with the location), and a Wi-Fi without one closes.
-        val cm = conectividade()
-        @Suppress("DEPRECATION")
-        val wifis = cm.allNetworks
-            .filter {
-                cm.getNetworkCapabilities(it)?.let { c ->
-                    c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                } == true
-            }
+        val wifis = wifisLigados()
             .map { n -> Controle.nomeDoWifi((redes[n]?.capacidades?.transportInfo as? WifiInfo)?.ssid) ?: wifiAtual(this) }
         val endereco = redes.values
             .filter { it.capacidades?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
@@ -327,7 +332,8 @@ class ControleServico : AccessibilityService() {
 
     private fun executa(p: JSONObject): JSONObject = try {
         val acao = p.optString("acao")
-        val so_le = acao == "tela" || acao == "captura" || acao == "estado"
+        // What a locked phone answers too: what only reads, and the debugging, needed again after a restart.
+        val so_le = acao == "tela" || acao == "captura" || acao == "estado" || acao == "depuracao"
         when {
             !so_le && travado() -> falha("o celular está travado: o controle só lê até a pessoa destravar")
             !so_le && !ligada() -> falha("a tela está apagada: o controle só lê até a pessoa acendê-la")
@@ -352,12 +358,41 @@ class ControleServico : AccessibilityService() {
                     "texto" -> texto(p.optString("texto"), p.optBoolean("trocar"))
                     "tecla" -> tecla(p.optString("tecla"))
                     "abre" -> abreApp(p.optString("app"))
+                    "depuracao" -> depuracao()
                     else -> falha("“$acao” não é um pedido que este Keep conhece: atualize o app do celular")
                 }
             }
         }
     } catch (e: Exception) {
         falha("não deu certo (${e.javaClass.simpleName})")
+    }
+
+    private val desligaSemFio = Runnable { runCatching { Settings.Global.putInt(contentResolver, ADB_SEM_FIO, 0) } }
+
+    /** Awake until the wireless debugging is off again: asleep, the wait would stretch. A field: Android releases a
+     *  lock nobody refers to. */
+    private val acordadoPelaDepuracao by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "keep:depuracao")
+            .apply { setReferenceCounted(false) }
+    }
+
+    /** Android's USB debugging on, and the wireless one for as long as the computer takes to connect. With the developer
+     *  options off, neither: that is how the person refuses it. */
+    private fun depuracao(): JSONObject {
+        val g = contentResolver
+        if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
+            return falha("o Keep do celular não tem a permissão de ligar a depuração")
+        }
+        if (Settings.Global.getInt(g, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0) {
+            return falha("as Opções do desenvolvedor estão desligadas no celular")
+        }
+        if (wifisLigados().isEmpty()) return falha("o celular está fora do Wi-Fi: a depuração sem fio não liga")
+        acordadoPelaDepuracao.acquire(SEM_FIO_MS + 10_000)
+        manejo.removeCallbacks(desligaSemFio)
+        manejo.postDelayed(desligaSemFio, SEM_FIO_MS)
+        Settings.Global.putInt(g, Settings.Global.ADB_ENABLED, 1)
+        Settings.Global.putInt(g, ADB_SEM_FIO, 1)
+        return ok().put("texto", "Depuração USB ligada; a sem fio, por 2 minutos")
     }
 
     private fun travado() = getSystemService(KeyguardManager::class.java).isDeviceLocked
@@ -649,6 +684,10 @@ class ControleServico : AccessibilityService() {
         /** How long the notification stays after the last request of a use. */
         private const val USO_MS = 60_000L
         private const val LIMITE = 600
+
+        /** Android's own name for the wireless debugging, which its SDK does not publish. */
+        private const val ADB_SEM_FIO = "adb_wifi_enabled"
+        private const val SEM_FIO_MS = 120_000L
 
         private val DESLIGADO = EstadoDoControle(false, false, "o controle está desligado", null, null)
 

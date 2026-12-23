@@ -49,6 +49,7 @@ uso: keep celular tela                      a tela do celular em texto: cada coi
      keep celular digitar [--trocar] TEXTO  o texto no campo com o foco, depois do que já tem (--trocar: no lugar)
      keep celular tecla voltar|inicio|recentes|notificacoes|ajustes|enter
      keep celular abrir APP                 o app, pelo nome que o celular mostra ou pelo pacote
+     keep celular depuracao                 liga a depuração do Android: a USB fica, a sem fio sai em 2 min
      keep celular estado                    se o controle está aberto, a rede, a tela e o app na frente
 Saída 4: o celular não atende (controle fechado, desligado ou sem rede; nenhum celular o ligou aqui).";
 
@@ -134,6 +135,7 @@ fn pedido_de(a: &[&str]) -> Result<Value, String> {
     Ok(match a {
         ["tela"] => json!({ "acao": "tela" }),
         ["estado"] => json!({ "acao": "estado" }),
+        ["depuracao"] => json!({ "acao": "depuracao" }),
         ["captura"] | ["captura", _] => json!({ "acao": "captura" }),
         ["tocar", x, y] => json!({ "acao": "toque", "x": n(x)?, "y": n(y)?, "ms": 60 }),
         ["segurar", x, y, resto @ ..] if resto.len() <= 1 => {
@@ -410,6 +412,7 @@ mod tests {
         assert_eq!(p("digitar --trocar").unwrap(), json!({ "acao": "texto", "texto": "", "trocar": true }));
         assert_eq!(p("abrir Google Maps").unwrap(), json!({ "acao": "abre", "app": "Google Maps" }));
         assert_eq!(p("tecla voltar").unwrap(), json!({ "acao": "tecla", "tecla": "voltar" }));
+        assert_eq!(p("depuracao").unwrap(), json!({ "acao": "depuracao" }));
         assert!(p("digitar").is_err());
         assert!(p("tecla power").is_err());
         assert!(p("tocar 1").is_err());
