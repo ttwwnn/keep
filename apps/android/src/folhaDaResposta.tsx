@@ -7,8 +7,9 @@
 // `keep enviar` there, which enters the tab at its own size.
 //
 // A tab that only declared that it waits (`keep estado --nivel bloqueado`, the general tab's questions written in a
-// message) has no question on its screen: the sheet shows what it said it waits for and the Claude's last message,
-// whole, the questions of it with their options as buttons (perguntasEscritas.ts). With one question, the tap answers;
+// message) has no question on its screen: the sheet shows the questions of the Claude's last message, with their
+// options as buttons and nothing of the text around them (perguntasEscritas.ts; pedido de 23/12/2026); without one, what
+// it said it waits for and the message, whole. With one question, the tap answers;
 // with more, Enviar sends what was chosen. The text box of a tab with an AI (compor.tsx) takes any other answer. A
 // command left in it for the person (comando.ts) is a button: it runs in a tab of its own, which opens, and the
 // waiting tab is told where to follow it.
@@ -19,7 +20,7 @@ import { avisoDoComando, comandosParaRodar } from "./comando";
 import { CaixaFixa, type Recusa } from "./compor";
 import { comNumero } from "./estado";
 import { type Declarada, type Pergunta, Vista, declaradaLida, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
-import { ehPergunta, partesDaMensagem, respostaDe } from "./perguntasEscritas";
+import { ehPergunta, partesDaMensagem, perguntasSemOpcoes, respostaDe } from "./perguntasEscritas";
 import { useRetrato } from "./previaDaAba";
 
 /** How often the screen is read again while the sheet is up: answered on the computer, the question goes from the
@@ -167,7 +168,8 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
   const partes = partesDaMensagem(espera?.mensagem ?? "");
   const comandos = comandosParaRodar(espera?.mensagem ?? "");
   const quais = escolhas.de === espera?.mensagem ? escolhas.quais : {};
-  const umaSo = partes.filter(ehPergunta).length === 1 && !partes.some((p) => !ehPergunta(p) && /^\d{1,2}[.)]\s/m.test(p.texto));
+  const quantas = partes.filter(ehPergunta).length;
+  const umaSo = quantas === 1 && !partes.some((p) => !ehPergunta(p) && perguntasSemOpcoes(p.texto).length > 0);
   const escolheEscrita = (parte: number, opcao: number) => {
     if (!umaSo) {
       const { [parte]: antes, ...outras } = quais;
@@ -194,7 +196,7 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
         {pergunta === undefined && !erroDeLeitura && <p class="detalhe" role="status">Lendo a tela da aba…</p>}
         {espera && (
           <>
-            <p class="titulo-da-pergunta">{espera.texto}</p>
+            {quantas === 0 && <p class="titulo-da-pergunta">{espera.texto}</p>}
             {/* With no name of its own: a name there is read by TalkBack in place of the message. */}
             {espera.mensagem && (
               <div class="mensagem-da-espera">
@@ -210,7 +212,7 @@ export function FolhaDaResposta({ computador, workspace, aba, nome, geral, abre,
                       </button>
                     ))}
                   </div>
-                ) : <p key={i}>{p.texto}</p>))}
+                ) : (quantas === 0 ? [p.texto] : perguntasSemOpcoes(p.texto)).map((t, n) => <p key={`${i}.${n}`}>{t}</p>)))}
               </div>
             )}
             {comandos.map((c) => (

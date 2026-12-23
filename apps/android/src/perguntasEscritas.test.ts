@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ehPergunta, partesDaMensagem, respostaDe } from "./perguntasEscritas";
+import { ehPergunta, partesDaMensagem, perguntasSemOpcoes, respostaDe } from "./perguntasEscritas";
 
 const MENSAGEM = `A entrega saiu.
 
@@ -42,4 +42,10 @@ it("a resposta diz a pergunta de cada opção tocada, e leva o que se escreveu",
   expect(respostaDe(partes, { 1: 0, 2: 1 }, "")).toBe("Pergunta 2, Cor do botão: Sim\nPergunta 3, Onde ligar: Em todas");
   expect(respostaDe(partes, { 2: 0 }, "com calma")).toBe("Pergunta 3, Onde ligar: Só na primeira\ncom calma");
   expect(respostaDe(partes, {}, "só isto")).toBe("só isto");
+});
+
+it("do texto em volta, só a pergunta numerada sem opções fica com as outras", () => {
+  expect(perguntasSemOpcoes("Feito:\n1. Cabo: ligado.\n2. Nome: como se chama\n   o arquivo?\n\nIsso basta?")).toEqual([
+    "2. Nome: como se chama\n   o arquivo?",
+  ]);
 });

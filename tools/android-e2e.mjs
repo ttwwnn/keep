@@ -849,8 +849,8 @@ async function aCaixaDaIa(abreAAba) {
 }
 
 /** The two waits "Responder" answers on the list, without opening the tab (docs/android.md, "Responder sem abrir a aba").
- *  One only declared (`keep estado --nivel bloqueado`), the questions in the Claude's last message: the sheet shows what
- *  the tab said and the message whole, and what is written goes to the conversation, with its line breaks; the wait goes
+ *  One only declared (`keep estado --nivel bloqueado`), the questions in the Claude's last message: the sheet shows
+ *  only them, with their options, and what is written goes to the conversation, with its line breaks; the wait goes
  *  with the person's message, nobody changing the state. Answered on the computer with the sheet open, the sheet says so
  *  and sends nothing. And a question on the screen, with its options, as ever. From the list. */
 async function asDuasEsperas() {
@@ -861,7 +861,7 @@ async function asDuasEsperas() {
   const linhas = ["1. Com cor ou sem cor? Recomendo com cor.", "2. **Colunas:** quantas na folha?", "   - **Duas (recomendado):** cabem na tela.",
     "   - **Uma:** mais larga.", "3. **Borda:** de que jeito?", "   - **Fina (recomendada):** some no fundo.", "   - **Grossa:** aparece mais.",
     "", ...Array.from({ length: 40 }, (_, i) => `motivo ${i + 1}`)];
-  const naFolha = ["1. Com cor ou sem cor? Recomendo com cor.", "2. Colunas", "quantas na folha?", "3. Borda", "de que jeito?", "motivo 1", "motivo 40"];
+  const naFolha = ["1. Com cor ou sem cor? Recomendo com cor.", "2. Colunas", "quantas na folha?", "3. Borda", "de que jeito?"];
   // In the test's own home of the AI, where the keep there reads the conversations, with the Keep's hook as it installs it.
   const ambiente = ["KEEP_SOCKET", "KEEP_IA_HOME", "KEEP_IA_SECURITY", "KEEP_RESTAURO_ESTADO", "KEEP_STATE_DIR"].map((v) => `${v}=${process.env[v]}`);
   const gancho = { type: "command", command: ["env", ...ambiente, `KEEP_WORKSPACE=${WORKSPACE}`, KEEP, "ia conta-da-aba --gancho"].join(" "), timeout: 10 };
@@ -898,8 +898,8 @@ async function asDuasEsperas() {
   await espera("a conversa do Claude parada na aba", () => doKeep().impede === null, 60);
   declara("com ou sem cor, e quantas colunas?");
   await tocaParado("o Responder da aba que só declarou a espera", responder, 40);
-  await esperaTela("a pergunta declarada e a mensagem inteira na folha", (ns) =>
-    ns.some((n) => n.texto === "com ou sem cor, e quantas colunas?") && naFolha.every((l) => ns.some((n) => n.texto.includes(l))) && campo(ns), 30);
+  await esperaTela("só as perguntas da mensagem na folha", (ns) =>
+    !ns.some((n) => n.texto.includes("motivo 40")) && naFolha.every((l) => ns.some((n) => n.texto.includes(l))) && campo(ns), 30);
   captura("espera-declarada.png");
   // The options are tapped, nothing to write: one a question, the last one tapped.
   const daPergunta = (texto) => (ns) => ns.find((n) => n.ativo && /Button$/.test(n.classe) && n.texto.startsWith(texto));
@@ -920,7 +920,7 @@ async function asDuasEsperas() {
   await espera("a resposta com o Claude, as opções tocadas e as duas linhas escritas", () => recebidas().length === 1 && recebidas()[0] === "Pergunta 2, Colunas: Duas\nPergunta 3, Borda: Grossa\ncom cor\nduas colunas");
   await espera("a espera fora do estado da aba", () => aba().estadoDaAba === null, 10);
   await esperaTela("a folha fechada e a lista sem o Responder", (ns) => ns.find(ehOWorkspace) && !campo(ns) && !responder(ns), 30);
-  passo("a espera só declarada abre a folha com o que a aba disse e a última mensagem inteira, cada opção dela um botão; as opções tocadas e as duas linhas escritas foram à conversa, e o Responder saiu sem a aba trocar o estado");
+  passo("a espera só declarada abre a folha só com as perguntas da última mensagem, cada opção um botão; as opções tocadas e as duas linhas escritas foram à conversa, e o Responder saiu sem a aba trocar o estado");
 
   await espera("o Claude parado de novo", () => doKeep().impede === null);
   fala("Feito.\n\n**Fonte:** de que tipo?\n\n- **Com serifa (recomendada):** lê-se melhor no papel.\n- **Sem serifa:** mais limpa.");
@@ -928,18 +928,18 @@ async function asDuasEsperas() {
   // In the tab itself, over its keys: the same sheet, and with one question the tap is the answer.
   await tocaParado("a aba da espera", (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto.includes(nome) && !n.texto.startsWith("Responder") && !n.texto.startsWith("Ações")), 40);
   await tocaParado("o Responder dentro da aba", (ns) => ns.find((n) => n.classe.endsWith("Button") && n.ativo && n.texto === "Responder"), 40);
-  await esperaTela("a pergunta na folha, sobre a aba", (ns) => ns.some((n) => n.texto === "e a fonte?") && campo(ns), 30);
+  await esperaTela("a pergunta na folha, sobre a aba", (ns) => ns.some((n) => n.texto === "de que tipo?") && campo(ns), 30);
   captura("espera-na-aba.png");
   await tocaParado("a opção Sem serifa", daPergunta("Sem serifa"));
   await espera("a opção com o Claude, de um toque só", () => recebidas().at(-1) === "Fonte: Sem serifa");
-  await esperaTela("a aba de volta, sem o Responder", (ns) => !ns.some((n) => n.texto === "e a fonte?" || n.texto === "Responder"), 30);
+  await esperaTela("a aba de volta, sem o Responder", (ns) => !ns.some((n) => n.texto === "de que tipo?" || n.texto === "Responder"), 30);
   await voltar();
   await esperaTela("a lista de volta", (ns) => ns.find(ehOWorkspace), 30);
   passo("dentro da aba que declarou a espera, o Responder abre a mesma folha; com uma pergunta só, o toque na opção já respondeu");
   await espera("o Claude parado outra vez", () => doKeep().impede === null);
   declara("e a fonte?");
   await tocaParado("o Responder da segunda espera", responder, 40);
-  await esperaTela("a segunda pergunta na folha", (ns) => ns.some((n) => n.texto === "e a fonte?") && campo(ns), 30);
+  await esperaTela("a segunda pergunta na folha", (ns) => ns.some((n) => n.texto === "e a fonte?" || n.texto === "de que tipo?") && campo(ns), 30);
   execFileSync(KEEP, ["enviar", WORKSPACE, id, "--texto", "respondido no computador", "--tecla", "enter"]);
   await esperaTela("a folha dizer que já foi respondida", (ns) => ns.some((n) => n.texto.includes("já foi respondida")), 30);
   await tocaParado("a caixa da folha", campo);

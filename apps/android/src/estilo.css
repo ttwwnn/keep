@@ -782,11 +782,14 @@ textarea {
 }
 
 .opcao {
+  /* Whole, the box rolling: shrunk to a button's least height, a long option lost its last lines. */
+  flex: none;
   padding: 6px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
   font-size: 15px;
   text-align: left;
+  overflow-wrap: anywhere;
   user-select: none;
 }
 
@@ -1489,7 +1492,7 @@ button.perigo-cheio {
   visibility: hidden;
 }
 
-/* The message with the questions, whole: rolled, chosen and copied as any text; it gives its room to the keyboard. */
+/* The message's questions, or the message, whole: rolled, chosen and copied as any text; it gives its room to the keyboard. */
 .mensagem-da-espera {
   flex: 0 1 auto;
   min-height: 88px;
