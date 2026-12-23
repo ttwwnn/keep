@@ -96,7 +96,9 @@ class ControleServico : AccessibilityService() {
     private val aleatorio = SecureRandom()
 
     /** Whether the notification of the use going on was posted: once, however many its requests (on `manejo`). */
-    private var avisando = false
+    @Volatile
+    var avisando = false
+        private set
 
     /** The use over: a minute went by since its last request. One object, so that Android replaces its alarm. */
     private val acabouOUso = AlarmManager.OnAlarmListener { tiraAviso() }
@@ -105,6 +107,7 @@ class ControleServico : AccessibilityService() {
         atual = this
         Depuracao.vigia(this)
         Depuracao.liga(this)
+        Atualizacao.reabre(this)
         manejo.post {
             // One left in the drawer by a process that ended while in use: its alarm went with it.
             tiraAviso()
