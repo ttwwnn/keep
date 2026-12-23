@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">"Keep"</string>
     <string name="main_activity_title">"Keep"</string>
+    <color name="atalho_assistente">#FFD9622B</color>
+    <string name="atalho_assistente">B-ia</string>
+    <string name="atalho_assistente_longo">Falar com a B-ia</string>
 </resources>
