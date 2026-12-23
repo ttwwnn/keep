@@ -72,6 +72,12 @@ class AtualizaArgs {
 }
 
 @InvokeArg
+class ConfirmaArgs {
+    lateinit var titulo: String
+    lateinit var texto: String
+}
+
+@InvokeArg
 class ProtegeArgs {
     var sim: Boolean = false
 }
@@ -275,6 +281,15 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** The person's fingerprint, or the phone's PIN, for what is said on the question (Trava.kt): `sim`. */
+    @Command
+    fun confirma(invoke: Invoke) {
+        val args = invoke.parseArgs(ConfirmaArgs::class.java)
+        activity.runOnUiThread {
+            Trava.confirma(activity, args.titulo, args.texto) { invoke.resolve(JSObject().put("sim", it)) }
+        }
+    }
+
     /** Text into Android's clipboard, marked sensitive: what a terminal shows can be a secret, and the system's
      *  preview of what was copied then leaves it out. */
     @Command
@@ -447,7 +462,14 @@ class AparelhoPlugin(private val activity: Activity) : Plugin(activity) {
             @Suppress("DEPRECATION")
             if (intent.action == Intent.ACTION_SEND_MULTIPLE) intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { addAll(it) }
         }
-        val lidos = uris.map { u -> runCatching { copiaParaAnexos(u) } }
+        // Another app's document, lent by the share: never a path of the phone's nor this app's own files, which any app
+        // may name and this one can read.
+        val lidos = uris.map { u ->
+            runCatching {
+                check(u.scheme == "content" && u.authority != "${activity.packageName}.fileprovider") { "o endereço do arquivo não vale" }
+                copiaParaAnexos(u)
+            }
+        }
         val copiados = lidos.mapNotNull { it.getOrNull() }
         // One that could not be read is said, not dropped: the person shared it and waits for it.
         val falha = lidos.firstNotNullOfOrNull { it.exceptionOrNull() }

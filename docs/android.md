@@ -94,6 +94,17 @@ de `main`, atualizar o APK dos Downloads e instalar o Keep no Mac se o núcleo m
 - **A chave do celular nasce e fica no Keystore.** ECDSA P-256 gerada no Android Keystore (no StrongBox quando o
   aparelho tem), nunca exportada (o app só pede a ele que assine) e nunca em log. O backup do Android fica desligado
   para o app inteiro (`allowBackup=false` e regras de extração sem nada).
+- **O app abre com a digital** (0.3.383). Ao abrir, e ao voltar depois de 1 minuto fora, o Keep pede a digital ou o
+  PIN do celular (`Trava.kt`): atrás dele há um terminal no computador, e um celular roubado pode estar destravado. Até
+  lá, uma cobertura tapa a página, fica com os toques, as teclas e o foco, e tira a página dos serviços de
+  acessibilidade; os avisos seguem saindo. Recusada, espera o botão «Desbloquear». Num celular sem bloqueio de tela, ou
+  antes do Android 11, não há o que pedir. O assistente (o fone, o atalho) não passa por aqui.
+- **Permitir o uso de uma senha pede a digital outra vez** (0.3.383). O controle pelo computador toca na tela deste
+  celular: o programa que pediu a senha poderia tocar em "Permitir" sozinho. Por isso o sim, da notificação ou da
+  folha, só segue com a digital ou o PIN dados para aquele pedido, com o comando escrito nele; a de abrir o app não
+  vale. Negar não pede nada.
+- **O que outro app compartilha é só o documento dele** (0.3.383). Um endereço `file:` ou do próprio FileProvider do
+  Keep é recusado: qualquer app pode escrevê-lo, e só o Keep leria o que há nele.
 - **A chave do computador é conferida em toda conexão.** O código de parear traz a chave pública inteira do host; o
   app só segue se o sshd mostrar exatamente ela. No pareamento, o app mostra a impressão digital (SHA256) para a
   pessoa conferir com a da folha **Parear o celular** no Mac ou a do `keep host parear` no terminal, e só guarda o host depois do toque dela. Uma

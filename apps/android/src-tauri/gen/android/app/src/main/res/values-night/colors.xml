@@ -2,4 +2,6 @@
 <resources>
     <!-- The page's dark ground (estilo.css). -->
     <color name="fundo">#FF282C34</color>
+    <!-- The words on it (Trava.kt). -->
+    <color name="sobre_o_fundo">#FFE6E6E6</color>
 </resources>

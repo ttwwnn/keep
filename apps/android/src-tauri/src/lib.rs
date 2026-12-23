@@ -354,14 +354,23 @@ async fn abas(id: String, estado: State<'_, Estado>) -> Result<ListaJs, String> 
 
 /// The person's answer on this phone to a use of a kept password asked there (`uma`, `15min` or `negar`), signed with
 /// this device's key over the request as the computer lists it now: what is answered is what waits there, and an
-/// answer to one already answered or out of time is refused there too.
+/// answer to one already answered or out of time is refused there too. A yes takes the person's fingerprint or PIN, for
+/// that computer may touch this phone's screen (ControleServico.kt); a no takes nothing.
 #[tauri::command]
-async fn decide_senha(id: String, pedido: String, decisao: String, estado: State<'_, Estado>) -> Result<(), String> {
+async fn decide_senha(id: String, pedido: String, decisao: String, app: AppHandle, estado: State<'_, Estado>) -> Result<(), String> {
     let conexao = estado.conexao(&id)?;
     let lida = conexao.lista_viva().await.map_err(|e| e.to_string())?;
     let Some(p) = lida.senhas.iter().find(|p| p.id == pedido) else {
         return Err("este pedido já foi respondido ou venceu".into());
     };
+    if decisao != "negar" {
+        let titulo = format!("Permitir o uso da senha “{}”?", p.senha);
+        let comando = p.comando.clone();
+        let sim = tauri::async_runtime::spawn_blocking(move || aparelho::confirma(&app, titulo, comando)).await.map_err(|e| e.to_string())??;
+        if !sim {
+            return Err("sem a sua digital ou o PIN, o uso não é permitido".into());
+        }
+    }
     conexao.decide_senha(p, &decisao).await.map_err(|e| e.to_string())
 }
 
