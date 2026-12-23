@@ -114,7 +114,8 @@ internal object Tailscale {
         // the app opened again in between, after its request to turn Tailscale on.
         contexto.stopService(Intent(contexto, FechadoServico::class.java))
         contexto.getSystemService(AlarmManager::class.java).cancel(alarme(contexto))
-        Depuracao.desliga(contexto)
+        // The process may end before its two minutes are over (ControleServico.depuracao).
+        Depuracao.semFio(contexto, false)
         if (instalado(contexto)) manda(contexto, "DISCONNECT_VPN")
     }
 

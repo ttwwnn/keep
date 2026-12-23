@@ -3,6 +3,7 @@ package br.ttwwnn.keep
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -132,6 +133,7 @@ internal object Voz {
     private val gravadas = mapOf(
         "Oi. Tô te ouvindo." to R.raw.saudacao,
         "Não entendi." to R.raw.nao_entendi,
+        "Destrave o celular ou use o seu fone." to R.raw.destrave_celular,
         "O reconhecimento de voz falhou." to R.raw.voz_falhou,
         "Permita o microfone ao Keep para usar o assistente." to R.raw.sem_microfone,
         "Este celular não reconhece voz." to R.raw.sem_reconhecimento,
@@ -366,6 +368,9 @@ class AssistenteServico : Service() {
         // A press during the speech quiets it: the person is about to speak.
         Voz.cala()
         when {
+            // Whoever holds the locked phone is not the person: only through a headset, paired with it unlocked.
+            getSystemService(KeyguardManager::class.java).isDeviceLocked && !Fone(this).temFone() ->
+                naoOuve("Destrave o celular ou use o seu fone.")
             !pode(Manifest.permission.RECORD_AUDIO) -> naoOuve("Permita o microfone ao Keep para usar o assistente.")
             !SpeechRecognizer.isRecognitionAvailable(this) -> naoOuve("Este celular não reconhece voz.")
             else -> {
@@ -644,7 +649,7 @@ private class Fone(private val contexto: Context) {
         ContextCompat.checkSelfPermission(contexto, permissao) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
-    private fun temFone(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
+    fun temFone(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
         audio.availableCommunicationDevices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
     } else {
         audio.isBluetoothScoAvailableOffCall &&
