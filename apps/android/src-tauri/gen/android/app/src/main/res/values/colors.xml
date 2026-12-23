@@ -10,4 +10,6 @@
     <!-- The page's own ground (estilo.css), behind it from the first frame and behind the bars: light here, dark in
          values-night, as the phone is. -->
     <color name="fundo">#FFFFFFFF</color>
+    <!-- The words on it (Trava.kt). -->
+    <color name="sobre_o_fundo">#FF282C34</color>
 </resources>

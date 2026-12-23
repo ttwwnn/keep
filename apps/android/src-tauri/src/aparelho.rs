@@ -232,6 +232,23 @@ pub fn atualiza(app: &AppHandle, baixa: bool) -> Result<Versoes, String> {
 }
 
 #[derive(Serialize)]
+struct Confirma {
+    titulo: String,
+    texto: String,
+}
+
+#[derive(Deserialize)]
+struct Confirmado {
+    sim: bool,
+}
+
+/// The person's fingerprint, or the phone's PIN, for what the question says: what a program that touches the screen
+/// cannot give.
+pub fn confirma(app: &AppHandle, titulo: String, texto: String) -> Result<bool, String> {
+    chama::<Confirmado>(app, "confirma", Confirma { titulo, texto }).map(|c| c.sim)
+}
+
+#[derive(Serialize)]
 struct Protege {
     sim: bool,
 }

@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Process
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -41,8 +42,27 @@ class MainActivity : TauriActivity() {
 
   override fun onStart() {
     super.onStart()
+    Trava.chegou(this)
     Tailscale.abriu(this)
   }
+
+  override fun onResume() {
+    super.onResume()
+    Trava.naFrente(this)
+  }
+
+  override fun onStop() {
+    Trava.saiu()
+    super.onStop()
+  }
+
+  // The page keeps the focus under the lock's cover: a hardware keyboard's keys stop here, but for the back's.
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+    if (!Trava.fechada) super.dispatchKeyEvent(event)
+    else {
+      if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) moveTaskToBack(true)
+      true
+    }
 
   // The activity that ends (out of the recents, or ended by Android) takes the process with it, before its native
   // teardown: Tauri does not make an activity again in the same process (the page opened next would not reach Rust: no
