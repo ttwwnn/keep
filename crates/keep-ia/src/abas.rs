@@ -196,11 +196,24 @@ pub fn conversa_do_claude(pid: u32) -> Option<(String, String)> {
     Some((transcricao, sessao))
 }
 
+/// O modelo da conversa do Claude `pid`, pela statusLine dela.
+fn modelo_em_uso(pid: u32) -> Option<String> {
+    statusline_do_processo(pid).and_then(|e| e.get("model")?.get("id")?.as_str().map(String::from))
+}
+
 /// Se a conversa do Claude `pid` está no Fable, pelo modelo da statusLine dela. Sem statusLine, não.
 pub fn no_fable(pid: u32) -> bool {
-    statusline_do_processo(pid)
-        .and_then(|e| e.get("model")?.get("id")?.as_str().map(String::from))
-        .is_some_and(|m| crate::modelos::familia(&m) == Some("fable"))
+    modelo_em_uso(pid).is_some_and(|m| crate::modelos::familia(&m) == Some("fable"))
+}
+
+/// Os parâmetros com que a IA `pid` sobe da próxima vez: os da linha dela, na versão do modelo que ela usa agora.
+/// `None` se a linha não se lê.
+pub fn parametros(agente: &str, pid: u32) -> Option<Vec<String>> {
+    let mut argv = processos::argv(pid)?;
+    if let Some(m) = (agente == "claude").then(|| modelo_em_uso(pid)).flatten() {
+        argv = crate::modelos::com_a_versao_em_uso(argv, &m);
+    }
+    Some(crate::linha::parametros(agente, &argv))
 }
 
 /// Se o transcrito tem fala do Claude depois de `desde_ms` (lê só o fim).

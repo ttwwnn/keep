@@ -111,6 +111,11 @@ final class Session {
     private var claudeActivities: [TabID: ClaudeActivity] = [:]
     /// Tabs whose turn ended while no window showed them, until one does: drawn `.doneUnseen`.
     private var unseenDone: Set<TabID> = []
+    /// The waits the tabs declared (`keep estado --nivel bloqueado`) that ask nothing and the person has read, by when
+    /// each was said: the hand comes down until the tab says another (24/12/2026: "não tem pergunta lá, e eu já abri a
+    /// aba"). Kept across launches, or an update would raise them all again.
+    private var readWaits = UserDefaults.standard.dictionary(forKey: Session.readWaitsKey) as? [String: Int] ?? [:]
+    private static let readWaitsKey = "readWaits"
     /// The model, effort and agents of each Claude Code tab, for the bar
     /// under its conversation.
     private var claudeStatuses: [TabID: ClaudeStatus] = [:]
@@ -935,6 +940,9 @@ final class Session {
         case .placeFloat(let id, let pane, let float):
             guard views[window]?.tab == id, let tab = shownTab(in: window), tab.owns(pane: pane) else { return }
             setFloat(float, of: pane, in: tab, focusing: float.mode == .minimized ? nil : pane, for: window)
+
+        case .noteWaitRead(let id, let since, let asks):
+            noteWaitRead(id, since: since, asks: asks)
 
         case .focusPane(let tab, let pane):
             // Only the tab on screen can report focus. A hidden tab's surface
@@ -2480,7 +2488,7 @@ final class Session {
     /// work it handed off, idle once it is over or waiting on you. Where it
     /// has not, the daemon's answer stands, as it always has.
     private func isAtWork(_ tab: TabEntity) -> Bool {
-        switch ClaudeActivity.shown(said: tab.said?.activity, turn: claudeActivities[tab.id]) {
+        switch ClaudeActivity.shown(said: saidActivity(tab.id), turn: claudeActivities[tab.id]) {
         case .working, .waitingForWorkflow: return true
         case .done, .doneUnseen, .waitingForYou: return false
         case nil: return tab.busy
@@ -2633,16 +2641,37 @@ final class Session {
         if paused.contains(id) { return nil }
         let turn = claudeActivities[id]
         return ClaudeActivity.shown(
-            said: said(id)?.activity, turn: turn == .done && unseenDone.contains(id) ? .doneUnseen : turn)
+            said: saidActivity(id), turn: turn == .done && unseenDone.contains(id) ? .doneUnseen : turn)
     }
 
     private func said(_ id: TabID) -> TabSaid? {
         workspaces.first { $0.name == id.workspace }?.tabs.first { $0.id == id }?.said
     }
 
+    /// What the tab said, as its colour: a wait that asks nothing says no more once read.
+    private func saidActivity(_ id: TabID) -> ClaudeActivity? {
+        guard let said = said(id) else { return nil }
+        return said.level == 3 && readWaits[Self.waitKey(id)] == Int(said.sinceMs) ? nil : said.activity
+    }
+
+    private static func waitKey(_ id: TabID) -> String { "\(id.workspace)/\(id.root)" }
+
+    /// The person has the tab in front and it waits. With nothing asked the hand comes down; a question found later in
+    /// the same wait raises it again.
+    private func noteWaitRead(_ id: TabID, since: UInt64, asks: Bool) {
+        // The state is said before the message is written: until the turn is over, the message read is the last one's.
+        guard said(id)?.sinceMs == since, claudeActivities[id] != .working else { return }
+        let key = Self.waitKey(id)
+        let now = asks ? nil : Int(since)
+        guard readWaits[key] != now else { return }
+        readWaits[key] = now
+        UserDefaults.standard.set(readWaits, forKey: Self.readWaitsKey)
+        publish()
+    }
+
     /// Since when the tab waits on you: an AI's question, or a state saying so.
     private func wantsYouSince(_ id: TabID) -> Date? {
-        if let said = said(id), said.activity != nil { return said.level == 3 ? said.since ?? waitingSince[id] : nil }
+        if let said = said(id), saidActivity(id) != nil { return said.level == 3 ? said.since ?? waitingSince[id] : nil }
         return waitingSince[id]
     }
 

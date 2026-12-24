@@ -47,7 +47,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let kept = UserDefaults.standard.double(forKey: MainWindowController.filesWidthKey)
         return kept > 0 ? kept : 360
     }()
-    private var filesOpen = false
+    private var filesOpen = UserDefaults.standard.bool(forKey: MainWindowController.filesOpenKey) {
+        didSet { UserDefaults.standard.set(filesOpen, forKey: Self.filesOpenKey) }
+    }
+    private static let filesOpenKey = "keep.filesPanelOpen"
     private var filesTimer: Timer?
     /// Reads off the main thread, one read at a time, the reader kept between reads.
     private let filesQueue = DispatchQueue(label: "keep.chat-files")
@@ -245,6 +248,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         }
         container.onPaneTitle = { [weak self] id, pane, title in
             self?.send(.notePaneTitle(id, pane, title))
+        }
+        container.onWaitRead = { [weak self] id, since, asks in
+            self?.send(.noteWaitRead(id, since: since, asks: asks))
         }
         container.onPaneFocus = { [weak self] id, pane in
             self?.send(.focusPane(id, pane))

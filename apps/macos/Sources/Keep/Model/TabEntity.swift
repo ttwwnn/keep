@@ -148,6 +148,9 @@ struct TabSaid: Hashable {
         }
     }
 
+    /// When it was said, in the daemon's milliseconds.
+    var sinceMs: UInt64 { UInt64(((since?.timeIntervalSince1970 ?? 0) * 1000).rounded()) }
+
     /// Which of a tab's panes speaks for it: one waiting on you first.
     var urgency: Int { [0, 1, 3, 4, 2][Int(level)] }
 

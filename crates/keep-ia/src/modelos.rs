@@ -183,6 +183,24 @@ fn modelo_da_linha(args: &[String]) -> Option<(usize, String)> {
     })
 }
 
+/// A linha com que o Claude subiu (`args[0]` é o programa), com a versão do modelo que a conversa usa agora
+/// (`em_uso`): a pessoa a troca no `/model`, e reaberta pela linha antiga a conversa voltava à versão de antes
+/// (24/12/2026: o ERP, no Opus 5.6 desde 22/12, reabria no 5.5). Só a versão, na mesma família, e só quando a linha
+/// diz uma: um apelido (`opus[1m]`) já é a mais nova.
+/// shortcut: outra família fica como estava (o Jev põe o Sonnet num pedido banal); ler o `/model` do transcrito
+/// quando a pessoa trocar de família sem o Jev.
+pub fn com_a_versao_em_uso(mut args: Vec<String>, em_uso: &str) -> Vec<String> {
+    let Some((i, de)) = modelo_da_linha(&args) else { return args };
+    let base = de.trim_end_matches("[1m]");
+    if !base.starts_with("claude-") || em_uso.starts_with(base) || familia(base).is_none() || familia(base) != familia(em_uso) {
+        return args;
+    }
+    let janela = if de.ends_with("[1m]") { "[1m]" } else { "" };
+    let opcao = if args[i].starts_with("--model=") { "--model=" } else { "" };
+    args[i] = format!("{opcao}{}{janela}", em_uso.trim_end_matches("[1m]"));
+    args
+}
+
 /// A linha de um Claude que abre conversa (`args[0]` é o programa), com o modelo de partida ligado: o `--model` de
 /// um modelo desligado vira o substituto; sem `--model`, o modelo com que ele subiria — o `ANTHROPIC_MODEL`, o
 /// `model` do settings.json, o padrão do Claude Code — ganha um `--model` com o substituto quando está desligado.
@@ -258,6 +276,18 @@ fn com_a_conta(mut estado: Value, c: &Conta) -> Value {
 mod testes {
     use super::*;
     use crate::contas::testes::casa;
+
+    #[test]
+    fn a_conversa_reabre_na_versao_que_usava() {
+        let com = |m: &str, em_uso: &str| com_a_versao_em_uso(linha(&["claude", "--model", m, "--effort", "max"]), em_uso)[2].clone();
+        assert_eq!(com("claude-opus-5-5[1m]", "claude-opus-5-6"), "claude-opus-5-6[1m]");
+        assert_eq!(com("claude-opus-5-5", "claude-opus-5-6[1m]"), "claude-opus-5-6");
+        assert_eq!(com("opus[1m]", "claude-opus-5-6"), "opus[1m]", "o apelido fica");
+        assert_eq!(com("claude-opus-5-5[1m]", "claude-sonnet-5-6"), "claude-opus-5-5[1m]", "o Sonnet do Jev não fica");
+        assert_eq!(com("claude-haiku-5-5", "claude-haiku-5-5-20261001"), "claude-haiku-5-5", "a mesma versão");
+        assert_eq!(com_a_versao_em_uso(linha(&["claude", "--model=claude-opus-5-5"]), "claude-opus-5-6")[1], "--model=claude-opus-5-6");
+        assert_eq!(com_a_versao_em_uso(linha(&["claude"]), "claude-opus-5-6"), linha(&["claude"]));
+    }
 
     fn nomes(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()
