@@ -42,6 +42,8 @@ final class TabContentContainer: NSView {
     /// which pane has focus stays a model fact rather than something the UI
     /// is asked for later.
     var onPaneFocus: ((TabID, UInt32) -> Void)?
+    /// The person has the tab in front, and it waits: since when, and whether its last message asks something.
+    var onWaitRead: ((TabID, UInt64, Bool) -> Void)?
     /// A pane's program renamed itself.
     var onPaneTitle: ((TabID, UInt32, String) -> Void)?
     var onPaneDrop: ((TabID, UInt32, UInt32, Intent.DropSide) -> Void)?
@@ -65,6 +67,7 @@ final class TabContentContainer: NSView {
         if let existing = hosts[tab.id] { return existing }
         let host = TabHostView(id: tab.id, window: windowID)
         host.onPaneFocus = { [weak self] id, pane in self?.onPaneFocus?(id, pane) }
+        host.onWaitRead = { [weak self] id, since, asks in self?.onWaitRead?(id, since, asks) }
         host.onPaneTitle = { [weak self] id, pane, title in
             self?.onPaneTitle?(id, pane, title)
         }
@@ -272,6 +275,8 @@ final class TabHostView: NSView {
     /// A pane surface took the keyboard; forwarded up with this tab's identity
     /// so a report from a hidden tab cannot be mistaken for the active one's.
     var onPaneFocus: ((TabID, UInt32) -> Void)?
+    /// The wait the person has in front of them: since when, and whether it asks something (`AnswerBar.read`).
+    var onWaitRead: ((TabID, UInt64, Bool) -> Void)?
     /// Carried up with this tab's identity for the same reason focus is: a
     /// hidden tab renaming itself must not be taken for the active one.
     var onPaneTitle: ((TabID, UInt32, String) -> Void)?
@@ -378,6 +383,7 @@ final class TabHostView: NSView {
     func dismissAnswers() -> Bool {
         guard let asking, let bar = answerBar, bar.view.frame.height > 0 else { return false }
         bar.rootView.dismissed = asking
+        UserDefaults.standard.set(String(asking), forKey: AnswerBar.dismissedKey(id))
         self.asking = nil
         needsLayout = true
         return true
@@ -399,13 +405,17 @@ final class TabHostView: NSView {
         }, changed: { [weak self] since in
             self?.asking = since
             self?.needsLayout = true
+        }, read: { [weak self] since, asks in
+            // On screen behind another app is not read by anyone yet.
+            guard let self, !self.isHidden, self.window?.isKeyWindow == true else { return }
+            self.onWaitRead?(self.id, since, asks)
         }, type: { [weak self] edit in
             guard let self, let pane = self.focusedPane.flatMap({ self.surfaces[$0] }) ?? self.surfaces.values.first
             else { return }
             pane.typeDictation(edit)
             // The keyboard back on the terminal: Enter there sends.
             pane.window?.makeFirstResponder(pane)
-        }))
+        }, dismissed: UserDefaults.standard.string(forKey: AnswerBar.dismissedKey(id)).flatMap { UInt64($0) }))
         // Never hidden, so its reading keeps running: with nothing to ask it is a line of no height. Its frame is
         // the tab's to set.
         bar.sizingOptions = []
@@ -911,10 +921,13 @@ struct AnswerBar: View {
     let isShown: () -> Bool
     /// The questions came or went (the wait they are of, nil with none): the tab places the bar again.
     let changed: (UInt64?) -> Void
+    /// The wait as just read: since when, and whether it asks something.
+    let read: (UInt64, Bool) -> Void
     /// Writes into the AI's box, as dictation does: backspaces over what the bar wrote before, then the new answer.
     let type: (DictationText.Edit) -> Void
-    /// The wait the person sent away with Esc.
+    /// The wait the person sent away with Esc: gone for good, a Keep opened again included.
     var dismissed: UInt64?
+    nonisolated static func dismissedKey(_ id: TabID) -> String { "dismissedAnswers.\(id.workspace)/\(id.root)" }
     @State private var since: UInt64?
     @State private var questions: [WrittenQuestion] = []
     @State private var chosen: [Int: Int] = [:]
@@ -938,10 +951,12 @@ struct AnswerBar: View {
             while !Task.isCancelled {
                 if isShown() {
                     let read = await Task.detached(priority: .utility) { [id] in AnswerBar.read(id) }.value
-                    if read?.since != since { chosen = [:]; typed = "" }
-                    since = read?.since
-                    questions = read?.questions ?? []
+                    let asked = read.flatMap { $0.questions.isEmpty ? nil : $0 }
+                    if asked?.since != since { chosen = [:]; typed = "" }
+                    since = asked?.since
+                    questions = asked?.questions ?? []
                     changed(since)
+                    if let read { self.read(read.since, asked != nil) }
                 }
                 try? await Task.sleep(for: .seconds(4))
             }
@@ -1007,14 +1022,13 @@ struct AnswerBar: View {
         typed = text
     }
 
-    /// The declared wait and its questions; nil when the tab does not wait or wrote none.
+    /// The declared wait and its questions, none when it wrote none; nil when the tab does not wait.
     nonisolated static func read(_ id: TabID) -> (since: UInt64, questions: [WrittenQuestion])? {
         guard let answer = TabRestore.waiting(workspace: id.workspace, tab: id.root),
               let wait = answer["espera"] as? [String: Any],
               let since = (wait["desde"] as? NSNumber)?.uint64Value,
               let message = answer["mensagem"] as? String
         else { return nil }
-        let questions = WrittenQuestion.of(message)
-        return questions.isEmpty ? nil : (since, questions)
+        return (since, WrittenQuestion.of(message))
     }
 }

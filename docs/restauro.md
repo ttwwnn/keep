@@ -9,7 +9,8 @@ morre com eles. O Keep traz as abas de volta sozinho (crate `keep-restauro`,
 - o nome que a pessoa deu à aba no app;
 - na aba que tinha o Claude Code ou o Codex, a mesma conversa, retomada direto
   (sem cartão a aceitar), com as opções com que o programa rodava (`--model`,
-  `--effort`…), a conta da aba e, num workspace com a IA presa a uma pasta, a
+  `--effort`…; o `--model` com versão, na versão que a conversa usava, trocada
+  no `/model`), a conta da aba e, num workspace com a IA presa a uma pasta, a
   mesma restrição.
 
 O programa que rodava num terminal comum (um editor, um servidor) não é

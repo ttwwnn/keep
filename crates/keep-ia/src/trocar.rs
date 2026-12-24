@@ -1140,15 +1140,16 @@ fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String
         .unwrap_or_else(caminhos::casa);
     let pasta_contextos = caminhos::estado().join("contextos");
     let parametros_agora: Option<Vec<String>> = match (prog.agente(), frente) {
-        (Some(ag), Some(f)) => processos::argv(anexo.as_ref().map(|j| j.pid).unwrap_or(f)).map(|argv| linha::parametros(ag, &argv)),
+        (Some(ag), Some(f)) => crate::abas::parametros(ag, anexo.as_ref().map(|j| j.pid).unwrap_or(f)),
         _ => None,
     };
-    let do_mesmo = || (prog.agente() == Some(agente_alvo)).then(|| parametros_agora.clone().unwrap_or_default());
+    // Os da IA que está na aba, antes dos guardados: estes são os da subida anterior.
+    let do_mesmo = parametros_agora.clone().filter(|_| prog.agente() == Some(agente_alvo));
     let parametros = if reabrir {
         // A mesma conversa, com os parâmetros de agora.
         parametros_agora.clone().ok_or_else(|| Recusa::nova("tela-inesperada", "Não deu para ler como o Claude desta aba subiu; ela não foi reaberta."))?
     } else {
-        hist.parametros.get(agente_alvo).cloned().or_else(do_mesmo).unwrap_or_default()
+        do_mesmo.or_else(|| hist.parametros.get(agente_alvo).cloned()).unwrap_or_default()
     };
     // Sem como pôr o ajuste do Remote Control no Claude que sobe, a aba não sai do que roda nela.
     if destino.motor() == Motor::Claude {

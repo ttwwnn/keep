@@ -638,6 +638,9 @@ enum Intent {
     /// belonging to a hidden tab can pick it up — a report with no tab on it
     /// would be written to whichever tab happened to be active.
     case focusPane(TabID, UInt32)
+    /// The person has in front of them a tab that said it waits (`keep estado`): since when, and whether its last
+    /// message asks something.
+    case noteWaitRead(TabID, since: UInt64, asks: Bool)
     /// A pane's program renamed itself, reported by the surface showing it
     /// rather than found on the daemon's next listing. Titles are polled
     /// every two seconds and a program that spins one redraws it several

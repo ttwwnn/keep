@@ -88,13 +88,12 @@ pub(crate) fn ia_da_aba(i: &keep_ia::abas::IaAba, amb: &Ambiente) -> Option<Ia> 
             .then(|| keep_ia::worktrees::abas::threads_do_codex(amb, i.pid).into_iter().next())
             .flatten()
     })?;
-    let argv = keep_ia::processos::argv(i.pid).unwrap_or_default();
     Some(Ia {
         agente: i.agente.clone(),
         conversa,
         conta: i.conta.clone(),
         para: None,
-        parametros: keep_ia::linha::parametros(&i.agente, &argv),
+        parametros: keep_ia::abas::parametros(&i.agente, i.pid).unwrap_or_default(),
     })
 }
 
