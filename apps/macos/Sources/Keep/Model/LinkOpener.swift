@@ -205,7 +205,7 @@ enum LinkOpener {
     private static let spacedReach = 8
 
     /// The pieces of a path with plain blanks in it, as Claude Code prints a
-    /// file it sends (`[file] ~/Documents/MacLag em 5 minutos.pptx (1.5MB)`):
+    /// file it sends (`[file] ~/Documents/Planilha em 5 minutos.pptx (1.5MB)`):
     /// to the runtime and to `word` the blank ends the path, and the piece
     /// left names nothing (24/11/2026). From a word on the row that starts a
     /// path (`/`, `~/`) at or before the hit, through the hit, to a word

@@ -1330,8 +1330,8 @@ mod tests {
         fs::create_dir_all(&day).unwrap();
         let typed = file(&root, "notas.md", true);
         let shot = file(&root, "captura.png", true);
-        let exe = file(&root, "pen drive/MacLag-v134.exe", false);
-        let build = file(&root, "MacLag-v134.exe", false);
+        let exe = file(&root, "pen drive/Planilha-v134.exe", false);
+        let build = file(&root, "Planilha-v134.exe", false);
         let patched = file(&root, "teste.py", true);
         let added = file(&root, "novo.py", true);
         let read = file(&root, "entrada.csv", true);
@@ -1345,18 +1345,18 @@ mod tests {
             item(json!({ "type": "FileChange", "changes": { patched.clone(): { "type": "update" }, added.clone(): { "type": "add" } } })),
             item(json!({ "type": "CommandExecution", "command": ["/bin/zsh", "-lc", format!("make {build} && cat {read}")] })),
             // As Codex writes it: the file as a Markdown link, the target between <> for its blank.
-            item(json!({ "type": "AgentMessage", "content": [{ "type": "Text", "text": format!("**Pronto:** [MacLag-v134.exe](<{exe}>), com novo.py e teste.py.") }] })),
+            item(json!({ "type": "AgentMessage", "content": [{ "type": "Text", "text": format!("**Pronto:** [Planilha-v134.exe](<{exe}>), com novo.py e teste.py.") }] })),
         ];
         fs::write(&rollout, lines.join("\n") + "\n").unwrap();
         let index = [
-            line(json!({ "id": "01a2-aa", "thread_name": "Recupere a conversa sobre MacLag" })),
-            line(json!({ "id": "01a2-bb", "thread_name": "Recupere a conversa sobre MacLag" })),
+            line(json!({ "id": "01a2-aa", "thread_name": "Recupere a conversa sobre Planilha" })),
+            line(json!({ "id": "01a2-bb", "thread_name": "Recupere a conversa sobre Planilha" })),
             line(json!({ "id": "../../x", "thread_name": "Fora" })),
         ];
         fs::write(home.join("session_index.jsonl"), index.join("\n") + "\n").unwrap();
 
         // The last conversation of that name that has a rollout; a name cut on screen is how it starts.
-        assert_eq!(codex_source("Recupere a conversa sobre MacLag", &home), Some((s(&rollout), "01a2-bb".to_string())));
+        assert_eq!(codex_source("Recupere a conversa sobre Planilha", &home), Some((s(&rollout), "01a2-bb".to_string())));
         assert_eq!(codex_source("Recupere a conversa…", &home).map(|c| c.1), Some("01a2-bb".to_string()));
         assert_eq!(codex_source("Outra", &home), None);
         assert_eq!(codex_source("Fora", &home), None, "an id that is not one names no folder");

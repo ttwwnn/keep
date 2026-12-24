@@ -80,7 +80,7 @@ check(
 check("inside backticks, a full stop after", recovered(root + "/a.txt", ["Gravei em `" + root + "/a.txt`."]), root + "/a.txt")
 check("relative, with the gutter", recovered("sub\\ dir/b.md:3", ["  ⎿  sub\\ dir/b.md:3"], nil, root), root + "/sub dir/b.md")
 // As Claude Code prints a file it sends: plain blanks in the name, the size after it.
-let sent = root + "/Área de trabalho/MacLag em 5 minutos.pptx"
+let sent = root + "/Área de trabalho/Planilha em 5 minutos.pptx"
 FileManager.default.createFile(atPath: sent, contents: Data())
 let sentRow = ["  › [file] " + sent + " (1.5MB)", "", "O arquivo está em " + sent + ". Sigo."]
 let cutAtBlank = root + "/Área"

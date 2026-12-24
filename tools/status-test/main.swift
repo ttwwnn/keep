@@ -167,8 +167,8 @@ check("Codex: no name for the conversation yet", codexSaid?.thread, nil)
 check("Codex: an older footer, with the context before the folder, names no conversation",
       CodexStatusReader.read(onScreen: "› \n  gpt-5.1-codex-max xhigh · 80% left · ~/proj\n")?.thread, nil)
 check("Codex: the conversation's name after the folder",
-      CodexStatusReader.read(onScreen: "› Ask Codex to do anything\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre MacLag\n  ← for agents · ? for shortcuts\n")?.thread,
-      "Recupere a conversa sobre MacLag")
+      CodexStatusReader.read(onScreen: "› Ask Codex to do anything\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre Planilha\n  ← for agents · ? for shortcuts\n")?.thread,
+      "Recupere a conversa sobre Planilha")
 check("Codex: a draft is not",
       CodexStatusReader.promptIsEmpty(onScreen: codexIdle.replacingOccurrences(of: "Ask Codex to do anything", with: "conserte o teste")), false)
 check("Codex: with the footer out of sight, the last change above",
