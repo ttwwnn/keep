@@ -767,8 +767,8 @@ mod testes {
     #[test]
     fn o_nome_da_conversa_do_codex_vem_do_rodape() {
         // Uma tela real do Codex 0.173 (02/12/2026): o nome depois da pasta.
-        let tela = l("• Pronto.\n\n› Ask Codex to do anything\n\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre MacLag\n  ← for agents · ? for shortcuts");
-        assert_eq!(conversa_do_codex(&tela).as_deref(), Some("Recupere a conversa sobre MacLag"));
+        let tela = l("• Pronto.\n\n› Ask Codex to do anything\n\n  GPT-6-Astra xhigh · ~ · Recupere a conversa sobre Planilha\n  ← for agents · ? for shortcuts");
+        assert_eq!(conversa_do_codex(&tela).as_deref(), Some("Recupere a conversa sobre Planilha"));
         // Um nome com " · " dentro, e a pasta do Windows.
         let tela = l("›\nGPT-6-Astra max · C:\\Users\\ana · Uma conversa · com ponto");
         assert_eq!(conversa_do_codex(&tela).as_deref(), Some("Uma conversa · com ponto"));

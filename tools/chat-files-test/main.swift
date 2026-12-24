@@ -175,8 +175,8 @@ let codexHome = root + "/codex"
 let day = codexHome + "/sessions/2026/12/02"
 try! fm.createDirectory(atPath: day, withIntermediateDirectories: true)
 try! fm.createDirectory(atPath: root + "/pen drive", withIntermediateDirectories: true)
-let exe = file("pen drive/MacLag-v134.exe")
-let build = file("MacLag-v134.exe")
+let exe = file("pen drive/Planilha-v134.exe")
+let build = file("Planilha-v134.exe")
 let patched = file("teste.py", created: old)
 let added = file("novo.py", created: old)
 let shot = file("captura.png", created: old)
@@ -191,14 +191,14 @@ try! ([
     item(["type": "FileChange", "changes": [patched: ["type": "update"], added: ["type": "add"]]]),
     item(["type": "CommandExecution", "command": ["/bin/zsh", "-lc", "make \(build) && cat \(onlyRead)"]]),
     // As Codex writes it: the file as a Markdown link, the target between <> for its blank.
-    item(["type": "AgentMessage", "content": [["type": "Text", "text": "**Pronto:** [MacLag-v134.exe](<\(exe)>), com novo.py e teste.py."]]]),
+    item(["type": "AgentMessage", "content": [["type": "Text", "text": "**Pronto:** [Planilha-v134.exe](<\(exe)>), com novo.py e teste.py."]]]),
 ].joined(separator: "\n") + "\n").write(toFile: rollout, atomically: true, encoding: .utf8)
 try! ([
-    line(["id": "01a2-aa", "thread_name": "Recupere a conversa sobre MacLag", "updated_at": "x"]),
-    line(["id": "01a2-bb", "thread_name": "Recupere a conversa sobre MacLag", "updated_at": "y"]),
+    line(["id": "01a2-aa", "thread_name": "Recupere a conversa sobre Planilha", "updated_at": "x"]),
+    line(["id": "01a2-bb", "thread_name": "Recupere a conversa sobre Planilha", "updated_at": "y"]),
     line(["id": "../../x", "thread_name": "Fora", "updated_at": "z"]),
 ].joined(separator: "\n") + "\n").write(toFile: codexHome + "/session_index.jsonl", atomically: true, encoding: .utf8)
-let found = ChatFilesReader.codexSource(thread: "Recupere a conversa sobre MacLag", home: codexHome)
+let found = ChatFilesReader.codexSource(thread: "Recupere a conversa sobre Planilha", home: codexHome)
 check("Codex: the conversation of that name, the last one with a rollout", [found?.transcript ?? "nil", found?.session ?? "nil"],
       [rollout, "01a2-bb"])
 check("Codex: a name cut on screen is how it starts",
@@ -213,7 +213,7 @@ check("Codex: the file behind a Markdown link and what it added, named in the an
 check("Codex: a Markdown link read as its label and its target",
       [ChatFilesReader.codexLinksOpened("veja [a b.pdf](</x/a b.pdf>) e [c.md](/y/c.md:12).")], ["veja a b.pdf \"/x/a b.pdf\" e c.md \"/y/c.md:12\"."])
 check("Codex: the folders of its files, for a bare name it printed",
-      ChatFilesReader.codexFolders(thread: "Recupere a conversa sobre MacLag", home: codexHome).sorted(), [root, root + "/pen drive"].sorted())
+      ChatFilesReader.codexFolders(thread: "Recupere a conversa sobre Planilha", home: codexHome).sorted(), [root, root + "/pen drive"].sorted())
 
 check("paths in text", ChatFilesReader.paths(in: "veja file:///tmp/a.txt, ~/b.md:12 e \"/x/c d.pdf\"."),
       ["/tmp/a.txt", NSHomeDirectory() + "/b.md", "/x/c d.pdf"])
