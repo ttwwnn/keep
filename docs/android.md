@@ -559,7 +559,8 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - **Responder.** Cada resposta toca no fone assim que chega, também com a tela apagada ou travada: o áudio que o
     comando mandou com ela (a voz da assistente dele), ou, sem áudio, a voz do celular (TextToSpeech em português),
     se a resposta tem `voz: true`. As de `voz: false` sem áudio (links, listas) não tocam. Como o som de um assistente:
-    a música abaixa. Um serviço em primeiro plano ouve, espera o computador com o processador acordado e toca; o aviso
+    a música abaixa. Desde a 0.3.392 (pedido de 24/12), tudo o que ela diz no celular sai no dobro da velocidade, no mesmo tom
+    (`Voz.VELOCIDADE`); o áudio do WhatsApp não passa por aqui e segue na velocidade normal. Um serviço em primeiro plano ouve, espera o computador com o processador acordado e toca; o aviso
     dele só diz o que faz, nunca o que foi pedido ou respondido. Sem computador, sem configuração, com o comando que
     falhou ou passou do prazo, o celular diz o que houve.
   - **Conversa seguida** (pedido de 23/12, 0.3.387). Tocada a última resposta de um pedido, o celular volta a ouvir
@@ -570,10 +571,19 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   - **Parar.** Segurar de novo o botão de volume que a chama (0.3.391), dispensar o aviso, ou tocar no «Parar» dele (o Android não deixa dispensá-lo na tela travada, nem antes
     do Android 14), fecha o microfone na hora, descarta o que foi ouvido e cala a fala. O pedido já enviado segue no
     computador e a resposta dele toca, sem voltar a ouvir.
-  - **Interromper.** Um novo toque no botão do fone durante a resposta a cala e ouve de novo; o pedido anterior segue, e as
+  - **Interromper falando** (0.3.392, pedido de 24/12; Android 13 ou mais novo). O microfone abre por baixo de cada
+    resposta, antes de ela tocar, e quem fala por cima a cala em cerca de um segundo; o que disse vai como pedido novo. Sem
+    interrupção, a mesma escuta segue no fim da resposta. A voz dela não conta como a da pessoa: a resposta sai como som de
+    chamada (no fone Bluetooth, ou no viva-voz sem fone nenhum), que o Android tira do microfone, e o que sobra é comparado com o texto
+    da resposta (`Eco`, com teste): só valem duas palavras que não são dela (três no viva-voz), ou uma como «espera» e
+    «chega». O microfone não abre por baixo numa ligação, com o celular travado sem fone, nem com um fone sem microfone:
+    aí a resposta toca como antes, e a escuta vem depois dela. Enquanto o computador trabalha, ele fica fechado.
+  - **Interromper pelo botão.** Um novo toque no botão do fone durante a resposta a cala e ouve de novo; o pedido anterior segue, e as
     respostas dele que faltam tocam quando a pessoa termina de falar, nunca por cima dela.
   - **Tailscale.** Desligado com o app fechado, ele é ligado para a conversa e desligado no fim dela, salvo se o app foi aberto
-    nesse meio-tempo.
+    nesse meio-tempo. O Android mantém uma VPN só: ligá-lo, na conversa ou ao abrir o Keep, desliga outra que esteja ligada,
+    e a pessoa a religa depois. A "VPN sempre ativada" do Tailscale tem de ficar desligada nos ajustes do Android: com ela, ele
+    recusa qualquer outra VPN, mesmo com o Tailscale desligado.
   - **Por dentro.** `Assistente.kt`, no processo do app, sem a página e sem o Tauri: a atividade do papel
     `android.app.role.ASSISTANT` (no AOSP, basta uma atividade exportada de `ACTION_ASSIST`; não há
     VoiceInteractionService), de `VOICE_COMMAND` e de `VOICE_SEARCH_HANDS_FREE` (nunca `WEB_SEARCH`), que não desenha
