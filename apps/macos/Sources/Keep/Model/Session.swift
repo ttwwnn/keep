@@ -110,7 +110,19 @@ final class Session {
     /// off its screen. Absent: not Claude Code, or not read yet.
     private var claudeActivities: [TabID: ClaudeActivity] = [:]
     /// Tabs whose turn ended while no window showed them, until one does: drawn `.doneUnseen`.
-    private var unseenDone: Set<TabID> = []
+    /// Kept across launches with the daemon the ids belong to (24/12/2026: a Keep opened again forgot which had ended).
+    private var unseenDone: Set<TabID> = [] {
+        didSet {
+            guard unseenDone != oldValue, let daemonStart else { return }
+            let kept = UnseenDone(daemonStart: daemonStart, tabs: unseenDone)
+            UserDefaults.standard.set(try? JSONEncoder().encode(kept), forKey: Self.unseenDoneKey)
+        }
+    }
+    private static let unseenDoneKey = "unseenDone"
+    private struct UnseenDone: Codable {
+        let daemonStart: Date
+        let tabs: Set<TabID>
+    }
     /// The waits the tabs declared (`keep estado --nivel bloqueado`) that ask nothing and the person has read, by when
     /// each was said: the hand comes down until the tab says another (24/12/2026: "não tem pergunta lá, e eu já abri a
     /// aba"). Kept across launches, or an update would raise them all again.
@@ -684,6 +696,9 @@ final class Session {
         nameStore.validate(daemonStart: start)
         tabOrderStore.validate(daemonStart: start)
         putAwayStore.validate(daemonStart: start)
+        let kept = UserDefaults.standard.data(forKey: Self.unseenDoneKey)
+            .flatMap { try? JSONDecoder().decode(UnseenDone.self, from: $0) }
+        unseenDone = kept.flatMap { abs($0.daemonStart.timeIntervalSince(start)) < 0.001 ? $0.tabs : nil } ?? []
         return true
     }
 
@@ -2553,7 +2568,8 @@ final class Session {
             && claudeActivities[id] != nil && claudeActivities[id] != .done && !shown.contains(id) {
             unseenDone.insert(id)
         }
-        unseenDone = unseenDone.filter { nextActivities[$0] == .done }
+        // One not read yet, just after launch, keeps its mark.
+        unseenDone = unseenDone.filter { nextActivities[$0] == nil || nextActivities[$0] == .done }
         claudeModes = next
         claudeActivities = nextActivities
         publish()
