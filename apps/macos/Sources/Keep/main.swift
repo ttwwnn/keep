@@ -57,6 +57,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if event.keyCode == 97, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
                LooseSheet.switchKeyboard(from: event.window)
             { return nil }
+            // Esc, alone, with the tab's questions up: they go, and the program does not see the key.
+            if event.keyCode == 53, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+               let view = event.window?.firstResponder as? NSView,
+               let tab = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? TabHostView }).first,
+               tab.dismissAnswers()
+            { return nil }
             // In a window of the app's, with no sheet over it: a sheet's keys are the sheet's.
             guard let self,
                   let controller = self.controllers.first(where: { $0.window === event.window }),

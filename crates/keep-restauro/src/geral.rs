@@ -5,7 +5,7 @@
 //! que os dois apps já rodam):
 //!
 //! - acha a aba geral de cada workspace: a guardada (pelo número no mesmo keepd, pela conversa depois de um
-//!   reinício) ou, na primeira vez, a que a pessoa já usava assim (a aba chamada "Geral", com conversa); sem nenhuma, abre uma (`keep nova`) assim que o workspace tem uma conversa viva há 5 min — o que só
+//!   reinício) ou, sem ela, a que a pessoa já usava assim (a aba chamada "Geral" ou com o nome do workspace, com conversa); sem nenhuma, abre uma (`keep nova`) assim que o workspace tem uma conversa viva há 5 min — o que só
 //!   dorme não pede coordenação, e um Claude parado em cada workspace pesaria na memória;
 //! - grava qual é em `geral.json` (o formato das adormecidas: o app a põe no topo, com destaque);
 //! - anota o que a pessoa pediu em cada outra aba e o que ela respondeu ao terminar (`geral-eventos.jsonl`), que a
@@ -289,9 +289,38 @@ pub struct AbaVista {
     pub viva: bool,
 }
 
+/// A hora em que o keepd subiu, nunca antes de o computador ligar: ligado com o relógio atrasado, o Mac deu ao keepd uma
+/// hora de dois dias antes, a rodada não viu o reinício, largou as gerais e abriu outra em cada workspace (24/12/2026).
+fn subiu_ms(inicio_ms: u64, ligado_ms: u64) -> u64 {
+    inicio_ms.max(ligado_ms)
+}
+
+/// Quando o computador ligou, no relógio de agora (o sistema acerta esta hora quando acerta o relógio); 0 sem saber.
+#[cfg(target_os = "macos")]
+fn ligado_ms() -> u64 {
+    // SAFETY: `timeval` só tem inteiros, e o tamanho dito é o dele.
+    let mut t: libc::timeval = unsafe { std::mem::zeroed() };
+    let mut n = std::mem::size_of::<libc::timeval>();
+    let ok = unsafe {
+        libc::sysctlbyname(c"kern.boottime".as_ptr(), (&raw mut t).cast(), &mut n, std::ptr::null_mut(), 0)
+    };
+    if ok == 0 { t.tv_sec as u64 * 1000 } else { 0 }
+}
+
+#[cfg(windows)]
+fn ligado_ms() -> u64 {
+    // SAFETY: não recebe nada.
+    crate::agora_ms().saturating_sub(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() })
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn ligado_ms() -> u64 {
+    0
+}
+
 /// A aba geral do workspace `ws` entre as `abas` dele: a de `anterior` (pelo número no mesmo keepd, senão pela
-/// conversa) ou, sem nenhuma guardada, a que a pessoa já usava como geral.
-pub fn achar(ws: &str, anterior: Option<&Geral>, mesmo_keepd: bool, abas: &[AbaVista], agora: u64) -> Option<Geral> {
+/// conversa) ou, sem nenhuma guardada, a que a pessoa já usava como geral. `chamado`: o nome do workspace no app.
+pub fn achar(ws: &str, chamado: &str, anterior: Option<&Geral>, mesmo_keepd: bool, abas: &[AbaVista], agora: u64) -> Option<Geral> {
     let com = |a: &AbaVista, desde: u64, conversa: &str| Geral {
         workspace: ws.into(),
         aba: a.aba,
@@ -308,8 +337,10 @@ pub fn achar(ws: &str, anterior: Option<&Geral>, mesmo_keepd: bool, abas: &[AbaV
         }
         return None;
     }
-    // Só a que se chama "Geral": uma aba com o nome do workspace pode ser uma conversa de trabalho sobre ele.
-    abas.iter().find(|a| a.conversa.is_some() && a.nome.trim().eq_ignore_ascii_case("geral")).map(|a| com(a, agora, ""))
+    // A que se chama "Geral" ou, sem ela, a que tem o nome do workspace, que é o que a geral leva: abrir outra repetia o
+    // título dela na lista (24/12/2026).
+    let de_nome = |nome: &str| abas.iter().find(|a| a.conversa.is_some() && igual(&a.nome, nome));
+    de_nome("geral").or_else(|| de_nome(chamado)).map(|a| com(a, agora, ""))
 }
 
 /// Uma fala do transcrito: (uuid, quando em ms, texto).
@@ -606,7 +637,7 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
     let mesmo_keepd = antigo.keepd.mesmo(&v.keepd);
     let mut estado: Estado = crate::ler(&crate::pasta().join(ESTADO)).unwrap_or_default();
     let estado_antes = estado.clone();
-    let keepd_novo = agora.saturating_sub(v.keepd.inicio_ms) < ESPERA_RESTAURO_MS;
+    let keepd_novo = agora.saturating_sub(subiu_ms(v.keepd.inicio_ms, ligado_ms())) < ESPERA_RESTAURO_MS;
     // A geral de antes do reinício (guardada noutro keepd, ou já sem número neste) fica guardada pela conversa
     // enquanto a restauração pode trazê-la, mesmo antes de o workspace e as conversas dele voltarem: a rodada de
     // logo depois do reinício a largava, e a restauração não a reconhecia nem a rodada a achava depois.
@@ -623,7 +654,9 @@ pub fn rodada(seco: bool) -> Result<Value, String> {
         let anterior = antigo.abas.iter().find(|g| g.workspace == ws);
         let chamado = v.nome_ws(&ws);
         let nome = if chamado == ws { String::new() } else { chamado.clone() };
-        if let Some(g) = achar(&ws, anterior, mesmo_keepd, &abas, agora) {
+        // A guardada que não volta mais dá lugar à que tem o nome dela, antes de abrir outra.
+        let sem_ela = || anterior.filter(de_antes).is_none().then(|| achar(&ws, &chamado, None, mesmo_keepd, &abas, agora)).flatten();
+        if let Some(g) = achar(&ws, &chamado, anterior, mesmo_keepd, &abas, agora).or_else(sem_ela) {
             let g = Geral { nome: nome.clone(), ..g };
             if !seco && anterior.is_none_or(|a| a.aba != g.aba || !mesmo_keepd || a.nome != g.nome) {
                 nomear.push((ws.clone(), g.aba, chamado.clone()));
@@ -1253,25 +1286,35 @@ mod testes {
     fn a_geral_guardada_e_achada_pelo_numero_e_depois_de_reiniciar_pela_conversa() {
         let abas = [aba(1, "X", Some("c-1")), aba(4, "W", Some("c-9"))];
         // mesmo keepd: pelo número, com a conversa de agora (um /clear troca a conversa, a aba segue a geral)
-        assert_eq!(achar("W", Some(&geral(1, "velha")), true, &abas, 9), Some(Geral { conversa: "c-1".into(), ..geral(1, "") }));
+        assert_eq!(achar("W", "Loja", Some(&geral(1, "velha")), true, &abas, 9), Some(Geral { conversa: "c-1".into(), ..geral(1, "") }));
         // keepd novo: o número não vale; a conversa diz qual é
-        assert_eq!(achar("W", Some(&geral(1, "c-9")), false, &abas, 9), Some(geral(4, "c-9")));
+        assert_eq!(achar("W", "Loja", Some(&geral(1, "c-9")), false, &abas, 9), Some(geral(4, "c-9")));
         // keepd novo e a conversa ainda não voltou: nenhuma (a rodada espera ou abre outra)
-        assert_eq!(achar("W", Some(&geral(1, "c-7")), false, &abas, 9), None);
+        assert_eq!(achar("W", "Loja", Some(&geral(1, "c-7")), false, &abas, 9), None);
         // a aba guardada fechou: nenhuma; a de mesmo nome não é adotada no lugar dela
-        assert_eq!(achar("W", Some(&geral(2, "")), true, &abas, 9), None);
+        assert_eq!(achar("W", "Loja", Some(&geral(2, "")), true, &abas, 9), None);
     }
 
     #[test]
     fn na_primeira_vez_a_geral_que_a_pessoa_ja_usava_e_adotada() {
         let abas = [aba(1, "Compras", Some("c-1")), aba(5, " Geral ", Some("c-5"))];
-        assert_eq!(achar("W", None, true, &abas, 9), Some(Geral { aba: 5, conversa: "c-5".into(), desde_ms: 9, ..geral(0, "") }));
-        // a de mesmo nome do workspace, não: pode ser uma conversa de trabalho sobre ele
-        let abas = [aba(3, "w", Some("c-3"))];
-        assert_eq!(achar("W", None, true, &abas, 9), None);
+        assert_eq!(achar("W", "Loja", None, true, &abas, 9), Some(Geral { aba: 5, conversa: "c-5".into(), desde_ms: 9, ..geral(0, "") }));
+        // sem ela, a que tem o nome do workspace no app: outra aberta repetiria o título
+        let abas = [aba(2, "Compras", Some("c-2")), aba(3, "loja", Some("c-3"))];
+        assert_eq!(achar("W", "Loja", None, true, &abas, 9), Some(Geral { aba: 3, conversa: "c-3".into(), desde_ms: 9, ..geral(0, "") }));
         // sem conversa (um shell chamado Geral) não é adotada
         let abas = [aba(5, "Geral", None)];
-        assert_eq!(achar("W", None, true, &abas, 9), None);
+        assert_eq!(achar("W", "Loja", None, true, &abas, 9), None);
+    }
+
+    #[test]
+    fn o_keepd_nao_e_mais_velho_que_o_computador_ligado() {
+        // ligou com o relógio dois dias atrás: vale a hora de ligar, já acertada
+        assert_eq!(subiu_ms(1_797_937_561_584, 1_798_128_456_000), 1_798_128_456_000);
+        assert_eq!(subiu_ms(1_798_128_500_000, 1_798_128_456_000), 1_798_128_500_000);
+        if cfg!(any(target_os = "macos", windows)) {
+            assert!((1_600_000_000_000..=crate::agora_ms()).contains(&ligado_ms()));
+        }
     }
 
     #[test]

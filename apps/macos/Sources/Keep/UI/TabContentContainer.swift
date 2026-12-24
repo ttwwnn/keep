@@ -371,6 +371,17 @@ final class TabHostView: NSView {
     }
 
     private var answerBar: NSHostingController<AnswerBar>?
+    /// The wait whose questions the bar has now (`AnswerBar.since`).
+    private var asking: UInt64?
+
+    /// Esc: the questions on screen go, until the tab waits on others. False with none up, and the key is the program's.
+    func dismissAnswers() -> Bool {
+        guard let asking, let bar = answerBar, bar.view.frame.height > 0 else { return false }
+        bar.rootView.dismissed = asking
+        self.asking = nil
+        needsLayout = true
+        return true
+    }
 
     // The panes are added after the bar and drew over it (21/12/2026: no buttons seen): the bar goes back on top.
     override func didAddSubview(_ subview: NSView) {
@@ -385,7 +396,10 @@ final class TabHostView: NSView {
         let bar = NSHostingController(rootView: AnswerBar(id: id, isShown: { [weak self] in
             guard let self else { return false }
             return !self.isHidden && self.window?.isVisible == true
-        }, changed: { [weak self] in self?.needsLayout = true }, type: { [weak self] edit in
+        }, changed: { [weak self] since in
+            self?.asking = since
+            self?.needsLayout = true
+        }, type: { [weak self] edit in
             guard let self, let pane = self.focusedPane.flatMap({ self.surfaces[$0] }) ?? self.surfaces.values.first
             else { return }
             pane.typeDictation(edit)
@@ -407,7 +421,9 @@ final class TabHostView: NSView {
         guard let pane, !pane.isHidden else { bar.view.frame.size.height = 0; return }
         let area = pane.convert(pane.bounds, to: self)
         let width = max(0, area.width - 24)
-        let fit = bar.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        // No height offered: the bar fills what it is offered, and with it all its background covered the whole chat
+        // (24/12/2026: "uma máscara preta por trás da caixa de pergunta").
+        let fit = bar.sizeThatFits(in: CGSize(width: width, height: 0))
         guard fit.height > 1 else { bar.view.frame = NSRect(x: area.minX, y: area.minY, width: width, height: 0); return }
         let foot = pane.inputBoxTop().map { area.minY + $0 } ?? (area.minY + 150)
         // Whole rows of the chat, so no line shows cut in half above it.
@@ -893,10 +909,12 @@ final class PaneCard {
 struct AnswerBar: View {
     let id: TabID
     let isShown: () -> Bool
-    /// The questions came or went: the tab places the bar again.
-    let changed: () -> Void
+    /// The questions came or went (the wait they are of, nil with none): the tab places the bar again.
+    let changed: (UInt64?) -> Void
     /// Writes into the AI's box, as dictation does: backspaces over what the bar wrote before, then the new answer.
     let type: (DictationText.Edit) -> Void
+    /// The wait the person sent away with Esc.
+    var dismissed: UInt64?
     @State private var since: UInt64?
     @State private var questions: [WrittenQuestion] = []
     @State private var chosen: [Int: Int] = [:]
@@ -905,13 +923,15 @@ struct AnswerBar: View {
 
     var body: some View {
         Group {
-            if !questions.isEmpty {
+            if !questions.isEmpty, since != dismissed {
                 // The frame is whole rows tall: the panel sits on its foot, on the AI's box, and the rest is the
                 // terminal's own background, so no line shows cut in half above it (22/12/2026: "tá cobrindo uma parte
                 // dos textos").
                 panel
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .background(Color(nsColor: GhosttyApp.shared.terminalBackground ?? .windowBackgroundColor))
+                    .clipped()
             }
         }
         .task(id: id) {
@@ -921,7 +941,7 @@ struct AnswerBar: View {
                     if read?.since != since { chosen = [:]; typed = "" }
                     since = read?.since
                     questions = read?.questions ?? []
-                    changed()
+                    changed(since)
                 }
                 try? await Task.sleep(for: .seconds(4))
             }
@@ -963,7 +983,7 @@ struct AnswerBar: View {
                     }
                 }
             }
-            Text(chosen.isEmpty ? "Escolha e envie com Enter na caixa do Claude." : "Enter na caixa do Claude envia; dá para completar o texto lá.")
+            Text(chosen.isEmpty ? "Escolha e envie com Enter na caixa do Claude. Esc fecha." : "Enter na caixa do Claude envia; dá para completar o texto lá. Esc fecha.")
                 .font(chat)
                 .foregroundStyle(.secondary)
         }
