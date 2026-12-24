@@ -52,4 +52,22 @@ class FalaTest {
         assertFalse(v.temVoz(som(1_000), 1_600))
         assertTrue(v.temVoz(som(6_000), 1_600))
     }
+
+    @Test
+    fun aVozDelaNaoEInterrupcaoEAPessoaSim() {
+        val e = Eco()
+        e.soma("Marquei a reunião com o João pra quinta, às 15 horas. Quer que eu avise a Rafaela?")
+        // Its own words by the speaker, whole, cut off at the end, or some of them misheard.
+        for (ouvido in listOf(
+            "", "marquei", "Marquei a reunião com o João para quinta", "marquei a reunião com João para quinta as",
+            "marquei a reunião com o João para quinta às 15 horas quer que eu avise a Rafa ela",
+        )) assertFalse(ouvido, e.interrompeu(ouvido, 3))
+        assertFalse(e.interrompeu("não", 2))
+        assertTrue(e.interrompeu("espera", 3))
+        assertTrue(e.interrompeu("não é sexta", 2))
+        assertEquals("não é sexta", e.semEla("não é sexta"))
+        // Over its own words: only the person's are sent.
+        assertTrue(e.interrompeu("marquei a reunião com o João não é na sexta", 3))
+        assertEquals("não é na sexta às 15 horas", e.semEla("marquei a reunião com o João não é na sexta às 15 horas"))
+    }
 }

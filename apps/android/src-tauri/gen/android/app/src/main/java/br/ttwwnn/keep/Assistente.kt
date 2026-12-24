@@ -27,7 +27,9 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.media.PlaybackParams
 import android.media.ToneGenerator
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -46,6 +48,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import android.view.WindowManager
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -54,6 +57,7 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.sqrt
 
@@ -117,6 +121,9 @@ internal object Voz {
     private var app: Context? = null
     private val principal = Handler(Looper.getMainLooper())
 
+    /** As the person hears the audios of WhatsApp, the voice's pitch kept (pedido de 24/12/2026). */
+    private const val VELOCIDADE = 2f
+
     /** Changed by `cala`: the end of what was said before it, told late, is not the end of what is said after. */
     private var vez = 0
 
@@ -136,8 +143,20 @@ internal object Voz {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    /** Whether the headset's microphone is open. */
-    var comMicrofoneDoFone = false
+    /** What is said goes as a call's: with the headset's microphone open, or a microphone open under what is said. */
+    var comoChamada = false
+
+    /** Nothing is said until `segue`: the microphone opens first (AssistenteServico.abrePorBaixo). */
+    private var esperando = false
+
+    fun espera() {
+        esperando = true
+    }
+
+    fun segue() {
+        esperando = false
+        if (atual == null && fila.isNotEmpty()) proximo()
+    }
 
     /** The phone's own fixed phrases, and the failures of the computer (nucleo/src/assistente.rs), recorded in the Bia's
      *  voice (pedido de 21/12/2026: the phone's voice is another), without the silence the recording ends in: the
@@ -176,7 +195,7 @@ internal object Voz {
     private fun poe(contexto: Context, item: Any) {
         app = contexto.applicationContext
         fila.addLast(item)
-        if (atual == null) proximo()
+        if (atual == null && !esperando) proximo()
     }
 
     private fun proximo() {
@@ -208,11 +227,12 @@ internal object Voz {
         val v = vez
         try {
             tocador = MediaPlayer().apply {
-                setAudioAttributes(if (comMicrofoneDoFone) atributosDaChamada else atributos)
+                setAudioAttributes(if (comoChamada) atributosDaChamada else atributos)
                 setDataSource(arquivo.path)
                 setOnCompletionListener { principal.post { acabou(v) } }
                 setOnErrorListener { _, _, _ -> principal.post { acabou(v) }; true }
                 prepare()
+                runCatching { playbackParams = PlaybackParams().setSpeed(VELOCIDADE) }
                 start()
             }
         } catch (e: Exception) {
@@ -231,7 +251,7 @@ internal object Voz {
                     if (status == TextToSpeech.SUCCESS && agora != null) {
                         prepara(agora)
                         pronta = true
-                        (atual as? String)?.let { agora.speak(it, TextToSpeech.QUEUE_FLUSH, null, vez.toString()) }
+                        (atual as? String)?.let { fala(agora, it) }
                     } else {
                         // No voice on the phone: this is skipped, and the next text tries again.
                         agora?.shutdown()
@@ -243,12 +263,17 @@ internal object Voz {
             return
         }
         if (!pronta) return
-        if (t.speak(texto, TextToSpeech.QUEUE_FLUSH, null, vez.toString()) != TextToSpeech.SUCCESS) acabou(vez)
+        if (fala(t, texto) != TextToSpeech.SUCCESS) acabou(vez)
+    }
+
+    private fun fala(t: TextToSpeech, texto: String): Int {
+        t.setAudioAttributes(if (comoChamada) atributosDaChamada else atributos)
+        return t.speak(texto, TextToSpeech.QUEUE_FLUSH, null, vez.toString())
     }
 
     private fun prepara(t: TextToSpeech) {
         t.setLanguage(Locale.forLanguageTag("pt-BR"))
-        t.setAudioAttributes(atributos)
+        t.setSpeechRate(VELOCIDADE)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) = fim(id)
@@ -264,6 +289,7 @@ internal object Voz {
     /** Quiet at once: what is being said and what waits to be. */
     fun cala() {
         vez++
+        esperando = false
         fila.forEach { (it as? File)?.delete() }
         fila.clear()
         (atual as? File)?.delete()
@@ -351,6 +377,67 @@ internal class Fala(private val inicio: Long, private val espera: Long = ESPERA)
     }
 }
 
+/**
+ * What the assistant is saying, to tell it from the person in what a microphone open under it hears (pedido de
+ * 24/12/2026: to interrupt it by speaking). Android takes most of it out of the sound; what is left comes as words of
+ * its text, in its order, some of them misheard.
+ */
+internal class Eco {
+    private val dela = mutableListOf<String>()
+    private var pares = emptySet<List<String>>()
+    private var trios = emptySet<List<String>>()
+    /** How many of the words heard were the assistant's when the person interrupted. */
+    private var corte = 0
+
+    fun soma(texto: String) {
+        dela += palavras(texto).map(::simples)
+        pares = dela.windowed(2).toSet()
+        trios = dela.windowed(3).toSet()
+    }
+
+    /** Whether the person speaks: `minimo` words that are not the assistant's, and not a few misheard among many of
+     *  its own; or one that asks it to stop. */
+    fun interrompeu(ouvido: String, minimo: Int): Boolean {
+        val o = palavras(ouvido).map(::simples)
+        val inicio = (o.size - 3 downTo 0).firstOrNull { o.subList(it, it + 3) in trios }?.plus(3) ?: 0
+        val dele = (inicio until o.size).filter { i ->
+            val par = (i > 0 && o.subList(i - 1, i + 1) in pares) || (i + 1 < o.size && o.subList(i, i + 2) in pares)
+            // At the ends, a word of the assistant's has its pair cut off.
+            !par && !((i == inicio || i == o.size - 1) && o[i] in dela)
+        }
+        val sim = dele.any { o[it] in PARADAS } || (dele.size >= minimo && dele.size * 2 >= o.size - inicio)
+        if (sim) corte = inicio
+        return sim
+    }
+
+    /** What was heard, without the assistant's words it begins with. */
+    fun semEla(ouvido: String): String {
+        val ditas = palavras(ouvido)
+        val o = ditas.map(::simples)
+        var fim = corte
+        var i = corte
+        // Its words go on, with two misheard in between at most.
+        while (i <= fim + 2 && i + 3 <= o.size) {
+            if (o.subList(i, i + 3) in trios) fim = i + 3
+            i++
+        }
+        return ditas.drop(fim).joinToString(" ")
+    }
+
+    companion object {
+        private val PARADAS = setOf("para", "pare", "parar", "espera", "espere", "pera", "chega", "calma", "bia")
+
+        private fun palavras(texto: String) = texto.split(Regex("\\s+")).filter { simples(it).isNotEmpty() }
+
+        /** Without case, accents or punctuation. */
+        private fun simples(palavra: String): String {
+            val s = Normalizer.normalize(palavra.lowercase(), Normalizer.Form.NFD).filter { it.isLetterOrDigit() }
+            // The recognizer writes them out.
+            return if (s == "pra" || s == "pro") "para" else s
+        }
+    }
+}
+
 /** Whether someone speaks, by how much louder than the quiet around it a piece of the microphone's sound is. */
 internal class Volume {
     private var piso = Double.MAX_VALUE
@@ -369,12 +456,13 @@ internal class Volume {
 /**
  * The microphone, open once for the whole of a speech, and its sound handed to the recognizer: opened by the recognizer,
  * it closes at every short pause and opens again, with a sound each time and the words in between lost (23/12/2026).
- * `novoTrecho` gives where the recognizer reads from; what is said until it reads waits there (2 s of it).
+ * `novoTrecho` gives where the recognizer reads from; what is said until it reads waits there (2 s of it). `semEco`: a
+ * call's microphone, without what the phone itself is playing.
  */
 @RequiresApi(33)
-private class Microfone(contexto: Context, peloFone: Boolean, private val ouviuVoz: () -> Unit) {
+private class Microfone(contexto: Context, peloFone: Boolean, semEco: Boolean, private val ouviuVoz: () -> Unit) {
     private val gravador = @SuppressLint("MissingPermission") AudioRecord.Builder()
-        .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        .setAudioSource(if (semEco) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION)
         .setAudioFormat(
             AudioFormat.Builder().setSampleRate(TAXA).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
@@ -384,6 +472,7 @@ private class Microfone(contexto: Context, peloFone: Boolean, private val ouviuV
     private var leitura: ParcelFileDescriptor? = null
     private var escrita: ParcelFileDescriptor? = null
     private var aberto = true
+    private val filtro = if (semEco) runCatching { AcousticEchoCanceler.create(gravador.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
 
     init {
         if (peloFone) {
@@ -395,6 +484,7 @@ private class Microfone(contexto: Context, peloFone: Boolean, private val ouviuV
             gravador.startRecording()
             check(gravador.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "o microfone não abriu" }
         } catch (e: Exception) {
+            filtro?.release()
             gravador.release()
             throw e
         }
@@ -409,6 +499,7 @@ private class Microfone(contexto: Context, peloFone: Boolean, private val ouviuV
             val n = gravador.read(som, 0, som.size)
             synchronized(this) {
                 if (!aberto || n < 0) {
+                    filtro?.release()
                     gravador.release()
                     return
                 }
@@ -470,6 +561,8 @@ class AssistenteServico : Service() {
     private var fone: Fone? = null
     private var microfone: Microfone? = null
     private var ouvindo = false
+    /** What the assistant is saying, while a microphone is open under it (or opening) for the person to interrupt. */
+    private var eco: Eco? = null
     /** What came for a request before while the person speaks again: said when they are done. */
     private val guardadas = mutableListOf<() -> Unit>()
     /** The recognizer's own sounds are kept quiet (the media's volume, muted by this). */
@@ -550,7 +643,7 @@ class AssistenteServico : Service() {
                 val f = Fone(this)
                 fone = f
                 f.liga {
-                    Voz.comMicrofoneDoFone = f.ligado
+                    Voz.comoChamada = f.ligado
                     // Without the greeting, a beep says when to speak; after an answer, its end does.
                     if (!saudacao) return@liga escuta(f, seguindo, comBipe = !seguindo)
                     principal.postDelayed({
@@ -606,20 +699,46 @@ class AssistenteServico : Service() {
         emudeceu = false
     }
 
-    private fun escuta(f: Fone, seguindo: Boolean, comBipe: Boolean) {
+    /** Whether a microphone may open under an answer: not over a call, nor for whoever holds the locked phone. */
+    @ChecksSdkIntAtLeast(api = 33)
+    private fun daParaInterromper() = Build.VERSION.SDK_INT >= 33 && !recusaSom && pode(Manifest.permission.RECORD_AUDIO) &&
+        SpeechRecognizer.isRecognitionAvailable(this) && (!travado() || destravado || Fone(this).temFone()) &&
+        getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
+
+    /** The microphone under an answer, before it is said. */
+    @RequiresApi(33)
+    private fun abrePorBaixo(dela: Eco) {
+        val f = Fone(this)
+        fone = f
+        f.liga {
+            if (f.ligado || f.vivaVoz()) {
+                Voz.comoChamada = true
+                escuta(f, seguindo = true, comBipe = false, dela)
+            } else {
+                paraDeOuvir()
+            }
+            Voz.segue()
+        }
+    }
+
+    /** `dela`: opened under what the assistant says. The person speaks when it is over, or interrupts it. */
+    private fun escuta(f: Fone, seguindo: Boolean, comBipe: Boolean, dela: Eco? = null) {
         if (fone !== f) return
         val r = SpeechRecognizer.createSpeechRecognizer(this)
         reconhecedor = r
-        val fala = Fala(SystemClock.elapsedRealtime(), if (seguindo) Fala.ESPERA_SEGUINDO else Fala.ESPERA)
+        var fala = Fala(SystemClock.elapsedRealtime(), if (seguindo) Fala.ESPERA_SEGUINDO else Fala.ESPERA)
         var trocou = false
+        var surdo = false
         var vozes = 0
         // The recognizer may refuse the sound given to it: it opens the microphone itself then, round after round.
         var m = if (Build.VERSION.SDK_INT >= 33 && !recusaSom) {
-            runCatching { Microfone(this, f.ligado) { principal.post { fala.voz(SystemClock.elapsedRealtime()); vozes++ } } }
+            runCatching { Microfone(this, f.ligado, semEco = dela != null) { principal.post { fala.voz(SystemClock.elapsedRealtime()); vozes++ } } }
                 .onFailure { Log.w("keep", "assistente: o microfone não abriu aqui ($it)") }.getOrNull()
         } else null
         microfone = m
-        Log.i("keep", "assistente: ouvindo, ${if (m != null) "microfone do Keep" else "microfone do reconhecedor"}")
+        // The answer is said all the same, and the person is listened to after it.
+        if (dela != null && m == null) return paraDeOuvir()
+        Log.i("keep", "assistente: ouvindo, ${if (m != null) "microfone do Keep" else "microfone do reconhecedor"}${if (dela != null) ", por baixo da fala" else ""}")
 
         fun ouve() {
             val pedido = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -648,14 +767,44 @@ class AssistenteServico : Service() {
         }
         fun acaba() {
             paraDeOuvir()
-            if (fala.texto.isNotEmpty()) envia(fala.texto)
+            val texto = dela?.semEla(fala.texto) ?: fala.texto
+            if (texto.isNotEmpty()) envia(texto)
             // Heard only by the recognizer's own microphone: the sound is no longer given to it while the app lives.
-            if (trocou && fala.texto.isNotEmpty()) recusaSom = true
-            depoisDeOuvir { if (fala.texto.isEmpty() && !seguindo) Voz.fala(this, "Não entendi.") }
+            if (trocou && texto.isNotEmpty()) recusaSom = true
+            depoisDeOuvir { if (texto.isEmpty() && !seguindo) Voz.fala(this, "Não entendi.") }
         }
         val confere = object : Runnable {
             override fun run() {
                 if (reconhecedor !== r) return
+                if (dela != null && !ouvindo) {
+                    val interrompeu = dela.interrompeu(fala.texto, if (f.ligado) 2 else 3)
+                    if (!interrompeu && Voz.falando) {
+                        principal.postDelayed(this, 100)
+                        return
+                    }
+                    // Said, with more to come, or the conversation over (or the recognizer failed under it): the microphone
+                    // is not left open.
+                    if (!interrompeu && (surdo || pendentes > 0 || !respondida)) {
+                        paraDeOuvir()
+                        return depoisDeOuvir()
+                    }
+                    ouvindo = true
+                    respondida = false
+                    vozes = 0
+                    if (interrompeu) {
+                        Log.i("keep", "assistente: interrompida")
+                        dispensada = false
+                        Voz.cala()
+                    } else {
+                        val ouviuEla = fala.texto.isNotEmpty()
+                        fala = Fala(SystemClock.elapsedRealtime(), Fala.ESPERA_SEGUINDO)
+                        if (ouviuEla) {
+                            r.cancel()
+                            ouve()
+                        }
+                    }
+                    avisa("Ouvindo.")
+                }
                 if (SystemClock.elapsedRealtime() >= fala.prazo()) return acaba()
                 // Three seconds of voice (pieces of 100 ms) and not a word: it reads nothing, and does not say so.
                 if (m != null && fala.texto.isEmpty() && vozes >= 30) {
@@ -701,7 +850,7 @@ class AssistenteServico : Service() {
                 if (reconhecedor !== r) return
                 fala.fimDoTrecho(ditas, SystemClock.elapsedRealtime())
                 // A second of voice and no word (pieces of 100 ms).
-                if (m != null && fala.texto.isEmpty() && vozes >= 10) semSomDado("voz sem nenhuma palavra")
+                if (m != null && fala.texto.isEmpty() && vozes >= 10 && ouvindo) semSomDado("voz sem nenhuma palavra")
                 ouve()
             }
 
@@ -710,7 +859,12 @@ class AssistenteServico : Service() {
                 when {
                     erro == SpeechRecognizer.ERROR_NO_MATCH || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> fimDaVolta("")
                     // What was heard before it failed goes.
-                    fala.texto.isNotEmpty() -> acaba()
+                    fala.texto.isNotEmpty() && ouvindo -> acaba()
+                    // Under the answer: it is said to the end, where it goes, and the person is listened to after it.
+                    !ouvindo -> {
+                        surdo = true
+                        if (Build.VERSION.SDK_INT >= 33) m?.fecha()
+                    }
                     m != null -> {
                         semSomDado("erro $erro")
                         ouve()
@@ -750,7 +904,8 @@ class AssistenteServico : Service() {
         microfone = null
         fone?.solta()
         fone = null
-        Voz.comMicrofoneDoFone = false
+        Voz.comoChamada = false
+        eco = null
         ouvindo = false
     }
 
@@ -794,11 +949,18 @@ class AssistenteServico : Service() {
 
     private fun recebe(texto: String, voz: Boolean, audio: File?) {
         respondida = !dispensada
+        val nova = if (respondida && (audio != null || voz) && eco == null && !Voz.falando && daParaInterromper()) Eco() else null
+        if (nova != null) {
+            eco = nova
+            Voz.espera()
+        }
+        if (audio != null || voz) eco?.soma(texto)
         when {
             audio != null -> Voz.toca(this, audio)
             voz -> Voz.fala(this, texto)
         }
         if (Voz.falando) avisa("Falando a resposta.")
+        nova?.let(::abrePorBaixo)
     }
 
     private fun falhou(fala: String?, detalhe: String) {
@@ -824,7 +986,7 @@ class AssistenteServico : Service() {
         ligouTailscale = false
     }
 
-    private fun conversando() = ouvindo || pendentes > 0 || guardadas.isNotEmpty() || Voz.falando
+    private fun conversando() = ouvindo || eco != null || pendentes > 0 || guardadas.isNotEmpty() || Voz.falando
 
     private fun terminaSeAcabou() {
         if (conversando()) return
@@ -934,6 +1096,7 @@ private class Fone(private val contexto: Context) {
     private var headset: BluetoothHeadset? = null
     private var aparelho: BluetoothDevice? = null
     private var roteado = false
+    private var emChamada = false
     private var receptor: BroadcastReceiver? = null
     private var soltou = false
 
@@ -1038,6 +1201,23 @@ private class Fone(private val contexto: Context) {
         }
     }
 
+    /** Without a headset, what is said over an open microphone goes out by the speaker as a call's: the sound Android
+     *  takes out of the microphone's. Never with anything else to hear by (headphones without a microphone, a headset
+     *  whose microphone did not open): what goes there would come out loud. */
+    @RequiresApi(31)
+    fun vivaVoz(): Boolean {
+        val doCelular = setOf(
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE, AudioDeviceInfo.TYPE_TELEPHONY,
+        )
+        if (audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type !in doCelular }) return false
+        val d = audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } ?: return false
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        emChamada = true
+        roteado = audio.setCommunicationDevice(d)
+        return roteado
+    }
+
     @SuppressLint("MissingPermission")
     fun solta() {
         soltou = true
@@ -1060,6 +1240,8 @@ private class Fone(private val contexto: Context) {
                 audio.stopBluetoothSco()
             }
         }
+        if (emChamada) audio.mode = AudioManager.MODE_NORMAL
+        emChamada = false
         roteado = false
         ligado = false
     }
