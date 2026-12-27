@@ -87,6 +87,17 @@ pub fn codex() -> Option<PathBuf> {
     lugares.into_iter().find(|p| executavel(p))
 }
 
+/// O Gemini: o Antigravity CLI (`agy`), que tomou o lugar do Gemini CLI. `KEEP_IA_GEMINI_BIN`, o PATH, e os lugares dos
+/// instaladores.
+pub fn gemini() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("KEEP_IA_GEMINI_BIN") {
+        return Some(PathBuf::from(p)).filter(|p| executavel(p));
+    }
+    let nome = if cfg!(windows) { "agy.exe" } else { "agy" };
+    let lugares = [casa().join(".local/bin").join(nome), "/opt/homebrew/bin/agy".into(), "/usr/local/bin/agy".into()];
+    no_path(&[nome]).or_else(|| lugares.into_iter().find(|p| executavel(p)))
+}
+
 /// O PR-Agent da skill `pr-agent` (o `pr-agent` que o `uv tool install` põe em `~/.local/bin`):
 /// `KEEP_IA_PR_AGENT_BIN`, o PATH, e essa pasta. Só conta o que existe e roda.
 pub fn pr_agent() -> Option<PathBuf> {

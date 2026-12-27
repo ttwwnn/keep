@@ -588,25 +588,31 @@ function releaseLater(): void {
 let signingIn = false;
 
 /**
- * A login to another account — or the Jev's connection to OpenRouter — in a
- * new tab of the workspace in front; that tab comes forward.
+ * A login to another account, the Jev's connection to OpenRouter or the Gemini
+ * (in the folder of the tab `beside`), in a new tab of the workspace in front;
+ * that tab comes forward.
  */
-export async function signIn(engine: Engine | "openrouter"): Promise<void> {
+export async function signIn(
+  engine: Engine | "openrouter" | "gemini",
+  beside?: { workspace: string; tab: number },
+): Promise<void> {
   if (signingIn) return;
   signingIn = true;
+  const failed = engine === "gemini" ? "Não deu para abrir o Gemini" : "Não deu para abrir o login";
   const workspace =
-    activeWorkspace.value ?? workspaces.value[0]?.name ?? (info.value?.home.split(/[\\/]/).pop() || "keep");
+    beside?.workspace ?? activeWorkspace.value ?? workspaces.value[0]?.name ?? (info.value?.home.split(/[\\/]/).pop() || "keep");
   try {
     const service = engine === "codex" ? "gpt" : engine;
-    const answer = await api.iaAsk(["ia", "entrar", service, `--ws=${workspace}`, "--json"]);
+    const tab = beside ? [`--aba=${beside.tab}`] : [];
+    const answer = await api.iaAsk(["ia", "entrar", service, `--ws=${workspace}`, ...tab, "--json"]);
     if (answer.ok === true && typeof answer.ws === "string" && typeof answer.aba === "number") {
       await refresh();
       select(answer.ws, answer.aba);
       return;
     }
-    await tell("Não deu para abrir o login", refusal(answer, "abrir o login"));
+    await tell(failed, refusal(answer, engine === "gemini" ? "abrir o Gemini" : "abrir o login"));
   } catch (error) {
-    await tell("Não deu para abrir o login", String(error));
+    await tell(failed, String(error));
   } finally {
     signingIn = false;
   }

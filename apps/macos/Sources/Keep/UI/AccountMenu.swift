@@ -285,6 +285,17 @@ enum AccountMenu {
             }
             menu.addItem(item)
         }
+        // Beside the tab and never in its place: the Gemini is no account of the order, and no conversation moves to it.
+        menu.addItem(.separator())
+        let gemini = NSMenuItem(
+            title: "Abrir o Gemini em outra aba", action: #selector(Choice.chosen(_:)), keyEquivalent: "")
+        let open = Choice(
+            tab: tab, key: AIHelper.Service.gemini.rawValue, label: "Gemini", current: account, choose: choose)
+        gemini.representedObject = open
+        gemini.target = open
+        gemini.toolTip = "O programa de código do Google (Antigravity CLI), na pasta desta aba. "
+            + "Na primeira vez, ele pede o login da conta do Google."
+        menu.addItem(gemini)
         // The Keep's notifications, on or off for every tab: here because this is the menu of a tab's AI, whose
         // turns are most of what they say (also in the app menu and the palette).
         menu.addItem(.separator())
@@ -317,6 +328,7 @@ enum AccountMenu {
         let entries: [(AIHelper.Service, String)?] = [
             (.claude, "Entrar em outra conta do Claude…"),
             (.gpt, "Entrar em outra conta do GPT…"),
+            (.gemini, "Abrir o Gemini…"),
             nil,
             (.openrouter, jevConnected ? "Reconectar o Jev ao OpenRouter…" : "Conectar o Jev ao OpenRouter…"),
         ]

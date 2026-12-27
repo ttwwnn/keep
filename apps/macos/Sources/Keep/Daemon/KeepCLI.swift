@@ -243,6 +243,8 @@ enum AIHelper {
         case claude
         case gpt
         case openrouter
+        /// Google's own program (Antigravity CLI), which signs in by itself; no account of the order either.
+        case gemini
     }
 
     /// Where a tab's AI was chosen, for the core's record of who put a tab on an account (`--por`): the tab's own
@@ -510,11 +512,13 @@ enum AIHelper {
     }
 
     /// A new tab in `workspace` where a login to another account is made;
-    /// the answer is where the core opened it.
+    /// the answer is where the core opened it. The Gemini's starts in the
+    /// folder of `tab`.
     static func signIn(
-        _ service: Service, workspace: String
+        _ service: Service, workspace: String, beside tab: UInt32? = nil
     ) -> Result<(workspace: String, tab: UInt32), Problem> {
-        ask(["entrar", service.rawValue, "--ws=\(workspace)", "--json"], within: 20 * timeScale)
+        ask(["entrar", service.rawValue, "--ws=\(workspace)"] + (tab.map { ["--aba=\($0)"] } ?? []) + ["--json"],
+            within: 20 * timeScale)
             .flatMap { answer in
                 guard let opened = answer["ws"] as? String,
                       let tab = (answer["aba"] as? NSNumber)?.uint32Value
