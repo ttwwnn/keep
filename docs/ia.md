@@ -1580,8 +1580,9 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   `--escolha=` numa conta desligada por inteiro): aí quem chama não sobe o Claude (o `keep ia rodar` sai com 1, e o
   `ai.ps1` não o roda), nem no login global no lugar dela.
 - `entrar` → `{"ws", "aba"}`: a aba nova, rodando `keep ia login …`; com `gemini`, o Antigravity CLI (`agy`), na pasta
-  da aba `--aba`. O Gemini não é conta da ordem: não tem barra de consumo, troca de conta nem retomada, e é recusado
-  num workspace com a IA presa a uma pasta.
+  da aba `--aba`. O Gemini não é conta da ordem: não tem troca de conta nem retomada, e é recusado num workspace com a
+  IA presa a uma pasta. O consumo dele vem em `gemini`, no `keep ia uso` (`{"account", "reading", "measuredAt",
+  "problem"}`, ou `null`), medido com `agy usage --json`: só os modelos do Google, fora de `linhas` e de `ordem`.
 - `sincronizar` → `{"estado": "feito"|"gerente-externo"|"em-andamento"|"sem-keepd"|"chaveiro-trancado", "alvo":
   chave|null, "alteradas": [{"ws", "aba", "feito"}], "pendentes": [{"ws", "aba", "motivo", "detalhe"?}], "aviso":
   texto|null, "aviso_ate": número|null}`. `aviso`: as abas que seguem numa conta desligada no rodapé (enquanto

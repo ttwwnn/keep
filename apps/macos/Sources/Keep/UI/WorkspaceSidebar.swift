@@ -1725,7 +1725,7 @@ private struct CleanupDropDelegate: DropDelegate {
 }
 
 /// The mark of a tab at work, by what works in it: Claude Code's orange `✳`,
-/// Codex's own `◆`, and the amber `✳` of any other command. The usage footer
+/// Codex's own `◆`, the Gemini's blue `✦`, and the amber `✳` of any other command. The usage footer
 /// marks each account with the same (`UsageFooter.engineMark`).
 struct BusyMark: View {
     let program: String
@@ -1735,10 +1735,13 @@ struct BusyMark: View {
     static func ink(of program: String) -> RestingInk {
         program == "codex" ? RestingInk(Palette.codexMark, rest: Palette.Resting.blue)
             : program == "claude" ? RestingInk(Palette.claudeMark, rest: Palette.Resting.orange)
+            : program == "gemini" ? RestingInk(Palette.geminiMark, rest: Palette.Resting.blue)
             : RestingInk(Palette.busy, rest: Palette.Resting.yellow)
     }
 
-    static func glyph(of program: String) -> String { program == "codex" ? "◆" : "✳" }
+    static func glyph(of program: String) -> String {
+        program == "codex" ? "◆" : program == "gemini" ? "✦" : "✳"
+    }
 
     var body: some View {
         Text(Self.glyph(of: program)).font(font).foregroundStyle(Self.ink(of: program))
@@ -1834,6 +1837,8 @@ private enum Palette {
     static let claudeMark = state(0.72, 0.15, 48)
     /// Codex's, apart from it: a cool blue-green.
     static let codexMark = state(0.78, 0.11, 200)
+    /// The Gemini's: Google's blue.
+    static let geminiMark = state(0.70, 0.16, 262)
     static let idle = state(0.70, 0.05, 250)
 
     /// What is printed on the badge of a tab waiting on you.

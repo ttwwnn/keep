@@ -17,12 +17,15 @@ import Foundation
 enum AIEngine: String, Equatable, Codable {
     case claude
     case codex
+    /// Google's, measured and shown, never in the order (`UsageAnswer.gemini`).
+    case gemini
 
     /// How the footer names the service: the product, not the vendor.
     var title: String {
         switch self {
         case .claude: return "Claude"
         case .codex: return "GPT"
+        case .gemini: return "Gemini"
         }
     }
 
@@ -32,6 +35,7 @@ enum AIEngine: String, Equatable, Codable {
         switch self {
         case .claude: return "claude"
         case .codex: return "gpt"
+        case .gemini: return "gemini"
         }
     }
 
@@ -181,6 +185,8 @@ enum AIAccounts {
 /// order itself.
 struct UsageAnswer: Decodable {
     let linhas: [AccountUsage]
+    /// The Gemini's own line, outside the order; nil until it has been signed in to and read.
+    let gemini: AccountUsage?
     let ordem: [String]?
     /// Another manager of the accounts is installed (the kit), and it is
     /// the one that switches the login Claude's tabs share.

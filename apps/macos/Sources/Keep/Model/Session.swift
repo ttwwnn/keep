@@ -2600,7 +2600,7 @@ final class Session {
     /// general tab goes without: it is the workspace, and is called by its name (pedido de 10/12/2026).
     static func numberedTitle(_ title: String, of tab: TabID, general: Bool) -> String {
         guard !general else { return title }
-        let plain = title.drop { Self.spinnerMarks.contains($0) || $0.isWhitespace }
+        let plain = title.drop { Self.spinnerMarks.contains($0) || "◆✦".contains($0) || $0.isWhitespace }
         // A tab with no title is already called by its number: "Tab 4".
         guard plain.lowercased() != "tab \(tab.root)" else { return title }
         return "\(title[..<plain.startIndex])\(tab.root) \(plain)"
@@ -2630,6 +2630,8 @@ final class Session {
             // that has not been set yet names nothing: Claude Code's marks
             // and what the core found inside the tab say what it is.
             let name = tab.command.hasPrefix("-") ? String(tab.command.dropFirst()) : tab.command
+            // Google's Antigravity CLI, by the name the app calls it everywhere else.
+            if name == "antigravity" || name == "agy" { return "gemini" }
             if AIProgramKind.shells.contains(name) {
                 if wearsClaudeMarks { return "claude" }
                 if let core { return core }
