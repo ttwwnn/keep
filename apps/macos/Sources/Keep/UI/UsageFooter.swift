@@ -29,6 +29,8 @@ final class UsageMonitor: ObservableObject {
     static let shared = UsageMonitor()
 
     @Published private(set) var lines: [AccountUsage] = []
+    /// The Gemini's line, under the accounts and outside their order.
+    @Published private(set) var gemini: AccountUsage?
     @Published private(set) var minutesPerPercent: Int?
     private var paceAsOf = Date.distantPast
     /// A round somebody asked for is running.
@@ -229,6 +231,7 @@ final class UsageMonitor: ObservableObject {
         if askedAt >= paceAsOf {
             paceAsOf = askedAt
             if minutesPerPercent != usage.tempo1pct { minutesPerPercent = usage.tempo1pct }
+            if gemini != usage.gemini { gemini = usage.gemini }
         }
         let answer = usage.linhas
         let previous = Dictionary(lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -757,6 +760,13 @@ struct UsageFooter: View {
                         block(line, at: index, now: now)
                     }
                 }
+                if let gemini = monitor.gemini {
+                    if folded {
+                        compact(gemini, at: nil)
+                    } else {
+                        block(gemini, at: nil, now: now)
+                    }
+                }
                 if monitor.jev != nil || monitor.automation?[.jev] != nil {
                     if folded {
                         jevCompact(monitor.jev)
@@ -880,9 +890,10 @@ struct UsageFooter: View {
     /// is what the arrows beside it change. The place is written only when
     /// there is a `keep` to keep the order: without it the footer is
     /// as it always was.
-    private func heading(_ text: String, _ line: AccountUsage, at index: Int) -> Text {
+    /// No place (`index` nil): the Gemini, which is not in the order.
+    private func heading(_ text: String, _ line: AccountUsage, at index: Int?) -> Text {
         let name = Text(text).foregroundStyle(line.account.isUsed(by: usedAccount) ? UsageInk.ink : UsageInk.inkResting)
-        guard monitor.helperAvailable else { return name }
+        guard monitor.helperAvailable, let index else { return name }
         return Text("\(index + 1) · ").foregroundStyle(UsageInk.inkFaint) + name
     }
 
@@ -898,7 +909,7 @@ struct UsageFooter: View {
             .accessibilityIdentifier("usage-engine-\(line.account.order)")
     }
 
-    private func block(_ line: AccountUsage, at index: Int, now: Date) -> some View {
+    private func block(_ line: AccountUsage, at index: Int?, now: Date) -> some View {
         let stale = line.problem != nil
             || line.measuredAt.map { now.timeIntervalSince($0) > 15 * 60 } ?? true
         return VStack(alignment: .leading, spacing: 3) {
@@ -918,7 +929,7 @@ struct UsageFooter: View {
                             .accessibilityLabel("Conta usada nesta aba")
                             .accessibilityIdentifier("usage-active-\(line.account.order)")
                     }
-                    if line.account.email == nil { removeButton(line) }
+                    if index != nil, line.account.email == nil { removeButton(line) }
                     Spacer(minLength: 0)
                 }
                 .help(accountHelp(line, now: now))
@@ -946,15 +957,15 @@ struct UsageFooter: View {
                 // The account's switch stands beside the bar of all its models, and a Claude account's Fable switch
                 // beside its Fable bar, both in the switches' column (pedido de 02/12/2026); the other bars keep that
                 // column empty, so the bars stay one length.
-                let accountBar = switchBar(line)
+                let accountBar = index == nil ? nil : switchBar(line)
                 ForEach(Array(UsageText.barOrder(reading.windows).enumerated()), id: \.offset) { n, window in
                     HStack(spacing: 5) {
                         bar(window, of: line, now: now)
                             .opacity(stale ? 0.55 : 1)
-                        if accountBar != nil {
-                            if window.label == accountBar {
+                        if accountBar != nil || index == nil {
+                            if let index, window.label == accountBar {
                                 accountSwitch(line, at: index)
-                            } else if window.label == "Fable" && line.account.engine == .claude {
+                            } else if let index, window.label == "Fable", line.account.engine == .claude {
                                 fableSwitch(line, at: index)
                             } else {
                                 Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
@@ -1030,8 +1041,12 @@ struct UsageFooter: View {
     /// Beside the line rather than part of it: the folded line is one element
     /// to the accessibility tree, and anything inside it could not be pressed.
     @ViewBuilder
-    private func arrows(_ line: AccountUsage, at index: Int, switchHere: Bool = true) -> some View {
-        if monitor.helperAvailable {
+    private func arrows(_ line: AccountUsage, at index: Int?, switchHere: Bool = true) -> some View {
+        if monitor.helperAvailable, index == nil {
+            // Nothing to switch or move, and the figures still in their column.
+            Color.clear.frame(width: 28, height: 1).accessibilityHidden(true)
+            Color.clear.frame(width: 24 * scale + 1, height: 1).accessibilityHidden(true)
+        } else if monitor.helperAvailable, let index {
             if switchHere {
                 accountSwitch(line, at: index)
             } else {
@@ -1193,7 +1208,7 @@ struct UsageFooter: View {
     /// Folded: the account — by its address, which is what tells two logins
     /// of one service apart — and the figures of its first two windows, each
     /// in its own colour: one amber figure must not paint its calm neighbour.
-    private func compact(_ line: AccountUsage, at index: Int) -> some View {
+    private func compact(_ line: AccountUsage, at index: Int?) -> some View {
         // Only the 5h (when the account has it) and the weekly: Fable's window is on the unfolded account (pedido de
         // 22/12/2026; barOrder put it before the weekly and the folded row showed "5h · Fable").
         let windows = (line.reading?.windows ?? []).filter { $0.label == "5h" || $0.label == "7d" }

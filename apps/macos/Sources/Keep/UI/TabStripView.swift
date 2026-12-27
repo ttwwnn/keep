@@ -1314,7 +1314,7 @@ final class TabCellView: NSView {
         } else if item.busy && !title.hasPrefix("✳") {
             // Unless the title already says so — programs that title
             // themselves with the same mark were showing it twice.
-            title = "✳ \(title)"
+            title = "\(BusyMark.glyph(of: item.command)) \(title)"
         }
         title = Session.numberedTitle(title, of: item.id, general: item.general)
         let font = NSFont.systemFont(
