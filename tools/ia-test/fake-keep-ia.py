@@ -89,7 +89,7 @@ HOME = os.environ.get("KEEP_IA_HOME") or os.environ.get("KEEP_AI_USAGE_HOME") or
 VAULT = os.path.join(HOME, ".claude", "contas")
 ORDER = os.path.join(VAULT, ".ordem")
 TABS = os.path.join(DIR, "abas.json")
-KEY = re.compile(r"^(claude|gpt):[^\s/:]+$")
+KEY = re.compile(r"^(claude|gpt|gemini):[^\s/:]+$")
 READS = ("uso", "jev", "abas", "sincronizar", "renovar")
 
 

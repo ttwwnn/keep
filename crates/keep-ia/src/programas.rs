@@ -98,6 +98,38 @@ pub fn gemini() -> Option<PathBuf> {
     no_path(&[nome]).or_else(|| lugares.into_iter().find(|p| executavel(p)))
 }
 
+/// O que `agy <args>` diz, na saída ou no erro. `None`: não abriu, ou passou de 15 s.
+pub fn roda_gemini(args: &[&str]) -> Option<String> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let mut cmd = Command::new(gemini()?);
+    // Sem o arquivo de registro que cada chamada deixaria na pasta dele.
+    cmd.args(["--log-file", if cfg!(windows) { "NUL" } else { "/dev/null" }])
+        .args(args)
+        .current_dir(casa())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut filho = cmd.spawn().ok()?;
+    let fim = Instant::now() + Duration::from_secs(15);
+    while let Ok(None) = filho.try_wait() {
+        if Instant::now() >= fim {
+            let _ = filho.kill();
+            let _ = filho.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let s = filho.wait_with_output().ok()?;
+    let dito = if s.stdout.is_empty() { s.stderr } else { s.stdout };
+    Some(String::from_utf8_lossy(&dito).into_owned())
+}
+
 /// O PR-Agent da skill `pr-agent` (o `pr-agent` que o `uv tool install` põe em `~/.local/bin`):
 /// `KEEP_IA_PR_AGENT_BIN`, o PATH, e essa pasta. Só conta o que existe e roda.
 pub fn pr_agent() -> Option<PathBuf> {

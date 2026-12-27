@@ -365,7 +365,7 @@ impl Drop for Trava {
 }
 
 fn id(c: &Conta) -> String {
-    format!("{}:{}", match c.engine { Motor::Claude => "claude", Motor::Codex => "codex" }, c.key)
+    format!("{}:{}", c.engine.programa(), c.key)
 }
 
 // ---------------------------------------------------------------- leituras
@@ -491,9 +491,6 @@ pub fn ler_codex(corpo: &[u8]) -> Option<Leitura> {
     (!janelas.is_empty()).then_some(Leitura { windows: janelas, limit_reached: no_limite })
 }
 
-/// O registro do Gemini no cache. Ele não é conta da ordem (`contas::listar`): sai à parte no `keep ia uso`.
-const GEMINI: &str = "gemini";
-
 /// `agy usage --json`: o que resta do grupo dos modelos do Google, em fração. O outro grupo (Claude e GPT pelo Google)
 /// fica de fora.
 pub fn ler_gemini(corpo: &[u8]) -> Option<Leitura> {
@@ -573,6 +570,7 @@ fn pergunta(conta: &Conta, token: &Token, agora_s: f64) -> Resultado {
                 c,
             )
         }
+        Motor::Gemini => return pergunta_ao_gemini(agora_s),
     };
     let resposta = match rede::get(&url, &cabecalhos, Duration::from_secs(15)) {
         Ok(r) => r,
@@ -582,7 +580,7 @@ fn pergunta(conta: &Conta, token: &Token, agora_s: f64) -> Resultado {
         200 => {
             let leitura = match conta.engine {
                 Motor::Claude => ler_claude(&resposta.corpo),
-                Motor::Codex => ler_codex(&resposta.corpo),
+                Motor::Codex | Motor::Gemini => ler_codex(&resposta.corpo),
             };
             match leitura {
                 Some(l) => Resultado::Leitura(l),
@@ -605,50 +603,13 @@ fn pergunta(conta: &Conta, token: &Token, agora_s: f64) -> Resultado {
     }
 }
 
-/// Pergunta a cota ao programa do Google, que usa o login dele; não gasta cota nem abre conversa. Sem login, ele só diz
-/// que falta entrar, sem abrir o navegador.
-fn pergunta_ao_gemini(agy: PathBuf, agora_s: f64) -> Resultado {
-    use std::process::{Command, Stdio};
+/// A cota, pelo programa do Google, que usa o login dele; não gasta cota nem abre conversa.
+fn pergunta_ao_gemini(agora_s: f64) -> Resultado {
     let falha = |p: &str| Resultado::Falha(p.into(), Some((agora_s + PERIODO, false)));
-    let mut cmd = Command::new(agy);
-    // Sem o arquivo de registro que cada chamada deixaria na pasta dele.
-    cmd.args(["--log-file", if cfg!(windows) { "NUL" } else { "/dev/null" }, "usage", "--json"])
-        .current_dir(caminhos::casa())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let Ok(mut filho) = cmd.spawn() else { return falha("o programa do Gemini não abriu") };
-    let fim = std::time::Instant::now() + Duration::from_secs(15);
-    while let Ok(None) = filho.try_wait() {
-        if std::time::Instant::now() >= fim {
-            let _ = filho.kill();
-            let _ = filho.wait();
-            return falha("o Gemini não respondeu; tenta de novo em 5 min");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    match filho.wait_with_output().ok().and_then(|s| ler_gemini(&s.stdout)) {
-        Some(l) => Resultado::Leitura(l),
-        None => falha("sem leitura; abra o Gemini e confira o login"),
-    }
-}
-
-/// A linha do Gemini no formato das contas, para o rodapé: só depois da primeira leitura (instalado e sem login, nada).
-fn gemini_json(cache: &Cache) -> Value {
-    match cache.contas.get(GEMINI) {
-        Some(r) if r.reading.is_some() => json!({
-            "account": {
-                "engine": GEMINI, "key": GEMINI, "alias": GEMINI, "aliases": [GEMINI], "orderKey": GEMINI,
-                "isActive": false, "isPreferred": false,
-            },
-            "reading": r.reading, "measuredAt": r.measured_at, "problem": r.problem,
-        }),
-        _ => Value::Null,
+    match programas::roda_gemini(&["usage", "--json"]) {
+        Some(dito) => ler_gemini(dito.as_bytes())
+            .map_or_else(|| falha("sem leitura; abra o Gemini e confira o login"), Resultado::Leitura),
+        None => falha("o Gemini não respondeu; tenta de novo em 5 min"),
     }
 }
 
@@ -785,6 +746,9 @@ pub fn reservadas_de(lista: &[Conta]) -> Vec<String> {
 /// Uma rodada: mede as contas devidas (ou `so` esta), em paralelo, e devolve
 /// todas as linhas. `forcar` é o "Medir agora".
 pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
+    if so.is_none() {
+        contas::conferir_gemini(forcar);
+    }
     let lista = contas::listar(true);
     let trava = if forcar { Trava::espera(ESPERA_DO_CLIQUE) } else { Trava::pega() };
     let Some(_trava) = trava else {
@@ -853,20 +817,6 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
             (chave, novo, resultado)
         }));
     }
-    // O Gemini, só onde ele já foi aberto alguma vez.
-    let gemini = programas::gemini().filter(|_| caminhos::casa().join(".gemini/antigravity-cli").is_dir());
-    match gemini {
-        Some(agy) if so.is_none() => {
-            let mut novo = cache.contas.get(GEMINI).cloned().unwrap_or_default();
-            let espera = novo.pausa_ate.take().is_some_and(|ate| ate > agora_s);
-            let nova = novo.problem.is_none() && novo.measured_at.is_some_and(|m| agora_s - m < PERIODO - 5.0);
-            if forcar || !(espera || nova) {
-                tarefas.push(std::thread::spawn(move || (GEMINI.to_string(), novo, pergunta_ao_gemini(agy, agora_s))));
-            }
-        }
-        Some(_) => {}
-        None => drop(cache.contas.remove(GEMINI)),
-    }
     for tarefa in tarefas {
         let Ok((chave, mut r, resultado)) = tarefa.join() else { continue };
         match resultado {
@@ -887,7 +837,7 @@ pub fn medir(forcar: bool, so: Option<&str>) -> Vec<Linha> {
     }
     // Conta que sumiu sai depois de uma semana sem leitura.
     let vivas: Vec<String> = lista.iter().map(id).collect();
-    cache.contas.retain(|k, r| vivas.contains(k) || (k == GEMINI && r.reading.is_none()) || r.measured_at.is_some_and(|m| agora_s - m < 7.0 * 86400.0));
+    cache.contas.retain(|k, r| vivas.contains(k) || r.measured_at.is_some_and(|m| agora_s - m < 7.0 * 86400.0));
     grava_cache(&cache);
     linhas(lista, &cache)
 }
@@ -951,7 +901,6 @@ pub fn cli(a: &Args) -> i32 {
         "relerPedido": reler,
         "ok": true,
         "linhas": linhas_json(&lista, agora()),
-        "gemini": gemini_json(&le_cache()),
         "ordem": ordem,
         "tempo1pct": contas::tempo_1pct(),
         "gerenteExterno": contas::gerente_externo(),
@@ -993,7 +942,7 @@ pub(crate) mod testes {
     }
 
     #[test]
-    fn a_cota_do_gemini_sai_a_parte_das_contas() {
+    fn a_cota_do_gemini_vira_o_que_se_gastou() {
         let corpo = br#"{"command":{"data":{"groups":[
             {"name":"Gemini Models","buckets":[
                 {"id":"gemini-weekly","remaining_fraction":0.75,"reset_time":"2027-01-03T18:26:01Z"},
@@ -1004,14 +953,47 @@ pub(crate) mod testes {
         assert_eq!(barras, [("5h", 100.0), ("7d", 25.0)], "o que falta da fração é o que se gastou");
         assert!(l.limit_reached && l.windows.iter().all(|j| j.resets_at.is_some()));
         assert!(ler_gemini(b"Error: Please sign in to view account usage.").is_none());
+    }
 
-        let _c = casa("gemini");
-        assert!(gemini_json(&le_cache()).is_null());
-        let mut c = le_cache();
-        c.contas.insert(GEMINI.into(), Registro { reading: Some(l), measured_at: Some(agora()), ..Default::default() });
-        grava_cache(&c);
-        assert_eq!(gemini_json(&le_cache())["account"]["engine"], "gemini");
-        assert!(em_cache().iter().all(|l| id(&l.account) != GEMINI), "nunca entra na ordem das contas");
+    #[cfg(unix)]
+    #[test]
+    fn o_gemini_e_uma_conta_da_lista_que_nenhuma_conversa_recebe_sozinha() {
+        use std::os::unix::fs::PermissionsExt;
+        let c = casa("gemini");
+        let agy = caminhos::casa().join("agy");
+        let responde = |status: &str| {
+            let cota = r#"{"command":{"data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":0.9}]}]}}}"#;
+            let texto = format!("#!/bin/sh\ncase \"$*\" in *status*) echo '{status}';; *) echo '{cota}';; esac\n");
+            std::fs::write(&agy, texto).unwrap();
+            std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // SAFETY: a casa (e a trava) de pé.
+        unsafe { std::env::set_var("KEEP_IA_GEMINI_BIN", &agy) };
+        std::fs::create_dir_all(caminhos::casa().join(".gemini/antigravity-cli")).unwrap();
+        responde("Signed in as ze@x.com (Google OAuth).");
+        c.codex(&caminhos::codex(), "gpt@x.com", "g-1");
+        let _ = servidor(|_| (500, vec![], String::new()));
+
+        let l = medir(false, None);
+        let g = l.iter().find(|l| l.account.engine == Motor::Gemini).expect("a linha do Gemini");
+        assert_eq!((g.account.order_key.as_str(), g.account.email.as_deref()), ("gemini:principal", Some("ze@x.com")));
+        assert_eq!(g.reading.as_ref().map(|r| r.windows[0].percent.round()), Some(10.0));
+        // As setas e a chavinha, como em qualquer conta.
+        assert_eq!(contas::mover("gemini:principal", true, "teste").unwrap(), ["gemini:principal", "gpt:principal"]);
+        let so_ele: Vec<Conta> = contas::listar(false).into_iter().filter(|c| c.engine == Motor::Gemini).collect();
+        assert!(conta_ao_subir(&so_ele, false, false).is_none(), "primeiro da ordem, e nenhuma conversa vai a ele");
+        assert!(crate::trocar::conferir_ligada(&so_ele, "gemini:principal").is_err(), "nem a pedido, numa aba do Claude");
+        contas::desligar("gemini:principal", true, false).unwrap();
+        assert!(contas::listar(false)[0].off);
+
+        // Sem rede, a conta fica; sem login, sai.
+        responde("Error: could not verify saved credentials");
+        contas::conferir_gemini(true);
+        assert_eq!(contas::listar(false).len(), 2);
+        responde("Error: not signed in; run antigravity login");
+        contas::conferir_gemini(true);
+        assert_eq!(contas::listar(false).len(), 1);
+        unsafe { std::env::remove_var("KEEP_IA_GEMINI_BIN") };
     }
 
     /// Guarda, como a última medição desta conta, a semanal cheia.

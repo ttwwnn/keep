@@ -78,10 +78,13 @@ pub fn abre_aba_com(ws: &str, args: &[String]) -> Result<u32, String> {
 }
 
 /// O Gemini (Antigravity CLI, `agy`) numa aba nova de `ws`, na pasta da aba `ao_lado` (ou na pessoal). Ele mesmo pede o
-/// login do Google na primeira vez, e não é conta da ordem.
+/// login do Google na primeira vez.
 fn abre_gemini(ws: &str, ao_lado: Option<u32>) -> Result<u32, String> {
     if crate::confinar::pasta(ws).is_some() {
         return Err(format!("a IA do workspace “{ws}” está presa a uma pasta, e o Keep não sabe prender o Gemini"));
+    }
+    if contas::listar(false).iter().any(|c| c.engine == Motor::Gemini && c.off) {
+        return Err("o Gemini está desligado no Consumo de IA; ligue a chavinha dele para abrir".into());
     }
     let agy = programas::gemini()
         .ok_or("o Antigravity CLI, o programa do Gemini, não está instalado (no Mac: brew install --cask antigravity-cli)")?;

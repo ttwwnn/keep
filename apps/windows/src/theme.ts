@@ -235,6 +235,7 @@ export function applyPalette(palette: Palette): void {
     // The mark of a tab at work: Claude Code's orange, Codex's blue-green.
     "--mark-claude": palette.dark ? "oklch(0.72 0.15 48)" : "oklch(0.50 0.15 48)",
     "--mark-codex": palette.dark ? "oklch(0.78 0.11 200)" : "oklch(0.56 0.11 200)",
+    "--mark-gemini": palette.dark ? "oklch(0.70 0.16 262)" : "oklch(0.48 0.16 262)",
     "--danger": palette.dark ? "#ff453a" : "#ff3b30",
     // The usage footer's: amber from 75%, red from 90% (the usage panel's
     // thresholds), and the attached green for the account a tab is on — a

@@ -2509,6 +2509,7 @@ button.danger.primary {
   --dot-idle: #2c69a1 !important;
   --mark-claude: #a1762c !important;
   --mark-codex: #2c69a1 !important;
+  --mark-gemini: #2c69a1 !important;
   --attention: #a1922c !important;
   --critical: #a14944 !important;
   --live: #40924c !important;

@@ -103,6 +103,11 @@ pub fn desligada(contas: &[Conta], c: &Conta) -> Recusa {
 /// escolhe só entre as ligadas, ou recusa adiante.
 pub fn conferir_ligada(contas: &[Conta], chave: &str) -> Result<(), Recusa> {
     match contas::achar(contas, chave) {
+        // O Gemini não recebe conversa do Claude nem do GPT: o programa dele abre na própria aba.
+        Some(c) if c.engine == Motor::Gemini => Err(Recusa::nova(
+            "outro-programa",
+            "O Gemini só abre numa aba dele: use “Abrir o Gemini em outra aba”, no menu da aba.",
+        )),
         Some(c) if chave != SEGUIR_ORDEM && !uso::usavel(c, None) => Err(desligada(contas, c)),
         _ => Ok(()),
     }
@@ -694,6 +699,7 @@ fn subida(ws: &str, d: &Destino, ident: Option<&str>, copia: bool, parametros: &
             args.extend(parametros.iter().cloned());
             codex_bin()
         }
+        Motor::Gemini => return Err(Recusa::nova("outro-programa", "O Gemini só abre numa aba dele.")),
     };
     let mut definir = d.ambiente.clone();
     definir.push(("KEEP_IA_ESCOLHA".into(), d.escolha.clone()));
@@ -1351,10 +1357,12 @@ fn trocar_guardando(p: &Pedido, guardado: &mut Option<PathBuf>) -> Result<String
     let mut ident: Option<String> = match destino.motor() {
         Motor::Claude => anterior_claude.clone(),
         Motor::Codex => destino.conta.chaves().iter().find_map(|k| por_conta.get(k).cloned()),
+        Motor::Gemini => None,
     };
     ident = ident.filter(|id| match destino.motor() {
         Motor::Claude => sessoes::conversa_claude_existe(id),
         Motor::Codex => sessoes::conversa_codex_existe(&home_destino, id),
+        Motor::Gemini => false,
     });
     let (_, a) = aba_viva(&p.ws, p.aba)?;
     let sintaxe = sintaxe_da_aba(&a, None);

@@ -105,7 +105,8 @@ export function IaDaAba({ computador, workspace, aba }: { computador: string; wo
     ...(conta?.conta !== FOLLOW_ORDER ? [{ para: FOLLOW_ORDER, nome: "a ordem de prioridade" }] : []),
     ...linhas
       .map((l, i) => ({ l, para: l.account.orderKey, nome: numberedName(i + 1, l.account) }))
-      .filter(({ l, para }) => ligada(l) && para !== emUso && para !== conta?.conta)
+      // No conversation moves to the Gemini: it opens in a tab of its own.
+      .filter(({ l, para }) => l.account.engine !== "gemini" && ligada(l) && para !== emUso && para !== conta?.conta)
       .map(({ para, nome }) => ({ para, nome })),
   ];
   return (

@@ -233,7 +233,7 @@ enum AIHelper {
     /// `claude:ordem`. Refused here before anything runs, so nothing that
     /// arrives from a file can become an option or a path on the way out.
     static func isValidKey(_ key: String) -> Bool {
-        key.range(of: #"^(claude|gpt):[^\s/:]+$"#, options: .regularExpression) != nil
+        key.range(of: #"^(claude|gpt|gemini):[^\s/:]+$"#, options: .regularExpression) != nil
     }
 
     /// What a login can be opened for: an account of either AI, or the key
@@ -243,7 +243,7 @@ enum AIHelper {
         case claude
         case gpt
         case openrouter
-        /// Google's own program (Antigravity CLI), which signs in by itself; no account of the order either.
+        /// Google's own program (Antigravity CLI), which signs in by itself.
         case gemini
     }
 

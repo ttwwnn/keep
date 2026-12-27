@@ -285,7 +285,7 @@ enum AccountMenu {
             }
             menu.addItem(item)
         }
-        // Beside the tab and never in its place: the Gemini is no account of the order, and no conversation moves to it.
+        // Beside the tab and never in its place: no conversation moves to the Gemini.
         menu.addItem(.separator())
         let gemini = NSMenuItem(
             title: "Abrir o Gemini em outra aba", action: #selector(Choice.chosen(_:)), keyEquivalent: "")
@@ -293,6 +293,7 @@ enum AccountMenu {
             tab: tab, key: AIHelper.Service.gemini.rawValue, label: "Gemini", current: account, choose: choose)
         gemini.representedObject = open
         gemini.target = open
+        gemini.isEnabled = !UsageMonitor.shared.lines.contains { $0.account.engine == .gemini && $0.desligada == true }
         gemini.toolTip = "O programa de código do Google (Antigravity CLI), na pasta desta aba. "
             + "Na primeira vez, ele pede o login da conta do Google."
         menu.addItem(gemini)

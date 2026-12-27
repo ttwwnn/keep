@@ -220,7 +220,7 @@ final class AITabAccounts {
         case .shell, .unknown:
             guard let agent = entries[id]?.agent, agent == "claude" || agent == "codex" else { return nil }
             codex = agent == "codex"
-        case .other: return nil
+        case .other(let name): return name == "gemini" ? "gemini:principal" : nil
         }
         let prefix = codex ? "gpt:" : "claude:"
         if let note = notes[id]?.key { return note.hasPrefix(prefix) ? note : nil }
@@ -351,7 +351,8 @@ enum AIChoices {
             label: "a ordem de prioridade"))
         guard !lines.isEmpty else { return rows }
         rows.append(Row(kind: .separator, title: "", key: nil, mark: .none, enabled: false, help: nil))
-        for (index, line) in lines.enumerated() {
+        // No conversation moves to the Gemini: it opens in a tab of its own (`AccountMenu.make`).
+        for (index, line) in lines.enumerated() where line.account.engine != .gemini {
             let account = line.account
             var mark = Mark.none
             if let current, account.keys.contains(current) {

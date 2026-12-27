@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::caminhos;
+use crate::{caminhos, programas};
 use credencial::{Lido, Oauth};
 
 /// O serviço de uma conta. Escrito como o app do macOS sempre escreveu
@@ -21,6 +21,9 @@ use credencial::{Lido, Oauth};
 pub enum Motor {
     Claude,
     Codex,
+    /// O Antigravity CLI. Tem linha no rodapé, lugar na ordem e chavinha, mas só abre por escolha da pessoa
+    /// (`keep ia entrar gemini`): nenhuma conversa vai a ele sozinha nem se move para ele.
+    Gemini,
 }
 
 impl Motor {
@@ -29,6 +32,7 @@ impl Motor {
         match self {
             Motor::Claude => "claude",
             Motor::Codex => "gpt",
+            Motor::Gemini => "gemini",
         }
     }
 
@@ -42,6 +46,7 @@ impl Motor {
         match self {
             Motor::Claude => "claude",
             Motor::Codex => "codex",
+            Motor::Gemini => "gemini",
         }
     }
 
@@ -50,6 +55,7 @@ impl Motor {
         match chave.split_once(':')?.0 {
             "claude" => Some(Motor::Claude),
             "gpt" => Some(Motor::Codex),
+            "gemini" => Some(Motor::Gemini),
             _ => None,
         }
     }
@@ -67,6 +73,8 @@ pub enum Armazem {
     Cofre { arquivo: PathBuf },
     /// Um `CODEX_HOME`; o principal é `~/.codex`.
     Codex { home: PathBuf, principal: bool },
+    /// O login do Google que o Antigravity CLI guarda.
+    Gemini,
 }
 
 /// Uma conta, como o rodapé e os menus a mostram. Os nomes dos campos são os
@@ -493,6 +501,53 @@ fn armazens_codex() -> Vec<Achado> {
     saida
 }
 
+/// O e-mail da conta do Google, como o `agy` disse por último: `listar` roda a toda hora e não o chama.
+fn arquivo_do_gemini() -> PathBuf {
+    caminhos::estado().join("gemini.json")
+}
+
+/// Pergunta ao `agy` em que conta ele está, com a medição do consumo. Sem resposta clara (sem rede), fica a de antes.
+pub fn conferir_gemini(forcar: bool) {
+    if programas::gemini().is_none() || !caminhos::casa().join(".gemini/antigravity-cli").is_dir() {
+        return;
+    }
+    let arq = arquivo_do_gemini();
+    // Sem conta, a cada rodada: o login que a pessoa acabou de fazer aparece logo.
+    let vale = if armazem_gemini().is_some() { 290 } else { 30 };
+    let idade = std::fs::metadata(&arq).and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok());
+    if !forcar && idade.is_some_and(|i| i.as_secs() < vale) {
+        return;
+    }
+    let Some(dito) = programas::roda_gemini(&["login", "--status"]) else { return };
+    let email = dito.split_once("Signed in as ").and_then(|(_, r)| r.split_whitespace().next());
+    if email.is_some() || dito.contains("not signed in") {
+        let _ = caminhos::grava_privado(&arq, serde_json::json!({ "email": email }).to_string().as_bytes());
+    }
+}
+
+/// O login saiu (`excluir`): a conta some já, sem esperar a próxima conferência.
+pub fn esquecer_gemini() -> std::io::Result<()> {
+    caminhos::grava_privado(&arquivo_do_gemini(), b"{}")
+}
+
+fn armazem_gemini() -> Option<Achado> {
+    let v: Value = serde_json::from_slice(&std::fs::read(arquivo_do_gemini()).ok()?).ok()?;
+    let email = v["email"].as_str()?.to_string();
+    programas::gemini()?;
+    Some(Achado {
+        motor: Motor::Gemini,
+        armazem: Armazem::Gemini,
+        apelidos: vec!["principal".into()],
+        dono: None,
+        email: Some(email),
+        plano: None,
+        // Vazio: quem tem o token, e mede com ele, é o `agy`.
+        token: Some(Token { acesso: String::new(), expira_em: None, conta_chatgpt: None }),
+        aviso: None,
+        roda: true,
+    })
+}
+
 // ------------------------------------------------------------------- juntar
 
 /// Junta os armazéns de cada dono numa conta.
@@ -559,6 +614,7 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
         let is_active = match motor {
             Motor::Claude => grupo.iter().any(|a| matches!(a.armazem, Armazem::Global)),
             Motor::Codex => grupo.iter().any(|a| matches!(a.armazem, Armazem::Codex { principal: true, .. })),
+            Motor::Gemini => true,
         };
         // Mostrada pelo nome que as abas conhecem: o slot ativo do kit, ou o
         // principal do GPT.
@@ -569,7 +625,7 @@ fn juntar(achados: Vec<Achado>, ativa: Option<&str>) -> Vec<Conta> {
         };
         // O token mais novo mede; empate: global, fixa, cofre.
         let peso = |a: &Achado| match a.armazem {
-            Armazem::Global | Armazem::Codex { principal: true, .. } => 3,
+            Armazem::Global | Armazem::Gemini | Armazem::Codex { principal: true, .. } => 3,
             Armazem::Fixa { .. } | Armazem::Codex { .. } => 2,
             Armazem::Cofre { .. } => 1,
         };
@@ -764,6 +820,7 @@ pub fn listar(perguntar: bool) -> Vec<Conta> {
     let mut achados = slots_do_kit();
     achados.extend(armazens_claude(perguntar));
     achados.extend(armazens_codex());
+    achados.extend(armazem_gemini());
     let ativa = ativa_do_kit();
     let fila = ler_fila().fila;
     let chaves: Vec<String> = fila.iter().map(|l| l.chave.clone()).collect();
@@ -810,7 +867,7 @@ fn lugares(c: &Conta) -> Vec<String> {
             Armazem::Global => Some("armazem:global".to_string()),
             Armazem::Fixa { pasta } => Some(format!("armazem:{}", pasta.display())),
             Armazem::Cofre { arquivo } => Some(format!("armazem:{}", arquivo.display())),
-            Armazem::Codex { .. } => None,
+            Armazem::Codex { .. } | Armazem::Gemini => None,
         })
         .collect()
 }
@@ -1133,6 +1190,7 @@ pub fn ambiente(conta: &Conta) -> Result<Vec<(String, String)>, Falta> {
             Some((home, false)) => Ok(vec![("CODEX_HOME".into(), home.to_string_lossy().into_owned())]),
             None => Err(Falta::SemConta(conta.order_key.clone())),
         },
+        Motor::Gemini => Err(Falta::SemConta(conta.order_key.clone())),
     }
 }
 
