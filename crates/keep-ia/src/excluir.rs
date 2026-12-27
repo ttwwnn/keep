@@ -90,6 +90,7 @@ fn servico(m: Motor) -> &'static str {
     match m {
         Motor::Claude => "Claude",
         Motor::Codex => "GPT",
+        Motor::Gemini => "Gemini",
     }
 }
 
@@ -109,6 +110,7 @@ fn descreve(a: &Armazem) -> String {
         Armazem::Codex { principal: true, .. } => {
             "o login do Codex em ~/.codex (o codex aberto fora do Keep também deixa esta conta)".into()
         }
+        Armazem::Gemini => "o login do Google no Antigravity CLI (o agy aberto fora do Keep também deixa esta conta)".into(),
         Armazem::Codex { home, .. } => {
             format!("o login da conta em ~/.codex-contas/{}", home.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())
         }
@@ -197,6 +199,7 @@ pub fn plano(chave: &str) -> Result<Plano, Recusa> {
             .iter()
             .find(|c| c.engine == Motor::Codex && c.codex_home().is_some() && crate::uso::usavel(c, None))
             .map(|c| c.order_key.clone()),
+        Motor::Gemini => None,
     };
     let rotulo_destino = destino.as_deref().map(|d| {
         let email = contas::achar(&lista, d).and_then(|c| c.email.clone());
@@ -266,7 +269,7 @@ impl Plano {
             texto.push_str(&format!("\n\nAbas nesta conta ({}): {}.", abertas.len(), nomes.join(", ")));
             match (&self.rotulo_destino, self.conta.engine) {
                 (Some(d), Motor::Claude) => texto.push_str(&format!(" Elas passam a seguir a ordem e vão para a {d}.")),
-                (Some(d), Motor::Codex) => texto.push_str(&format!(
+                (Some(d), _) => texto.push_str(&format!(
                     " Elas passam para a {d}, na mesma conversa; a que estiver trabalhando agora fica, e você a troca \
                      pelo menu dela."
                 )),
@@ -290,8 +293,8 @@ impl Plano {
         if hib > 0 {
             let onde = match (self.conta.engine, &self.rotulo_destino) {
                 (Motor::Claude, _) => "seguindo a ordem".to_string(),
-                (Motor::Codex, Some(d)) => format!("na {d}"),
-                (Motor::Codex, None) => "sem conta".to_string(),
+                (_, Some(d)) => format!("na {d}"),
+                (_, None) => "sem conta".to_string(),
             };
             texto.push_str(&format!(
                 "\n\nConversas hibernadas nesta conta: {hib}. Voltam {onde} quando a aba for aberta."
@@ -396,12 +399,22 @@ fn apaga_codex(home: &Path) -> Result<(), String> {
     }
 }
 
+/// `agy logout`, e a conferência de que ele saiu mesmo: a conta só some da lista sem login.
+fn apaga_gemini() -> Result<(), String> {
+    crate::programas::roda_gemini(&["logout"]).ok_or("o agy não respondeu")?;
+    match crate::programas::roda_gemini(&["login", "--status"]) {
+        Some(dito) if dito.contains("not signed in") => contas::esquecer_gemini().map_err(|e| e.to_string()),
+        _ => Err("o agy segue com o login".into()),
+    }
+}
+
 fn apaga(a: &Armazem) -> Result<(), String> {
     match a {
         Armazem::Global => apaga_global(),
         Armazem::Fixa { pasta } => apaga_fixa(pasta),
         Armazem::Cofre { arquivo } => apaga_slot(arquivo),
         Armazem::Codex { home, .. } => apaga_codex(home),
+        Armazem::Gemini => apaga_gemini(),
     }
 }
 

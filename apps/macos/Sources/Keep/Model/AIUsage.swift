@@ -17,7 +17,7 @@ import Foundation
 enum AIEngine: String, Equatable, Codable {
     case claude
     case codex
-    /// Google's, measured and shown, never in the order (`UsageAnswer.gemini`).
+    /// Google's (Antigravity CLI): a line and a place like the others, opened only in a tab of its own.
     case gemini
 
     /// How the footer names the service: the product, not the vendor.
@@ -185,8 +185,6 @@ enum AIAccounts {
 /// order itself.
 struct UsageAnswer: Decodable {
     let linhas: [AccountUsage]
-    /// The Gemini's own line, outside the order; nil until it has been signed in to and read.
-    let gemini: AccountUsage?
     let ordem: [String]?
     /// Another manager of the accounts is installed (the kit), and it is
     /// the one that switches the login Claude's tabs share.

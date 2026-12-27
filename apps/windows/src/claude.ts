@@ -294,6 +294,7 @@ export const isAiProgram = (program: string) => program === "claude" || program 
  */
 export function busyMark(program: string): { glyph: string; color: string } {
   if (program === "codex") return { glyph: "◆", color: "var(--mark-codex)" };
+  if (["gemini", "antigravity", "agy"].includes(program)) return { glyph: "✦", color: "var(--mark-gemini)" };
   if (program === "claude") return { glyph: "✳", color: "var(--mark-claude)" };
   return { glyph: "✳", color: "var(--dot-busy)" };
 }

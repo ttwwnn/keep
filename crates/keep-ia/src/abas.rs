@@ -49,7 +49,7 @@ pub struct IaAba {
 /// `claude:ordem`.
 pub fn chave_valida(chave: &str) -> bool {
     let Some((motor, ap)) = chave.split_once(':') else { return false };
-    matches!(motor, "claude" | "gpt") && !ap.is_empty() && !ap.chars().any(|c| c.is_whitespace() || c == '/' || c == ':')
+    matches!(motor, "claude" | "gpt" | "gemini") && !ap.is_empty() && !ap.chars().any(|c| c.is_whitespace() || c == '/' || c == ':')
 }
 
 fn mesma_pasta(a: &Path, b: &Path) -> bool {

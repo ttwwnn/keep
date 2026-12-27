@@ -5,7 +5,7 @@
 
 import type { CoreAnswer } from "./core";
 
-export type Engine = "claude" | "codex";
+export type Engine = "claude" | "codex" | "gemini";
 
 /** An account, without its secret: what the core prints (`Conta`). */
 export interface Account {
@@ -78,7 +78,7 @@ export interface UsageLine {
   noLimite?: boolean;
 }
 
-export const engineTitle = (engine: Engine) => (engine === "claude" ? "Claude" : "GPT");
+export const engineTitle = (engine: Engine) => ({ claude: "Claude", codex: "GPT", gemini: "Gemini" })[engine];
 
 /**
  * An account is called by its place in the footer's list, "Consumo de IA",
@@ -433,7 +433,7 @@ export function modelAllowed(model: string, switches: readonly ModelSwitch[] | n
  */
 export const FOLLOW_ORDER = "claude:ordem";
 
-export const orderPrefix = (engine: Engine) => (engine === "claude" ? "claude" : "gpt");
+export const orderPrefix = (engine: Engine) => (engine === "codex" ? "gpt" : engine);
 
 export const keyOf = (engine: Engine, alias: string) => `${orderPrefix(engine)}:${alias}`;
 
@@ -489,7 +489,7 @@ export function usageLines(answer: CoreAnswer): UsageLine[] {
   if (answer.ok !== true || !Array.isArray(answer.linhas)) return [];
   return (answer.linhas as unknown[]).filter((l): l is UsageLine => {
     const a = (l as { account?: { engine?: unknown; key?: unknown; alias?: unknown } } | null)?.account;
-    return !!a && (a.engine === "claude" || a.engine === "codex") && typeof a.key === "string" && typeof a.alias === "string";
+    return !!a && (a.engine === "claude" || a.engine === "codex" || a.engine === "gemini") && typeof a.key === "string" && typeof a.alias === "string";
   });
 }
 

@@ -131,7 +131,7 @@ export interface TabAI {
   workspace: string;
   aba: number;
   /** What runs there now: a tab following the order may be on Codex. */
-  agente: Engine;
+  agente: Exclude<Engine, "gemini">;
   /** The choice: `claude:ordem` (following the order, whichever service it is on now), or an account's key. */
   conta: string;
   /** The account it runs on now, when known: what the menu marks with a dash. */
@@ -303,6 +303,8 @@ export function menuRows(
   rows.push({ kind: "separator", title: "", key: null, mark: null, enabled: false, help: null, label: "" });
   lines.forEach((line, index) => {
     const account = line.account;
+    // No conversation moves to the Gemini: it opens in a tab of its own.
+    if (account.engine === "gemini") return;
     let mark: MenuRow["mark"] = null;
     if (current && accountKeys(account).includes(current)) mark = "on";
     else if (current === FOLLOW_ORDER && isUsedBy(account, current, running)) mark = "mixed";
