@@ -42,6 +42,13 @@ export function openAccountMenu(
               action: () => choose(row),
             },
       ),
+      // Beside the tab and never in its place, as on the Mac.
+      "separator" as const,
+      {
+        label: "Abrir o Gemini em outra aba",
+        help: "O programa de código do Google (Antigravity CLI), na pasta desta aba. Na primeira vez, ele pede o login da conta do Google.",
+        action: () => void signIn("gemini", { workspace, tab: tab.root.id }),
+      },
       // The Keep's notifications, on or off for every tab: here because this is the menu of a tab's AI, whose turns
       // are most of what they say (also in Configurações and the palette, as on the Mac).
       "separator" as const,
@@ -63,10 +70,11 @@ export function openAccountMenu(
  */
 export function openSignInMenu(anchor: HTMLElement): void {
   const at = under(anchor);
-  const entry = (engine: Engine | "openrouter", label: string) => ({ label, action: () => void signIn(engine) });
+  const entry = (engine: Engine | "openrouter" | "gemini", label: string) => ({ label, action: () => void signIn(engine) });
   openMenuAt(at.x, at.y, [
     entry("claude", "Entrar em outra conta do Claude…"),
     entry("codex", "Entrar em outra conta do GPT…"),
+    entry("gemini", "Abrir o Gemini…"),
     "separator",
     entry("openrouter", jev.value ? "Reconectar o Jev ao OpenRouter…" : "Conectar o Jev ao OpenRouter…"),
   ]);

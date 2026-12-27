@@ -26,18 +26,16 @@ use crate::{caminhos, daemon, programas, tela};
 
 // ------------------------------------------------------------ abrir abas
 
-/// Uma aba nova em `ws`, do tamanho de uma vizinha, rodando `args` do `keep`
-/// e o número dela (`--fechar-aba=<ws>:<n>`): o login que dá certo fecha a
-/// própria aba, que só existia para ele.
-pub fn abre_aba_com(ws: &str, args: &[String]) -> Result<u32, String> {
+/// Uma aba nova em `ws`, do tamanho de uma vizinha, na `pasta`, com o prompt
+/// do shell à vista: o número dela e a sintaxe do shell.
+fn aba_no_shell(ws: &str, pasta: &str) -> Result<(u32, linha::Sintaxe), String> {
     let r = daemon::listar()?;
     if !r.abas.iter().any(|a| a.ws == ws) {
         return Err(format!("o workspace “{ws}” não existe"));
     }
     let vizinha = r.abas.iter().find(|a| a.ws == ws && !a.info.finished);
     let (cols, rows) = vizinha.map(|a| (a.info.cols, a.info.rows)).unwrap_or((120, 40));
-    let casa = caminhos::casa().to_string_lossy().into_owned();
-    let tab = daemon::nova_aba(ws, Some(&casa), cols, rows)?;
+    let tab = daemon::nova_aba(ws, Some(pasta), cols, rows)?;
     // O prompt do shell à vista.
     let pronta = daemon::espera(Duration::from_secs(15), Duration::from_millis(250), || {
         let r = daemon::listar().ok()?;
@@ -52,6 +50,22 @@ pub fn abre_aba_com(ws: &str, args: &[String]) -> Result<u32, String> {
         tela::Programa::Shell(nome) => linha::sintaxe(&nome),
         _ => linha::Sintaxe::Posix,
     };
+    Ok((tab, sintaxe))
+}
+
+fn sobe(ws: &str, tab: u32, sintaxe: linha::Sintaxe, s: &Subida) -> Result<u32, String> {
+    match trocar::digita(ws, tab, &linha::linha(sintaxe, s), true) {
+        Ok(true) => Ok(tab),
+        Ok(false) => Err("o comando não apareceu na aba nova".into()),
+        Err(r) => Err(r.detalhe),
+    }
+}
+
+/// Uma aba nova em `ws` rodando `args` do `keep` e o número dela
+/// (`--fechar-aba=<ws>:<n>`): o login que dá certo fecha a própria aba, que
+/// só existia para ele.
+pub fn abre_aba_com(ws: &str, args: &[String]) -> Result<u32, String> {
+    let (tab, sintaxe) = aba_no_shell(ws, &caminhos::casa().to_string_lossy())?;
     // O `keep` que roda isto; um teste aponta outro por `KEEP_IA_KEEP_BIN`.
     let eu = match std::env::var_os("KEEP_IA_KEEP_BIN") {
         Some(p) => PathBuf::from(p),
@@ -60,21 +74,38 @@ pub fn abre_aba_com(ws: &str, args: &[String]) -> Result<u32, String> {
     let mut args = args.to_vec();
     args.push(format!("--fechar-aba={ws}:{tab}"));
     let s = Subida { programa: eu.to_string_lossy().into_owned(), args, ..Default::default() };
-    match trocar::digita(ws, tab, &linha::linha(sintaxe, &s), true) {
-        Ok(true) => Ok(tab),
-        Ok(false) => Err("o comando não apareceu na aba nova".into()),
-        Err(r) => Err(r.detalhe),
-    }
+    sobe(ws, tab, sintaxe, &s)
 }
 
-/// `keep ia entrar claude|gpt|openrouter --ws=<W>`: `openrouter` é a chave
-/// do Jev (`jev::login`), não uma conta de IA.
+/// O Gemini (Antigravity CLI, `agy`) numa aba nova de `ws`, na pasta da aba `ao_lado` (ou na pessoal). Ele mesmo pede o
+/// login do Google na primeira vez, e não é conta da ordem.
+fn abre_gemini(ws: &str, ao_lado: Option<u32>) -> Result<u32, String> {
+    if crate::confinar::pasta(ws).is_some() {
+        return Err(format!("a IA do workspace “{ws}” está presa a uma pasta, e o Keep não sabe prender o Gemini"));
+    }
+    let agy = programas::gemini()
+        .ok_or("o Antigravity CLI, o programa do Gemini, não está instalado (no Mac: brew install --cask antigravity-cli)")?;
+    let pasta = ao_lado
+        .and_then(|n| Some(daemon::listar().ok()?.aba(ws, n)?.info.cwd.clone()))
+        .filter(|p| std::path::Path::new(p).is_dir())
+        .unwrap_or_else(|| caminhos::casa().to_string_lossy().into_owned());
+    let (tab, sintaxe) = aba_no_shell(ws, &pasta)?;
+    sobe(ws, tab, sintaxe, &Subida { programa: agy.to_string_lossy().into_owned(), ..Default::default() })
+}
+
+/// `keep ia entrar claude|gpt|openrouter|gemini --ws=<W> [--aba=<N>]`: `openrouter` é a chave do Jev (`jev::login`),
+/// não uma conta de IA; `gemini` abre o programa do Google, na pasta da aba `--aba`.
 pub fn cli_entrar(a: &crate::cli::Args) -> i32 {
     let motor = a.posicoes.get(1).map(String::as_str).unwrap_or("");
-    let (true, Some(ws)) = (matches!(motor, "claude" | "gpt" | "openrouter"), a.opcao("ws")) else {
-        return crate::cli::uso_errado("keep ia entrar claude|gpt|openrouter --ws=<W>");
+    let (true, Some(ws)) = (matches!(motor, "claude" | "gpt" | "openrouter" | "gemini"), a.opcao("ws")) else {
+        return crate::cli::uso_errado("keep ia entrar claude|gpt|openrouter|gemini --ws=<W> [--aba=<N>]");
     };
-    match abre_aba_com(ws, &["ia".into(), "login".into(), motor.into()]) {
+    let aberta = if motor == "gemini" {
+        abre_gemini(ws, a.opcao("aba").and_then(|n| n.parse().ok()))
+    } else {
+        abre_aba_com(ws, &["ia".into(), "login".into(), motor.into()])
+    };
+    match aberta {
         Ok(aba) => crate::cli::responde(json!({ "ok": true, "ws": ws, "aba": aba })),
         Err(e) => crate::cli::responde(crate::cli::recusa("erro", &e)),
     }

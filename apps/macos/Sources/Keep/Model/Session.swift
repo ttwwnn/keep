@@ -1400,6 +1400,10 @@ final class Session {
             guard let tab = workspaces.first(where: { $0.name == id.workspace })?
                 .tabs.first(where: { $0.id == id })
             else { return }
+            if key == AIHelper.Service.gemini.rawValue {
+                signIn(.gemini, beside: id, from: window)
+                return
+            }
             // What it is on already is no change, whichever menu said it.
             guard key != aiAccount(of: tab) else { return }
             switchAccount(id, to: key, label: label, interrupting: false, origin: origin, from: window)
@@ -1541,13 +1545,13 @@ final class Session {
     /// Ask the core for a login to another account (or for the Jev's key on
     /// OpenRouter), in a new tab of this window's workspace, and go to that
     /// tab when it is there.
-    private func signIn(_ service: AIHelper.Service, from window: WindowID) {
+    private func signIn(_ service: AIHelper.Service, beside tab: TabID? = nil, from window: WindowID) {
         guard !signingIn.contains(window) else { return }
-        let workspace = views[window]?.workspace ?? views[window]?.workspaces.first ?? NSUserName()
+        let workspace = tab?.workspace ?? views[window]?.workspace ?? views[window]?.workspaces.first ?? NSUserName()
         signingIn.insert(window)
         Trace.log("ia", "sign in to \(service.rawValue) in \(workspace)")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let answer = AIHelper.signIn(service, workspace: workspace)
+            let answer = AIHelper.signIn(service, workspace: workspace, beside: tab?.root)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.signingIn.remove(window)
@@ -1561,7 +1565,8 @@ final class Session {
                 case .failure(let problem):
                     Trace.log("ia", "no login (\(problem.reason ?? "?")): \(problem.detail)")
                     self.renderer(window)?.present(
-                        problem: "Não deu para abrir o login", detail: problem.detail)
+                        problem: service == .gemini ? "Não deu para abrir o Gemini" : "Não deu para abrir o login",
+                        detail: problem.detail)
                 }
             }
         }

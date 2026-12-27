@@ -1508,7 +1508,7 @@ keep ia aba lista | socket
 keep ia aba tela --ws=<W> --aba=<N> [--cores]
 keep ia aba digitar --ws=<W> --aba=<N>          (os bytes na entrada)
 keep ia aba nova --ws=<W> [--pasta=<P>] [--colunas=<c> --linhas=<l>]
-keep ia entrar claude|gpt --ws=<W> --json
+keep ia entrar claude|gpt|openrouter|gemini --ws=<W> [--aba=<N>] --json
 keep ia login claude|gpt [--apelido=<A>] [--depois=<W>:<N>:<chave>]     (interativo, roda na aba)
 keep ia sincronizar --json
 keep ia renovar [--agora] --json
@@ -1579,7 +1579,9 @@ Toda resposta é um objeto JSON numa linha, com `"versao": 1` e `"ok"`. Recusa: 
   `precisa-login`, `ocupada`, `erro` — quem chama sobe o Claude como antes, sem a variável —, e `desligada` (a
   `--escolha=` numa conta desligada por inteiro): aí quem chama não sobe o Claude (o `keep ia rodar` sai com 1, e o
   `ai.ps1` não o roda), nem no login global no lugar dela.
-- `entrar` → `{"ws", "aba"}`: a aba nova, rodando `keep ia login …`.
+- `entrar` → `{"ws", "aba"}`: a aba nova, rodando `keep ia login …`; com `gemini`, o Antigravity CLI (`agy`), na pasta
+  da aba `--aba`. O Gemini não é conta da ordem: não tem barra de consumo, troca de conta nem retomada, e é recusado
+  num workspace com a IA presa a uma pasta.
 - `sincronizar` → `{"estado": "feito"|"gerente-externo"|"em-andamento"|"sem-keepd"|"chaveiro-trancado", "alvo":
   chave|null, "alteradas": [{"ws", "aba", "feito"}], "pendentes": [{"ws", "aba", "motivo", "detalhe"?}], "aviso":
   texto|null, "aviso_ate": número|null}`. `aviso`: as abas que seguem numa conta desligada no rodapé (enquanto
