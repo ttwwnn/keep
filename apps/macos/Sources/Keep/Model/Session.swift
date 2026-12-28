@@ -2442,7 +2442,7 @@ final class Session {
     func aiTabs() -> [(TabID, String)] {
         workspaces.flatMap(\.tabs).compactMap { tab in
             let program = aiProgram(of: tab)
-            return program == "claude" || program == "codex" ? (tab.id, program) : nil
+            return ["claude", "codex", "gemini"].contains(program) ? (tab.id, program) : nil
         }
     }
 

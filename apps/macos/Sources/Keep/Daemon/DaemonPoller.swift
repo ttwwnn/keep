@@ -346,6 +346,28 @@ final class CodexModelsCache: @unchecked Sendable {
     }
 }
 
+/// The Gemini's models, asked of its program (seconds, over the network) on the side: once an hour while a Gemini tab
+/// is open, or a minute after a try that brought none.
+final class GeminiModelsCache: @unchecked Sendable {
+    static let shared = GeminiModelsCache()
+    private let lock = NSLock()
+    private var asked = Date.distantPast
+    private var cached: [GeminiModel] = []
+
+    func models() -> [GeminiModel] {
+        lock.lock()
+        defer { lock.unlock() }
+        if Date().timeIntervalSince(asked) > (cached.isEmpty ? 60 : 3600) {
+            asked = Date()
+            DispatchQueue.global(qos: .utility).async {
+                guard let found = AIHelper.geminiModels(), !found.isEmpty else { return }
+                self.lock.withLock { self.cached = found }
+            }
+        }
+        return cached
+    }
+}
+
 /// Reads Claude Code's permission mode off the screens of the tabs running it.
 ///
 /// Claude Code tells nobody when shift-tab changes its mode — no hook fires
@@ -448,6 +470,14 @@ final class ClaudeModeWatcher {
                             modelName: model?.name ?? said.model, effort: said.effort, agents: nil,
                             canType: activity == .done && CodexStatusReader.promptIsEmpty(onScreen: screen),
                             thread: said.thread)
+                    }
+                    continue
+                }
+                if program == "gemini" {
+                    if let said = GeminiStatusReader.read(onScreen: screen, models: GeminiModelsCache.shared.models()) {
+                        statuses[id] = ClaudeStatus(
+                            program: "gemini", modelID: said.model.id, modelName: said.model.name, effort: said.effort,
+                            agents: nil, canType: GeminiStatusReader.canType(onScreen: screen))
                     }
                     continue
                 }

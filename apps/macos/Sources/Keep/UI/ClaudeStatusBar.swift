@@ -1,13 +1,13 @@
 import AppKit
 
-/// The bar at the foot of a Claude Code or Codex conversation: the model and
+/// The bar at the foot of a Claude Code, Codex or Gemini conversation: the model and
 /// the effort it runs with, both of which can be changed by clicking them,
 /// how big Claude Code's context is (and whether its prompt cache has run
 /// out), and how many agents it has going (Claude Code lists them; Codex does
 /// not).
 ///
 /// Changing one types into the conversation — the slash command in Claude
-/// Code, Codex's own picker in Codex — so it only offers to when the turn is
+/// Code and the Gemini, Codex's own picker in Codex — so it only offers to when the turn is
 /// over and nothing is in the way: a dialog or a running turn would be
 /// spoiled by it, and so would a draft in Codex (Claude Code sets the draft
 /// aside, Ctrl+S, and gives it back).
@@ -136,7 +136,8 @@ final class ClaudeStatusBar: NSView {
         agentsLabel.isHidden = status.agents == nil
         agentsDot.isHidden = status.agents == nil
         // Claude Code's transcript, or Codex's rollout, found by the conversation's name (`ChatFilesReader`).
-        filesButton.isHidden = false
+        // The Gemini's conversations are kept in a form of its own, which the panel does not read.
+        filesButton.isHidden = status.program == "gemini"
         filesButton.font = Self.font
         if let agents = status.agents {
             agentsLabel.stringValue = agents == 1 ? "1 agente" : "\(agents) agentes"
@@ -182,6 +183,9 @@ final class ClaudeStatusBar: NSView {
     /// The efforts to offer: Claude Code's five, or what Codex's cache says
     /// the model takes.
     private func efforts(for status: ClaudeStatus) -> [String] {
+        if status.program == "gemini" {
+            return GeminiModelsCache.shared.models().first { $0.id == status.modelID }?.efforts ?? []
+        }
         guard status.program == "codex" else { return ClaudeStatusReader.efforts }
         let model = CodexStatusReader.model(named: status.modelID, in: CodexModelsCache.shared.models())
         return model.map(\.efforts).flatMap { $0.isEmpty ? nil : $0 } ?? CodexStatusReader.efforts
@@ -189,6 +193,7 @@ final class ClaudeStatusBar: NSView {
 
     /// The models to offer: Claude Code's that are on in the footer (`keep ia modelos`), or the ones Codex lists.
     private func models(for status: ClaudeStatus) -> [(name: String, id: String)] {
+        if status.program == "gemini" { return GeminiModelsCache.shared.models().map { ($0.name, $0.id) } }
         guard status.program == "codex" else {
             let switches = UsageMonitor.shared.automation?.models
             return ClaudeStatusReader.models.filter { ModelSwitch.allows($0.id, in: switches) }
@@ -201,7 +206,7 @@ final class ClaudeStatusBar: NSView {
         menu.autoenablesItems = false
         if status?.canType == false {
             let note = NSMenuItem(
-                title: status?.program == "codex"
+                title: status?.program != "claude"
                     ? "Disponível com o turno terminado e o prompt vazio"
                     : "Disponível com o turno terminado",
                 action: nil, keyEquivalent: "")
@@ -222,6 +227,35 @@ final class ClaudeStatusBar: NSView {
 
     @objc private func pickedModel(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { onModel?(id) }
+    }
+}
+
+/// Changes the Gemini's model and effort with its `/model <id>-<effort>`. The screen is read again before anything is
+/// typed, and Enter goes only once the command stands in the prompt with its suggestion under it.
+enum GeminiPickerDriver {
+    static func choose(
+        _ argument: String, workspace: String, tab: UInt32, send: @escaping @MainActor (String) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            func key(_ keys: String) { DispatchQueue.main.sync { send(keys) } }
+            func screen() -> String { (try? Daemon.preview(workspace: workspace, tab: tab)) ?? "" }
+            guard GeminiStatusReader.canType(onScreen: screen()) else {
+                Trace.log("gemini", "model: the prompt is not free")
+                return
+            }
+            key("/model " + argument)
+            for _ in 0..<30 {
+                usleep(100_000)
+                // In the prompt, and in the suggestion under it.
+                if screen().components(separatedBy: argument).count > 2 {
+                    key("\r")
+                    Trace.log("gemini", "model: \(argument)")
+                    return
+                }
+            }
+            Trace.log("gemini", "model: \(argument) not offered; taken back")
+            key(String(repeating: "\u{7F}", count: "/model ".count + argument.count))
+        }
     }
 }
 

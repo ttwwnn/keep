@@ -9,7 +9,7 @@ import Foundation
 /// agents are counted off the screen, where Claude Code lists them under the
 /// prompt. For Codex, all of it is read off the screen (`CodexStatusReader`).
 struct ClaudeStatus: Hashable {
-    /// `claude` or `codex`: which program the bar speaks to.
+    /// `claude`, `codex` or `gemini`: which program the bar speaks to.
     var program: String = "claude"
     /// The id the program goes by (`claude-opus-5-6`, `gpt-6-astra`).
     var modelID: String
@@ -377,6 +377,56 @@ enum ClaudePicker {
         text.contains("Switch model?")
             && text.range(of: #"❯\s*1\.\s*Yes, switch to"#, options: .regularExpression) != nil
     }
+}
+
+/// One of the models the Gemini (Antigravity CLI) offers, with the efforts it takes (`keep ia modelos --gemini`).
+struct GeminiModel: Hashable {
+    let id: String
+    let name: String
+    let efforts: [String]
+
+    static func decode(_ data: Data) -> [GeminiModel]? {
+        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (answer?["modelos"] as? [[String: Any]])?.compactMap { item in
+            guard let id = item["id"] as? String, let name = item["nome"] as? String else { return nil }
+            return GeminiModel(id: id, name: name, efforts: item["esforcos"] as? [String] ?? [])
+        }
+    }
+
+    /// What its `/model` takes. The effort in use stays when this model has it, else high: the nearest to an xhigh
+    /// it does not take.
+    func argument(effort: String?) -> String {
+        guard let first = efforts.first else { return id }
+        return id + "-" + (effort.flatMap { efforts.contains($0) ? $0 : nil } ?? (efforts.contains("high") ? "high" : first))
+    }
+}
+
+/// The Gemini's model and effort, off the line at the foot of its screen (Antigravity CLI 1.6.4):
+/// `? for shortcuts      accept-edits · Gemini Neon · high`.
+enum GeminiStatusReader {
+    private static func footer(_ text: String) -> String? {
+        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
+    }
+
+    /// Nil where the line names none of `models`: a dialog in the way, or a tab too narrow for it.
+    static func read(onScreen text: String, models: [GeminiModel]) -> (model: GeminiModel, effort: String?)? {
+        guard let line = footer(text) else { return nil }
+        let parts = line.replacingOccurrences(of: #"^.*(\s{2,}|\t)"#, with: "", options: .regularExpression)
+            .components(separatedBy: " · ")
+        // The Orchestrator is followed by the model it plans with, not by which of the two it is.
+        if parts.contains("Orchestrator"), let model = models.first(where: { $0.name.hasPrefix("Orchestrator") }) {
+            return (GeminiModel(id: "orchestrator", name: "Orchestrator", efforts: model.efforts), nil)
+        }
+        for (at, part) in parts.enumerated() {
+            guard let model = models.first(where: { $0.name == part }) else { continue }
+            let effort = at + 1 < parts.count && model.efforts.contains(parts[at + 1]) ? parts[at + 1] : nil
+            return (model, effort)
+        }
+        return nil
+    }
+
+    /// The hint is there only with the turn over, nothing typed and no picker open.
+    static func canType(onScreen text: String) -> Bool { footer(text)?.hasPrefix("? for shortcuts") == true }
 }
 
 /// One of the models Codex offers, as its cache lists them
