@@ -633,6 +633,11 @@ enum AIHelper {
             }
     }
 
+    /// The models the Gemini offers this account, asked of its program (`keep ia modelos --gemini`).
+    static func geminiModels() -> [GeminiModel]? {
+        (try? askRaw(["modelos", "--gemini", "--json"], within: 20 * timeScale).get()).flatMap(GeminiModel.decode)
+    }
+
     /// Which AI and which account each tab runs on (`keep ia abas`), as
     /// printed: `AITabAccounts` reads it, and checks it is about the daemon
     /// the app is using.

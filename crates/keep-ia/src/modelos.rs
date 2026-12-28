@@ -245,10 +245,43 @@ pub fn linha_com_modelo_ligado(args: &[String]) -> Vec<String> {
 /// `keep ia modelos [--aba]`: o estado, da máquina ou (`--aba`) da conversa desta aba. As chavinhas são as das contas
 /// (`keep ia ordem ligar|desligar <chave> [--fable]`).
 pub fn cli(a: &Args) -> i32 {
+    if a.tem("gemini") {
+        return match crate::programas::roda_gemini(&["models"]) {
+            Some(dito) => responde(json!({ "ok": true, "modelos": do_gemini(&dito) })),
+            None => responde(json!({ "ok": false, "motivo": "erro", "detalhe": "o Gemini não respondeu" })),
+        };
+    }
     if a.posicoes.len() > 1 {
-        return uso_errado("keep ia modelos [--aba] (as chavinhas: keep ia ordem ligar|desligar <chave> [--fable])");
+        return uso_errado("keep ia modelos [--aba | --gemini] (as chavinhas: keep ia ordem ligar|desligar <chave> [--fable])");
     }
     responde(json!({ "ok": true, "modelos": if a.tem("aba") { da_aba(estado()) } else { estado() } }))
+}
+
+/// Os modelos do `agy models` (`gemini-4-neon-high<tab>Gemini Neon (High)`), na ordem dele, com os esforços de cada um
+/// juntos: o `/model` do Gemini recebe `<id>-<esforço>`, ou só o `id` no que não tem esforço (o Orchestrator).
+fn do_gemini(dito: &str) -> Value {
+    const ESFORCOS: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+    let mut modelos: Vec<(&str, &str, Vec<&str>)> = Vec::new();
+    for (id, nome) in dito.lines().filter_map(|l| l.trim().split_once('\t')) {
+        let com_esforco = ESFORCOS.iter().find_map(|e| {
+            let base = id.strip_suffix(e)?.strip_suffix('-')?;
+            let (n, dentro) = nome.strip_suffix(')')?.rsplit_once(" (")?;
+            dentro.eq_ignore_ascii_case(e).then_some((base, n, *e))
+        });
+        let (id, nome, esforco) = com_esforco.map_or((id, nome, None), |(i, n, e)| (i, n, Some(e)));
+        let i = modelos.iter().position(|m| m.0 == id).unwrap_or_else(|| {
+            modelos.push((id, nome, Vec::new()));
+            modelos.len() - 1
+        });
+        modelos[i].2.extend(esforco);
+    }
+    modelos
+        .into_iter()
+        .map(|(id, nome, mut esforcos)| {
+            esforcos.sort_by_key(|e| ESFORCOS.iter().position(|x| x == e));
+            json!({ "id": id, "nome": nome, "esforcos": esforcos })
+        })
+        .collect()
 }
 
 /// O estado para a conversa desta aba: o da máquina com as chavinhas da conta em que ela roda (pedido de 02/12/2026:
@@ -275,6 +308,19 @@ fn com_a_conta(mut estado: Value, c: &Conta) -> Value {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn os_modelos_do_gemini_juntam_os_esforcos_de_cada_um() {
+        let dito = "Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-xhigh\tGemini Neon (XHigh)\n\
+                    gemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n";
+        assert_eq!(
+            do_gemini(dito),
+            json!([
+                { "id": "gemini-4-neon", "nome": "Gemini Neon", "esforcos": ["low", "high", "xhigh"] },
+                { "id": "gemini-pro-orchestrator", "nome": "Orchestrator (Carbon)", "esforcos": [] },
+            ])
+        );
+    }
     use crate::contas::testes::casa;
 
     #[test]

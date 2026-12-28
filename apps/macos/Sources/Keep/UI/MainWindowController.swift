@@ -461,9 +461,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         layOutFiles()
     }
 
-    /// Open beside a Claude Code or a Codex conversation, and only there: a tab without one keeps the terminal whole.
+    /// Open beside a Claude Code or a Codex conversation, and only there: any other tab keeps the terminal whole.
     private func layOutFiles() {
-        let shown = filesOpen && statusBar.status != nil
+        let shown = filesOpen && statusBar.status.map { $0.program != "gemini" } == true
         statusBar.showFiles(open: filesOpen)
         let width: CGFloat = shown ? min(filesChosenWidth, filesMaximum) : 0
         if filesWidth.constant != width { filesWidth.constant = width }
@@ -547,6 +547,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// picker in Codex.
     private func changeEffort(to level: String) {
         guard let status = statusBar.status else { return }
+        if status.program == "gemini" { return pickInGemini(model: status.modelID, effort: level) }
         guard status.program == "codex" else {
             pickInClaude { workspace, tab, send in
                 ClaudePickerDriver.choose(effort: level, workspace: workspace, tab: tab, send: send)
@@ -562,6 +563,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// in use when the new model takes it, its own default when not.
     private func changeModel(to id: String) {
         guard let status = statusBar.status else { return }
+        if status.program == "gemini" { return pickInGemini(model: id, effort: status.effort) }
         guard status.program == "codex" else {
             // Through the picker, for this conversation only — except the
             // 1M-context Opus, which the picker does not list: `/model` with
@@ -581,9 +583,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         pickInCodex(model: model, effort: effort)
     }
 
-    private static var settingsPath: String {
-        (NSHomeDirectory() as NSString).appendingPathComponent(".claude/settings.json")
-    }
+    private static let settingsPath = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/settings.json")
+    private static let geminiSettingsPath = (NSHomeDirectory() as NSString)
+        .appendingPathComponent(".gemini/antigravity-cli/settings.json")
 
     /// The keys `/model` and `/effort` write into Claude Code's settings
     /// ("saved as your default for new sessions"); sessions opened without
@@ -593,7 +595,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private static let defaultKeys = ["model", "effortLevel", "modelSettings"]
 
     private func typeKeepingDefaults(_ command: String, draftAside: Bool = false) {
-        let before = Self.settingsDefaults()
+        keepDefaults()
         if draftAside, let id = container.visibleTab,
             let surface = container.hosts[id]?.surface(for: id.root),
             ClaudePickerDriver.hasDraft(workspace: id.workspace, tab: id.root)
@@ -603,15 +605,25 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         } else {
             typeIntoActive(command)
         }
+    }
+
+    private var keptDefaults: [String: (before: NSDictionary, until: Date)] = [:]
+
+    /// The defaults in the settings at `path`, put back after the command about to be typed has saved its own.
+    private func keepDefaults(at path: String = settingsPath) {
+        // A second pick before the first one's default is put back still goes back to what was there before both.
+        let pending = keptDefaults[path].flatMap { $0.until > Date() ? $0.before : nil }
+        let before = pending ?? Self.settingsDefaults(at: path)
+        keptDefaults[path] = (before, Date().addingTimeInterval(5.5))
         for delay in [2.0, 5.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                if Self.settingsDefaults() != before { Self.restoreSettingsDefaults(before) }
+                if Self.settingsDefaults(at: path) != before { Self.restoreSettingsDefaults(before, at: path) }
             }
         }
     }
 
-    static func settingsDefaults() -> NSDictionary {
-        guard let data = FileManager.default.contents(atPath: settingsPath),
+    static func settingsDefaults(at path: String = settingsPath) -> NSDictionary {
+        guard let data = FileManager.default.contents(atPath: path),
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [:] }
         return json.filter { defaultKeys.contains($0.key) } as NSDictionary
@@ -619,15 +631,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Put those keys back, the file read fresh so nothing else written
     /// meanwhile is lost.
-    static func restoreSettingsDefaults(_ before: NSDictionary) {
-        guard let data = FileManager.default.contents(atPath: settingsPath),
+    static func restoreSettingsDefaults(_ before: NSDictionary, at path: String = settingsPath) {
+        guard let data = FileManager.default.contents(atPath: path),
             var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return }
         for key in defaultKeys { json[key] = before[key] }
         guard let out = try? JSONSerialization.data(
             withJSONObject: json, options: [.prettyPrinted, .withoutEscapingSlashes])
         else { return }
-        try? out.write(to: URL(fileURLWithPath: settingsPath), options: .atomic)
+        try? out.write(to: URL(fileURLWithPath: path), options: .atomic)
         Trace.log("model", "settings.json defaults put back")
     }
 
@@ -639,6 +651,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         else { return }
         drive(id.workspace, id.root) { [weak surface] keys in
             _ = surface?.perform(CutSelection.action(for: keys))
+        }
+    }
+
+    /// For this conversation only, as in Claude Code: the Gemini saves the pick as its default too, which is put back
+    /// (the open conversation keeps the pick).
+    private func pickInGemini(model id: String, effort: String?) {
+        guard let model = GeminiModelsCache.shared.models().first(where: { $0.id == id }) else { return }
+        keepDefaults(at: Self.geminiSettingsPath)
+        pickInClaude { workspace, tab, send in
+            GeminiPickerDriver.choose(model.argument(effort: effort), workspace: workspace, tab: tab, send: send)
         }
     }
 

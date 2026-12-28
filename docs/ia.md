@@ -1444,6 +1444,9 @@ para o resto). `keep ia modelos` só diz o estado (`crates/keep-ia/src/modelos.r
 - A barra do Claude no Keep oferece só os ligados. A conversa aberta num modelo que sai da lista segue nele até a
   próxima troca (a do Jev, a cada mensagem, ou a da pessoa).
 - O Jev (fora do Keep) lê a mesma lista no `settings.json` e escolhe só entre os ligados.
+- `keep ia modelos --gemini`: os modelos que o Gemini oferece à conta (`agy models`), com os esforços de cada um
+  (`{"modelos": [{"id", "nome", "esforcos"}]}`). É o que a barra sob a aba dele, no Mac, oferece; a troca é o
+  `/model <id>-<esforço>` do próprio programa, só naquela conversa (o padrão que ele grava é devolvido).
 - Resposta: `{"modelos": [{"familia", "nome", "ligado"}]}`, na ordem de antes (Fable, Opus, Sonnet, Haiku); `null` sem
   a pasta do Claude Code. O `keep ia automacao` traz o mesmo `modelos`, e os apps o releem quando o `settings.json`
   muda.
@@ -1513,7 +1516,7 @@ keep ia login claude|gpt [--apelido=<A>] [--depois=<W>:<N>:<chave>]     (interat
 keep ia sincronizar --json
 keep ia renovar [--agora] --json
 keep ia automacao [jev|ponytail|pr-agent ligar|desligar] --json
-keep ia modelos [--aba] --json
+keep ia modelos [--aba | --gemini] --json
 keep ia ajustar-claude [--keep=<caminho>]      (Mac; o caminho padrão é o deste keep)
 keep ia pode-confiar --pasta=<P> --json
 keep ia senha [listar | guardar --nome N [--editar V] | usar [--nome N] -- CMD… | apagar [--nome N]]

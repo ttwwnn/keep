@@ -233,6 +233,28 @@ check("cache: listed models in Codex's order", cached.map(\.slug).joined(separat
 check("cache: a model's efforts", cached.last?.efforts.joined(separator: ","), "low,max")
 check("cache: found by its name on screen", CodexStatusReader.model(named: "GPT-6-Astra", in: cached)?.slug, "gpt-6-astra")
 
+// The Gemini's foot (Antigravity CLI 1.6.4), as it was on screen (28/12).
+let geminiModels = GeminiModel.decode(Data("""
+{"modelos": [{"id": "gemini-4-neon", "nome": "Gemini Neon", "esforcos": ["low", "medium", "high", "xhigh"]},
+ {"id": "gemini-pro-orchestrator", "nome": "Orchestrator (Carbon)", "esforcos": []},
+ {"id": "claude-opus-5-5", "nome": "Claude Opus 5.5", "esforcos": ["low", "medium", "high"]}]}
+""".utf8)) ?? []
+func gemini(_ left: String, _ right: String) -> String { "> \n────\n\(left)          \(right)\n\n" }
+let neon = GeminiStatusReader.read(onScreen: gemini("? for shortcuts", "accept-edits · Gemini Neon · xhigh"), models: geminiModels)
+check("Gemini: model", neon?.model.id, "gemini-4-neon")
+check("Gemini: effort", neon?.effort, "xhigh")
+check("Gemini: no mode before the model",
+      GeminiStatusReader.read(onScreen: gemini("esc to cancel", "Claude Opus 5.5 · high"), models: geminiModels)?.model.id, "claude-opus-5-5")
+let orchestrator = GeminiStatusReader.read(onScreen: gemini("", "auto · Orchestrator · Gemini Neon · high"), models: geminiModels)
+check("Gemini: the Orchestrator, not the model it plans with", orchestrator?.model.name, "Orchestrator")
+check("Gemini: and no effort", orchestrator?.effort, nil)
+check("Gemini: free prompt", GeminiStatusReader.canType(onScreen: gemini("? for shortcuts", "auto · Gemini Neon · high")), true)
+check("Gemini: a turn running", GeminiStatusReader.canType(onScreen: gemini("esc to cancel", "auto · Gemini Neon · high")), false)
+check("Gemini: a draft", GeminiStatusReader.canType(onScreen: gemini("", "auto · Gemini Neon · high")), false)
+check("Gemini: the effort goes along", geminiModels.last?.argument(effort: "low"), "claude-opus-5-5-low")
+check("Gemini: one it does not take", geminiModels.last?.argument(effort: "xhigh"), "claude-opus-5-5-high")
+check("Gemini: a model without effort", geminiModels.first { $0.efforts.isEmpty }?.argument(effort: "high"), "gemini-pro-orchestrator")
+
 // Claude Code 2.1.296's pickers, as they were on screen (12/10).
 let claudeModels = """
    Select model
