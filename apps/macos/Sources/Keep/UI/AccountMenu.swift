@@ -238,6 +238,10 @@ struct MenuGlyph: NSViewRepresentable {
 /// The menus the glyphs open.
 @MainActor
 enum AccountMenu {
+    /// The menu's key for the Decepticon launcher, handled in `Session` like
+    /// the Gemini's but without an AI account behind it.
+    static let decepticonKey = "decepticon"
+
     /// A tab's AI and account: following the order of priority, or one
     /// account of it (`AIChoices`). The same menu in the strip and in the
     /// sidebar.
@@ -297,6 +301,16 @@ enum AccountMenu {
         gemini.toolTip = "O programa de código do Google (Antigravity CLI), na pasta desta aba. "
             + "Na primeira vez, ele pede o login da conta do Google."
         menu.addItem(gemini)
+        // An outside tool, not an AI account: it opens in a tab of its own, running `decepticon`.
+        let decepticon = NSMenuItem(
+            title: "Abrir o Decepticon em outra aba", action: #selector(Choice.chosen(_:)), keyEquivalent: "")
+        let openDecepticon = Choice(
+            tab: tab, key: decepticonKey, label: "Decepticon", current: account, choose: choose)
+        decepticon.representedObject = openDecepticon
+        decepticon.target = openDecepticon
+        decepticon.toolTip = "O agente de teste de invasão (Decepticon), na pasta desta aba. "
+            + "Precisa estar instalado e com o Docker ligado."
+        menu.addItem(decepticon)
         // The Keep's notifications, on or off for every tab: here because this is the menu of a tab's AI, whose
         // turns are most of what they say (also in the app menu and the palette).
         menu.addItem(.separator())
