@@ -40,6 +40,7 @@ import { escritoAqui, espelha, inteiro, linhaALinha, mesmoTexto, muda, ouve, ras
 import { Costura } from "./costura";
 import { aspasDoShell } from "./arquivos";
 import { guardaOFundo } from "./encolher";
+import { desenhaMiniaturas, juntaAsMarcas, Miniaturas, temMiniatura } from "./miniaturas";
 import { ehRegua, mapaDaGrade, recuo } from "./reflui";
 import { ALCANCE, type Pergunta, Vista, escolhe, faltaAltura, perguntaNaTela } from "./pergunta";
 import { pedeSenha } from "./senha";
@@ -378,6 +379,13 @@ export function TelaDaAba({
       comCanvas.OffscreenCanvas = offscreen;
     }
     terminal.current = term;
+    // The pictures sent to the tab, which xterm.js leaves out, read off what is written to it.
+    const miniaturas = new Miniaturas();
+    juntaAsMarcas(term);
+    const escreve = (dados: Uint8Array, pronto?: () => void) => {
+      miniaturas.le(dados);
+      term.write(dados, pronto);
+    };
     // The keyboard hands each key as typed: no suggestions over the terminal and no word composed before it reaches
     // the shell (Chromium tells Android TYPE_TEXT_FLAG_NO_SUGGESTIONS for autocomplete="off", which xterm.js does not
     // set). Composed words came back changed, a letter of an earlier word put into the next.
@@ -456,7 +464,7 @@ export function TelaDaAba({
       telaRetida = null;
       const pedacos = retida.splice(0);
       if (tela) escreveATela(tela);
-      for (const dados of pedacos) term.write(dados);
+      for (const dados of pedacos) escreve(dados);
       return tela !== null || pedacos.length > 0;
     };
     const abreACopia = (toque = false) => {
@@ -700,7 +708,7 @@ export function TelaDaAba({
     let propria: [number, number] = [term.cols, term.rows];
     let ampliada = false;
     let reflui = false;
-    /** The rows that only draw a rule or a frame, cut at the side, and how far each row's next lines go in. */
+    /** The rows that only draw a rule, a frame or a picture, cut at the side, and how far each row's next lines go in. */
     const marcaAsLinhas = () => {
       const linhas = term.element?.querySelector<HTMLElement>(".xterm-rows");
       if (!reflui || !linhas) return;
@@ -710,7 +718,7 @@ export function TelaDaAba({
       for (let i = 0; i < linhas.children.length; i++) {
         const texto = b.getLine(b.viewportY + i)?.translateToString(true) ?? "";
         const el = linhas.children[i] as HTMLElement;
-        el.classList.toggle("regua", ehRegua(texto));
+        el.classList.toggle("regua", ehRegua(texto) || temMiniatura(texto));
         el.style.setProperty("--recuo", `${recuo(texto)}ch`);
       }
     };
@@ -727,8 +735,14 @@ export function TelaDaAba({
         if (agora) caixa.current!.scrollLeft = 0;
       }
       marcaAsLinhas();
+      mostraAsMiniaturas();
     };
+    const mostraAsMiniaturas = () => desenhaMiniaturas(term, miniaturas, reflui);
     term.onRender(marcaAsLinhas);
+    // At every row drawn again, before the page shows it: xterm.js draws them all too with the focus come or gone and
+    // with a selection, which onRender does not say.
+    const redesenhadas = new MutationObserver(mostraAsMiniaturas);
+    redesenhadas.observe(term.element!.querySelector(".xterm-rows")!, { childList: true, subtree: true });
     term.buffer.onBufferChange(ajustaOFluxo);
     refazOFluxo.current = () => {
       ajustaOFluxo();
@@ -1080,7 +1094,7 @@ export function TelaDaAba({
       // A line to go to, once: on the screen as soon as the history is written.
       const ir = revela.current && revela.current.id !== jaRevelada.current ? revela.current : null;
       if (ir) jaRevelada.current = ir.id;
-      term.write(dados, () => {
+      escreve(dados, () => {
         pintou.current = true;
         if (ir) {
           mostraLinha(term, ir);
@@ -1105,7 +1119,7 @@ export function TelaDaAba({
         }
         case "saida":
           if (inCopyMode(naCopia) && !aoVivo) retida.push(e.dados);
-          else term.write(e.dados);
+          else escreve(e.dados);
           break;
         case "caiu":
           viva = false;
@@ -1654,6 +1668,7 @@ export function TelaDaAba({
       mudouVisibilidade.current = null;
       esqueceSobreposta(sobreposta);
       observador.disconnect();
+      redesenhadas.disconnect();
       claro.removeEventListener("change", mudouOTema);
       window.removeEventListener(MUDOU, mudouAAparencia);
       window.removeEventListener(BUSCAR_NO_PAINEL, abreABusca);
@@ -1674,6 +1689,7 @@ export function TelaDaAba({
       el.removeEventListener("touchcancel", termina, { capture: true });
       aberta?.fecha();
       term.dispose();
+      miniaturas.apagaTodas();
       if (protegida) void protege(term, false).catch(() => {});
     };
   }, [computador, workspace, aba, tipografia]);

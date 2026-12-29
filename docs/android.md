@@ -751,8 +751,11 @@ No computador que o celular vai alcançar, o botão **Parear o celular** no Mac 
   (o Claude Code recomeça do 1 ao retomar a conversa: o leitor grava "Imagem 1", "Imagem 1 (2)"…). Desde a 0.3.359, o
   toque vale também no rótulo quebrado entre duas linhas, no que vem sem número (`[Image]`, `[Image sent to Claude]`: o
   `[Image #N]` mais perto nas seis linhas de cima, como no Mac) e na moldura que o Claude Code 2.1.354 desenha embaixo
-  do rótulo, vazia aqui porque o xterm.js não desenha imagens; a aba diz que está buscando a imagem, e diz quando não a
-  acha. A imagem mandada com a IA trabalhando fica na transcrição num anexo (`queued_command`), que o leitor do
+  do rótulo; a aba diz que está buscando a imagem, e diz quando não a acha. Desde a 0.3.406, a moldura mostra a imagem,
+  como no computador: o xterm.js pula o protocolo de imagens do Kitty, e a página lê a miniatura do que chega à aba e a
+  desenha nas células dela (`apps/android/src/miniaturas.ts`), junto do texto quando ele rola ou flui; a mais larga que
+  o celular aparece menor, inteira. Só o que o programa manda: numa aba sem miniaturas no computador (um Codex, um
+  `keepd` anterior à 0.3.360), segue o rótulo. A imagem mandada com a IA trabalhando fica na transcrição num anexo (`queued_command`), que o leitor do
   computador passou a ler na mesma versão.
 - **Voltar e avançar** (na paleta): pelos lugares em que o teclado esteve, abas e painéis, como num navegador e como
   o ⌥⌘[ e o ⌥⌘] do Mac (`packages/ui/focusHistory.ts`, a mesma regra, provada pelos casos comuns com o Mac); o que

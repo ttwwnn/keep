@@ -42,7 +42,7 @@ export function FolhaDeArquivos({ computador, nomeDoComputador, workspace, aba, 
       setTrazendo(false);
     }
   };
-  // A picture chosen is brought from the computer and shown here: in the tab it is only a word (`[Image #N]`).
+  // A picture chosen is brought from the computer and shown here: in the tab it is a word (`[Image #N]`), at most a small one.
   const [imagem, setImagem] = useState<string | null>(null);
   useEffect(() => {
     const tipo = escolhido && tipoDaImagem(escolhido);
