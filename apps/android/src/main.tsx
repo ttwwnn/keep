@@ -31,7 +31,7 @@ import { pastaDaNova } from "./operacoes";
 import { Rodape } from "./rodape";
 import { atalhoDe } from "./atalhos";
 import { FONTE_MAX, FONTE_MIN, GUARDADAS, PADRAO, guardadas, lidas } from "./teclas";
-import { FONTE_PADRAO, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDosTemas, temaEscolhido } from "./aparencia";
+import { FONTE_PADRAO, MUDOU, escolheTema, filtraTemas, fonteAtual, mudaFonte, nomesDosTemas, pintaOChrome, temaEscolhido } from "./aparencia";
 import { FolhaDeTrabalho, type Pedido, Reabrir, type Resultado, rotuloDaAba, rotuloDoWorkspace } from "./trabalho";
 import { abreSobreposta, fechaSobreposta, fechaSobrepostaAgora, quantasSaem, temSobreposta, voltaPilha } from "./voltar";
 import { carrega, guarda } from "./preferencias";
@@ -114,6 +114,14 @@ function App() {
     };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
+  }, []);
+
+  // The app's colours (background and ink) follow the chosen terminal theme, so the phone matches the computer.
+  useEffect(() => {
+    void pintaOChrome();
+    const aoMudar = () => void pintaOChrome();
+    window.addEventListener(MUDOU, aoMudar);
+    return () => window.removeEventListener(MUDOU, aoMudar);
   }, []);
 
   // A tapped notification opens its tab, over whatever is on the screen; back returns to it. Asked for when the page
