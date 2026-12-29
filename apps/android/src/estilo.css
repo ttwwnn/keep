@@ -704,6 +704,17 @@ textarea {
   text-indent: 0;
 }
 
+/* The cells of a picture an AI shows, each run with its piece of it (miniaturas.ts), and not the marks that name them. */
+.terminal .xterm-rows span.miniatura {
+  display: inline-block !important;
+  overflow: hidden;
+  vertical-align: top;
+  text-indent: 0;
+  white-space: pre;
+  color: transparent !important;
+  background-repeat: no-repeat;
+}
+
 /* The question's buttons up, the grid taller than the room left (reajusta): its bottom in view, over the buttons. */
 .terminal.segura-linhas {
   display: flex;

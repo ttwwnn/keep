@@ -41,7 +41,7 @@ export function numeroDaImagem(texto: string, indice: number): number | null {
  *  - one broken in two rows at its space, as a phone's width breaks it;
  *  - one shown without a number (`[Image]`, `[Image sent to Claude]`): the nearest `[Image #N]` of the six rows above, as
  *    on the Mac (LinkOpener.unnumberedImage);
- *  - the frame under its label (2.1.354), where a terminal that draws pictures has the picture, and this one a blank. */
+ *  - the frame under its label (2.1.354), with the picture in it (miniaturas.ts). */
 export function imagemNaTela(linha: (k: number) => string | null, indice: number): number | null {
   if (indice < 0) return null;
   const texto = (k: number) => linha(k) ?? "";
