@@ -1329,6 +1329,10 @@ struct UsageFooter: View {
             return on
                 ? "Engenharia ligada no Claude e no Codex: diagnóstico com teste vermelho antes da hipótese, e TDD sem teste que passa sempre"
                 : "Engenharia desligada: as IAs não têm as skills de diagnóstico e TDD"
+        case .decepticon:
+            return on
+                ? "Decepticon ligado no Claude e no Codex: a skill que pilota o Decepticon (teste de invasão) pela conta de IA da aba; precisa da ferramenta instalada e do Docker (OrbStack)"
+                : "Decepticon desligado: as IAs não têm a skill que pilota o Decepticon"
         case .fecharAbas:
             return on
                 ? "Fechar abas ligado: a aba que terminou e ficou parada 3 min fecha sozinha quando o Jev confirma que nada ficou pendente; ⇧⌘T a traz de volta no primeiro minuto"
@@ -1337,13 +1341,18 @@ struct UsageFooter: View {
     }
 
     private func switchButton(_ which: Automation.Switch, on: Bool) -> some View {
+        // O Spacer + maxWidth põem o botão na borda direita da célula, alinhando os de cada coluna (pedido de 29/12/2026).
         Toggle(isOn: Binding(get: { on }, set: { _ in monitor.toggle(which) })) {
-            Text(which.title)
-                .font(numbers)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(on ? UsageInk.inkResting : UsageInk.inkFaint)
+            HStack(spacing: 0) {
+                Text(which.title)
+                    .font(numbers)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(on ? UsageInk.inkResting : UsageInk.inkFaint)
+                Spacer(minLength: 6)
+            }
         }
         .toggleStyle(BlueSwitch())
+        .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
         .help(switchHelp(which, on: on))
         .accessibilityLabel(which.title)

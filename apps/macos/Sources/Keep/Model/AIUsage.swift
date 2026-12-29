@@ -415,6 +415,7 @@ struct Automation: Equatable {
         case impeccable
         case seguranca
         case engenharia
+        case decepticon
         case fecharAbas = "fechar-abas"
 
         /// How the footer names it.
@@ -426,6 +427,7 @@ struct Automation: Equatable {
             case .impeccable: return "Impeccable"
             case .seguranca: return "Segurança"
             case .engenharia: return "Engenharia"
+            case .decepticon: return "Decepticon"
             case .fecharAbas: return "Fechar abas"
             }
         }

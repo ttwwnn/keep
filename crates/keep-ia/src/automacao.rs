@@ -64,6 +64,7 @@ pub const SEGURANCA: &str = "seguranca";
 pub const ENGENHARIA: &str = "engenharia";
 pub const KEEP: &str = "keep";
 pub const FECHAR_ABAS: &str = "fechar-abas";
+pub const DECEPTICON: &str = "decepticon";
 
 const INSTALAR: &str = "uv tool install --python 3.12 'pr-agent @ git+https://github.com/ttwwnn/pr-agent-claude@main'";
 
@@ -129,6 +130,10 @@ const PACOTE_ENGENHARIA: Pacote = Pacote {
 };
 
 const PACOTE_KEEP: Pacote = Pacote { id: KEEP, skills: &[skill!("keep": "SKILL.md")] };
+
+// A skill operadora do Decepticon, externa (BitterSecurity/Decepticon, Apache-2.0), vendorizada como as outras.
+const PACOTE_DECEPTICON: Pacote =
+    Pacote { id: DECEPTICON, skills: &[skill!("decepticon": "reference.md", "examples.md", "SKILL.md")] };
 
 fn pasta_do_jev() -> PathBuf {
     caminhos::claude().join("jev")
@@ -502,6 +507,7 @@ pub fn estado() -> Value {
         "impeccable": plugin_estado(IMPECCABLE),
         "seguranca": pacote_estado(&PACOTE_SEGURANCA, alguma_ia()),
         "engenharia": pacote_estado(&PACOTE_ENGENHARIA, alguma_ia()),
+        "decepticon": pacote_estado(&PACOTE_DECEPTICON, alguma_ia()),
         "keep": keep_estado(),
         // As chavinhas dos modelos do Claude moram ao lado das outras: os apps releem tudo quando o settings.json muda.
         "modelos": crate::modelos::estado(),
@@ -539,9 +545,9 @@ pub fn ligar_pr_agent(ligar: bool) -> Result<(), String> {
     ligar_pacote(&PACOTE_PR_AGENT, ligar)
 }
 
-const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|fechar-abas ligar|desligar]";
+const USO: &str = "keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|decepticon|fechar-abas ligar|desligar]";
 
-/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|fechar-abas ligar|desligar]`.
+/// `keep ia automacao [jev|ponytail|pr-agent|impeccable|seguranca|engenharia|decepticon|fechar-abas ligar|desligar]`.
 pub fn cli(a: &Args) -> i32 {
     let alvo = a.posicoes.get(1).map(String::as_str);
     let acao = a.posicoes.get(2).map(String::as_str);
@@ -559,6 +565,7 @@ pub fn cli(a: &Args) -> i32 {
         (Some("impeccable"), Some(l)) => ligar_impeccable(l),
         (Some(SEGURANCA), Some(l)) => ligar_pacote(&PACOTE_SEGURANCA, l),
         (Some(ENGENHARIA), Some(l)) => ligar_pacote(&PACOTE_ENGENHARIA, l),
+        (Some(DECEPTICON), Some(l)) => ligar_pacote(&PACOTE_DECEPTICON, l),
         (Some(FECHAR_ABAS), Some(l)) => ligar_fechar_abas(l),
         (Some(KEEP), Some(_)) => Ok(()), // Scripts antigos recebem o estado, sem alternar a skill nativa.
         _ => return uso_errado(USO),
@@ -854,7 +861,7 @@ mod testes {
     /// da pessoa e nunca o apagaria.
     #[test]
     fn cada_skill_embutida_tem_nome_e_marca() {
-        for pacote in [&PACOTE_PR_AGENT, &PACOTE_SEGURANCA, &PACOTE_ENGENHARIA, &PACOTE_KEEP] {
+        for pacote in [&PACOTE_PR_AGENT, &PACOTE_SEGURANCA, &PACOTE_ENGENHARIA, &PACOTE_KEEP, &PACOTE_DECEPTICON] {
             for skill in pacote.skills {
                 let (ultimo, md) = skill.arquivos.last().unwrap();
                 assert_eq!(*ultimo, "SKILL.md", "o SKILL.md por último: {}", skill.nome);
