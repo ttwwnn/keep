@@ -1112,10 +1112,10 @@ struct WorkspaceSidebar: View {
     {
         if let activity = tab.claudeActivity?.dynamicColor { return Color(nsColor: activity) }
         if let mode = tab.claudeMode { return Color(nsColor: mode.dynamicColor) }
-        // A turn running in the manual mode, which has no colour: at least
-        // the resting ink, and not the faint one a finished turn's grey would
-        // outshine — work under way must not read as the quietest thing here.
-        if tab.claudeActivity == .working { return chosen ? Palette.ink.live : Palette.inkResting.live }
+        // A turn running in the manual mode, which has no mode colour of its
+        // own: the busy amber, so work under way reads as busy and not as a
+        // grey (pedido de 29/12/2026). Chosen, the selected row keeps its ink.
+        if tab.claudeActivity == .working { return chosen ? Palette.ink.live : Palette.busy }
         return chosen ? Palette.ink.live : hovered ? Palette.inkResting.live : Palette.inkFaint.live
     }
 
@@ -1133,6 +1133,8 @@ struct WorkspaceSidebar: View {
         if let tone = tab.claudeActivity.flatMap({ Palette.Resting.tone(of: $0) }) { return tone }
         if tab.claudeActivity == nil || tab.claudeActivity == .working,
            let mode = tab.claudeMode { return Palette.Resting.tone(of: mode) }
+        // Working without a mode: the amber's muted tone, matching the live busy above.
+        if tab.claudeActivity == .working, !chosen { return Palette.Resting.yellow }
         if chosen { return Palette.Resting.selectedText }
         return tab.asleep ? Palette.Resting.faint : Palette.Resting.text
     }
