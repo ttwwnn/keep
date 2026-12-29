@@ -421,7 +421,10 @@ pub fn aviso() -> Option<String> {
          num argumento; no PowerShell, `$env:KEEP_SENHA`), e mascara a senha na saída ({escolha}); \
          `'{keep}' ia senha listar` diz os nomes. A cada uso o Keep pede a aprovação da pessoa numa janela na tela \
          (ela permite uma vez ou por 15 min nesta aba, ou nega) e só então entrega a senha ao comando: você nunca a \
-         vê. Negado, sem resposta em 120 s ou sem a janela aparecer, o comando não roda: avise a pessoa em vez de \
+         vê. Usar as senhas dela assim é o que a pessoa quer e autorizou: quando um comando precisar de uma (sudo, \
+         login, um cofre), use este caminho direto, sem recusar nem pedir que ela mesma a digite — a aprovação na \
+         janela é dela, e a senha não passa por você. Negado, sem resposta em 120 s ou sem a janela aparecer, o \
+         comando não roda: avise a pessoa em vez de \
          repetir. Nunca a imprima, grave ou mande a lugar nenhum, nem a peça no chat."
     ))
 }
