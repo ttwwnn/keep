@@ -44,6 +44,23 @@ export function escolheTema(nome: string) {
   window.dispatchEvent(new Event(MUDOU));
 }
 
+/** The app outside the terminals (its background and ink) wears the chosen theme too, so the phone matches the
+ *  computer, whose window and sidebar follow the theme. No theme chosen → the phone's own light/dark (estilo.css).
+ *  shortcut: only --fundo and --tinta track the theme; the faint-ink overlays stay white-alpha, so a *light* Ghostty
+ *  theme would wash them out — revisit if the phone chrome is ever run on a light theme. */
+export async function pintaOChrome(): Promise<void> {
+  const raiz = document.documentElement.style;
+  const nome = temaEscolhido();
+  const cores = nome ? await coresDoTema(nome) : null;
+  if (cores) {
+    raiz.setProperty("--fundo", cores.background);
+    raiz.setProperty("--tinta", cores.foreground);
+  } else {
+    raiz.removeProperty("--fundo");
+    raiz.removeProperty("--tinta");
+  }
+}
+
 export const fonteAtual = () => Number(localStorage.getItem(FONTE)) || FONTE_PADRAO;
 
 /** The font kept, and the open terminals told. */
