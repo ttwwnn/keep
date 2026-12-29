@@ -806,6 +806,10 @@ export function TelaDaAba({
       if (seguindo) mostraOCursor();
     });
     const aplicaGrade =([cols, rows]: [number, number]) => {
+      // Rolada para cima, a tela não volta ao fim sozinha: só segue o fim quem já estava nele (pedido de 29/12/2026).
+      const naBase = grade
+        ? caixa.current!.scrollHeight - caixa.current!.clientHeight - caixa.current!.scrollTop < 1
+        : term.buffer.active.viewportY >= term.buffer.active.baseY;
       const fonte = fonteNoCelular();
       if (term.options.fontSize !== fonte) term.options.fontSize = fonte;
       const cabe = ajuste.proposeDimensions();
@@ -822,7 +826,7 @@ export function TelaDaAba({
       }
       ajustaOFluxo();
       if (!pinca) {
-        seguindo = true;
+        seguindo = naBase;
         mostraOCursor();
       }
     };
