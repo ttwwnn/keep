@@ -1404,6 +1404,10 @@ final class Session {
                 signIn(.gemini, beside: id, from: window)
                 return
             }
+            if key == AccountMenu.decepticonKey {
+                openDecepticon(beside: id, from: window)
+                return
+            }
             // What it is on already is no change, whichever menu said it.
             guard key != aiAccount(of: tab) else { return }
             switchAccount(id, to: key, label: label, interrupting: false, origin: origin, from: window)
@@ -1568,6 +1572,32 @@ final class Session {
                         problem: service == .gemini ? "Não deu para abrir o Gemini" : "Não deu para abrir o login",
                         detail: problem.detail)
                 }
+            }
+        }
+    }
+
+    /// Opens a new tab in this window's workspace running the Decepticon — an
+    /// outside pentest tool, not an AI account — in the folder of the tab its
+    /// menu was on, and goes to it. The tool must be installed and its Docker
+    /// running; until then the tab shows the shell's "command not found".
+    private func openDecepticon(beside tab: TabID, from window: WindowID) {
+        let workspace = tab.workspace
+        let cwd = SurfacePool.shared.currentDirectory(workspace: workspace, tab: tab.root)
+            ?? directory(of: workspace)
+        Trace.log("ia", "open decepticon in \(workspace)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let id = try Daemon.newTab(in: workspace, cwd: cwd)
+                try Daemon.sendInput(Array("decepticon\n".utf8), workspace: workspace, tab: id)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.refreshFromDaemon()
+                    self.activate(TabID(workspace: workspace, root: id), in: window)
+                    self.publish()
+                    self.renderer(window)?.focusActiveTerminal()
+                }
+            } catch {
+                Trace.log("ia", "no decepticon tab: \(error)")
             }
         }
     }
