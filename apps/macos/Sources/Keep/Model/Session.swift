@@ -1588,7 +1588,8 @@ final class Session {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
                 let id = try Daemon.newTab(in: workspace, cwd: cwd)
-                try Daemon.sendInput(Array("decepticon\n".utf8), workspace: workspace, tab: id)
+                // decepticon-keep sobe o Decepticon pela conta de IA da aba de onde foi aberto (pedido de 29/12/2026).
+                try Daemon.sendInput(Array("decepticon-keep\n".utf8), workspace: workspace, tab: id)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.refreshFromDaemon()
