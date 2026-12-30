@@ -75,10 +75,12 @@ export function temPontinho(a: Aba): boolean {
   return noTrabalho(a) || (!a.acabou && atividade(a) === "esperando");
 }
 
-/** A tab the list's "Responder" answers: one that waits on the person with an AI in it. A script's wait (the alert of a
- *  panel, by `keep estado`) only paints it: nobody there takes an answer. */
+/** A tab the list's "Responder" answers: one whose AI itself stopped on a prompt (`ia === "esperando"`). A declared
+ *  wait (`keep estado --nivel bloqueado`, the general tab's own written questions and scripts) only paints the line:
+ *  on a sub-tab nobody there takes that answer (pedido de 30/12/2026, o "Responder" aparecia sem o Claude perguntar).
+ *  The general tab's own wait is offered by its `nivel === "bloqueado"` gate (vista.tsx, main.tsx), not here. */
 export function aceitaResposta(a: Aba): boolean {
-  return !a.acabou && a.ia !== null && atividade(a) === "esperando";
+  return !a.acabou && a.ia === "esperando";
 }
 
 /** The workspace as a whole in words, for a screen reader, every tab of it (pedido de 11/12/2026: the general tab alone
