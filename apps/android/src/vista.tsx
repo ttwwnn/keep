@@ -20,6 +20,8 @@ interface Props {
   workspace: string;
   /** The workspace's tabs and panes, as the list has them; null before it came. */
   doWorkspace: Aba[] | null;
+  /** The id of the workspace's general tab: it asks only by declaring it waits, so its Responder keys off that. */
+  geral: number | null;
   /** The pane with the keyboard. */
   focado: number;
   foca: (painel: number) => void;
@@ -99,7 +101,7 @@ export function VistaDaAba(p: Props) {
       revelou={p.revelou}
       pasta={a?.pasta ?? ""}
       programa={a?.programa ?? null}
-      responde={a && aceitaResposta(a) ? () => p.responde(a) : undefined}
+      responde={a && (a.id === p.geral ? a.nivel === "bloqueado" : aceitaResposta(a)) ? () => p.responde(a) : undefined}
     />;
   };
 

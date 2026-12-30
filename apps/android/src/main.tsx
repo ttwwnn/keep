@@ -10,7 +10,7 @@ import * as api from "./api";
 import type { Aba, Abertura, Codigo, Computador, Workspace } from "./api";
 import type { Vistas } from "./estado";
 import {
-  abaDoAviso, abasDoWorkspace, aceitaResposta, atividade, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, marcaNaoVistas, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
+  abaDoAviso, abasDoWorkspace, aceitaResposta, comNumero, corDoNome, detalhe, estadoDaAba, estadoDoWorkspace, marcaNaoVistas, nomeDaPasta, ponto, subDaAba, temPontinho, tinta,
 } from "./estado";
 import { PAINEIS_NO_APK, type Ordem, antesDe, emArvore, naOrdem, ordemLida, posta, raiz, raizesNaOrdem, umDeCadaVez } from "./operacoes";
 import { type Arrastando, type DoArrasto, type Levando, arrastaAba, arrastaWorkspace, dicaDoArrasto } from "./arrasto";
@@ -1518,7 +1518,7 @@ function DoComputador({
                   </button>
                 </h2>
                 {linhas.length > 0 && seta}
-                {!geral.acabou && atividade(geral) === "esperando" && (
+                {!geral.acabou && geral.nivel === "bloqueado" && (
                   <button class="responder" aria-label={`Responder a ${nome}`} aria-haspopup="dialog"
                     onClick={() => abreResposta(w.nome, geral.id, nome)}>
                     Responder
@@ -1659,6 +1659,7 @@ function DoComputador({
           nomeDoComputador={computador.nome}
           workspace={ativa.workspace}
           doWorkspace={doAtivo?.abas ?? null}
+          geral={doAtivo?.geral ?? null}
           focado={ativa.aba.id}
           foca={foca}
           mudou={() => recarrega.current()}
