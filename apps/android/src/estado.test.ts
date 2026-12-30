@@ -18,9 +18,9 @@ it("a aba geral do workspace vai sem número", () => {
 
 const aba = (mais: Partial<Aba>): Aba => ({ ...abaDoAviso(1, "aba"), pasta: "/p", ...mais });
 
-it("o Responder é só da aba com IA: o alerta de um script pinta a linha e não pede resposta", () => {
+it("o Responder é só da aba cuja IA parou numa pergunta; a espera declarada (keep estado) só pinta a linha", () => {
   expect(aceitaResposta(aba({ nivel: "bloqueado", estado_texto: "um alerta" }))).toBe(false);
-  expect(aceitaResposta(aba({ nivel: "bloqueado", ia: "parado" }))).toBe(true);
+  expect(aceitaResposta(aba({ nivel: "bloqueado", ia: "parado" }))).toBe(false);
   expect(aceitaResposta(aba({ ia: "esperando" }))).toBe(true);
   expect(aceitaResposta(aba({ ia: "esperando", acabou: true }))).toBe(false);
   expect(aceitaResposta(aba({ ia: "trabalhando" }))).toBe(false);
