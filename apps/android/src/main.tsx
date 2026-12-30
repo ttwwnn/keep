@@ -1518,7 +1518,7 @@ function DoComputador({
                   </button>
                 </h2>
                 {linhas.length > 0 && seta}
-                {!geral.acabou && geral.nivel === "bloqueado" && (
+                {aceitaResposta(geral) && (
                   <button class="responder" aria-label={`Responder a ${nome}`} aria-haspopup="dialog"
                     onClick={() => abreResposta(w.nome, geral.id, nome)}>
                     Responder
